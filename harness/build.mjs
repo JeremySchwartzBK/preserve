@@ -450,6 +450,23 @@ o.im.style.transform='translate('+(dx/k*r.width).toFixed(2)+'px,'+(-dy/k*r.heigh
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
 })();</script>`;
 
+// Squarespace's older parallax sections (7.0 templates such as Brine: One Mag, 2026-11-28): each section's picture sits
+// in a layer of its own at the top of the page (.Parallax-item, matched to its section by data-parallax-id), which the
+// site lays over its section whenever the page changes size, with the picture taller than the layer by half the
+// difference between the window's height and the layer's. The copy kept the layers at the capture's size, so at any
+// other width or window height the pictures no longer covered their sections (a black band under One Mag's top
+// picture on a narrower phone). Ours lays them out the same way. The picture's drift as the page scrolls stays with
+// the recorded effect (data-pv-scroll), which is measured from the layer's top.
+const PARALLAX7_SCRIPT = `<script id="preserve-parallax7">(function(){
+var L=[].slice.call(document.querySelectorAll('[data-parallax-item][data-parallax-id]')).map(function(it){
+var s=document.querySelector('[data-parallax-original-element][data-parallax-id="'+it.getAttribute('data-parallax-id')+'"]');return s?{it:it,s:s,f:it.querySelector('[data-parallax-image-wrapper]')}:null}).filter(Boolean);
+if(!L.length)return;
+function upd(){var vh=innerHeight;L.forEach(function(o){var h=o.it.offsetParent||document.body,q=h.getBoundingClientRect(),r=o.s.getBoundingClientRect();
+o.it.style.top=(r.top-q.top)+'px';o.it.style.left=(r.left-q.left)+'px';o.it.style.width=r.width+'px';o.it.style.height=r.height+'px';
+if(o.f)o.f.style.bottom=(-(vh-r.height)/2)+'px'})}
+addEventListener('resize',upd);addEventListener('load',upd);if(window.ResizeObserver){var ro=new ResizeObserver(upd);L.forEach(function(o){ro.observe(o.s)})}upd();
+})();</script>`;
+
 // Squarespace's "liquid" image effect (capture.mjs mediaBackgrounds, data-pv-liquid; Xanadu, 2026-11-27): the picture
 // ripples slowly, as if seen through moving water. Our own drawing, not Squarespace's: smooth noise that drifts along
 // "rotation" at "speed" and changes shape at "morphSpeed" bends the picture by "intensity", in blobs sized by "scale",
@@ -960,7 +977,7 @@ var M=Object.create(Math);M.random=rnd;window.__pvDate=PvDate;window.__pvMath=M}
 const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'vendor', 'jquery-3.7.1.min.js');
 const ownerWrap = (code) => `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math;try{${code}\n}catch(e){}}`;
 
-export { MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, TICKER_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
+export { MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1061,6 +1078,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
+      if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
