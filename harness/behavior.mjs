@@ -17,6 +17,8 @@ import { PNG } from 'pngjs';
 import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
+// Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
+export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
 export const SCREENS = 3;             // screens hovered (desktop), as probeMotion watches
 const HOVER_GRID = [4, 6];            // rows x columns the mouse visits on each screen
 const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14;
@@ -201,6 +203,11 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // where the section itself went. A section that scrolls plainly looks the same once lined up; parallax, scroll-
     // driven sideways galleries, backgrounds that change as you scroll and shrinking headers don't.
     await page.evaluate(() => scrollTo(0, 0)); await sleep(600);
+    // Video is left out of the scroll pictures, on the live page and in the copy alike, keeping its space: each side shows
+    // its own frame (or a dark first frame, or a still that hasn't come off yet), so a header over a hero video read as
+    // turning solid on the live page and not in the copy (Xanadu, Nov 28 showcase re-run). What's behind the video is the
+    // same on both sides, so a header or section that changes as you scroll still shows it.
+    await page.evaluate((sel) => document.querySelectorAll(sel).forEach((e) => { e.dataset.pvVidHid = e.style.getPropertyValue('visibility') || '-'; e.style.setProperty('visibility', 'hidden', 'important'); }), VIDEO_SELECTOR).catch(() => 0);
     const units = await page.evaluate((max) => {
       const list = [];
       const head = document.querySelector('header,#header,.header');
@@ -233,6 +240,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (rect.h < 60 || rect.w < 60) continue;
       out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)) };
     }
+    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-vid-hid]')) { if (e.dataset.pvVidHid === '-') e.style.removeProperty('visibility'); else e.style.setProperty('visibility', e.dataset.pvVidHid); delete e.dataset.pvVidHid; } }).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;
