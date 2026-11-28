@@ -18,6 +18,18 @@
 // Installed with addInitScript, before any of the page's scripts: remembers which elements code from outside
 // Squarespace listens on, for clicks ("c") or the pointer arriving ("h"). The caller is read from the call stack: a
 // frame from a plugin's address, or from the page itself (code the owner pasted in), makes it a plugin's listener.
+// Just before the page is saved: anything our presses changed that has since gone back to a value one of them made
+// (the page's own code putting itself where our tap left it) is put back as the page was before we pressed anything.
+// Only such values: a change the page made for its own reasons (a picture that finished loading) stays.
+export const PUT_BACK_TAPS = () => {
+  let n = 0;
+  for (const [e, o] of window.__pvTapBase || []) for (const a in o) {
+    const v = e.getAttribute(a);
+    if (v !== o[a].base && o[a].made.includes(v)) { if (o[a].base === null) e.removeAttribute(a); else e.setAttribute(a, o[a].base); n++; }
+  }
+  return n;
+};
+
 export const LISTEN_INIT = `(() => {
   if (window.__pvL) return;
   const SQ = /(^|\\.)(squarespace\\.com|sqspcdn\\.com|squarespace-cdn\\.com)(:|\\/|$)/;
@@ -188,8 +200,16 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
   }, noise);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
+  // Every change our presses made is remembered too, with how the page was before the first of them: a carousel's own
+  // code can still think it is on the slide our tap took it to after revert, and put itself back there later on its
+  // own (Breathpod's credentials carousel moved to its second card again on the next resize, and the copy was saved
+  // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
   const revert = () => page.evaluate(() => {
+    const B = window.__pvTapBase ||= new Map();
+    const note = (e, a, base, made) => { const o = B.get(e) || {}; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
     const U = window.__pvU;
+    if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
+    if (window.__pvLast) for (const [e, d] of window.__pvLast.ch) for (const a in d) note(e, a, d[a][0], d[a][1]);
     if (U) {
       window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null;
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
