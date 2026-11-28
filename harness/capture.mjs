@@ -1134,16 +1134,23 @@ async function shadowStills(page, outDir, prof, info) {
 // graphics) live only in the canvas's pixels, which a DOM snapshot can't keep, so the copy showed an empty section
 // (backbipoc, 2026-11-10). Photograph each visible canvas on its own (everything else hidden, transparent around it) and
 // mark it so the export puts the picture in its place, at the canvas's own size and position.
-async function canvasStills(page, outDir, prof, info) {
+export async function canvasStills(page, outDir, prof, info) {
   // The canvas's own pixels (not a screenshot of the spot, which would take in text laid over it).
   const shots = await page.evaluate(() => {
     const out = [];
     for (const c of document.querySelectorAll('canvas')) {
+      // Squarespace hides a section's background drawing (its own display:none) while the section is off screen, and
+      // the page sits wherever the header's look is saved, so a drawing above it was skipped and the copy showed a plain
+      // band (The Garret Group's top section, 2026-11-28). Its last picture is still in it: show it for a moment to
+      // measure it, then put it back (the export drops that display:none).
+      const slept = c.style.display === 'none' && c.parentElement && c.parentElement.getClientRects().length > 0;
+      if (slept) c.style.display = 'block';
       const r = c.getBoundingClientRect(), cs = getComputedStyle(c);
-      if (r.width < 40 || r.height < 40 || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) continue;
-      if (c.closest('[data-preserve-still]')) continue;
+      const back = () => { if (slept) c.style.display = 'none'; };
+      if (r.width < 40 || r.height < 40 || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) { back(); continue; }
+      if (c.closest('[data-preserve-still]')) { back(); continue; }
       let url = null; try { url = c.toDataURL('image/png'); } catch {}  // a canvas drawn from another site can't be read
-      if (!url || url.length < 200) continue;
+      if (!url || url.length < 200) { back(); continue; }
       c.setAttribute('data-preserve-canvas', String(out.length));
       // Where it sits in the box it's placed against, in percent, so the copy can keep that at any width (field theory's
       // film-grain picture stops above the strip at the foot of its section, 2026-11-13).
@@ -1152,6 +1159,7 @@ async function canvasStills(page, outDir, prof, info) {
         const q = op.getBoundingClientRect();
         if (q.width > 0 && q.height > 0) c.setAttribute('data-preserve-cbox', [r.left - q.left, r.top - q.top].map((v, i) => (100 * v / (i ? q.height : q.width)).toFixed(3)).concat([(100 * r.width / q.width).toFixed(3), (100 * r.height / q.height).toFixed(3)]).join(','));
       }
+      back();
       out.push({ url, w: Math.round(r.width), h: Math.round(r.height) });
       const last = out[out.length - 1];
       // Squarespace's radial gradient background that follows the pointer: its settings, with colours resolved, so
@@ -1199,7 +1207,7 @@ async function canvasStills(page, outDir, prof, info) {
     // section, 2026-11-28: the copy showed a plain grey band where the live page shows the gradient most of the time).
     // Our stand-in churns the photo it is given, so look again for a moment with the gradient in it, with the section
     // on screen (off screen the drawing stops on whatever it showed last), then put the page back where it was.
-    const y0 = !ok && shots[i].liquid ? await page.evaluate((i) => { const y = scrollY; document.querySelector(`[data-preserve-canvas="${i}"]`)?.scrollIntoView({ block: 'center' }); return y; }, i).catch(() => null) : null;
+    const y0 = !ok && shots[i].liquid ? await page.evaluate((i) => { const y = scrollY; const c = document.querySelector(`[data-preserve-canvas="${i}"]`); (c && !c.getClientRects().length ? c.parentElement : c)?.scrollIntoView({ block: 'center' }); return y; }, i).catch(() => null) : null;
     for (let k = 0; !ok && k < 10 && shots[i].liquid; k++) {
       await sleep(400);
       const url = await page.evaluate((i) => { try { return document.querySelector(`[data-preserve-canvas="${i}"]`).toDataURL('image/png'); } catch { return null; } }, i).catch(() => null);
