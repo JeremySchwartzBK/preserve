@@ -123,3 +123,6 @@ jobs:
       - name: On phones, a still section isn't read as changing when the page scrolls
         working-directory: harness
         run: node test-behavior-phone.mjs
+      - name: The size check at other widths draws the live page in the copy's substitute fonts
+        working-directory: harness
+        run: node test-resize-fonts.mjs
