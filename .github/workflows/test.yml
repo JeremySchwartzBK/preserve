@@ -90,6 +90,9 @@ jobs:
       - name: A churning gradient caught flat is photographed again on screen
         working-directory: harness
         run: node test-capture-gradient.mjs
+      - name: An animated picture too big to convert is kept as it is
+        working-directory: harness
+        run: node test-server-big-gif.mjs
       - name: A section drawing the site hides off screen is still photographed
         working-directory: harness
         run: node test-capture-canvas-asleep.mjs

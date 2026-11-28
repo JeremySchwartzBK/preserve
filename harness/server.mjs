@@ -85,7 +85,7 @@ export function startServer(siteDir, port, variants) {
     res.writeHead(status, h); res.end(body);
   };
 
-  async function resized(entry, url, accept) {
+  async function resized(entry, url, accept, abs) {
     const m = /format=(\d+)w/.exec(url.search);
     const want = m ? +m[1] : 1500;
     const fmt = /image\/avif/.test(accept) ? 'avif' : /image\/webp/.test(accept) ? 'webp' : 'jpeg';
@@ -99,10 +99,21 @@ export function startServer(siteDir, port, variants) {
     if (/gif/.test(entry.ct)) {
       // Animated GIFs are often the heaviest files on a page; animated WebP keeps the motion at a fraction of the size.
       if (fmt === 'jpeg') return { body: src, ct: entry.ct };
-      let g = sharp(src, { animated: true });
-      const gm = await g.metadata();
-      if (gm.width > want) g = g.resize({ width: want });
-      const body = await g.webp({ quality: 75, effort: 4 }).toBuffer();
+      const toWebp = async (b) => { let g = sharp(b, { animated: true }); const gm = await g.metadata(); if (gm.width > want) g = g.resize({ width: want }); return g.webp({ quality: 75, effort: 4 }).toBuffer(); };
+      let body;
+      try { body = await toWebp(src); } catch {
+        // A long or large animation has more pixels over all its frames than sharp will read (guchagucha's intro GIF,
+        // yarza twins' project GIFs, 2026-11-28), which left an empty box in the copy. Use the size the site itself
+        // served nearest above the one asked for (the capture keeps each), made WebP when that one can be, else as it is.
+        const sizes = (byPath[(abs || '').split('?')[0]] || []).map((u) => [+((/[?&]format=(\d+)w/.exec(u) || [])[1] || 0), manifest[u]]).filter(([w, e]) => w && e && /gif/.test(e.ct));
+        const pick = sizes.filter(([w]) => w >= want).sort((a, b) => a[0] - b[0])[0] || sizes.sort((a, b) => b[0] - a[0])[0];
+        const alt = pick ? fs.readFileSync(path.join(siteDir, 'raw', pick[1].file)) : src;
+        const small = alt.length < src.length ? alt : src;
+        try { body = await toWebp(small); } catch { return { body: small, ct: entry.ct }; }
+        if (body.length >= small.length) return { body: small, ct: entry.ct };
+        fs.writeFileSync(p.replace(/\.\w+$/, '.webp'), body);
+        return { body, ct: 'image/webp' };
+      }
       if (body.length >= src.length) return { body: src, ct: entry.ct };
       fs.writeFileSync(p.replace(/\.\w+$/, '.webp'), body);
       return { body, ct: 'image/webp' };
@@ -127,7 +138,7 @@ export function startServer(siteDir, port, variants) {
         const opts = variants[variant];
         if (opts.resizeImages && IMG_HOSTS.test(host)) {
           const entry = manifest['orig:' + abs.split('?')[0]] || lookup(abs);
-          if (entry && /image/.test(entry.ct)) { const r = await resized(entry, url, req.headers.accept || ''); return send(req, res, 200, r.ct, r.body); }
+          if (entry && /image/.test(entry.ct)) { const r = await resized(entry, url, req.headers.accept || '', abs); return send(req, res, 200, r.ct, r.body); }
         }
         // A site's own CSS can glue two URLs together (seen on xanadu: "a.otfhttps://.../b.otf"). Browsers request the
         // glued path as-is and Squarespace still serves the first file, so undo our rewrite of the inner URL and retry.
