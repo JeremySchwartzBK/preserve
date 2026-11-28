@@ -251,6 +251,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
       out.push(res);
       const els = [g, ...g.querySelectorAll('*')];
+      // Where each one sat: a slideshow that takes its outgoing slide out of the page for a moment and puts it back later
+      // (Squarespace's full-screen slideshow, Ela House on phones, 2026-11-28) must still get it back when put home.
+      const par0 = els.map((e) => e.parentElement);
       // What a step can change on an element: its classes, its inline style, short state attributes (7.1 gallery
       // sections mark the shown slide with data-active / data-in, list carousels with aria-hidden, arrows at the end with
       // aria-disabled), and its place
@@ -403,8 +406,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40) e.removeAttribute(a.name);
           for (const kv of at ? at.split('\u001f') : []) { const k = kv.indexOf('='); e.setAttribute(kv.slice(0, k), kv.slice(k + 1)); }
         }
-        const parents = new Set(moving.map((i) => els[i].parentElement).filter(Boolean));
-        for (const p of parents) { const kids = moving.filter((i) => els[i].parentElement === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
+        const pa = (i) => els[i].parentElement || par0[i];
+        const parents = new Set(moving.map(pa).filter(Boolean));
+        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
       };
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
@@ -1458,8 +1462,9 @@ export async function capture(url, outDir) {
     await page.evaluate(fitShapes).catch(() => 0);
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
-    await page.evaluate(() => { for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } }).catch(() => {});
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(snapshotDom));
+    // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
+    // on, or have a slide out of the page, in the moment between the two.
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' });
     await sleep(300);

@@ -126,3 +126,6 @@ jobs:
       - name: The size check at other widths draws the live page in the copy's substitute fonts
         working-directory: harness
         run: node test-resize-fonts.mjs
+      - name: A slideshow that takes a slide out of the page between slides gets it back when put on its first slide
+        working-directory: harness
+        run: node test-capture-gallery-home.mjs

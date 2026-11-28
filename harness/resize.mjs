@@ -100,10 +100,19 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); await live.ctx.close();
           const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`); await live2.ctx.close();
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
-          const atW = await fresh.page.evaluate(sizedElements); await fresh.ctx.close();
+          const atW = await fresh.page.evaluate(sizedElements);
+          // Slideshows that play on their own timer are left out of the live-against-copy comparison: the copy holds its
+          // first slide here while the live one has moved on, or is between slides (Ela House, 2026-11-28: a different
+          // photo read as 14% of the first screen differing). Their place and size still count, as does everything else;
+          // the slides themselves are compared at the capture width, where the live page is photographed on the same slide.
+          const timed = await fresh.page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].filter((g) => { try { return JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch { return false; } })
+            .map((g) => { const r = g.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0)).catch(() => []);
+          await fresh.ctx.close();
+          const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
           const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close();
-          r.firstScreen = await diffPct(lf + '.png', cf + '.png');
-          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png');
+          r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
+          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
+          if (timed.length) r.slideshowsLeftOut = timed.length;
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png'), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png') };
           r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, [], 1, null, { shift: 40 });
           // Fixed-size detector: an element that kept its exact written-in size although its container changed size,
