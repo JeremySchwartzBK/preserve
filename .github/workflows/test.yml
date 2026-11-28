@@ -93,6 +93,9 @@ jobs:
       - name: A section drawing the site hides off screen is still photographed
         working-directory: harness
         run: node test-capture-canvas-asleep.mjs
+      - name: Older parallax sections keep covering their sections at any width
+        working-directory: harness
+        run: node test-build-parallax7.mjs
       - name: Owner code written for jQuery runs on our own jQuery, never twice
         working-directory: harness
         run: node test-owner-jquery.mjs
