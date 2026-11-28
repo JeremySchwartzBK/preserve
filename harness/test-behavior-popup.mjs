@@ -1,4 +1,4 @@
-// An email-signup popup that opens a few seconds in (Klaviyo's on Honeybelle, Mailchimp's on The Dial, inKind's on Borrachito, 2026-11-28) is hidden on the live page
+// An email-signup popup that opens a few seconds in (Klaviyo's on Honeybelle and Field Theory, Mailchimp's on The Dial, inKind's on Borrachito, 2026-11-28) is hidden on the live page
 // while the check scrolls it, so the popup sitting still over the sections isn't taken for a scroll effect the copy lost.
 // Usage: node test-behavior-popup.mjs
 import http from 'node:http';
@@ -19,10 +19,13 @@ r.innerHTML='<div style="position:fixed;inset:0;background:rgba(20,20,20,.6);z-i
 // inKind's: its own element over a see-through layer, a sheet across the bottom half.
 const inkind = page.replace(/<script>[\s\S]*<\/script>/, `<script>setTimeout(function(){var d=document.createElement('inkind-modal-drawer');
 d.style.cssText='position:fixed;inset:0;display:block;z-index:9';d.innerHTML='<div style="position:absolute;left:0;right:0;bottom:0;height:55%;background:#fff;border-radius:16px 16px 0 0"></div>';document.body.appendChild(d)},2500)</script>`);
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url.includes('mailchimp') ? mailchimp : q.url.includes('inkind') ? inkind : page); }).listen(0);
+// Klaviyo's flyout: a dialog across the bottom that doesn't lock the page (Field Theory's).
+const flyout = page.replace(/<script>[\s\S]*<\/script>/, `<script>setTimeout(function(){var d=document.createElement('div');d.className='needsclick  kl-private-reset-css-Xuajs1';
+d.setAttribute('role','dialog');d.style.cssText='display:flex;z-index:90000;width:100%;position:fixed;bottom:0;height:45%;background:#e8553a';document.body.appendChild(d)},2500)</script>`);
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url.includes('mailchimp') ? mailchimp : q.url.includes('inkind') ? inkind : q.url.includes('flyout') ? flyout : page); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const b = await launch();
-for (const which of ['klaviyo', 'mailchimp', 'inkind']) {
+for (const which of ['klaviyo', 'mailchimp', 'inkind', 'flyout']) {
   const r = await probeBehavior(b, `http://127.0.0.1:${srv.address().port}/${which}`, 'desktop');
   const scroll = Object.entries(r.scroll || {}).filter(([k]) => k.startsWith('section:'));
   assert.ok(scroll.length >= 2, `${which}: sections were scrolled (${JSON.stringify(r.scroll)} ${r.error || ''})`);

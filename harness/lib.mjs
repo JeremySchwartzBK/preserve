@@ -80,6 +80,10 @@ export const OVERLAY_SELECTORS = [
   // it opened a few seconds in, after capture had looked for popups, and the check took it, sitting still while the
   // page scrolled under it, for a scroll effect the copy had lost). Its inline forms (.klaviyo-form) stay.
   '[data-kl-scroll-locking-modal]',
+  // Its flyouts and bars don't lock the page, but sit in a dialog of Klaviyo's own (Field Theory's "Subscribe" flyout
+  // across the bottom, 2026-11-28: saved into the copy, and over the live page in the other-widths check). Inline forms
+  // have no dialog around them and stay.
+  '[role="dialog"].needsclick[class*="kl-private-reset-css"]',
   // Mailchimp's newer forms put a popup in a wrapper they add straight to the page's body, its insides hidden from the
   // page's own code (The Dial's "brings the world to you", 2026-11-28, opened partway through the check). Forms placed
   // in the page's content stay.
