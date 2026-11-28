@@ -384,7 +384,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     mark('other-widths');
     const srv2 = await serve(path.dirname(copyDir));
     try {
-      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'));
+      // The live site's font files that the copy substitutes (google-fonts.py), with the substitute's file.
+      const fontSwaps = {};
+      try {
+        const gf = JSON.parse(fs.readFileSync(path.join(siteDir, 'fonts-google.json'), 'utf8'));
+        for (const [u, f] of Object.entries(gf.fonts || {})) if (f.lookalike_for && f.file && fs.existsSync(path.join(siteDir, 'fonts-google', f.file))) fontSwaps[u] = path.join(siteDir, 'fonts-google', f.file);
+      } catch {}
+      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }

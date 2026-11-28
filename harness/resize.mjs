@@ -34,7 +34,12 @@ const sizedElements = () => [...document.querySelectorAll('body *')].map((el, i)
   return { i, w: r.width, pw: pr.width, left: r.left - pr.left, cls: (el.className && typeof el.className === 'string' ? el.className.split(' ').filter((c) => c && !/^z[a-z0-9]{1,3}$/.test(c)).slice(0, 2).join('.') : '') || el.tagName.toLowerCase(), label: (el.closest('[id^="block-"],section') || el).id || '' };
 }).filter(Boolean);
 
-export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS } = {}) {
+// fontSwaps: the live site's font files that the copy shows a substitute for, each with the substitute's file. The live
+// page is shown with the same substitutes here, so a font the owner hasn't supplied yet (it is asked about in the Fonts
+// step) doesn't read as the page differing at another width: Myrtle Village Green's Adobe headline font, drawn in its
+// substitute, read as 13% of the first screen differing (Nov 28 showcase re-run). This check is about how the page
+// fits other widths; the font itself is compared at the capture width.
+export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {} } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
   const out = {};
@@ -50,6 +55,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS } = {
     // The copy's page rules forbid it from fetching anything (connect-src 'none'), which also stopped the first-frame step
     // below from reading its own pictures, so copies kept moving pictures in these photos; the rules are set aside here.
     const ctx = await browser.newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
+    if (!copy && Object.keys(fontSwaps).length) {
+      const swap = new Map(Object.entries(fontSwaps).map(([u, f]) => [u.split('?')[0], f]));
+      await ctx.route((u) => swap.has(u.href.split('?')[0]), (r) => {
+        const f = swap.get(r.request().url().split('?')[0]);
+        try { return r.fulfill({ status: 200, body: fs.readFileSync(f), contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' } }); } catch { return r.continue(); }
+      });
+    }
     if (copy) {
       await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
       await ctx.addInitScript(() => { window.__pvStill = true; });
