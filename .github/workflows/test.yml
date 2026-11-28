@@ -90,6 +90,9 @@ jobs:
       - name: A churning gradient caught flat is photographed again on screen
         working-directory: harness
         run: node test-capture-gradient.mjs
+      - name: A section drawing the site hides off screen is still photographed
+        working-directory: harness
+        run: node test-capture-canvas-asleep.mjs
       - name: Owner code written for jQuery runs on our own jQuery, never twice
         working-directory: harness
         run: node test-owner-jquery.mjs
