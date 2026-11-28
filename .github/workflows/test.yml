@@ -93,6 +93,9 @@ jobs:
       - name: An animated picture too big to convert is kept as it is
         working-directory: harness
         run: node test-server-big-gif.mjs
+      - name: A carousel of words alone is recorded like any other
+        working-directory: harness
+        run: node test-capture-text-carousel.mjs
       - name: A section drawing the site hides off screen is still photographed
         working-directory: harness
         run: node test-capture-canvas-asleep.mjs
