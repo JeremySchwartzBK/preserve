@@ -148,15 +148,24 @@ export async function recordGalleries(page, opts = {}) {
       if (under) {
         const touch = (page.viewportSize()?.width || 1440) < 768;
         const cdp = touch ? await page.context().newCDPSession(page) : null;
+        // Across the middle three fifths of the gallery, as the check's drag goes: a carousel of wide slides (Ela House's
+        // Flickity "recent work", 2026-11-28) only moves on once dragged past half a slide, and a 120 px swipe left it in
+        // place, so the copy was told it ignores swipes and the check then found the live one dragged and the copy not.
+        const reach = Math.max(120, box.w * 0.6), xs = (dir) => x0 - dir * reach / 2;
         const swipe = async (dir) => {
-          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] }); else { await page.mouse.move(x0, y0); await page.mouse.down(); }
-          for (let k = 1; k <= 6; k++) { const x = x0 + dir * 20 * k; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
+          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: xs(dir), y: y0 }] }); else { await page.mouse.move(xs(dir), y0); await page.mouse.down(); }
+          for (let k = 1; k <= 6; k++) { const x = xs(dir) + dir * reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
+          const mid = await sig();
           if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.mouse.up();
           await sleep(1100);
+          return mid;
         };
         const sig = () => page.evaluate(() => window.__pvSig());
-        const s0 = await sig(); await swipe(-1);
-        r.swipe = (await sig()) !== s0;
+        // It answers a swipe if it changed while being dragged, or once let go. Mid-drag counts because the recording above
+        // put the slides back by hand: Ela House's Flickity still thought it was on a later slide, so the first swipe
+        // ended exactly where the recording began and looked like nothing had happened.
+        const s0 = await sig(), mid = await swipe(-1);
+        r.swipe = mid !== s0 || (await sig()) !== s0;
         if (r.swipe) { await swipe(1); if ((await sig()) !== s0) await page.evaluate((id) => window.__pvHome && window.__pvHome[id] && window.__pvHome[id](), r.id); }
         if (cdp) await cdp.detach().catch(() => {});
         await page.evaluate((sw) => { const g = window.__pvG, c = JSON.parse(g.getAttribute('data-pv-gal')); c.swipe = sw ? 1 : 0; g.setAttribute('data-pv-gal', JSON.stringify(c)); }, r.swipe);
@@ -202,8 +211,11 @@ export async function recordGalleries(page, opts = {}) {
       // carousel, 2026-11-24: its real slides jumped off screen and their doubles took over, so it read "no drag").
       const vis = (xs) => xs.filter((x) => Math.abs(x) < 4000).sort((a, b) => a - b);
       const v0 = vis(xs0), d = vis(xs1).map((x) => { const n = v0.reduce((m, y) => (Math.abs(x - y) < Math.abs(x - m) ? y : m), Infinity); return Math.abs(x - n) < 150 ? x - n : null; }).filter((v) => v !== null && Math.abs(v) > 2);
-      // (Doubles left behind where a slide was don't move, so only places that moved count; at least two must have.)
-      d.sort((a, b) => a - b); const md = d.length >= 2 ? d[d.length >> 1] : 0;
+      // (Doubles left behind where a slide was don't move, so only places that moved count; at least two must have, unless
+      // only one slide was on show: a slideshow of slides as wide as the page, like not crispy enough's testimonials
+      // (2026-11-28), has one place on screen, and the slide coming in from off screen has no place to be matched to.)
+      const shown1 = xs0.filter((x) => x > box.x - 5 && x < box.x + box.w - 5).length === 1;
+      d.sort((a, b) => a - b); const md = d.length >= 2 || (d.length === 1 && shown1) ? d[d.length >> 1] : 0;
       r.strip.drag = md < -35 && md > -75;
       r.strip.dragRest = xs2.every((x, j) => Math.abs(x - xs0[j]) < 2);
       await page.evaluate(([drag, back, xs0]) => {
