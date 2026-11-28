@@ -8,6 +8,7 @@
 // Usage: node resize.mjs <liveUrl> <copyBase e.g. http://127.0.0.1:8080/<id>> <outDir>
 import fs from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { diffPct } from './check.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS } from './lib.mjs';
 
@@ -39,6 +40,27 @@ const sizedElements = () => [...document.querySelectorAll('body *')].map((el, i)
 // step) doesn't read as the page differing at another width: Myrtle Village Green's Adobe headline font, drawn in its
 // substitute, read as 13% of the first screen differing (Nov 28 showcase re-run). This check is about how the page
 // fits other widths; the font itself is compared at the capture width.
+// The whole page as a visitor scrolling down it sees it: one window-sized picture per screen, put together. A browser's
+// own whole-page picture doesn't scroll the page, so backgrounds the page's script lays in as a section scrolls into
+// view (Squarespace's moving backgrounds) are missing: One Mag's "Responsibility" section came out as a black block in
+// the copy's picture (and in the live page's at another width) although both show it normally when scrolled to
+// (other-widths audit, 2026-11-28).
+export async function stitchedShot(page, file) {
+  const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
+  const tiles = [];
+  for (let y = 0; ; y += vh) {
+    const at = await page.evaluate((y) => { scrollTo(0, y); return scrollY; }, Math.min(y, Math.max(0, h - vh)));
+    await sleep(350);
+    tiles.push({ at, buf: await page.screenshot() });
+    if (at + vh >= h || y >= h) break;
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  const first = await sharp(tiles[0].buf).metadata(), k = first.width / w;
+  await sharp({ create: { width: first.width, height: Math.round(Math.max(h, vh) * k), channels: 4, background: '#ffffff' }, limitInputPixels: false })
+    .composite(tiles.map((t) => ({ input: t.buf, top: Math.round(t.at * k), left: 0 })))
+    .png().toFile(file);
+}
+
 export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {} } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
@@ -47,8 +69,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
   // shift every row of the comparison.
   const shot = async (page, name) => {
     const f = path.join(outDir, name); await page.screenshot({ path: f + '.png' });
-    const { w, h } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: document.documentElement.scrollHeight }));
-    await page.screenshot({ path: f + '-full.png', fullPage: true, clip: { x: 0, y: 0, width: w, height: h } }); return f;
+    await stitchedShot(page, f + '-full.png'); return f;
   };
   const open = async (prof, w, target, { copy = false, startW } = {}) => {
     const c = PROFILES[prof].context;

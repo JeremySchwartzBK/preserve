@@ -129,3 +129,6 @@ jobs:
       - name: A slideshow that takes a slide out of the page between slides gets it back when put on its first slide
         working-directory: harness
         run: node test-capture-gallery-home.mjs
+      - name: The other-widths check pictures the whole page as a visitor scrolling sees it
+        working-directory: harness
+        run: node test-resize-stitch.mjs
