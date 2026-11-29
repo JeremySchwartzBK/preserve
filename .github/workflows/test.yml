@@ -210,3 +210,6 @@ jobs:
       - name: Resize check allows what the live page moves by itself
         working-directory: harness
         run: node test-resize-live-varies.mjs
+      - name: inKind's desktop offer is a marketing overlay
+        working-directory: harness
+        run: node test-overlay-inkind-desktop.mjs
