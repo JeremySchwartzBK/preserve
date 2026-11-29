@@ -496,6 +496,8 @@ async function layoutCss(base, stage, layout, report) {
     let out = $.html();
     // Markup the element walk doesn't reach (template and noscript contents): same renames.
     out = out.replace(/(\sclass=")([^"]*)"/g, (_, a, c) => `${a}${c.split(/(\s+)/).map((x) => (/\S/.test(x) ? rename(x) : x)).join('')}"`);
+    // Markup kept as text inside an attribute (an image link's caption in data-description, Field Theory): same renames.
+    out = out.replace(/(class=&quot;)(.*?)&quot;/g, (_, a, c) => `${a}${c.split(/(\s+)/).map((x) => (/\S/.test(x) ? rename(x) : x)).join('')}&quot;`);
     out = out.replace(/\sdata-sqsp?-/g, (m) => m.replace(/sqsp?-/, 'ps-')).replace(/data-definition-name/g, 'data-component');
     fs.writeFileSync(file, out);
     return { css };

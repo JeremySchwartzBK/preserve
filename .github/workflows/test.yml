@@ -204,3 +204,6 @@ jobs:
       - name: Taps are put back to how the page was when recording began
         working-directory: harness
         run: node test-acts-menu-base.mjs
+      - name: Own stylesheet renames classes in markup kept inside attributes
+        working-directory: harness
+        run: node test-own-css-attr-markup.mjs
