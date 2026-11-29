@@ -220,7 +220,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // its own frame (or a dark first frame, or a still that hasn't come off yet), so a header over a hero video read as
     // turning solid on the live page and not in the copy (Xanadu, Nov 28 showcase re-run). What's behind the video is the
     // same on both sides, so a header or section that changes as you scroll still shows it.
-    await page.evaluate((sel) => document.querySelectorAll(sel).forEach((e) => { e.dataset.pvVidHid = e.style.getPropertyValue('visibility') || '-'; e.style.setProperty('visibility', 'hidden', 'important'); }), VIDEO_SELECTOR).catch(() => 0);
+    // By a style sheet rather than on each element: Xanadu's video player rewrites its video's own style as it plays, which
+    // put the live hero video back in the pictures, so the header over it read as turning solid on the live page only
+    // (Nov 29 showcase re-run). A sheet also covers a player that swaps in a new video element.
+    await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + '{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
     const units = await page.evaluate((max) => {
       const list = [];
       const head = document.querySelector('header,#header,.header');
@@ -253,7 +256,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (rect.h < 60 || rect.w < 60) continue;
       out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)) };
     }
-    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-vid-hid]')) { if (e.dataset.pvVidHid === '-') e.style.removeProperty('visibility'); else e.style.setProperty('visibility', e.dataset.pvVidHid); delete e.dataset.pvVidHid; } }).catch(() => 0);
+    await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;
