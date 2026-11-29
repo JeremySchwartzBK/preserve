@@ -91,6 +91,8 @@ export const OVERLAY_SELECTORS = [
   // inKind's rewards offer ("Get $20"), a sheet that slides up a few seconds in on phones (Borrachito, 2026-11-28), in an
   // element of its own over a see-through layer, so the dimmed-layer test in markPromos doesn't catch it.
   'inkind-modal-drawer',
+  // Its desktop card: centred over a dimmed layer in a plain div of its own (Borrachito, 58-site run m6, 2026-11-29).
+  '#inkindmodal',
   // Prototype Shopify adapter (PRESERVE_PLATFORM=shopify): theme announcement bars and email-signup / chat apps.
   ...(process.env.PRESERVE_PLATFORM === 'shopify' ? [
     '.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]',
