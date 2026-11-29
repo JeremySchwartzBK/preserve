@@ -213,3 +213,6 @@ jobs:
       - name: inKind's desktop offer is a marketing overlay
         working-directory: harness
         run: node test-overlay-inkind-desktop.mjs
+      - name: Owner code that loads its own files runs in the copy
+        working-directory: harness
+        run: node test-owner-files.mjs

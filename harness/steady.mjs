@@ -23,6 +23,9 @@ function snapshot(withText = true) {
     for (const c of n.childNodes) {
       if (c.nodeType === 3) { const t = withText && c.textContent.replace(/\s+/g, ' ').trim(); if (t) out.push('"' + t); continue; }
       if (c.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(c.tagName) || /^preserve-/.test(c.id || '')) continue;
+      // A drawing kept as a picture of itself (capture.mjs canvasStills) is the drawing: owner code that draws it again
+      // (Fils de Graphiste's bird, steady's restart below) puts a canvas where the copy has its picture.
+      if (c.tagName === 'IMG' && c.hasAttribute('data-pv-canvas')) { out.push('<CANVAS'); walk(c); out.push('>'); continue; }
       out.push('<' + c.tagName + ['src', 'href', 'alt', 'aria-label'].map((a) => (c.getAttribute(a) ? ` ${a}=${c.getAttribute(a)}` : '')).join(''));
       walk(c);
       out.push('>');
@@ -52,9 +55,15 @@ function boxes(list) {
   const out = {};
   for (const k of list) {
     const [t, c] = k.split('.');
-    out[k] = [...document.querySelectorAll(t + '.' + CSS.escape(c))].filter((e) => !e.closest('[id^="preserve-"]')).map((e) => { const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round); });
+    out[k] = [...document.querySelectorAll(k[0] === '#' ? `[id="${CSS.escape(k.slice(1))}"]` : t + '.' + CSS.escape(c))].filter((e) => !e.closest('[id^="preserve-"]')).map((e) => { const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round); });
   }
   return out;
+}
+// How many parts carry each id (ours left out): one the code builds again beside the copy's own then comes twice.
+function idCounts() {
+  const n = {};
+  for (const e of document.querySelectorAll('body [id]')) if (!/^preserve-/.test(e.id) && !e.closest('[id^="preserve-"]')) n[e.id] = (n[e.id] || 0) + 1;
+  return n;
 }
 const sameBoxes = (a, b) => Object.keys(a).every((k) => a[k].length === (b[k] || []).length && a[k].every((x, j) => x.every((v, n) => Math.abs(v - b[k][j][n]) <= Math.max(8, 0.1 * Math.max(x[2], x[3], b[k][j][2], b[k][j][3])))));
 
@@ -164,13 +173,23 @@ export async function steady(stage, siteDir = null) {
       for (const i of redo) {
         const before = await load(layout, [i], false, { look: kinds }), after = await load(layout, [], false, { look: kinds });
         const built = Object.keys(after).filter((k) => (after[k] || 0) > (before[k] || 0) && k.includes('.'));
-        if (!built.length) continue;
+        // Parts it builds under the name the copy's own part has (an id: Fils de Graphiste's bird, a box #fdg-bird
+        // holding its drawings, which our stylesheet gave a class of its own in the copy): the copy's part makes way.
+        const idsBefore = await load(layout, [i], false, { look: idCounts }), idsAfter = await load(layout, [], false, { look: idCounts });
+        const twice = Object.keys(idsAfter).filter((k) => idsAfter[k] > 1 && idsAfter[k] > (idsBefore[k] || 0));
+        if (!built.length && !twice.length) continue;
         const $ = cheerio.load(htmlOf[file]);
         for (const k of built) { const [tag, cls] = k.split('.'); $(`${tag}.${cls.replace(/([^\w-])/g, '\\$1')}`).filter((_, el) => !/^preserve-/.test($(el).attr('id') || '')).remove(); }
+        // A pinned layer the capture found part of the design (data-pv-fixed: the bird's box over the whole window) stays
+        // known as such when the code builds it again, so the check doesn't take it for a marketing overlay.
+        const pinned = twice.filter((id) => $('[id]').filter((_, el) => $(el).attr('id') === id && $(el).is('[data-pv-fixed]')).length);
+        if (pinned.length) $(`script[data-pv-owner="${i}"]`).attr('data-pv-fixed-ids', pinned.join(' '));
+        for (const id of twice) $('[id]').filter((_, el) => $(el).attr('id') === id).remove();
+        built.push(...twice.map((id) => '#' + id));
         const texts = (() => { const f = siteDir && path.join(siteDir, `rendered-${layout}.html`); if (!f || !fs.existsSync(f)) return []; const c = cheerio.load(fs.readFileSync(f, 'utf8')); return c('style').map((_, e) => c(e).html()).get().filter(Boolean); })();
-        if (texts.length) {
+        if (texts.length && built.some((k) => k[0] !== '#')) {
           const pg = await browser.newPage();
-          const css = await pg.evaluate(pickCss, { texts, classes: built.map((k) => k.split('.')[1]) }).finally(() => pg.close());
+          const css = await pg.evaluate(pickCss, { texts, classes: built.filter((k) => k[0] !== '#').map((k) => k.split('.')[1]) }).finally(() => pg.close());
           if (css) $('head').append(`<style id="preserve-owner-css-${i}">${css.replace(/</g, '\\3c ')}</style>`);
         }
         trialOf[file] = $.html();
