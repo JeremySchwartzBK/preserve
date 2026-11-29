@@ -129,6 +129,9 @@ jobs:
       - name: Animated pictures, and parts laid over them, count as moving
         working-directory: harness
         run: node test-motion-animated.mjs
+      - name: Blocks that can't be seen, or sit over a slideshow, aren't judged by what's behind them
+        working-directory: harness
+        run: node test-motion-hidden.mjs
       - name: A signup popup that opens late isn't taken for a lost scroll effect
         working-directory: harness
         run: node test-behavior-popup.mjs
