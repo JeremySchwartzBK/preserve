@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 export const WIDTHS = { desktop: [1024], mobile: [360] };
@@ -59,6 +59,21 @@ export async function stitchedShot(page, file) {
   await sharp({ create: { width: first.width, height: Math.round(Math.max(h, vh) * k), channels: 4, background: '#ffffff' }, limitInputPixels: false })
     .composite(tiles.map((t) => ({ input: t.buf, top: Math.round(t.at * k), left: 0 })))
     .png().toFile(file);
+}
+
+// Blocks holding a frame whose host's bot check stopped our browser (its page asks to verify the browser).
+export async function botCheckedBlocks(page) {
+  const out = new Set();
+  for (const f of await page.$$('iframe')) {
+    try {
+      const fr = await f.contentFrame(); if (!fr) continue;
+      const text = await fr.evaluate(() => (document.body?.innerText || '').slice(0, 2000));
+      if (!BOT_CHECK_RE.test(text)) continue;
+      const id = await f.evaluate((e) => e.closest('[id^="block-"]')?.id || null);
+      if (id) out.add(id);
+    } catch {}
+  }
+  return [...out];
 }
 
 export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {} } = {}) {
@@ -118,7 +133,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         const r = { width: w };
         try {
           // The live page twice: how much it differs from itself (slideshows, animations) is allowed on top.
-          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); await live.ctx.close();
+          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); const blocked = await botCheckedBlocks(live.page); await live.ctx.close();
           const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`); await live2.ctx.close();
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
           const atW = await fresh.page.evaluate(sizedElements);
@@ -128,6 +143,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           // the slides themselves are compared at the capture width, where the live page is photographed on the same slide.
           const timed = await fresh.page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].filter((g) => { try { return JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch { return false; } })
             .map((g) => { const r = g.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0)).catch(() => []);
+          // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
+          // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
+          // keeps the real form. The block's place and size still count.
+          if (blocked.length) {
+            const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
+            timed.push(...held); r.botCheckedLeftOut = held.length;
+          }
           await fresh.ctx.close();
           const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
           const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close();

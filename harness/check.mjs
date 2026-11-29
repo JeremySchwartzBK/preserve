@@ -30,7 +30,14 @@ export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut =
   const gw = Math.ceil(w / 4);
   const gray = (buf, hh) => { const g = new Uint8Array(gw * hh); for (let y = 0; y < hh; y++) for (let x = 0, c = 0; x < w; x += 4, c++) { const i = (y * w + x) * 4; g[y * gw + c] = (buf[i] * 3 + buf[i + 1] * 6 + buf[i + 2]) / 10; } return g; };
   const ga = gray(ra0, hA), gb = gray(rb, h);
-  const rowCost = (i, j) => { let c = 0; const a_ = j * gw, b_ = i * gw; for (let x = 0; x < gw; x++) c += Math.abs(ga[a_ + x] - gb[b_ + x]); return c; };
+  // Masked areas (page pixels, measured on the copy) don't count, so they don't steer the row matching either: a
+  // left-out block that looks nothing alike on the two pages would otherwise pull the rows around it out of line.
+  // Page pixels are CSS pixels; screenshots on phone are taken at 3x.
+  const k = w / mb.width * dpr;
+  const boxes = (mask || []).map((m) => ({ x0: Math.max(0, Math.floor(m.x * k)), x1: Math.min(w, Math.ceil((m.x + m.w) * k)), y0: Math.max(0, Math.floor(m.y * k)), y1: Math.min(h, Math.ceil((m.y + m.h) * k)) })).filter((m) => m.x1 > m.x0 && m.y1 > m.y0);
+  const skip = boxes.length ? new Uint8Array(gw * h) : null;
+  for (const m of boxes) for (let y = m.y0; y < m.y1; y++) for (let c = Math.ceil(m.x0 / 4); c * 4 < m.x1; c++) skip[y * gw + c] = 1;
+  const rowCost = (i, j) => { let c = 0; const a_ = j * gw, b_ = i * gw; for (let x = 0; x < gw; x++) if (!skip || !skip[b_ + x]) c += Math.abs(ga[a_ + x] - gb[b_ + x]); return c; };
   const S = SHIFT, W2 = 2 * S + 1, GAP = gw * (opts.gap ?? 6), INF = 1e15;
   let prevRow = new Float64Array(W2).fill(INF), cur = new Float64Array(W2);
   const from = new Uint8Array(h * W2);   // 0 diagonal, 1 copy row repeats live row, 2 live row skipped
@@ -59,11 +66,9 @@ export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut =
   }
   const ra = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) { const ya = match[y]; if (ya >= 0 && ya < hA) ra0.copy(ra, y * w * 4, ya * w * 4, (ya + 1) * w * 4); }
-  // Masked areas (page pixels, measured on the copy) are made identical in both images and not counted. Page pixels
-  // are CSS pixels; screenshots on phone are taken at 3x.
-  const k = w / mb.width * dpr; let masked = 0;
-  for (const m of mask || []) {
-    const x0 = Math.max(0, Math.floor(m.x * k)), x1 = Math.min(w, Math.ceil((m.x + m.w) * k)), y0 = Math.max(0, Math.floor(m.y * k)), y1 = Math.min(h, Math.ceil((m.y + m.h) * k));
+  // Masked areas are made identical in both images and not counted.
+  let masked = 0;
+  for (const { x0, x1, y0, y1 } of boxes) {
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; ra[i] = rb[i]; ra[i + 1] = rb[i + 1]; ra[i + 2] = rb[i + 2]; ra[i + 3] = rb[i + 3]; masked++; }
   }
   const diff = Buffer.alloc(w * h * 4);
