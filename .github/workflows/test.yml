@@ -184,3 +184,7 @@ jobs:
       - name: The stitched whole-page picture is right on a page that scrolls smoothly
         working-directory: harness
         run: node test-resize-stitch-smooth.mjs
+
+      - name: The check's whole-page picture of a copy is taken from the top
+        working-directory: harness
+        run: node test-check-full-top.mjs

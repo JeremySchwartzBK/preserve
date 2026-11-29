@@ -483,8 +483,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const blankCounted = await page.evaluate(() => [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.height > 20 && r.width > 20 && !i.getAttribute('src') && !i.currentSrc; }).map((i) => window.__preserveAnchor(i)));
   out.blankImages = blankCounted.length;
   spot('blank-images', [...blankCounted, ...blankList]);
+  // From the top of the page, as the live page's reference picture is: the scans above leave the page scrolled to its
+  // end, and a whole-page picture draws pinned and sticky parts where the window last was, so Margaret Rajic's sticky
+  // green panel and pinned header showed at the bottom of the copy and the page read as 18% different.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(600);
   await fullPageShot(page, { path: `${shotPrefix}-full-${profileName}.png` }).catch(() => {});
-  await page.evaluate(() => scrollTo(0, 0)); await sleep(600);
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
