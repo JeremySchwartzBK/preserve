@@ -135,6 +135,9 @@ jobs:
       - name: A hero video on its own frame isn't taken for a lost scroll effect
         working-directory: harness
         run: node test-behavior-video.mjs
+      - name: A custom cursor isn't taken for blocks reacting to the mouse
+        working-directory: harness
+        run: node test-behavior-cursor.mjs
       - name: A section background that fades in with the scroll is replayed with the scroll, not popped on
         working-directory: harness
         run: node test-capture-backdrop.mjs

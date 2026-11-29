@@ -11,6 +11,7 @@
 //   videos    [{ at, playing, hiddenBy }]   a playing video that a picture sits over (copy only; live can't play H.264)
 //   hover     { block: frac }   largest share of the block that changed while the mouse swept over the screen (desktop)
 //   drag      { block: { idle, dragged } }  carousels/strips: change from a drag vs. change from waiting as long
+//   followers n                small things that follow the mouse (desktop), left out of the hover pictures
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
@@ -133,6 +134,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // 3. Hover (desktop only: phones have no pointer). The mouse visits a grid on each screen; a block that changes
     // while it does, and not while waiting as long, reacts to the pointer (hover pictures, follow-cursor glows).
     if (profileName === 'desktop') {
+      // Small things that follow the mouse (a custom cursor: Fils de Graphiste's is a button drawn under the pointer, Nov 28
+      // re-run) are left out of the hover pictures on both sides: wherever the pointer is, they are, so every block the
+      // mouse crosses reads as reacting, by a different amount on each side depending on where the cursor was caught.
+      // Whether something follows the mouse at all is still compared (out.followers).
+      const small = () => page.evaluate(() => [...document.querySelectorAll('body *')].map((e, i) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200 ? [i, r.left + r.width / 2, r.top + r.height / 2] : null; }).filter(Boolean));
+      await page.mouse.move(Math.round(vw * 0.3), Math.round(vh * 0.3), { steps: 6 }); await sleep(700);
+      const p1 = new Map((await small()).map(([i, x, y]) => [i, [x, y]]));
+      const dx = Math.round(vw * 0.3), dy = Math.round(vh * 0.3);
+      await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
+      const fol = (await small()).filter(([i, x, y]) => p1.has(i) && Math.abs(x - p1.get(i)[0] - dx) < 40 && Math.abs(y - p1.get(i)[1] - dy) < 40).map(([i]) => i);
+      out.followers = await page.evaluate((ids) => { const all = document.querySelectorAll('body *'); let n = 0; for (const i of ids) { const e = all[i]; if (!e || ids.some((j) => j !== i && all[j] && all[j].contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, fol);
+      await page.mouse.move(0, 0);
       for (let s = 0; s < SCREENS && s * vh < H; s++) {
         await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s * vh); await page.mouse.move(0, 0); await sleep(1500);
         const blocks = await blocksOnScreen(page);
@@ -258,6 +271,7 @@ export function compareBehavior(live, copy, layout) {
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
   for (const v of copy.videos || []) if (v.playing && v.hiddenBy && !(live.videos || []).some((l) => l.at?.blockId === v.at?.blockId && l.hiddenBy)) lost['video-hidden'].push({ at: v.at, detail: `a video plays under a picture (${v.hiddenBy}) in ${v.at.blockId}` });
+  if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {
     const c = copy.hover?.[k];
     if (f >= REACT && c != null && c < f / 3) lost['hover-effect-lost'].push({ at: at(k), detail: `${k} changes under the mouse on the live page (${Math.round(f * 100)}%), not in the copy (${Math.round(c * 100)}%)` });
