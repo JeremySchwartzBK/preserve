@@ -188,3 +188,7 @@ jobs:
       - name: The check's whole-page picture of a copy is taken from the top
         working-directory: harness
         run: node test-check-full-top.mjs
+
+      - name: The scroll check judges a header by itself, not by what shows through it
+        working-directory: harness
+        run: node test-behavior-header-backdrop.mjs
