@@ -172,6 +172,10 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           if (timed.length) r.slideshowsLeftOut = timed.length;
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png'), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png') };
           r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, [], 1, null, { shift: 40 });
+          // How much the live page moves between its own two openings, read the same way (slideshows left out): a page
+          // whose parts settle a few lines apart from one load to the next (Minaa B.'s section under the portrait, 7 lines
+          // between the two live pictures) settles the same way in the copy, opened fresh or resized.
+          r.liveNoise.resized = await diffPct(lf + '-full.png', lf2 + '-full.png', null, timed, dpr, null, { shift: 40 });
           // Fixed-size detector: an element that kept its exact written-in size although its container changed size,
           // and so now sticks out of its container (narrower width) or no longer fills it (wider width). Elements sized
           // by their own content, such as a highlight around a short phrase, keep their size and still fit: not flagged.

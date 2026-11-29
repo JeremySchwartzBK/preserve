@@ -397,7 +397,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const n1 = r.liveNoise?.firstScreen?.pct || 0, n2 = r.liveNoise?.fullPage?.pct || 0;
         if (r.firstScreen && r.firstScreen.pct > LIMITS.firstScreenDiffPct + n1) off.push(`${prof} at ${r.width}px: ${r.firstScreen.pct}% of the first screen differs from the live page (allowed ${+(LIMITS.firstScreenDiffPct + n1).toFixed(1)}%)`);
         if (r.fullPage && r.fullPage.pct > LIMITS.fullPageDiffPct + n2) off.push(`${prof} at ${r.width}px: ${r.fullPage.pct}% of the page differs from the live page (allowed ${+(LIMITS.fullPageDiffPct + n2).toFixed(1)}%)`);
-        if (r.resized && r.resized.pct > RESIZE_MAX_DIFF) resized.push(`${prof}: resized to ${r.width}px, ${r.resized.pct}% differs from opening at ${r.width}px`);
+        const n3 = r.liveNoise?.resized?.pct || 0;
+        if (r.resized && r.resized.pct > RESIZE_MAX_DIFF + n3) resized.push(`${prof}: resized to ${r.width}px, ${r.resized.pct}% differs from opening at ${r.width}px (allowed ${+(RESIZE_MAX_DIFF + n3).toFixed(1)}%)`);
         if (r.fixedSize?.length) warnings.push(`${prof} at ${r.width}px: fixed sizes kept from the capture width: ${r.fixedSize.map((f) => `${f.what} ${f.widthPx}px in ${f.containerPx}px`).join(', ')}`);
       }
       if (off.length) fail('differs-at-other-widths', off.slice(0, 4).join('; '));
