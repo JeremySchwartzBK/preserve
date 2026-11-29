@@ -150,13 +150,26 @@ const measure = () => {
   // page, where all the slides were, and half covered in the copy, which keeps one, as if the two had moved apart.
   for (const b of Object.values(blocks)) if (b.paint) { const seen = new Set(); b.paint = b.paint.filter((q) => { const k = [q.x, q.y, q.w, q.h].join(); return !seen.has(k) && seen.add(k); }); }
   const leaves = Object.entries(blocks).filter(([, b]) => b.leaf && b.paint?.length);
-  const area = (rs) => rs.reduce((s, q) => s + q.w * q.h, 0);
   const inter = (a, c) => Math.max(0, Math.min(a.x + a.w, c.x + c.w) - Math.max(a.x, c.x)) * Math.max(0, Math.min(a.y + a.h, c.y + c.h) - Math.max(a.y, c.y));
+  // Areas are of what each block draws as a whole (its rectangles merged), so a spot two rectangles both cover counts
+  // once: a crossfading slideshow draws the incoming and outgoing slide a pixel apart (651 and 652 wide), which the
+  // exact-match step above misses, and the heading over it read as wholly covered on the live page against half in the
+  // copy (The Lurk Shop at 1024 px, Nov 29 showcase re-run).
+  const cover = (a, c) => {
+    const xs = [...new Set([...a, ...c].flatMap((q) => [q.x, q.x + q.w]))].sort((m, n) => m - n);
+    const ys = [...new Set([...a, ...c].flatMap((q) => [q.y, q.y + q.h]))].sort((m, n) => m - n);
+    const xi = new Map(xs.map((v, i) => [v, i])), yi = new Map(ys.map((v, i) => [v, i])), W = xs.length;
+    const mark = (rs, bit, g) => { for (const q of rs) for (let y = yi.get(q.y); y < yi.get(q.y + q.h); y++) for (let x = xi.get(q.x); x < xi.get(q.x + q.w); x++) g[y * W + x] |= bit; };
+    const g = new Uint8Array(W * ys.length); mark(a, 1, g); mark(c, 2, g);
+    const s = [0, 0, 0, 0];
+    for (let y = 0; y < ys.length - 1; y++) for (let x = 0; x < W - 1; x++) { const v = g[y * W + x]; if (v) s[v] += (xs[x + 1] - xs[x]) * (ys[y + 1] - ys[y]); }
+    return { a: s[1] + s[3], c: s[2] + s[3], both: s[3] };
+  };
   for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < leaves.length; j++) {
     const [ka, a] = leaves[i], [kb, c] = leaves[j];
     if (a.sec !== c.sec || inter(a.box, c.box) === 0) continue;
-    let s = 0; for (const p of a.paint) for (const q of c.paint) s += inter(p, q);
-    const share = s / Math.max(1, Math.min(area(a.paint), area(c.paint)));
+    const u = cover(a.paint, c.paint);
+    const share = u.both / Math.max(1, Math.min(u.a, u.c));
     if (share >= 0.02) overlaps[[ka, kb].sort().join('|')] = +Math.min(1, share).toFixed(3);
   }
   for (const b of Object.values(blocks)) { if (b.paint) b.ink = b.paint.length; delete b.paint; }
