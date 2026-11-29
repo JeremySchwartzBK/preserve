@@ -59,7 +59,10 @@ els.forEach(function(el){io.observe(el)})}
 if(reduce)return;
 document.querySelectorAll('.Marquee').forEach(function(m){
 var tp=m.querySelector('textPath.Marquee-svg-text'),path=m.querySelector('path.Marquee-path'),svg=m.querySelector('svg.Marquee-svg');if(!tp)return;
-var ts=[].slice.call(tp.querySelectorAll('tspan')),n=m.querySelectorAll('textPath.Marquee-svg-group tspan').length||1;
+var ts=[].slice.call(tp.querySelectorAll('tspan')),G=[].slice.call(m.querySelectorAll('textPath.Marquee-svg-group tspan')),n=G.length||1;
+// Squarespace hides the copies of the text that are off screen and shows them as they slide in; the capture saw some
+// hidden, so they would pass by as gaps (Frankly Good Coffee's "seen at..." strip, Nov 29 showcase re-run). All are shown.
+ts.forEach(function(t){if(t.style.display==='none')t.style.removeProperty('display')});
 var X0=ts.map(function(t){return parseFloat(t.getAttribute('x'))||0});if(ts.length<=n)return;
 var w0=X0[n]-X0[0];if(!(w0>0))return;
 // The spacing, the path and the bar's height were written for the text size at capture. The text size follows the
@@ -68,7 +71,8 @@ var D0=path&&path.getAttribute('d'),A0=path&&(path.getAttribute('stroke-dasharra
 var L0=0;if(A0)for(var k=0;k<2*n&&k<A0.length;k+=2)L0+=A0[k]||0;
 var H0=svg&&parseFloat(svg.style.height),T0=svg&&/translateY\\(([-\\d.]+)px\\)/.exec(svg.style.transform||'');
 var sc=1,w=w0;
-function fit(){var L=0;for(var k=0;k<n;k++)try{L+=ts[k].getComputedTextLength()}catch(e){}
+// Measured on Squarespace's own hidden measuring copy of the items when there is one, which is always laid out.
+function fit(){var L=0,Q=G.length?G:ts;for(var k=0;k<n;k++)try{L+=Q[k].getComputedTextLength()}catch(e){}
 var s=L0>0&&L>0?L/L0:1;if(!(s>0.2&&s<5)||Math.abs(s-sc)<0.01&&sc!==1)return;
 p=p*s/sc;sc=s;w=w0*s;ts.forEach(function(t,i){t.setAttribute('x',String(X0[i]*s))});
 if(path&&D0){path.setAttribute('d',D0.replace(/(-?[\\d.]+),(-?[\\d.]+)/g,function(_,x,y){return x+','+(parseFloat(y)*s)}));if(A0)path.setAttribute('stroke-dasharray',A0.map(function(a){return a*s}).join(' '))}
