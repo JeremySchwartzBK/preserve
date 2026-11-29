@@ -294,8 +294,15 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const blocks = await page.evaluate((gSel) => {
         for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'fixed' || p === 'sticky') && !e.dataset.pvHid) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }
         const sel = '[id^="block-"],[data-block-id]';
-        return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && !b.matches(gSel) && !b.querySelector(gSel)).map((b) => {
+        // A block that can't be seen (inside a closed menu, or a fixed part hidden just above) shows whatever is behind
+        // it, and so does one laid over most of a gallery: on Memor a closed menu's links, and on phones three lines of
+        // text, sat over the home page's slideshow and were judged by its pictures (2026-11-29). The galleries
+        // themselves have their own check.
+        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const overGallery = (r) => r.width * r.height > 0 && gal.some((g) => Math.max(0, Math.min(r.right, g.right) - Math.max(r.left, g.left)) * Math.max(0, Math.min(r.bottom, g.bottom) - Math.max(r.top, g.top)) > 0.5 * r.width * r.height);
+        return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && !b.matches(gSel) && !b.querySelector(gSel) && !b.closest('[data-pv-hid]') && b.checkVisibility({ visibilityProperty: true })).map((b) => {
           const r = b.getBoundingClientRect();
+          if (overGallery(r)) return null;
           const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
