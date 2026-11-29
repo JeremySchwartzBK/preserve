@@ -130,6 +130,12 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     // Video is left out of both pictures too, keeping its space: the live site's player can't play in our browser
     // ("Video is not available"), while the copy plays its own file, and a playing video differs from itself anyway.
     await page.evaluate(() => document.querySelectorAll('video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]').forEach((e) => e.style.setProperty('visibility', 'hidden', 'important'))).catch(() => 0);
+    // So are section backgrounds Squarespace draws with an effect (parallax, liquid...), keeping their space: live draws
+    // them with its own script, which can size its drawing before the page has settled and leave it short (Frankly Good
+    // Coffee's hero at 1024 wide, an orange band under the picture on every visit there), while the copy draws its own
+    // stand-in. The width where the copy was made still compares them.
+    // By a style sheet, which also covers the copy's picture inside (its own style says visible).
+    await page.addStyleTag({ content: '[data-controller^="BackgroundImageFX"],[data-controller^="BackgroundImageFX"] *{visibility:hidden!important}' }).catch(() => 0);
     return { ctx, page };
   };
   try {
