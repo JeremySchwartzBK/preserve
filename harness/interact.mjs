@@ -102,6 +102,16 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
   const out = { candidates: 0, tried: 0, kept: 0, states: [], skipped: {} };
+  // How each attribute was before anything here changed it: what PUT_BACK_TAPS puts back. Read from the first change
+  // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
+  // code had reopened its menu after we put it back, the next press saw it open, and that open menu was taken for how
+  // the page was, so the copy was saved with the menu open (Nov 29 showcase re-run).
+  await page.evaluate(() => {
+    if (window.__pvOrig) return;
+    const M = window.__pvOrig = new Map();
+    new MutationObserver((rs) => { for (const r of rs) { const o = M.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; M.set(r.target, o); } } })
+      .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
+  }).catch(() => 0);
   const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; };
   // Candidates: elements plugin code listens on, then (when a plugin listens on the whole page) buttons and other
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
@@ -206,7 +216,8 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
   // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
   const revert = () => page.evaluate(() => {
     const B = window.__pvTapBase ||= new Map();
-    const note = (e, a, base, made) => { const o = B.get(e) || {}; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
+    const O = window.__pvOrig;
+    const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
     const U = window.__pvU;
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
     if (window.__pvLast) for (const [e, d] of window.__pvLast.ch) for (const a in d) note(e, a, d[a][0], d[a][1]);
