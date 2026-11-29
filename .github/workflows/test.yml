@@ -156,6 +156,9 @@ jobs:
       - name: A heading over a slideshow's stacked pictures isn't called moved off them
         working-directory: harness
         run: node test-layout-stacked.mjs
+      - name: A widget stopped by a bot check on the live page isn't taken for one the copy lost
+        working-directory: harness
+        run: node test-layout-botcheck.mjs
       - name: On phones, a still section isn't read as changing when the page scrolls
         working-directory: harness
         run: node test-behavior-phone.mjs
