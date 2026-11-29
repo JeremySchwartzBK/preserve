@@ -1150,6 +1150,14 @@ export const MARK_HEADER_H0 = async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
   h.setAttribute('data-pv-h0', String(last));
+  // The padding Squarespace gave the first section (and the menu panel) for that header height, read at the same moment:
+  // the page is saved a little later, by when a header that shrinks as the page scrolls may have changed, and the pair
+  // drifted apart. Elaine Tunnat's phone page was saved with the full header's padding (82) but measured with the shrunk
+  // header (69), so the copy kept the full padding as the page scrolled while the live page drops to the shrunk one, and
+  // the scroll check called the first section's change lost (Nov 29 showcase re-run).
+  for (const e of [...document.querySelectorAll('.header-menu'), document.querySelector('section.page-section')]) {
+    if (e && /padding-top:\s*[\d.]+px/.test(e.getAttribute('style') || '')) e.setAttribute('data-pv-p0h', String(parseFloat(e.style.paddingTop)));
+  }
 };
 
 export async function canvasStills(page, outDir, prof, info) {
