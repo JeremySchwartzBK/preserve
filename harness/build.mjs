@@ -700,6 +700,20 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint()
 // it repeats, whether hovering stops it), such as a logo strip a plugin slides sideways forever. Ours keeps it moving
 // from where it was saved (in place of any stylesheet animation that drove it), the same way at the same speed, starting over where the live one does, and stops it under
 // the pointer where the live one stopped. Still for visitors who ask for less motion.
+// Digital Moves' "Adaptive Background on Scroll" plugin (Naughty Nancy, Nov 28 re-run): every section's background is a
+// layer pinned to the window behind the page, and each one fades in over the last stretch (200 px unless the site sets
+// another number) before its section's top reaches the top of the window, so the colour behind the page changes as you
+// scroll. The plugin is paid and scrambled, and it runs on GSAP from another site, so a copy never ships it: the layers
+// were saved at whatever opacity they had when captured, and the colour never changed. Ours does the same sums.
+const ADAPTIVE_BG_SCRIPT = (d) => `<script id="preserve-adaptive-bg">(function(D){
+var secs=[].slice.call(document.querySelectorAll('.container .page-section')),L=[];
+var f=document.querySelector('footer');if(f)f.style.zIndex='999';
+secs.forEach(function(s,i){var a=s.querySelector('.section-border');L[i]=a;if(!a)return;
+var st=a.style;st.position='fixed';st.top='0';st.left='0';st.width='100%';st.height='100%';st.pointerEvents='none';st.zIndex='-1';st.opacity=i?'0':'1';});
+function u(){for(var i=1;i<secs.length;i++){var a=L[i];if(!a)continue;var t=secs[i].getBoundingClientRect().top;a.style.opacity=String(Math.max(0,Math.min(1,(D-t)/D)));}}
+addEventListener('scroll',u,{passive:true});addEventListener('resize',u);u();
+})(${d});</script>`;
+
 const TICKER_SCRIPT = `<script id="preserve-ticker">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
@@ -977,7 +991,7 @@ var M=Object.create(Math);M.random=rnd;window.__pvDate=PvDate;window.__pvMath=M}
 const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'vendor', 'jquery-3.7.1.min.js');
 const ownerWrap = (code) => `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math;try{${code}\n}catch(e){}}`;
 
-export { MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
+export { MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -996,6 +1010,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();
+    // Plugins we stand in for, noted before the page's scripts are dropped.
+    const adaptiveBg = $('script[src*="adaptive-background"]').length ? (($('script:not([src])').map((_, el) => $(el).html()).get().join('\n').match(/adaptiveBackground\s*=\s*(\d+|true)/) || [])[1] || null) : null;
     // Scripts.
     let owners = 0, jq = 0;
     $('script').each((_, el) => {
@@ -1086,6 +1102,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
+      if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) $('body').append(ACT_SCRIPT);
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
