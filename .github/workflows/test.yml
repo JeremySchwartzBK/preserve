@@ -108,6 +108,9 @@ jobs:
       - name: Older parallax sections keep covering their sections at any width
         working-directory: harness
         run: node test-build-parallax7.mjs
+      - name: Entrance animations start as soon as any of the element is on screen
+        working-directory: harness
+        run: node test-build-entrance.mjs
       - name: The colour behind the page changes as you scroll, as Digital Moves' adaptive background does
         working-directory: harness
         run: node test-build-adaptive-bg.mjs
