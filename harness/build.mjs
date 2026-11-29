@@ -45,13 +45,16 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
 //    class and this script adds it back as each element scrolls into view (first-screen ones animate on load).
 //  - scrolling text (Marquee block): the text slides along its SVG path; the loop shifts textPath startOffset.
+// Squarespace starts an entrance as soon as any of it is on screen: The Garret Group's two lines along the bottom edge of
+// the first screen (their top 23 pixels above it) faded in live and stayed hidden in the copy, which waited until they were
+// 5% of the window in (Nov 28 showcase re-run).
 const MOTION_SCRIPT = `<script id="preserve-motion">(function(){
 var M={preFade:'fadeIn',preSlide:'slideIn',preScale:'scaleIn',preClip:'clipIn',preFlex:'flexIn'};
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var els=document.querySelectorAll('.preFade,.preSlide,.preScale,.preClip,.preFlex');
 function show(el){for(var k in M)if(el.classList.contains(k))el.classList.add(M[k])}
 if(reduce||!('IntersectionObserver' in window)){els.forEach(show)}else{
-var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){show(e.target);io.unobserve(e.target)}})},{rootMargin:'0px 0px -5% 0px'});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){show(e.target);io.unobserve(e.target)}})},{rootMargin:'0px'});
 els.forEach(function(el){io.observe(el)})}
 if(reduce)return;
 document.querySelectorAll('.Marquee').forEach(function(m){
@@ -991,7 +994,7 @@ var M=Object.create(Math);M.random=rnd;window.__pvDate=PvDate;window.__pvMath=M}
 const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'vendor', 'jquery-3.7.1.min.js');
 const ownerWrap = (code) => `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math;try{${code}\n}catch(e){}}`;
 
-export { MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
+export { MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
