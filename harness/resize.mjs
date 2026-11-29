@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 export const WIDTHS = { desktop: [1024], mobile: [360] };
@@ -99,13 +99,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     // The copy's page rules forbid it from fetching anything (connect-src 'none'), which also stopped the first-frame step
     // below from reading its own pictures, so copies kept moving pictures in these photos; the rules are set aside here.
     const ctx = await browser.newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
-    if (!copy && Object.keys(fontSwaps).length) {
-      const swap = new Map(Object.entries(fontSwaps).map(([u, f]) => [u.split('?')[0], f]));
-      await ctx.route((u) => swap.has(u.href.split('?')[0]), (r) => {
-        const f = swap.get(r.request().url().split('?')[0]);
-        try { return r.fulfill({ status: 200, body: fs.readFileSync(f), contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' } }); } catch { return r.continue(); }
-      });
-    }
+    if (!copy) await routeFontSwaps(ctx, fontSwaps);
     if (copy) {
       await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
       await ctx.addInitScript(() => { window.__pvStill = true; });

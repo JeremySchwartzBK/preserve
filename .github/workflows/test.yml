@@ -216,3 +216,6 @@ jobs:
       - name: Owner code that loads its own files runs in the copy
         working-directory: harness
         run: node test-owner-files.mjs
+      - name: Checks hold the copy to the live page in its substitute fonts
+        working-directory: harness
+        run: node test-font-substitute-ref.mjs
