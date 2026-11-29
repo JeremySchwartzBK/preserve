@@ -18,7 +18,7 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Widths compared: the two layouts a Preserve keeps, a laptop-sized window (Minaa B's color block only came apart
@@ -172,7 +172,11 @@ async function framesDrawn(page) {
     try {
       const png = PNG.sync.read(await f.screenshot({ timeout: 5000 }));
       let lo = 765, hi = 0; for (let i = 0; i < png.data.length; i += 4 * 97) { const v = png.data[i] + png.data[i + 1] + png.data[i + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      out.push(hi - lo > 36);
+      // A widget stopped by a bot check that shows words (Colorize's sign-up form: "Failed to verify your browser ...
+      // Vercel Security Checkpoint", Nov 29 showcase re-run) didn't draw the widget either; the copy keeps the real one.
+      let text = '';
+      try { const fr = await f.contentFrame(); text = fr ? await fr.evaluate(() => (document.body?.innerText || '').slice(0, 2000)) : ''; } catch {}
+      out.push(hi - lo > 36 && !BOT_CHECK_RE.test(text));
     } catch { out.push(null); }
   }
   return out;
