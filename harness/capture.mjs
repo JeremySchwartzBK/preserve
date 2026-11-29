@@ -1136,6 +1136,22 @@ async function shadowStills(page, outDir, prof, info) {
 // graphics) live only in the canvas's pixels, which a DOM snapshot can't keep, so the copy showed an empty section
 // (backbipoc, 2026-11-10). Photograph each visible canvas on its own (everything else hidden, transparent around it) and
 // mark it so the export puts the picture in its place, at the canvas's own size and position.
+// The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header
+// that shrinks as the page scrolls is still growing back for a moment. Ryan Matthew Cohn's was caught mid-way (77 of its
+// 90 pixels), so the copy took the other 13 for padding of the section's own; when the header shrank on scroll the
+// section kept them, and the page below moved up 7 pixels instead of the live 20 (Nov 29 showcase re-run, phone).
+export const MARK_HEADER_H0 = async () => {
+  const h = document.querySelector('header#header') || document.querySelector('header');
+  if (!h) return;
+  let last = -1, same = 0;
+  for (let t = 0; t < 30 && same < 3; t++) {
+    const v = Math.round(h.getBoundingClientRect().height * 100) / 100;
+    same = v === last ? same + 1 : 0; last = v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  h.setAttribute('data-pv-h0', String(last));
+};
+
 export async function canvasStills(page, outDir, prof, info) {
   // The canvas's own pixels (not a screenshot of the spot, which would take in text laid over it).
   const shots = await page.evaluate(() => {
@@ -1443,10 +1459,7 @@ export async function capture(url, outDir) {
     // Squarespace pads the first section (and the menu overlay) by the header's height, in pixels, for the width it
     // saw. The copy redoes that sum at other widths (build.mjs HEADER_PAD_SCRIPT), so it needs the header's height that
     // the padding was worked out from: measured here as Squarespace saw it, announcement bar included.
-    await page.evaluate(() => {
-      const h = document.querySelector('header#header') || document.querySelector('header');
-      if (h) h.setAttribute('data-pv-h0', String(Math.round(h.getBoundingClientRect().height * 100) / 100));
-    }).catch(() => {});
+    await page.evaluate(MARK_HEADER_H0).catch(() => {});
     // The site's own layers pinned over most of the window (a full-screen background, a frame, a closed menu panel)
     // are part of its design, not a popup: marked so the quality check doesn't count them as a popup left on the page
     // (check.mjs; six of seven such holds in the Nov 16 showcase re-run). Looked for with the marketing overlays
