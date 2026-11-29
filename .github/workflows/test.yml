@@ -174,3 +174,6 @@ jobs:
       - name: The other-widths check pictures the whole page as a visitor scrolling sees it
         working-directory: harness
         run: node test-resize-stitch.mjs
+      - name: The stitched whole-page picture draws the header once, at the top
+        working-directory: harness
+        run: node test-resize-stitch-fixed.mjs
