@@ -200,3 +200,7 @@ jobs:
       - name: Scrolling text keeps its size and shows every word when some were hidden at capture
         working-directory: harness
         run: node test-build-marquee-hidden.mjs
+
+      - name: Taps are put back to how the page was when recording began
+        working-directory: harness
+        run: node test-acts-menu-base.mjs
