@@ -49,8 +49,11 @@ export async function stitchedShot(page, file) {
   const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
   const tiles = [];
   for (let y = 0; ; y += vh) {
-    const at = await page.evaluate((y) => { scrollTo(0, y); return scrollY; }, Math.min(y, Math.max(0, h - vh)));
+    // Jumps, and reads where the page landed only after it settles: a page that scrolls smoothly (Colorize) was still at
+    // its old place when asked, so each screen was pasted where the last one had been and the picture repeated parts.
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.min(y, Math.max(0, h - vh)));
     await sleep(350);
+    const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
     // A header pinned to the window is drawn once, at the top, as on the page itself: a header that hides as the page
