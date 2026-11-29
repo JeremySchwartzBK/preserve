@@ -192,3 +192,7 @@ jobs:
       - name: The scroll check judges a header by itself, not by what shows through it
         working-directory: harness
         run: node test-behavior-header-backdrop.mjs
+
+      - name: The size check leaves effect backgrounds out on both sides
+        working-directory: harness
+        run: node test-resize-fx-background.mjs
