@@ -241,6 +241,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // Start with the section's top a little below the top of the screen (the header from the top of the page).
       const y1 = isHead ? 0 : await page.evaluate((k) => { const e = document.querySelector(`[data-pv-unit="${k}"]`); return Math.max(0, Math.round(e.getBoundingClientRect().top + scrollY - innerHeight * 0.1)); }, k);
       await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1); await sleep(700);
+      // The header is pictured over a plain backdrop, the rest of the page hidden: what shows through a see-through header
+      // differs between the two sides (with the video left out, Xanadu's live hero shows a sky picture under it and the
+      // copy shows dark), so the live header read as turning solid and the copy's, which does too, as not changing.
+      // A header that turns solid, changes colour or shrinks still shows against the backdrop.
+      if (isHead) await page.evaluate(() => {
+        const head = document.querySelector('[data-pv-unit="el:header"]');
+        for (let a = head; a && a !== document.documentElement; a = a.parentElement) for (const sib of a.parentElement?.children || []) {
+          if (sib === a || sib.tagName === 'HEAD') continue;
+          sib.dataset.pvBack = sib.style.visibility || '-'; sib.style.setProperty('visibility', 'hidden', 'important');
+        }
+        const st = document.createElement('style'); st.id = 'pv-head-back'; st.textContent = 'html,body{background:#f0f!important;background-image:none!important}'; document.head.appendChild(st);
+      });
       // Fixed and sticky things (the header over every section) hidden while a section is pictured.
       if (!isHead) await page.evaluate(() => { for (const e of document.querySelectorAll('header,#header,.header')) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } });
       const r1 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
@@ -249,6 +261,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const r2 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
       const b = await shot(page);
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
+      if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
       const dy = Math.round(r2.top - r1.top), dx = Math.round(r2.left - r1.left);
       const top = Math.max(0, Math.round(r1.top), -dy), bottom = Math.min(vh, Math.round(r1.top + r1.h), vh - dy);
