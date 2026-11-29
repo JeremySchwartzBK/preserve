@@ -53,8 +53,13 @@ export async function stitchedShot(page, file) {
     await sleep(350);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
+    // A header pinned to the window is drawn once, at the top, as on the page itself: a header that hides as the page
+    // scrolls down and comes back on the way up was in some screens and not others, depending on how the page had last
+    // scrolled, and read as the copy differing from itself after a resize (We Are Sunnie, Nov 29 showcase re-run).
+    // Other pinned layers stay: Squarespace's moving backgrounds are pinned to the window too.
+    if (tiles.length === 1) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (e.closest('header,#header,.header') && getComputedStyle(e).position === 'fixed' && getComputedStyle(e).visibility !== 'hidden') { e.setAttribute('data-pv-stitch-hid', ''); e.style.setProperty('visibility', 'hidden', 'important'); } })).catch(() => 0);
   }
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => { document.querySelectorAll('[data-pv-stitch-hid]').forEach((e) => { e.removeAttribute('data-pv-stitch-hid'); e.style.removeProperty('visibility'); }); scrollTo(0, 0); }).catch(() => 0);
   const first = await sharp(tiles[0].buf).metadata(), k = first.width / w;
   await sharp({ create: { width: first.width, height: Math.round(Math.max(h, vh) * k), channels: 4, background: '#ffffff' }, limitInputPixels: false })
     .composite(tiles.map((t) => ({ input: t.buf, top: Math.round(t.at * k), left: 0 })))
