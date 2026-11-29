@@ -159,6 +159,9 @@ jobs:
       - name: A widget stopped by a bot check on the live page isn't taken for one the copy lost
         working-directory: harness
         run: node test-layout-botcheck.mjs
+      - name: The size check at other widths leaves out a widget a bot check stopped on the live page
+        working-directory: harness
+        run: node test-resize-botcheck.mjs
       - name: On phones, a still section isn't read as changing when the page scrolls
         working-directory: harness
         run: node test-behavior-phone.mjs
