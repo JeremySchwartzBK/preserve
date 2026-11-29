@@ -965,13 +965,26 @@ function isOwnerScript($, el) { return ownerScriptKind($, el) === 'plain'; }
 // licence), never the site's or Squarespace's. It still may make no network calls and may not use Squarespace's own
 // scripts (Y, Static, Squarespace), which no copy loads. -> null (not owner code we keep), 'plain' or 'jquery'.
 const JQUERY_USE = /(^|[^\w.$])jQuery\s*[.(]|(^|[^\w.])\$\s*[.(]/;
-function ownerScriptKind($, el) {
+// Addresses the capture saved (manifest.json), for owner code that loads its own files (ownerScriptKind).
+let CAPTURED = new Set();
+const FILE_HOSTS = /^https:\/\/(esm\.sh|unpkg\.com|cdn\.jsdelivr\.net|cdn\.skypack\.dev|cdnjs\.cloudflare\.com|ga\.jspm\.io)\//;
+const FILE_EXT = /\.(m?js|json|glb|gltf|bin|wasm|hdr|ktx2|obj|fbx|usdz|csv|txt)(\?|$)/i;
+function filesCaptured(t, captured = CAPTURED) {
+  const urls = [...t.matchAll(/(['"`])(https?:\/\/[^'"`\s]+)\1/g)].map((m) => m[2]).filter((u) => FILE_HOSTS.test(u) || FILE_EXT.test(u));
+  return urls.length > 0 && urls.every((u) => captured.has(u));
+}
+
+function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
   if (type && !/javascript|module|ecmascript/.test(type)) return null;
   const t = $(el).html() || '';
   if (!t.trim() || DROP_INLINE.some((r) => r.test(t))) return null;
-  if (/fetch\(|XMLHttpRequest|sendBeacon|\$\.ajax|WebSocket|importScripts|document\.write|\.src\s*=\s*['"]https?:/.test(t)) return null;
+  if (/XMLHttpRequest|sendBeacon|\$\.ajax|WebSocket|importScripts|document\.write|\.src\s*=\s*['"]https?:/.test(t)) return null;
+  // Code that loads its own files (a library from a CDN, a 3D model: Fils de Graphiste's bird, 58-site run m6
+  // 2026-11-29) is kept when every file it names was saved at capture: the copy serves those files itself
+  // (export-static.mjs ownerFiles), and the owner's fetch reads them without a connection (OWNER_FETCH).
+  if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
   // Code that sends the visitor to another page skips the "snapshot" notice links get (REPLICA_SCRIPT) and lands on a
   // page the Preserve doesn't have. Scrambled code (_0x names) is a paid plugin's, not the owner's; we don't ship it.
   if (/(^|[^\w$])(window\.|document\.|top\.)?location(\.href)?\s*=[^=]|location\.(assign|replace)\s*\(|\b_0x[0-9a-f]{3,}/.test(t)) return null;
@@ -999,9 +1012,32 @@ PvDate.prototype=D.prototype;PvDate.now=now;PvDate.parse=D.parse;PvDate.UTC=D.UT
 var s=${seed}>>>0;function rnd(){s=(s+0x6D2B79F5)>>>0;var t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}
 var M=Object.create(Math);M.random=rnd;window.__pvDate=PvDate;window.__pvMath=M})();</script>`;
 const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'vendor', 'jquery-3.7.1.min.js');
-const ownerWrap = (code) => `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math;try{${code}\n}catch(e){}}`;
+// Owner code also reads the page's address as it was at capture (its path and query: Fils de Graphiste's bird shows
+// only on the home page, and a copy's own address is /c/<id>/desktop), and code that loads its own files gets a fetch
+// that reads them from the copy (OWNER_FETCH). Only when it uses them and doesn't name its own.
+const ownerWrap = (code) => {
+  const own = (n) => new RegExp(`(var|let|const|function|class)\\s+${n}\\b|[,(]\\s*${n}\\s*[,)=]`).test(code);
+  const loc = /(^|[^\w$.])location\.(pathname|search)/.test(code) && !own('location') ? ',location=window.__pvLoc||window.location' : '';
+  const get = /(^|[^\w$.])fetch\(/.test(code) && !own('fetch') ? ',fetch=window.__pvFetch||window.fetch' : '';
+  return `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
+};
+// The page's address as owner code sees it: the copy's own, with the path and query it had at capture.
+const OWNER_LOC = (url) => { let p = '/', q = ''; try { const u = new URL(url); p = u.pathname; q = u.search; } catch {} return `<script id="preserve-loc">(function(){var L=location,P=${JSON.stringify(p)},Q=${JSON.stringify(q)};
+window.__pvLoc=new Proxy(L,{get:function(t,k){if(k==='pathname')return P;if(k==='search')return Q;var v=L[k];return typeof v==='function'?v.bind(L):v}})})();</script>`; };
+// Files owner code loads (export-static.mjs ownerFiles) are read without a connection, which a Preserve never makes: each
+// such file also sits beside the page as a script holding its bytes (a/<file>.b64.js), and fetch hands those back. So
+// are files the page makes for itself (blob: addresses: the textures inside Fils de Graphiste's bird model, which its
+// model loader reads back with fetch). The page's own fetch does this too, so libraries the owner code loads get it.
+const OWNER_FETCH = `<script id="preserve-fetch">(function(){var F=window.__pvFiles||{},W={},R=window.fetch,B=new Map(),C=URL.createObjectURL,V=URL.revokeObjectURL;
+URL.createObjectURL=function(o){var u=C.call(URL,o);if(o instanceof Blob)B.set(u,o);return u};URL.revokeObjectURL=function(u){B.delete(u);return V.call(URL,u)};
+window.__pvFile=function(n,b){(W[n]||[]).forEach(function(f){f(b)})};
+window.__pvFetch=function(i,o){var u;try{u=new URL(typeof i==='string'?i:i.url,document.baseURI)}catch(e){return R?R.apply(window,arguments):Promise.reject(e)}
+if(u.protocol==='blob:'&&B.has(u.href)){var bl=B.get(u.href);return Promise.resolve(new Response(bl,{status:200,headers:{'content-type':bl.type||'application/octet-stream'}}))}
+var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===u.href});if(!n)return R?R.apply(window,arguments):Promise.reject(new TypeError('Failed to fetch'));
+return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
+var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind };
+export { MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1009,6 +1045,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
   fs.mkdirSync(outDir, { recursive: true });
   const pages = v.source === 'server' ? { 'index.html': 'server.html' } : { 'desktop.html': 'rendered-desktop.html', 'mobile.html': 'rendered-mobile.html' };
   const report = { scripts: [] };
+  try { CAPTURED = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200).map(([u]) => u)); } catch { CAPTURED = new Set(); }
   for (const [outName, src] of Object.entries(pages)) {
     let html = fs.readFileSync(path.join(siteDir, src), 'utf8');
     const $ = cheerio.load(html);
@@ -1039,6 +1076,11 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       const t0 = Math.round(fs.statSync(path.join(siteDir, src)).mtimeMs);
       const seed = [...(siteHost || name)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
       $('head').prepend(STEADY_SCRIPT(t0, seed));
+      if ($('script[data-pv-owner]').toArray().some((x) => /location=window\.__pvLoc/.test($(x).html() || ''))) {
+        let at = ''; try { at = JSON.parse(fs.readFileSync(path.join(siteDir, 'capture-info.json'), 'utf8')).finalUrl; } catch {}
+        $('head').prepend(OWNER_LOC(at));
+      }
+      if ($('script[data-pv-owner]').toArray().some((x) => /fetch=window\.__pvFetch/.test($(x).html() || ''))) $('head').append(OWNER_FETCH);
     }
     if (jq) {
       fs.mkdirSync(path.join(outDir, 'pv-lib'), { recursive: true });

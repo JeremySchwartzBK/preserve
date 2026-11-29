@@ -89,6 +89,58 @@ async function ref(u, from, pfx = 'a/') {
   return u.trim().startsWith(base) ? (/\.(css|js)$/i.test(new URL(abs).pathname) ? '' : 'data:,') : u;
 }
 
+// Files owner code loads itself (build.mjs ownerScriptKind): each address it names is the capture's copy
+// (/frozen-opt/x/<host>/...), and becomes the exported file. A library loaded as a module brings the modules it imports
+// in turn, named from its host's root ("/three@0.170.0/es2022/three.mjs" on esm.sh): those come too, each import then
+// naming its file beside it. Any other file (a 3D model) is also written as a script holding its bytes (<file>.b64.js),
+// which the owner's fetch reads (build.mjs OWNER_FETCH): a Preserve makes no connections.
+const OWNER_REF = new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s]+)\\1`, 'g');
+const modMemo = new Map();
+const ownerFetched = {};
+function remoteOf(local) { return 'https://' + local.slice(`/${VARIANT}/x/`.length); }
+function localOf(remote) { const u = new URL(remote); return `/${VARIANT}/x/${u.host}${u.pathname}${u.search}`; }
+async function ownerModule(local, seen = new Set()) {
+  if (modMemo.has(local)) return modMemo.get(local);
+  if (seen.has(local)) return null;
+  seen.add(local);
+  const r = await fetch(base + local).catch(() => null);
+  if (!r || !r.ok) { misses.push(local); return null; }
+  let t = await r.text();
+  const specs = new Set([...t.matchAll(/(\bfrom|\bimport)(\s*\(?\s*)(['"])([^'"\n]+)\3/g)].map((m) => m[4]).filter((x) => /^(\/|\.\.?\/|https?:)/.test(x)));
+  for (const sp of specs) {
+    const dep = sp.startsWith(`/${VARIANT}/x/`) ? sp : localOf(new URL(sp, remoteOf(local)).href);
+    const name = await ownerModule(dep, seen);
+    if (name) t = t.replace(new RegExp(`(\\bfrom|\\bimport)(\\s*\\(?\\s*)(['"])${sp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\3`, 'g'), `$1$2$3./${name}$3`);
+  }
+  const buf = Buffer.from(t);
+  const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.js';
+  if (!fs.existsSync(path.join(assetDir, name))) { fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length; }
+  modMemo.set(local, name);
+  return name;
+}
+async function ownerFiles(code) {
+  const refs = new Set([...code.matchAll(OWNER_REF)].map((m) => m[2]));
+  const to = {};
+  for (const local of refs) {
+    const r = await fetch(base + local, { method: 'HEAD' }).catch(() => null);
+    const ct = (r?.headers.get('content-type') || '').split(';')[0].trim();
+    let name = null, pre = 'a/';
+    // A module's address must start with ./ ("a/x.js" alone reads as a package name to import()).
+    if (/javascript|ecmascript/.test(ct) || /\.m?js(\?|$)/.test(local)) { name = await ownerModule(local); pre = './a/'; }
+    else {
+      name = await asset(base + local);
+      if (name && !/^(image|font|video|audio)\//.test(ct) && !fs.existsSync(path.join(assetDir, name + '.b64.js'))) {
+        const b64 = fs.readFileSync(path.join(assetDir, name)).toString('base64');
+        fs.writeFileSync(path.join(assetDir, name + '.b64.js'), `__pvFile(${JSON.stringify('a/' + name)},${JSON.stringify(b64)});`);
+        bytes += b64.length;
+        ownerFetched['a/' + name] = ct || 'application/octet-stream';
+      }
+    }
+    if (name) to[local] = pre + name;
+  }
+  return code.replace(OWNER_REF, (m, q, local) => (to[local] ? q + to[local] + q : m));
+}
+
 async function localizeCss(css, from, pfx = 'a/') {
   const refs = new Set([...css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((m) => m[2]));
   for (const m of css.matchAll(/@import\s+(['"])([^'"]+)\1/g)) refs.add(m[2]);
@@ -471,6 +523,8 @@ addEventListener('scroll',f,{passive:true});f()})();</script>`);
     }
     $(el).attr(a, '#' + m[2]);
   }
+  for (const el of $('script[data-pv-owner]').toArray()) { const t = $(el).html() || ''; if (OWNER_REF.test(t)) { OWNER_REF.lastIndex = 0; $(el).html(await ownerFiles(t)); } OWNER_REF.lastIndex = 0; }
+  if (Object.keys(ownerFetched).length) $('#preserve-fetch').before(`<script id="preserve-files">window.__pvFiles=${JSON.stringify(ownerFetched)}</script>`);
   fs.writeFileSync(path.join(outRoot, site, `${layout}.html`), $.html());
 }
 
