@@ -865,12 +865,15 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // That holds at the capture width too when the bar made the header taller there: the padding left the bar's height
 // as a gap, so the first section came out that much taller than live (Gumtree, Frankly, Not Work Related, 2026-11-16,
 // held by the first-screen check on phones).
-const HEADER_PAD_SCRIPT = (captureWidth) => `<script id="preserve-header-pad">(function(){
+// When capture read the padding together with the header height (data-pv-p0h, see capture.mjs MARK_HEADER_H0), the
+// padding is the header's height now plus that pair's difference, at every width and as the header shrinks or grows.
+export const HEADER_PAD_SCRIPT = (captureWidth) => `<script id="preserve-header-pad">(function(){
 if(window.__pvNoHeaderPad)return;var h=document.querySelector('[data-pv-h0]')||document.querySelector('header');if(!h)return;
 var els=[].slice.call(document.querySelectorAll('[data-pv-hpad]'));if(!els.length)return;
 var h0=parseFloat(h.getAttribute('data-pv-h0'));
 els.forEach(function(e){e.dataset.pvP0=parseFloat(e.style.paddingTop)||0});
-function fit(){var cw=document.documentElement.clientWidth,hh=h.getBoundingClientRect().height;els.forEach(function(e){var p0=+e.dataset.pvP0;
+function fit(){var cw=document.documentElement.clientWidth,hh=h.getBoundingClientRect().height;els.forEach(function(e){var p0=+e.dataset.pvP0,ph=e.getAttribute('data-pv-p0h');
+if(ph!==null&&h0>0&&hh>0){e.style.paddingTop=(hh+Math.max(0,parseFloat(ph)-h0))+'px';return}
 if(!(p0>0)||(Math.abs(cw-${captureWidth})<2&&!(h0-hh>1))){e.style.paddingTop=p0+'px';return}
 e.style.paddingTop=(hh+(h0>0?Math.max(0,p0-h0):0))+'px'})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});

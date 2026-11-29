@@ -93,6 +93,9 @@ jobs:
       - name: The header's height is read once it has settled
         working-directory: harness
         run: node test-capture-header-h0.mjs
+      - name: The first section's padding follows a header that shrinks as the page scrolls
+        working-directory: harness
+        run: node test-build-header-pad-pair.mjs
       - name: A page that scrolls itself during capture is pictured from the top
         working-directory: harness
         run: node test-capture-scroll.mjs
