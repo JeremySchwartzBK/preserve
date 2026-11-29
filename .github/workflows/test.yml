@@ -207,3 +207,6 @@ jobs:
       - name: Own stylesheet renames classes in markup kept inside attributes
         working-directory: harness
         run: node test-own-css-attr-markup.mjs
+      - name: Resize check allows what the live page moves by itself
+        working-directory: harness
+        run: node test-resize-live-varies.mjs
