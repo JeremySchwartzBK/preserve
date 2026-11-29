@@ -1,4 +1,6 @@
 // Shared helpers: device/network profiles and browser launch.
+import fs from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright';
 
 export const PROFILES = {
@@ -225,3 +227,23 @@ export const PAUSE_LOOPS = (at) => {
   }
   return out;
 };
+
+// The live site's font files that the copy shows a substitute for (google-fonts.py writes fonts-google.json), each with
+// the substitute's file. Checks show the live page with the same substitutes where the font isn't what they judge: which
+// font a Preserve shows is the owner's choice in the Fonts step (a licensed upload, Adobe Fonts, or the substitute).
+export function fontSwapsFor(siteDir) {
+  const out = {};
+  try {
+    const gf = JSON.parse(fs.readFileSync(path.join(siteDir, 'fonts-google.json'), 'utf8'));
+    for (const [u, f] of Object.entries(gf.fonts || {})) if (f.lookalike_for && f.file && fs.existsSync(path.join(siteDir, 'fonts-google', f.file))) out[u] = path.join(siteDir, 'fonts-google', f.file);
+  } catch {}
+  return out;
+}
+export async function routeFontSwaps(ctx, fontSwaps = {}) {
+  if (!Object.keys(fontSwaps).length) return;
+  const swap = new Map(Object.entries(fontSwaps).map(([u, f]) => [u.split('?')[0], f]));
+  await ctx.route((u) => swap.has(u.href.split('?')[0]), (r) => {
+    const f = swap.get(r.request().url().split('?')[0]);
+    try { return r.fulfill({ status: 200, body: fs.readFileSync(f), contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' } }); } catch { return r.continue(); }
+  });
+}

@@ -581,8 +581,10 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   await browser.close();
   if (refDir) {
     const dpr = prof.context.deviceScaleFactor || 1;
-    out.diffFirstScreen = await diffPct(`${refDir}/ref-${profileName}.png`, `${shotPrefix}-${profileName}.png`, null, out.videoMask, dpr);
-    out.diffFullPage = await diffPct(`${refDir}/ref-full-${profileName}.png`, `${shotPrefix}-full-${profileName}.png`, null, out.videoMask, dpr);
+    // Against the live page in the copy's substitute fonts when the gate took that picture (gate.mjs liveSelfDiff).
+    const ref = (f) => (fs.existsSync(`${refDir}/live-sub-${f}.png`) ? `${refDir}/live-sub-${f}.png` : `${refDir}/ref-${f}.png`);
+    out.diffFirstScreen = await diffPct(ref(profileName), `${shotPrefix}-${profileName}.png`, null, out.videoMask, dpr);
+    out.diffFullPage = await diffPct(ref(`full-${profileName}`), `${shotPrefix}-full-${profileName}.png`, null, out.videoMask, dpr);
     // Each difference area goes on the smallest block that contains it.
     // A point outside every block (a full-width banner, say) goes on the page itself.
     const place = (pt) => { const b = (out.blockRects || []).filter((r) => pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h).sort((p, q) => p.w * p.h - q.w * q.h)[0]

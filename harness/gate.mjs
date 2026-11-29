@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -61,19 +61,30 @@ const withBrowser = async (f) => { const b = await launch(); try { return await 
 async function liveSelfDiff(url, siteDir) {
   const out = {};
   const browser = await launch();
+  // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
+  const settle = async (page) => {
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+    await sleep(2000);
+    const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
+    for (let y = 0; y < h + vh; y += Math.round(vh * 0.6)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); }
+    await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
+    await page.evaluate(markPromos).catch(() => 0);
+    await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }); await sleep(300);
+  };
+  // Fonts the copy shows a substitute for (an Adobe or licensed font the owner hasn't supplied yet): the copy is held to
+  // a picture of the live page in those same substitutes (live-sub-*), since which font shows is the owner's choice in
+  // the Fonts step. Not Work Related's and Mei Wen See's Adobe fonts, drawn in their substitutes, read as 12-13% of the
+  // phone's first screen differing (Nov 29 showcase re-run). The live page's own variation (live2 against ref) is
+  // measured without them, as before.
+  const swaps = fontSwapsFor(siteDir);
+  for (const f of ['desktop', 'mobile'].flatMap((p) => [`live-sub-${p}.png`, `live-sub-full-${p}.png`])) fs.rmSync(path.join(siteDir, f), { force: true });
   try {
     for (const prof of ['desktop', 'mobile']) {
       const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
       const page = await ctx.newPage();
       try {
-        await page.goto(url, { waitUntil: 'load', timeout: 90000 });
-        await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
-        await sleep(2000);
-        const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
-        for (let y = 0; y < h + vh; y += Math.round(vh * 0.6)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); }
-        await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
-        await page.evaluate(markPromos).catch(() => 0);
-        await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }); await sleep(300);
+        await settle(page);
         await page.screenshot({ path: path.join(siteDir, `live2-${prof}.png`) });
         await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
@@ -83,6 +94,18 @@ async function liveSelfDiff(url, siteDir) {
         if (BEHAVIOR_CHECK) out[prof].behavior = await probeBehavior(browser, url, prof); // and what reacts to hover, drag, scroll
       } catch (e) { out[prof] = { error: String(e.message).split('\n')[0] }; }
       await ctx.close();
+      if (Object.keys(swaps).length && !out[prof].error) {
+        const sctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
+        await routeFontSwaps(sctx, swaps);
+        const sp = await sctx.newPage();
+        try {
+          await settle(sp);
+          await sp.screenshot({ path: path.join(siteDir, `live-sub-${prof}.png`) });
+          await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`) });
+          out[prof].substitutes = Object.keys(swaps).length;
+        } catch (e) { out[prof].substitutesError = String(e.message).split('\n')[0]; }
+        await sctx.close();
+      }
     }
   } finally { await browser.close(); }
   return out;
@@ -384,12 +407,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     mark('other-widths');
     const srv2 = await serve(path.dirname(copyDir));
     try {
-      // The live site's font files that the copy substitutes (google-fonts.py), with the substitute's file.
-      const fontSwaps = {};
-      try {
-        const gf = JSON.parse(fs.readFileSync(path.join(siteDir, 'fonts-google.json'), 'utf8'));
-        for (const [u, f] of Object.entries(gf.fonts || {})) if (f.lookalike_for && f.file && fs.existsSync(path.join(siteDir, 'fonts-google', f.file))) fontSwaps[u] = path.join(siteDir, 'fonts-google', f.file);
-      } catch {}
+      const fontSwaps = fontSwapsFor(siteDir);
       info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
@@ -415,7 +433,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const found = {};
       await withBrowser(async (b) => {
         for (const { prof, width, codes } of LAYOUT_WIDTHS) {
-          const live = await probeLayout(b, url, { prof, width });
+          const live = await probeLayout(b, url, { prof, width, fontSwaps: fontSwapsFor(siteDir) });
           const copy = await probeLayout(b, `http://127.0.0.1:${srv3.address().port}/${id}/${prof}`, { prof, width, isCopy: true });
           if (live.error) warnings.push(`part check ${width}px, live page: ${live.error}`);
           if (copy.error) warnings.push(`part check ${width}px, copy: ${copy.error}`);
