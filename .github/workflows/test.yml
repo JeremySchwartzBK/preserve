@@ -90,6 +90,9 @@ jobs:
       - name: A file that redirects is saved under the address the page asked for too
         working-directory: harness
         run: node test-capture-redirect.mjs
+      - name: The header's height is read once it has settled
+        working-directory: harness
+        run: node test-capture-header-h0.mjs
       - name: A page that scrolls itself during capture is pictured from the top
         working-directory: harness
         run: node test-capture-scroll.mjs
