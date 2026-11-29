@@ -196,3 +196,7 @@ jobs:
       - name: The size check leaves effect backgrounds out on both sides
         working-directory: harness
         run: node test-resize-fx-background.mjs
+
+      - name: Scrolling text keeps its size and shows every word when some were hidden at capture
+        working-directory: harness
+        run: node test-build-marquee-hidden.mjs
