@@ -1369,6 +1369,11 @@ export async function capture(url, outDir) {
     const file = hash(u);
     fs.writeFileSync(path.join(outDir, 'raw', file), body);
     manifest[u] = { status, ct: r.headers()['content-type'] || '', file, size: body.length, type: r.request().resourceType() };
+    // The addresses that sent the browser here, too: the page asks for those, and the copy is served by address. A site's
+    // own uploads at /s/... answer with a redirect to Squarespace's file store, so Naughty Nancy's SquareKicker stylesheet
+    // (/s/sk_styles_...css) was saved under the store's address only, the copy's link found nothing, and the rules it
+    // held (a section's background turned off, among others) were lost (Nov 28 re-run).
+    if (r.request().resourceType() !== 'document') for (let q = r.request().redirectedFrom(); q; q = q.redirectedFrom()) if (!manifest[q.url()]) manifest[q.url()] = { ...manifest[u] };
   });
 
   // A page that leaves itself while we work on it (Xanadu's signup widget sent the computer layout to /newsletter in two

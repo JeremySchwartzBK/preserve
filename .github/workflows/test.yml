@@ -87,6 +87,9 @@ jobs:
       - name: A page that leaves itself during capture is captured again
         working-directory: harness
         run: node test-capture-leave.mjs
+      - name: A file that redirects is saved under the address the page asked for too
+        working-directory: harness
+        run: node test-capture-redirect.mjs
       - name: A page that scrolls itself during capture is pictured from the top
         working-directory: harness
         run: node test-capture-scroll.mjs
