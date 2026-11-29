@@ -180,3 +180,7 @@ jobs:
       - name: The stitched whole-page picture draws the header once, at the top
         working-directory: harness
         run: node test-resize-stitch-fixed.mjs
+
+      - name: The stitched whole-page picture is right on a page that scrolls smoothly
+        working-directory: harness
+        run: node test-resize-stitch-smooth.mjs
