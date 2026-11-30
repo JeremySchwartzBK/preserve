@@ -177,6 +177,9 @@ jobs:
       - name: The page itself is never taken for a gallery
         working-directory: harness
         run: node test-gallery-sel.mjs
+      - name: Animated pictures are left out of picture comparisons like videos
+        working-directory: harness
+        run: node test-animated-mask.mjs
       - name: The other-widths check pictures the whole page as a visitor scrolling sees it
         working-directory: harness
         run: node test-resize-stitch.mjs
