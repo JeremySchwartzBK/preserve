@@ -904,18 +904,23 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // At any width other than the capture width the number is worked out again the same way: the height the cell takes
 // with the image box out of the way. A cell that has no height of its own (sized by its content) keeps the capture
 // height scaled by the page width.
+// A picture set to fit inside its box is sized by its own shape: its box is as tall as the picture at that width, up to
+// the cell's height, as Squarespace does. Filling the whole cell put State of Sage's press logos 11 px higher at 1024 px,
+// into the picture above them (58-site run m8, 2026-11-30).
 const FLUID_IMAGE_SCRIPT = (captureWidth) => `<script id="preserve-image-boxes">(function(){
 var V='--image-component-container-height';
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
 var box=els.map(function(e){return e.querySelector('.fluid-image-container')||e});
 els.forEach(function(e){e.dataset.pvIh0=parseFloat(e.style.getPropertyValue(V))});
+var fitR=els.map(function(e){return /image-component-container-fit/.test(e.className)?parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio')):0});
 function set(i,h){els[i].style.setProperty(V,h+'px');box[i].style.height=h+'px'}
 function fit(){var cw=document.documentElement.clientWidth;
 if(Math.abs(cw-${captureWidth})<2){els.forEach(function(e,i){e.style.setProperty(V,e.dataset.pvIh0+'px');box[i].style.height=''});return}
 els.forEach(function(e,i){set(i,0)});
 var hs=els.map(function(e){return e.closest('.fe-block').getBoundingClientRect().height});
-els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};set(i,h)})}
+var ws=box.map(function(b){return b.getBoundingClientRect().width});
+els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);set(i,h)})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});addEventListener('load',fit);fit();
 })();</script>`;
 
@@ -1052,7 +1057,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
