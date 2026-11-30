@@ -1040,13 +1040,22 @@ async function mediaBackgrounds(page, request, outDir, manifest) {
   found.liquid = await page.evaluate(() => {
     let n = 0;
     const mark = (im, fx, box) => {
+      // Film grain on an image block (Xanadu's wordmark, 2026-11-30): the clean picture, with our grain laid over its
+      // drawn parts only (build.mjs GRAIN_SCRIPT, data-pv-grainmask), not over the see-through parts around them.
+      if (im && fx && fx.type === 'filmGrain' && box.classList.contains('imageEffectContainer')) {
+        im.setAttribute('data-pv-fx', 'film-grain'); im.setAttribute('data-pv-grainmask', '1');
+        box.querySelectorAll('canvas').forEach((cv) => cv.remove());
+        im.style.visibility = 'visible';
+        n++;
+        return;
+      }
       if (!im || !fx || !['liquid', 'refractedCircles', 'refractedLines'].includes(fx.type)) return;
       const f = (im.getAttribute('data-image-focal-point') || '0.5,0.5').split(',').map(Number);
       const num = (v, d) => (Number.isFinite(+v) ? +v : d);
       const fp = { fx: Number.isFinite(f[0]) ? f[0] : 0.5, fy: Number.isFinite(f[1]) ? f[1] : 0.5 };
       // Refracted circles and lines (build.mjs REFRACT_SCRIPT): their settings as the site saved them.
       if (fx.type !== 'liquid') im.setAttribute('data-pv-refract', JSON.stringify({ ...fx, ...fp }));
-      else im.setAttribute('data-pv-liquid', JSON.stringify({ i: num(fx.intensity, 10), s: num(fx.scale, 2), r: num(fx.rotation, 0), v: num(fx.speed, 50), m: num(fx.morphSpeed, 5), sh: num(fx.shadow, 0), sm: num(fx.smoothness, 100), sd: num(fx.seed, 1), ...fp }));
+      else im.setAttribute('data-pv-liquid', JSON.stringify({ i: num(fx.intensity, 10), s: num(fx.scale, 2), r: num(fx.rotation, 0), v: num(fx.speed, 50), m: num(fx.morphSpeed, 5), sh: num(fx.shadow, 0), sm: num(fx.smoothness, 100), sd: num(fx.seed, 1), q: 1, ...fp }));
       box.querySelectorAll('canvas').forEach((cv) => (cv.closest('.background-fx-canvas') || cv).remove());
       im.style.visibility = 'visible';
       n++;

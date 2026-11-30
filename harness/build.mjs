@@ -512,6 +512,23 @@ var FS='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,
 'vec2 w=(u-.5)*(1.-2.*amp)+.5+o;'+
 'float ri=I.x/I.y;vec2 sc=ri>ar?vec2(ar/ri,1.):vec2(1.,ri/ar);vec2 tu=F+(w-F)*sc;tu=clamp(tu,0.,1.);'+
 'vec4 c=texture2D(T,tu);c.rgb*=1.-shd*(.5-a);gl_FragColor=c;}';
+// The image effect's own model (q: an image block's or section picture's liquid, capture.mjs): written here from what
+// the settings do live, not taken from Squarespace. Smooth 3D noise (simplex form, own hash) drifting along rotation+45
+// degrees at speed and morphing at morphSpeed, sampled at the picture's coordinates times scale; where it rises past
+// 1-smoothness the picture is magnified toward its middle by up to intensity percent, so low smoothness gives a few
+// soft lenses wandering over the picture (Xanadu's hero, smoothness 38) and full smoothness a broad swell (its photos
+// below); shadow dims the rest a little.
+var FS2='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,I,F;uniform float t,amp,frq,ang,spd,mor,shd,oct,sd;'+
+'float hh(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}'+
+'vec3 gd(vec3 c){float a=hh(c)*6.2831853,z=hh(c+19.19)*2.-1.,r=sqrt(max(0.,1.-z*z));return vec3(r*cos(a),r*sin(a),z);}'+
+'float sx(vec3 p){vec3 i=floor(p+dot(p,vec3(1./3.))),x0=p-i+dot(i,vec3(1./6.));vec3 g=step(x0.yzx,x0.xyz),l=1.-g,i1=min(g,l.zxy),i2=max(g,l.zxy);'+
+'vec3 x1=x0-i1+1./6.,x2=x0-i2+1./3.,x3=x0-.5;vec4 w=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);w*=w;w*=w;'+
+'return 42.*dot(w,vec4(dot(gd(i),x0),dot(gd(i+i1),x1),dot(gd(i+i2),x2),dot(gd(i+1.),x3)));}'+
+'void main(){vec2 u=v;float ca=cos(ang),sa=sin(ang),d=spd*t;vec2 dr=vec2(d*ca+d*sa,-d*sa+d*ca);'+
+'float z=sx(vec3(u*frq+dr,mor*t)+sd);float e=smoothstep(1.-oct,1.,z)-1.;float k=1.-(e*e*e+1.)*amp;'+
+'float s=smoothstep(1.-amp,1.,k)*shd*.5;vec2 w=(u-.5)*k+.5;w.y=1.-w.y;'+
+'float ar=R.x/R.y,ri=I.x/I.y;vec2 sc=ri>ar?vec2(ar/ri,1.):vec2(1.,ri/ar);vec2 tu=clamp(F+(w-F)*sc,0.,1.);'+
+'vec4 c=texture2D(T,tu);gl_FragColor=vec4(max(c.rgb-s,0.),c.a);}';
 var L=L0;if(!L.length)return;
 L.forEach(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-liquid'))}catch(e){return}
 var src=new Image();src.crossOrigin='anonymous';src.decoding='async';
@@ -523,7 +540,7 @@ var cv=document.createElement('canvas');cv.setAttribute('aria-hidden','true');cv
 cv.setAttribute('style','position:absolute;pointer-events:none;display:block;margin:0;padding:0;border:0');
 var gl=cv.getContext('webgl',{premultipliedAlpha:false,antialias:false,preserveDrawingBuffer:true});if(!gl)return;
 function sh(t,s){var o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o}
-var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);
+var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,c.q?FS2:FS));gl.linkProgram(pr);
 if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return;gl.useProgram(pr);
 var bf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
 var pl=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(pl);gl.vertexAttribPointer(pl,2,gl.FLOAT,false,0,0);
@@ -537,6 +554,7 @@ gl.uniform1i(U.T,0);gl.uniform2f(U.I,src.naturalWidth,src.naturalHeight);gl.unif
 gl.uniform1f(U.amp,cl(c.i||0,0,100)*0.0008);gl.uniform1f(U.frq,1.2+cl(c.s||0,0,20)*0.55);gl.uniform1f(U.ang,(c.r||0)*Math.PI/180);
 gl.uniform1f(U.spd,cl(c.v||0,0,100)*cl(c.v||0,0,100)*0.0005);gl.uniform1f(U.mor,cl(c.m||0,0,100)*0.003);gl.uniform1f(U.shd,cl(c.sh||0,0,100)*0.012);
 gl.uniform1f(U.oct,1+Math.round((100-cl(c.sm==null?100:c.sm,0,100))/34));gl.uniform1f(U.sd,(c.sd||0)%997);
+if(c.q){gl.uniform1f(U.amp,cl(c.i||0,0,100)*0.01);gl.uniform1f(U.frq,cl(c.s||0,0,40));gl.uniform1f(U.ang,(45+(c.r||0))*Math.PI/180);gl.uniform1f(U.spd,cl(c.v||0,0,100)*0.003);gl.uniform1f(U.mor,cl(c.m||0,0,100)*0.006);gl.uniform1f(U.shd,cl(c.sh||0,0,100)*0.01);gl.uniform1f(U.oct,cl(c.sm==null?100:c.sm,1,100)*0.01);gl.uniform1f(U.sd,(c.sd||0)%997)}
 var box=im.parentNode;box.insertBefore(cv,im.nextSibling);
 var W=0,H=0;function fit(){var a=im.getBoundingClientRect(),cs=getComputedStyle(im);if(cs.objectFit==='fill'&&a.width&&a.height)gl.uniform2f(U.I,a.width,a.height);if(cs.objectFit==='contain'&&a.width&&a.height){var ri=src.naturalWidth/src.naturalHeight,w0=a.width,h0=a.height;if(w0/h0>ri)w0=h0*ri;else h0=w0/ri;var pp=(cs.objectPosition||'50% 50%').split(' '),px=parseFloat(pp[0])/100,py=parseFloat(pp[1]||pp[0])/100;if(!isFinite(px))px=.5;if(!isFinite(py))py=.5;a={left:a.left+(a.width-w0)*px,top:a.top+(a.height-h0)*py,width:w0,height:h0}}
 var op=cv.offsetParent,x,y;if(!op||op===document.body&&getComputedStyle(op).position==='static'){x=a.left+scrollX;y=a.top+scrollY}else{var o=op.getBoundingClientRect();x=a.left-o.left-op.clientLeft+op.scrollLeft;y=a.top-o.top-op.clientTop+op.scrollTop}cv.style.left=x+'px';cv.style.top=y+'px';cv.style.width=a.width+'px';cv.style.height=a.height+'px';
@@ -835,6 +853,8 @@ if(css){var st=document.createElement('style');st.textContent=css;document.head.
 // capture keeps the picture with one frame of grain in it (data-pv-fx="film-grain"); ours lays a few frames of our own
 // noise over it (made here from a fixed seed, so every visit is the same) and steps through them, so it flickers as
 // live. Still for visitors who ask for less motion and while our checks compare pictures.
+// On an image block (data-pv-grainmask) the grain is masked to the picture's drawn parts, as live, where it is part of
+// the picture: Xanadu's wordmark has no grain on the see-through parts around the letters.
 // Strength and grain size are matched to the live effect (2026-11-11: frame-to-frame change ~4.6 levels, grains ~1.5 px);
 // the first version drew sub-pixel grains so faint they averaged out and no one could see the flicker.
 // Each step picks another frame and shifts it by a random amount, so the grain never repeats: stepping through the six
@@ -847,7 +867,10 @@ for(var f=0;f<N;f++){var cv=document.createElement('canvas');cv.width=cv.height=
 for(var i=0;i<im.data.length;i+=4){var v=rnd()*255|0;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255}x.putImageData(im,0,0);urls.push(cv.toDataURL())}
 var layers=[];document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){var d=document.createElement('div');if(im.className)d.className=im.className;
 d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');d.style.pointerEvents='none';d.style.objectFit='';
-d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.style.mixBlendMode='overlay';d.style.opacity='0.24';im.parentNode.insertBefore(d,im.nextSibling);layers.push(d)});
+d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.style.mixBlendMode='overlay';d.style.opacity='0.24';
+if(im.hasAttribute('data-pv-grainmask')){var cs=getComputedStyle(im),of=cs.objectFit,m='url("'+(im.currentSrc||im.src).replace(/"/g,'%22')+'")',ms=of==='cover'||of==='contain'?of:of==='none'?'auto':'100% 100%';
+['maskImage','webkitMaskImage'].forEach(function(k){d.style[k]=m});['maskSize','webkitMaskSize'].forEach(function(k){d.style[k]=ms});['maskPosition','webkitMaskPosition'].forEach(function(k){d.style[k]=cs.objectPosition});['maskRepeat','webkitMaskRepeat'].forEach(function(k){d.style[k]='no-repeat'})}
+im.parentNode.insertBefore(d,im.nextSibling);layers.push(d)});
 if(!layers.length||reduce)return;var k=0;
 setInterval(function(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})},90);
 })();</script>`;
