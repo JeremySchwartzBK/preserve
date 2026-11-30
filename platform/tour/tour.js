@@ -105,6 +105,23 @@
     return { x: r.left + s.x * r.width, y: r.top + s.y * r.height };
   }
 
+  // Stops are numbered by where they sit on this layout: top to bottom, and left to right for stops level with each
+  // other (Jeremy, 2026-11-30; the app's list does the same, app.js byPlace). Stops not on this layout go last. Checked
+  // again once the page has loaded and settled, but never while a stop or the panel is open, so numbers don't shift
+  // under the visitor.
+  var ROW = 24;
+  function order() {
+    if (card || panel) return false;
+    var before = tour.spots.map(function (s) { return s.id; }).join('|');
+    tour.spots = tour.spots.map(function (s, i) { var p = point(s); return { s: s, i: i, a: p && [p.y + scrollY, p.x + scrollX] }; })
+      .sort(function (m, n) {
+        if (!m.a || !n.a) return (!m.a - !n.a) || m.i - n.i;
+        return Math.abs(m.a[0] - n.a[0]) < ROW ? (m.a[1] - n.a[1]) || m.i - n.i : m.a[0] - n.a[0];
+      }).map(function (m) { return m.s; });
+    return tour.spots.map(function (s) { return s.id; }).join('|') !== before;
+  }
+  function reorder() { if (order()) render(); }
+
   function render() {
     dots.forEach(function (d) { d.remove(); }); dots = [];
     tour.spots.forEach(function (s, i) {
@@ -373,7 +390,8 @@
 
   }
 
-  render(); fit();
+  order(); render(); fit();
+  addEventListener('load', function () { reorder(); setTimeout(reorder, 1500); });
   if (!editing) return;
 
   // ---------- Editor ----------
