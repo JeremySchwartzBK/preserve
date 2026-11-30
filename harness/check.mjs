@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS } from './lib.mjs';
 
 
 
@@ -458,6 +458,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const stuckAt = await scanStuck(page, h, vh);
   const stuckList = stuckAt.map((a) => a.blockId);
   out.stuckAt = stuckAt;
+  // Animated pictures too (lib.mjs ANIMATED_IMAGE_RECTS), once the scroll has loaded the lazy ones.
+  out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
   const stuck = stuckList.length;
   out.stuckInvisible = stuck; out.stuckSamples = stuckList.slice(0, 4);
   // Faces the page actually drew with, once scrolled through (a browser loads a face only when text needs it), so the

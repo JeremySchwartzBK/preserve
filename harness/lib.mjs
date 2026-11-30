@@ -189,6 +189,29 @@ export const FREEZE_ANIMATED_IMAGES = async () => {
   return n;
 };
 
+// Where animated pictures (a GIF, an animated WebP) show on the page, in page coordinates. Which frame a photo of one
+// catches depends on when it loaded, so picture comparisons leave them out the way they leave out videos (check.mjs
+// videoMask): Gucha Gucha's moving hero read as 22.6% of the phone's first screen differing (58-site run m7, 2026-11-30).
+export const ANIMATED_IMAGE_RECTS = async () => {
+  if (!('ImageDecoder' in window)) return [];
+  const TYPES = { webp: 'image/webp', gif: 'image/gif', png: 'image/png', apng: 'image/apng', avif: 'image/avif' };
+  const out = [];
+  await Promise.all([...document.images].map(async (i) => {
+    const r = i.getBoundingClientRect(); if (r.width <= 20 || r.height <= 20) return;
+    const u = i.currentSrc || i.src; const ext = (u.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
+    if (!TYPES[ext]) return;
+    try {
+      const res = await fetch(u); const type = /^image\//.test(res.headers.get('content-type') || '') ? res.headers.get('content-type').split(';')[0] : TYPES[ext];
+      const d = new ImageDecoder({ data: res.body, type }); await d.tracks.ready;
+      // A GIF counts as animated even with one frame: the frame count, once the file is read, settles it.
+      if (d.tracks.selectedTrack?.animated) await d.completed.catch(() => {});
+      const t = d.tracks.selectedTrack, animated = !!(t && t.animated && t.frameCount > 1); d.close();
+      if (animated) out.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+    } catch {}
+  }));
+  return out;
+};
+
 // Blocks holding a picture that is itself animated (a GIF, an animated WebP): ids of the innermost blocks, as the motion
 // check names them. Such a picture moves by design, whatever moment two photos of it happen to catch: one that holds a
 // frame for a few seconds read as still on one look and moving on the next (Ken Edits, Jamesy World, Nov 28 re-run).
