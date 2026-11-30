@@ -871,7 +871,7 @@ async function pointerFollowers(page) {
       }
     }
   }
-  // The look of each page-wide one at rest and over a link: some grow or change colour over links.
+  // The look of each page-wide one at rest and over a link: some grow or change colour over links, some take a class.
   const look = (k) => page.evaluate((k) => { const e = document.querySelector(`[data-preserve-fc="${k}"]`); if (!e) return null; const cs = getComputedStyle(e); return { w: cs.width, h: cs.height, bg: cs.backgroundColor, cls: e.className }; }, k);
   const pageWide = found.filter((f) => f.t === 'page');
   if (pageWide.length) {
@@ -887,7 +887,7 @@ async function pointerFollowers(page) {
       for (const f of pageWide) f.rest = await look(f.k);
       if (spot.link) {
         await page.mouse.move(spot.link.x, spot.link.y, { steps: 4 }); await sleep(900);
-        for (const f of pageWide) { const l = await look(f.k); if (l && f.rest && (l.w !== f.rest.w || l.h !== f.rest.h || l.bg !== f.rest.bg)) f.link = l; }
+        for (const f of pageWide) { const l = await look(f.k); if (l && f.rest && (l.w !== f.rest.w || l.h !== f.rest.h || l.bg !== f.rest.bg || l.cls !== f.rest.cls)) f.link = l; }
       }
       // Leave it as it looks at rest, so the saved page doesn't keep a link's look.
       await page.mouse.move(spot.rest.x, spot.rest.y, { steps: 4 }); await sleep(900);
@@ -898,7 +898,12 @@ async function pointerFollowers(page) {
       const e = document.querySelector(`[data-preserve-fc="${f.k}"]`); if (!e) continue;
       const c = { dx: f.dx, dy: f.dy, cur: f.cur, ...(f.cx != null ? { cx: f.cx, cy: f.cy } : {}) };
       if (getComputedStyle(e).position === 'absolute' && getComputedStyle(e.parentElement).position === 'static') c.pg = 1;
-      if (f.rest && f.link) c.hov = { w: f.rest.w, h: f.rest.h, bg: f.rest.bg, lw: f.link.w, lh: f.link.h, lbg: f.link.bg };
+      if (f.rest && f.link) {
+        c.hov = { w: f.rest.w, h: f.rest.h, bg: f.rest.bg, lw: f.link.w, lh: f.link.h, lbg: f.link.bg };
+        // Classes the owner's code adds over a link (Naughty Nancy's dot gets "active" and its stylesheet doubles it).
+        const had = new Set(String(f.rest.cls || '').split(/\s+/)), add = String(f.link.cls || '').split(/\s+/).filter((x) => x && !had.has(x));
+        if (add.length) c.hov.add = add.slice(0, 4);
+      }
       if (f.t === 'block') { const b = document.querySelector(`[data-preserve-pb="${f.b}"]`); if (!b) continue; b.setAttribute('data-pv-ptrig', String(f.k)); c.on = String(f.k); }
       e.setAttribute('data-pv-pointer', JSON.stringify(c));
     }
