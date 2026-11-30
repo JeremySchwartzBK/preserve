@@ -18,6 +18,8 @@ assert.equal(kind(`$.getJSON('/api', function(){})`), null, 'jQuery network call
 assert.equal(kind(`$('.x').load('/other-page .y')`), null);
 assert.equal(kind(`$(function(){ Y.use('node') })`), null, 'Squarespace scripts are not in copies');
 assert.equal(kind(`Squarespace.afterBodyLoad(Y);`), null);
+assert.equal(kind(`(function(rollups, name) { if (!rollups[name]) { rollups[name] = {}; } rollups[name].js = ["https://assets.squarespace.com/universal/scripts-compressed/common-min.en-US.js"]; })(SQUARESPACE_ROLLUPS, 'squarespace-common');`), null, "Squarespace's start-up code in the body is not the owner's");
+assert.equal(kind(`SQUARESPACE_ROLLUPS = {};`), null);
 assert.equal(kind(`$('#b').click(function(){ window.location.href = '/shop'; })`), null, 'sending the visitor elsewhere stays out');
 assert.equal(kind(`$('.r').click(function(){ window.location=$(this).attr('href'); return false; })`), null);
 assert.equal(kind(`if (location.hash === '#x') { document.body.classList.add('x') }`), 'plain');
