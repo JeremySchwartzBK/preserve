@@ -357,7 +357,19 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // A section holding a slideshow that plays by itself changes while the live page scrolls just from playing; the
         // gallery check above judges that (Arts & Parts, 2026-11-23: its hero showed up as a lost scroll effect).
         const playsLive = new Set((info.liveSelfDiff[prof]?.galleries || []).filter((g) => g.autoplay).map((g) => g.key));
-        for (const [code, all] of Object.entries(compareBehavior(liveB, copyB, prof))) {
+        let found = compareBehavior(liveB, copyB, prof);
+        // Confirmed by a second look at both pages before it holds, as for frozen parts above: Back BIPOC's last section
+        // read as changing 43% while the live page scrolled once (58-site run m8, 2026-11-30) and 0.1% on four looks
+        // after, on the live page and in the copy alike.
+        if (Object.values(found).some((l) => l.length) && !liveB?.error && !copyB.error) {
+          const liveB2 = await withBrowser((b) => probeBehavior(b, url, prof));
+          const copyB2 = await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
+          if (!liveB2.error && !copyB2.error) {
+            const again = compareBehavior(liveB2, copyB2, prof), key = (x) => x.at?.blockId ?? '';
+            found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x)))]));
+          }
+        }
+        for (const [code, all] of Object.entries(found)) {
           const list = code === 'scroll-effect-lost' ? all.filter((x) => !playsLive.has(x.at?.blockId) && !(x.at?.comp && playsLive.size)) : all;
           if (!list.length) continue;
           layoutSpots[code] = list.slice(0, 3).map((x) => x.at);
