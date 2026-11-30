@@ -146,6 +146,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const fol = (await small()).filter(([i, x, y]) => p1.has(i) && Math.abs(x - p1.get(i)[0] - dx) < 40 && Math.abs(y - p1.get(i)[1] - dy) < 40).map(([i]) => i);
       out.followers = await page.evaluate((ids) => { const all = document.querySelectorAll('body *'); let n = 0; for (const i of ids) { const e = all[i]; if (!e || ids.some((j) => j !== i && all[j] && all[j].contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, fol);
       await page.mouse.move(0, 0);
+      // Videos hidden while the mouse sweeps, as for the scroll pictures below: a video that held still while the probe
+      // waited and moved on while the mouse was over the text laid on it read as that text reacting to the mouse (State
+      // of Sage's hero collage, 96% on the live page, 58-site run m8 2026-11-30).
+      await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide-hover'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + '{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
       for (let s = 0; s < SCREENS && s * vh < H; s++) {
         await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s * vh); await page.mouse.move(0, 0); await sleep(1500);
         const blocks = await blocksOnScreen(page);
@@ -166,6 +170,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         }
         await page.mouse.move(0, 0);
       }
+      await page.evaluate(() => document.getElementById('pv-vid-hide-hover')?.remove()).catch(() => 0);
     }
 
     // 4. Drag: strips and carousels, dragged from right to left across their middle. Clicks after the drag are
