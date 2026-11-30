@@ -52,6 +52,25 @@ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isInter
 requestAnimationFrame(function(){requestAnimationFrame(function(){figs.forEach(function(f){io.observe(f)})})});
 })();</script>`;
 
+// Will Myers' mega menu (a Squarespace plugin): live, each panel is as wide as the page's client area and its section
+// 100vw, so the panel shows the site's styled scrollbar along its bottom; the panel is as tall as the open section at the
+// current width. The capture froze both at 1440 (Field Theory's Shop menu, Jeremy's review 2026-11-30).
+const MEGAMENU_SCRIPT = `<script id="preserve-megamenu">(function(){
+// Mega menu panels: like the live site, each panel is as wide as the page's client area (viewport minus the
+// page scrollbar) while its section is 100vw, so the panel scrolls sideways and shows the site's styled
+// (red) scrollbar along its bottom edge. Panel height follows the open panel's section at the current width.
+var m=document.querySelector('.wm-mega-menu');if(!m)return;var w=m.querySelector('.mega-menu-wrapper');if(!w)return;
+function items(){return [].slice.call(m.querySelectorAll('.mega-menu-item'))}
+function fitW(){var cw=document.documentElement.clientWidth;items().forEach(function(i){i.style.width=cw+'px'})}
+function fitH(){var a=m.classList.contains('open')&&m.querySelector('.mega-menu-item.active');var s=a&&a.querySelector('section');
+if(!s){w.style.removeProperty('height');items().forEach(function(i){i.style.removeProperty('height')});return}
+var h=Math.round(s.getBoundingClientRect().height)+'px';w.style.height=h;items().forEach(function(i){i.style.height=h});m.style.setProperty('--active-menu-height',h)}
+function fit(){fitW();fitH()}
+new MutationObserver(fitH).observe(m,{attributes:true,attributeFilter:['class','data-active-menu'],subtree:true});
+var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
+})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -1118,7 +1137,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1218,6 +1237,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('.preFade,.preSlide,.preScale,.preClip,.preFlex').removeClass('fadeIn slideIn scaleIn clipIn flexIn');
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
+      if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
       $('body').append(MENU_SCRIPT);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
