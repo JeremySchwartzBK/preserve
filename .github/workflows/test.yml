@@ -243,3 +243,6 @@ jobs:
       - name: Hover pictures leave out window-sized drawings that chase the mouse
         working-directory: harness
         run: node test-behavior-hover-canvas.mjs
+      - name: A picture that fits inside its box keeps its own height at other widths
+        working-directory: harness
+        run: node test-image-fit-box.mjs
