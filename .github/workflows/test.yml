@@ -249,3 +249,6 @@ jobs:
       - name: Text set to fill its box fills it in a substitute font
         working-directory: harness
         run: node test-fit-capture-width.mjs
+      - name: A strip that slides sideways stays covered both ways
+        working-directory: harness
+        run: node test-ticker-range.mjs

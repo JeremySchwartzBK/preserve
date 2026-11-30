@@ -716,6 +716,10 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint()
 // it repeats, whether hovering stops it), such as a logo strip a plugin slides sideways forever. Ours keeps it moving
 // from where it was saved (in place of any stylesheet animation that drove it), the same way at the same speed, starting over where the live one does, and stops it under
 // the pointer where the live one stopped. Still for visitors who ask for less motion.
+// A strip that slides by moving its content left or right stays between one repeat to the left and none (where the
+// content always covers the strip): one that slides rightwards ran from where it was saved to a whole repeat right of it,
+// leaving a gap on its left that grew until most of Breathpod's second testimonial row was off screen (Jeremy's review,
+// 2026-11-30).
 // Digital Moves' "Adaptive Background on Scroll" plugin (Naughty Nancy, Nov 28 re-run): every section's background is a
 // layer pinned to the window behind the page, and each one fades in over the last stretch (200 px unless the site sets
 // another number) before its section's top reaches the top of the window, so the colour behind the page changes as you
@@ -737,9 +741,10 @@ var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 if(!c||!(c.p>0)||!c.v||!e.animate)return;
 var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f;
 if(c.k==='r'){var a=m.length===6?Math.atan2(m[1],m[0])*180/Math.PI:0;f=function(t){return'rotate('+(a+t)+'deg)'}}
-else{var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%c.p;if(d<0&&n>0)n-=c.p;if(d>0&&n<0)n+=c.p;
-f=function(t){return(c.k==='x'?'translateX(':'translateY(')+(n+t)+'px)'}}
-e.style.setProperty('animation','none','important');var an=e.animate([{transform:f(0)},{transform:f(d*c.p)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear'});
+else{var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%c.p;if(n>0)n-=c.p;var s0=d<0?0:-c.p;
+f=function(t){return(c.k==='x'?'translateX(':'translateY(')+(s0+t)+'px)'}}
+e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/c.p:(n+c.p)/c.p));
+var an=e.animate([{transform:f(0)},{transform:f(d*c.p)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:ph});
 if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEventListener('mouseleave',function(){an.play()})}
 });
 })();</script>`;
