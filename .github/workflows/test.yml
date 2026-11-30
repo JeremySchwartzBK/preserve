@@ -282,3 +282,6 @@ jobs:
       - name: A sliding reel marks pictures visible as they come into view
         working-directory: harness
         run: node test-reel-visible.mjs
+      - name: An image block caption set to slide up waits until its picture is half on screen
+        working-directory: harness
+        run: node test-card-reveal.mjs
