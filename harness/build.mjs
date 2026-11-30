@@ -211,6 +211,8 @@ addEventListener('load',function(){draw(false)});
 // as the visitor sees it (2026-11-11, backbipoc and sunnie): a slide waiting far off to the side comes in from the edge
 // the others move away from, one leaving goes the same way before it is parked, and one that wraps round from the
 // front of the line to the back comes in from the edge too, never sweeping back across the gallery.
+// A box the carousel code had sized in pixels to its slides' height at the capture width (cfg.strip.vh, Flickity's
+// viewport) is sized again to the slides' height at this width, so what follows sits where it does live.
 // A ticker (cfg.strip.drift, pixels a second: a strip the live page kept drifting sideways without rest) drifts the same
 // way, while it is on screen, and holds still for visitors who ask for less motion.
 // A row that had an end on the live page (cfg.fin: the last press of its arrow changed nothing) stops at its ends.
@@ -280,7 +282,9 @@ var N=sl.length,par=sl[0].parentElement,skip={};S.sl.forEach(function(j){skip[j]
 var W=[],nat=[],st=[],L=0,pw=0,vl=0,vr=0,pos=S.cur[0],raf=0,shown=0,tgt=null,rn={};
 ['c','v','o'].forEach(function(r){for(var k in (S.roles||{})[r]||{})rn[k]=1});
 function tf(e,v){if(v)e.style.setProperty('transform',v,'important');else e.style.removeProperty('transform')}
-function measure(){var ph=par.getBoundingClientRect().height;
+var fit=null;function fitH(){if(!S.vh)return;if(!fit){fit=[];for(var a=par;a;a=a.parentElement){if(/px$/.test(a.style.height)&&Math.abs(parseFloat(a.style.height)-S.vh)<2)fit.push(a);if(a===g)break}}
+var mh=0;sl.forEach(function(e){mh=Math.max(mh,e.getBoundingClientRect().height)});if(mh)fit.forEach(function(a){a.style.height=mh+'px'})}
+function measure(){var ph=par.getBoundingClientRect().height;fitH();
 if(S.ar&&ph)sl.forEach(function(e,j){var h=ph*S.hk;e.style.height=h+'px';e.style.width=h*S.ar[j]+'px'});
 var keep=sl.map(function(e){var t=e.style.transform;e.style.transition='none';tf(e,'none');return t});
 var pr=par.getBoundingClientRect();pw=pr.width;
