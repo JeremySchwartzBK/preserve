@@ -210,8 +210,12 @@
     var x = p.x + 22, y = p.y - 20;
     if (x + w > innerWidth - m) x = p.x - 22 - w;
     if (x < m) x = Math.min(Math.max(m, p.x - w / 2), innerWidth - w - m);
-    if (y + h > innerHeight - m) y = innerHeight - h - m;
-    if (y < m) y = m;
+    // Kept on screen only while its pin is: once the pin scrolls away the card goes with it, never stuck to an edge
+    // (Jeremy, 2026-11-30).
+    if (p.y >= 0 && p.y <= innerHeight) {
+      if (y + h > innerHeight - m) y = innerHeight - h - m;
+      if (y < m) y = m;
+    }
     card.style.transform = ''; card.style.left = x + 'px'; card.style.top = y + 'px';
   }
 
