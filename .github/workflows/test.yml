@@ -243,6 +243,9 @@ jobs:
       - name: A ticker's box keeps up with its slides at every width
         working-directory: harness
         run: node test-ticker-box-height.mjs
+      - name: A pointer follower takes the classes it took live over a link
+        working-directory: harness
+        run: node test-pointer-hover-class.mjs
       - name: Hover pictures leave out window-sized drawings that chase the mouse
         working-directory: harness
         run: node test-behavior-hover-canvas.mjs

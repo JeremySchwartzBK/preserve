@@ -805,7 +805,8 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 
 // Pointer followers (hello world studio's 3D cursor, not crispy enough's little pictures over some blocks; 2026-11-13):
 // capture finds what moves with the mouse and marks it (capture.mjs pointerFollowers, data-pv-pointer; the block that
-// shows it, data-pv-ptrig). Ours moves it with the pointer, shows it only over its block when it has one, and hides the
+// shows it, data-pv-ptrig). Ours moves it with the pointer, shows it only over its block when it has one (over a link
+// it takes the size, colour or classes it took live: c.hov), and hides the
 // arrow where the site did. Hidden until the pointer moves, and never on touch screens, which have no pointer.
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
@@ -818,7 +819,8 @@ var base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
 function show(){if(on)return;on=true;if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
 function hide(){on=false;el.style.visibility='hidden'}
 var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null;
-function look(o){if(!h||o===over)return;over=o;el.style.width=o?h.lw:h.w;el.style.height=o?h.lh:h.h;el.style.backgroundColor=o?h.lbg:h.bg}
+function look(o){if(!h||o===over)return;over=o;if(h.w!==h.lw||h.h!==h.lh){el.style.width=o?h.lw:h.w;el.style.height=o?h.lh:h.h}if(h.bg!==h.lbg)el.style.backgroundColor=o?h.lbg:h.bg;
+(h.add||[]).forEach(function(k){k=k.replace(/^sqsp?-/,'ps-').replace(/^tweak-/,'tw-');el.classList.toggle(k,o)})}
 function place(e){show();if(!base){el.style.left='0px';el.style.top='0px';el.style.right='auto';el.style.bottom='auto';var r=el.getBoundingClientRect();base={x:r.left+sx(),y:r.top+sy()}}
 look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=(e.clientX+sx()+c.dx-base.x)+'px';el.style.top=(e.clientY+sy()+c.dy-base.y)+'px';
 if(c.cx!=null){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}}
