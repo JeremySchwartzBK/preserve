@@ -149,7 +149,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // Videos hidden while the mouse sweeps, as for the scroll pictures below: a video that held still while the probe
       // waited and moved on while the mouse was over the text laid on it read as that text reacting to the mouse (State
       // of Sage's hero collage, 96% on the live page, 58-site run m8 2026-11-30).
-      await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide-hover'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + '{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
+      // So are drawings that take up a good part of the window (a quarter or more): what an owner's script draws there
+      // answers the mouse in its own time, wherever the mouse has been. Fils de Graphiste's 3D bird chases the pointer
+      // across the whole page; where it happened to be when each picture was taken read as the links under it reacting
+      // (7-20% on the live page, 0-1% in the copy, 58-site run m8 2026-11-30).
+      await page.evaluate(() => { for (const c of document.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); if (r.width * r.height >= innerWidth * innerHeight / 4) c.setAttribute('data-pv-hover-hide', ''); } }).catch(() => 0);
+      await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide-hover'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + ', [data-pv-hover-hide]{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
       for (let s = 0; s < SCREENS && s * vh < H; s++) {
         await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s * vh); await page.mouse.move(0, 0); await sleep(1500);
         const blocks = await blocksOnScreen(page);
@@ -170,7 +175,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         }
         await page.mouse.move(0, 0);
       }
-      await page.evaluate(() => document.getElementById('pv-vid-hide-hover')?.remove()).catch(() => 0);
+      await page.evaluate(() => { document.getElementById('pv-vid-hide-hover')?.remove(); for (const c of document.querySelectorAll('[data-pv-hover-hide]')) c.removeAttribute('data-pv-hover-hide'); }).catch(() => 0);
     }
 
     // 4. Drag: strips and carousels, dragged from right to left across their middle. Clicks after the drag are

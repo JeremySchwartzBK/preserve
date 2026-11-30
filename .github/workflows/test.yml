@@ -240,3 +240,6 @@ jobs:
       - name: Our film grain never repeats a picture
         working-directory: harness
         run: node test-grain-varies.mjs
+      - name: Hover pictures leave out window-sized drawings that chase the mouse
+        working-directory: harness
+        run: node test-behavior-hover-canvas.mjs
