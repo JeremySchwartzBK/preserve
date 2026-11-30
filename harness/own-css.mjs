@@ -64,7 +64,9 @@ function elements($) {
   return $('html, html *').toArray().filter((el) => el.type === 'tag' && !SKIP.has(el.tagName) && !$(el).closest('head').length && !$(el).parents('svg style, noscript, template').length);
 }
 
-// What changed between two captures of one element: the declarations to write for the new state.
+// What changed between two captures of one element: the declarations to write for the new state. A declaration the new
+// state no longer has is reverted (back to the browser's own default), not unset: unset turns a div whose rule hid it at
+// the capture width into an inline box at other widths (One Mag, Jeremy's review 2026-11-30).
 // will-change is only a hint to the browser (nothing on screen depends on it), so a state that only flips it is no change.
 const NO_LOOK = new Set(['will-change']);
 function diffDecls(a = [], z = []) {
@@ -72,7 +74,7 @@ function diffDecls(a = [], z = []) {
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
   const out = [];
   for (const [k, x] of zm) { const y = am.get(k); if (!y || y[1] !== x[1] || y[2] !== x[2]) out.push([k, x[1], x[2] || !!(y && y[2])]); }
-  for (const [k, y] of am) if (!zm.has(k)) out.push([k, 'unset', y[2]]);
+  for (const [k, y] of am) if (!zm.has(k)) out.push([k, 'revert', y[2]]);
   return out;
 }
 function diffAll(rest, now, only) {
