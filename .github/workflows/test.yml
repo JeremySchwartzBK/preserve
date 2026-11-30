@@ -246,6 +246,9 @@ jobs:
       - name: A pointer follower takes the classes it took live over a link
         working-directory: harness
         run: node test-pointer-hover-class.mjs
+      - name: Our liquid effect follows its smoothness setting; grain covers only the picture
+        working-directory: harness
+        run: node test-liquid-lens.mjs
       - name: Hover pictures leave out window-sized drawings that chase the mouse
         working-directory: harness
         run: node test-behavior-hover-canvas.mjs
