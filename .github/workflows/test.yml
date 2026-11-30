@@ -297,3 +297,6 @@ jobs:
       - name: A summary carousel the capture never saw working still pages
         working-directory: harness
         run: node test-summary-pager.mjs
+      - name: Section film grain drawn like the live effect
+        working-directory: harness
+        run: node test-grain-section.mjs

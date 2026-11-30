@@ -963,17 +963,52 @@ if(css){var st=document.createElement('style');st.textContent=css;document.head.
 // the same frame twice and called Field Theory's phone hero frozen (58-site run m8, 2026-11-30).
 const GRAIN_SCRIPT = `<script id="preserve-grain">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,S=160,N=6,seed=7,urls=[];
+// A section background: drawn the way the live effect draws it (Field Theory's hero, Jeremy's review 2026-11-30), our own
+// code: the clean picture, cover-fitted at its focal point, each pixel times 1+g*0.5*(luma*0.75-1), g fresh 3D simplex
+// noise every frame at a random point per pixel; drawn at up to 1.5 pixels per CSS pixel, as live.
+// Squarespace's defaults for a section's film grain: intensity 50, shadow 0, speed 30 (time +0.003 a frame).
+var GV='attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+var GF='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,I,F;uniform float t,amt,dep;'+
+'float hh(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}'+
+'vec3 gd(vec3 c){float a=hh(c)*6.2831853,z=hh(c+19.19)*2.-1.,r=sqrt(max(0.,1.-z*z));return vec3(r*cos(a),r*sin(a),z);}'+
+'float sx(vec3 p){vec3 i=floor(p+dot(p,vec3(1./3.))),x0=p-i+dot(i,vec3(1./6.));vec3 g=step(x0.yzx,x0.xyz),l=1.-g,i1=min(g,l.zxy),i2=max(g,l.zxy);'+
+'vec3 x1=x0-i1+1./6.,x2=x0-i2+1./3.,x3=x0-.5;vec4 w=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);w*=w;w*=w;'+
+'return 42.*dot(w,vec4(dot(gd(i),x0),dot(gd(i+i1),x1),dot(gd(i+i2),x2),dot(gd(i+1.),x3)));}'+
+'float rn(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}'+
+'void main(){vec2 w=vec2(v.x,1.-v.y);float ar=R.x/R.y,ri=I.x/I.y;vec2 sc=ri>ar?vec2(ar/ri,1.):vec2(1.,ri/ar);'+
+'vec4 c=texture2D(T,clamp(F+(w-F)*sc,0.,1.));vec2 u=w*R;float r=rn(u+t);float g=sx(vec3(u,r)+r);'+
+'float l=dot(c.rgb,vec3(.299,.587,.114));gl_FragColor=vec4(c.rgb*(1.+g*amt*(-1.+dep+l*.75)),1.);}';
+function gl2(im){var box=im.parentNode,sec=box&&box.closest('.section-background'),src=sec&&sec.querySelector('img.background-image-fx');if(!src)return false;
+var cv=document.createElement('canvas'),gl=null;cv.setAttribute('aria-hidden','true');cv.setAttribute('data-pv-grain2','');
+cv.style.cssText='position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;pointer-events:none;display:block';
+try{gl=cv.getContext('webgl',{premultipliedAlpha:false})}catch(e){}if(!gl)return false;
+function sh(k,x){var o=gl.createShader(k);gl.shaderSource(o,x);gl.compileShader(o);return o}
+var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,GV));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,GF));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return false;gl.useProgram(pr);
+var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);var al=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
+var U={};['T','R','I','F','t','amt','dep'].forEach(function(k){U[k]=gl.getUniformLocation(pr,k)});gl.uniform1f(U.amt,.5);gl.uniform1f(U.dep,0);
+var tx=gl.createTexture(),ok=false,t=0,raf=0,on=true;gl.bindTexture(gl.TEXTURE_2D,tx);[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(function(k){gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)});gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+var pic=new Image();pic.crossOrigin='anonymous';function fail(){if(ok)return;ok=null;ov(im)}pic.onload=function(){try{gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic)}catch(e){return fail()}if(gl.getError())return fail();ok=true;box.insertBefore(cv,im.nextSibling);size();draw();im.style.visibility='hidden';if(!reduce)loop()};
+pic.onerror=fail;pic.src=src.currentSrc||src.src;
+function size(){var r=box.getBoundingClientRect(),k=Math.min(window.devicePixelRatio||1,1.5);if(!r.width||!r.height)return;cv.width=Math.ceil(r.width*k);cv.height=Math.ceil(r.height*k);gl.viewport(0,0,cv.width,cv.height);
+var p=getComputedStyle(src).objectPosition.match(/(-?[\\d.]+)%\\s+(-?[\\d.]+)%/);gl.uniform2f(U.R,r.width,r.height);gl.uniform2f(U.I,pic.naturalWidth,pic.naturalHeight);gl.uniform2f(U.F,p?+p[1]/100:.5,p?+p[2]/100:.5)}
+function draw(){if(!ok)return;gl.uniform1f(U.t,t);gl.drawArrays(gl.TRIANGLES,0,3)}
+function loop(){raf=requestAnimationFrame(loop);if(!on||window.__pvStill||document.hidden)return;t+=.003;draw()}
+if(window.IntersectionObserver)new IntersectionObserver(function(es){on=es[0].isIntersecting}).observe(box);
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){size();draw()},60)});
+cv.addEventListener('webglcontextlost',function(){cancelAnimationFrame(raf);cv.remove();im.style.visibility='';if(ok){ok=null;ov(im)}});
+return true}
 function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
 for(var f=0;f<N;f++){var cv=document.createElement('canvas');cv.width=cv.height=S;var x=cv.getContext('2d');if(!x)return;var im=x.createImageData(S,S);
 for(var i=0;i<im.data.length;i+=4){var v=rnd()*255|0;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255}x.putImageData(im,0,0);urls.push(cv.toDataURL())}
-var layers=[];document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){var d=document.createElement('div');if(im.className)d.className=im.className;
+var layers=[],ti=0;function ov(im){var d=document.createElement('div');if(im.className)d.className=im.className;
 d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');d.style.pointerEvents='none';d.style.objectFit='';
 d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.style.mixBlendMode='overlay';d.style.opacity='0.24';
 if(im.hasAttribute('data-pv-grainmask')){var cs=getComputedStyle(im),of=cs.objectFit,m='url("'+(im.currentSrc||im.src).replace(/"/g,'%22')+'")',ms=of==='cover'||of==='contain'?of:of==='none'?'auto':'100% 100%';
 ['maskImage','webkitMaskImage'].forEach(function(k){d.style[k]=m});['maskSize','webkitMaskSize'].forEach(function(k){d.style[k]=ms});['maskPosition','webkitMaskPosition'].forEach(function(k){d.style[k]=cs.objectPosition});['maskRepeat','webkitMaskRepeat'].forEach(function(k){d.style[k]='no-repeat'})}
-im.parentNode.insertBefore(d,im.nextSibling);layers.push(d)});
-if(!layers.length||reduce)return;var k=0;
-setInterval(function(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})},90);
+im.parentNode.insertBefore(d,im.nextSibling);layers.push(d);if(!ti&&!reduce)ti=setInterval(tick,90)}
+document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){if(!im.hasAttribute('data-pv-grainmask')&&gl2(im))return;ov(im)});
+var k=0;
+function tick(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})}
 })();</script>`;
 
 // Width and height capture added to images that had none (capture.mjs: so a lazy image has its shape before it loads).
