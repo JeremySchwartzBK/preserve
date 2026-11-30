@@ -180,6 +180,9 @@ jobs:
       - name: Animated pictures are left out of picture comparisons like videos
         working-directory: harness
         run: node test-animated-mask.mjs
+      - name: Overlapping left-out areas count once in picture comparisons
+        working-directory: harness
+        run: node test-diff-mask-overlap.mjs
       - name: The other-widths check pictures the whole page as a visitor scrolling sees it
         working-directory: harness
         run: node test-resize-stitch.mjs

@@ -67,9 +67,12 @@ export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut =
   const ra = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) { const ya = match[y]; if (ya >= 0 && ya < hA) ra0.copy(ra, y * w * 4, ya * w * 4, (ya + 1) * w * 4); }
   // Masked areas are made identical in both images and not counted.
+  // Each pixel counted once where masked areas overlap (a moving picture inside a video's box, say): counted twice, the
+  // area left could fall below what differs (a trial that also left out Xanadu's moving hero read 141.8%, 2026-11-30).
   let masked = 0;
+  const seen = boxes.length > 1 ? new Uint8Array(w * h) : null;
   for (const { x0, x1, y0, y1 } of boxes) {
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; ra[i] = rb[i]; ra[i + 1] = rb[i + 1]; ra[i + 2] = rb[i + 2]; ra[i + 3] = rb[i + 3]; masked++; }
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; ra[i] = rb[i]; ra[i + 1] = rb[i + 1]; ra[i + 2] = rb[i + 2]; ra[i + 3] = rb[i + 3]; if (!seen || !seen[y * w + x]) { masked++; if (seen) seen[y * w + x] = 1; } }
   }
   const diff = Buffer.alloc(w * h * 4);
   const n = pixelmatch(ra, rb, diff, w, h, { threshold: 0.15, diffMask: true });
