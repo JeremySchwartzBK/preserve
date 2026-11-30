@@ -219,3 +219,6 @@ jobs:
       - name: Checks hold the copy to the live page in its substitute fonts
         working-directory: harness
         run: node test-font-substitute-ref.mjs
+      - name: A reel that moves on when a swipe is let go swipes in the copy
+        working-directory: harness
+        run: node test-reel-swipe.mjs

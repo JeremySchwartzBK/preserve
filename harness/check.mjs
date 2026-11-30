@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, OVERLAY_HIDE_CSS } from './lib.mjs';
 
 
 
@@ -134,7 +134,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    if (!isCopy) await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }).catch(() => {});
+    if (!isCopy) await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
     for (let y = 0; y < h; y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); }
     await page.mouse.move(0, 0);
@@ -292,7 +292,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    if (!isCopy) await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }).catch(() => {});
+    if (!isCopy) await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), h = await page.evaluate(() => document.documentElement.scrollHeight);
     const watch = async () => {
@@ -397,7 +397,7 @@ export async function probeStuck(browser, url, profileName) {
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }).catch(() => {});
+    await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     await page.mouse.move(0, 0);
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
     return await scanStuck(page, h, vh);

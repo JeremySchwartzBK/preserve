@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { captureVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -123,6 +123,14 @@ export async function loadPlaceholders(page) {
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
   const out = await recordGalleriesInPage(page, opts);
+  // Marketing pop-ups (the copy drops them) out of the way of the swipe tests below while they run: inKind's offer
+  // drawer covered borrachito's full-screen phone reel, so the test never reached it ("not under the pointer"), the copy
+  // was told the reel can't be swiped, and the check found the live one swiping and the copy not (Nov 29 showcase re-run).
+  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
+  return out;
+}
+async function swipeTests(page, out) {
   // Can a visitor drag the strip? Only a real pointer tells: press on it, move 60 pixels and see whether the slides
   // came along, then move back and let go where the press began, so it rests where it was. (The reel on borrachito
   // does not follow a drag; list carousels do.) The click that would follow is swallowed so no link opens.
@@ -218,14 +226,31 @@ export async function recordGalleries(page, opts = {}) {
       d.sort((a, b) => a - b); const md = d.length >= 2 || (d.length === 1 && shown1) ? d[d.length >> 1] : 0;
       r.strip.drag = md < -35 && md > -75;
       r.strip.dragRest = xs2.every((x, j) => Math.abs(x - xs0[j]) < 2);
-      await page.evaluate(([drag, back, xs0]) => {
-        const g = window.__pvG, c = JSON.parse(g.getAttribute('data-pv-gal')); c.strip.drag = drag; g.setAttribute('data-pv-gal', JSON.stringify(c));
+      // One that doesn't follow the pointer may still move on a slide once a swipe is let go: Squarespace's full-screen
+      // reel does on a phone (borrachito, Nov 29 showcase re-run). Swipe across the middle three fifths and let go; if
+      // the slides moved, the copy steps one slide per swipe, and the gallery is put back on its first slide.
+      if (!r.strip.drag) {
+        const reach = Math.max(120, box.w * 0.6), from = x0 + reach / 2;
+        const swipeOnce = async () => {
+          await sleep(300); const xsA = await page.evaluate(() => window.__pvXs());
+          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: y0 }] }); else { await page.mouse.move(from, y0); await page.mouse.down(); }
+          for (let k = 1; k <= 6; k++) { const x = from - reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
+          await upp(); await sleep(1300);
+          const xsB = await page.evaluate(() => window.__pvXs());
+          // Slide by slide: a reel shows each slide in the same place in turn, so the places on screen alone don't change.
+          return xsB.some((x, j) => Math.abs(x - xsA[j]) > 40);
+        };
+        // Twice if need be: the reel ignored the first swipe after the recording above had pressed its arrows.
+        r.strip.swipe = await swipeOnce() || await swipeOnce();
+        if (r.strip.swipe) await page.evaluate((id) => window.__pvHome && window.__pvHome[id] && window.__pvHome[id](), r.id);
+      }
+      await page.evaluate(([drag, swipe]) => {
+        const g = window.__pvG, c = JSON.parse(g.getAttribute('data-pv-gal')); c.strip.drag = drag; if (swipe) c.strip.swipe = 1; g.setAttribute('data-pv-gal', JSON.stringify(c));
         removeEventListener('click', window.__pvEat, true);
-      }, [r.strip.drag, r.strip.dragRest]);
+      }, [r.strip.drag, !!r.strip.swipe]);
       if (cdp) await cdp.detach().catch(() => {});
     } catch (e) { r.strip.dragError = String(e.message).split('\n')[0]; await page.mouse.up().catch(() => {}); }
   }
-  return out;
 }
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000 } = {}) {
@@ -1502,7 +1527,7 @@ export async function capture(url, outDir) {
     // on, or have a slide out of the page, in the moment between the two.
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
-    await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' });
+    await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
     await sleep(300);
     await page.screenshot({ path: path.join(outDir, `ref-${prof}.png`) });
     await fullPageShot(page, { path: path.join(outDir, `ref-full-${prof}.png`) }).catch(() => {});
