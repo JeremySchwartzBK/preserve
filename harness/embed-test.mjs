@@ -8,7 +8,7 @@ import path from 'node:path';
 import { startServer } from './server.mjs';
 import { serverVariants } from './build.mjs';
 import { measure } from './measure.mjs';
-import { PROFILES, OVERLAY_SELECTORS, launch, sleep } from './lib.mjs';
+import { PROFILES, OVERLAY_SELECTORS, launch, sleep, OVERLAY_HIDE_CSS } from './lib.mjs';
 
 const SITES = { minaab: 'https://www.minaab.com/', breathpod: 'https://www.breathpod.com/', kosa: 'https://hello-world-kosa.squarespace.com/', designforward: 'https://www.designforward.live/', xanadu: 'https://www.xanadu.nyc/' };
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
@@ -79,7 +79,7 @@ for (const prof of ['mobile', 'desktop']) {
   // Live site at the frame's size (overlays hidden), for comparison.
   const live = await browser.newContext({ viewport: { width: Math.round(box.width), height: Math.round(box.height) }, deviceScaleFactor: PROFILES[prof].context.deviceScaleFactor, isMobile: !!PROFILES[prof].context.isMobile, hasTouch: !!PROFILES[prof].context.hasTouch, userAgent: PROFILES[prof].context.userAgent });
   const lp = await live.newPage();
-  await lp.addInitScript((css) => { const add = () => { const st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st); }; if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add); }, OVERLAY_SELECTORS.join(',') + '{display:none!important}');
+  await lp.addInitScript((css) => { const add = () => { const st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st); }; if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add); }, OVERLAY_HIDE_CSS);
   await lp.goto(SITES[site], { waitUntil: 'load', timeout: 60000 }).catch(() => {}); await sleep(5000);
   await lp.screenshot({ path: path.join(shots, `live-at-frame-size-${prof}.png`) });
   await live.close();

@@ -12,7 +12,7 @@
 import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { serve } from './gate.mjs';
 
 const CSS_WIDTH = { desktop: 1440, mobile: 390 };
@@ -26,7 +26,7 @@ async function openPage(browser, layout, url, live) {
   await page.goto(url, { waitUntil: 'load', timeout: 60e3 });
   if (live) {
     await page.evaluate(markPromos).catch(() => {});
-    await page.addStyleTag({ content: `${OVERLAY_SELECTORS.join(',')}{display:none!important}` }).catch(() => {});
+    await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
   }
   // Scroll through once, so pictures that load late and blocks that fade in on scroll are there.
   const h = await page.evaluate(() => document.documentElement.scrollHeight);

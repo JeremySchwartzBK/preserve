@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -58,6 +58,7 @@ const BEHAVIOR_TEXT = {
 const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolean))];
 const withBrowser = async (f) => { const b = await launch(); try { return await f(b); } finally { await b.close(); } };
 
+const SUB_MAX_APART = 25;
 async function liveSelfDiff(url, siteDir) {
   const out = {};
   const browser = await launch();
@@ -70,7 +71,7 @@ async function liveSelfDiff(url, siteDir) {
     for (let y = 0; y < h + vh; y += Math.round(vh * 0.6)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); }
     await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
     await page.evaluate(markPromos).catch(() => 0);
-    await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }); await sleep(300);
+    await page.addStyleTag({ content: OVERLAY_HIDE_CSS }); await sleep(300);
   };
   // Fonts the copy shows a substitute for (an Adobe or licensed font the owner hasn't supplied yet): the copy is held to
   // a picture of the live page in those same substitutes (live-sub-*), since which font shows is the owner's choice in
@@ -103,6 +104,14 @@ async function liveSelfDiff(url, siteDir) {
           await sp.screenshot({ path: path.join(siteDir, `live-sub-${prof}.png`) });
           await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`) });
           out[prof].substitutes = Object.keys(swaps).length;
+          // Fonts alone change a modest share of the page (12% of Not Work Related's phone first screen). Far more means
+          // the page itself changed between the two visits (a late pop-up, a slideshow on another slide): the copy is then
+          // held to the capture's own picture, as before.
+          const apart = (await diffPct(path.join(siteDir, `live2-${prof}.png`), path.join(siteDir, `live-sub-${prof}.png`)))?.pct ?? 100;
+          if (apart > SUB_MAX_APART) {
+            for (const f of [`live-sub-${prof}.png`, `live-sub-full-${prof}.png`]) fs.rmSync(path.join(siteDir, f), { force: true });
+            out[prof].substitutesError = `the live page in substitute fonts is ${apart}% unlike the live page, more than fonts make`;
+          }
         } catch (e) { out[prof].substitutesError = String(e.message).split('\n')[0]; }
         await sctx.close();
       }

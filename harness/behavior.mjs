@@ -15,7 +15,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
@@ -67,7 +67,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
-      await page.addStyleTag({ content: OVERLAY_SELECTORS.join(',') + '{display:none!important}' }).catch(() => {});
+      await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     }
     // Jumps, not smooth scrolling (some sites set it), so a section is measured where the page says it is; and no text
     // selection, which a mouse drag would otherwise paint blue.

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { PROFILES, OVERLAY_SELECTORS, launch, applyThrottle, sleep } from './lib.mjs';
+import { PROFILES, OVERLAY_SELECTORS, launch, applyThrottle, sleep, OVERLAY_HIDE_CSS } from './lib.mjs';
 
 const W = 160; // frames are downscaled to this width before comparing
 
@@ -58,7 +58,7 @@ export async function measureOnce(url, profileName, { blockExternal = false, scr
   if (hideOverlays) await page.addInitScript((css) => {
     const add = () => { const st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st); };
     if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add);
-  }, OVERLAY_SELECTORS.join(',') + '{display:none!important}');
+  }, OVERLAY_HIDE_CSS);
   // Collect paint metrics from inside the page.
   await page.addInitScript(() => {
     window.__m = { lcp: 0, fcp: 0, lcpEl: '' };

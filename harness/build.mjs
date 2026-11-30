@@ -320,6 +320,15 @@ g.addEventListener('pointerup',up,true);g.addEventListener('pointercancel',up,tr
 g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
+// A strip that doesn't follow the finger but moves on a slide once a swipe is let go (capture.mjs strip.swipe):
+// Squarespace's full-screen reel on a phone.
+else if(S.swipe){var w0=null;g.addEventListener('pointerdown',function(e){if(e.button||(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]')))return;w0={x:e.clientX,y:e.clientY};drag=false},true);
+g.addEventListener('pointermove',function(e){if(w0&&Math.abs(e.clientX-w0.x)>8)drag=true},true);
+g.addEventListener('pointerup',function(e){if(!w0)return;var dx=e.clientX-w0.x,dy=e.clientY-w0.y;w0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){step(dx<0?1:-1);auto()}},true);
+g.addEventListener('pointercancel',function(){w0=null},true);
+g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
+g.addEventListener('dragstart',function(e){e.preventDefault()},true);
+if(!g.style.touchAction)g.style.touchAction='pan-y'}
 g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos=S.cur[0];shown=0;paint();return}if(S.cur[i]!=null)pos=S.cur[i];shown=i;put(i,skip);paint()};
 function lay(){measure();paint()}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(lay,60)});

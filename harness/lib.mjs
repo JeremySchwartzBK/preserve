@@ -103,6 +103,10 @@ export const OVERLAY_SELECTORS = [
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
 ];
+// How checks and reference pictures hide them. Visibility too: a pop-up that sets its own display with !important on
+// the element (inKind's offer drawer, borrachito, Nov 30) beats a style sheet's display:none!important, and was in every
+// picture of the live phone page the copy was compared with.
+export const OVERLAY_HIDE_CSS = OVERLAY_SELECTORS.join(',') + '{display:none!important;visibility:hidden!important}';
 
 // Run in the page before saving it: marks marketing promotions pinned to the window that aren't part of the design.
 // Two kinds: a layer over the whole window that dims the page (a modal popup or age check), and a small fixed element
