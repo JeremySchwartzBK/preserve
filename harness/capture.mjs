@@ -338,6 +338,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         }
         return best;
       })();
+      // vh: its slides' height. The carousel code sized the box around them to that (Flickity's viewport: an inline
+      // height) for the capture width; ours sizes it again at every width (naughty nancy at 1280, 2026-11-30).
       if (ticker) {
         const sl = ticker.kids, par = ticker.p, pr = par.getBoundingClientRect(), far = (x) => Math.abs(x) > 4000;
         const X = sl.map((e) => e.getBoundingClientRect().left - pr.left), Wd = sl.map((e) => e.getBoundingClientRect().width);
@@ -350,7 +352,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (c0 >= 0) {
           const moving = sl.map((e) => els.indexOf(e)), st = snap();
           moving.forEach((i, j) => els[i].setAttribute('data-pv-gi', j));
-          const strip = { sl: sl.map((_, j) => j), gap, al: 's', x0: Math.round(X[c0] * 10) / 10, pw: Math.round(pr.width), by: 1, inf: true, cur: [c0], max: 0, drift: Math.round(-ticker.v * 10) / 10 };
+          const strip = { sl: sl.map((_, j) => j), gap, al: 's', x0: Math.round(X[c0] * 10) / 10, pw: Math.round(pr.width), by: 1, inf: true, cur: [c0], max: 0, drift: Math.round(-ticker.v * 10) / 10, vh: Math.round(Math.max(...sl.map((e) => e.getBoundingClientRect().height)) * 10) / 10 };
           g.setAttribute('data-pv-gal', JSON.stringify({ id, auto: 0, strip, w: Math.round(g.getBoundingClientRect().width), steps: [moving.map((i) => [ren(st[i][0]), ren(noUrl(st[i][1])), ren(st[i][2]), st[i][3]])] }));
           res.auto = 0; res.how = 'ticker'; res.steps = 1; res.moving = moving.length; res.id = id++;
           res.strip = { slides: sl.length, gap, align: 's', endless: true, drift: strip.drift };
