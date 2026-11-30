@@ -298,6 +298,24 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     if (!isCopy) await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), h = await page.evaluate(() => document.documentElement.scrollHeight);
+    // A block laid over a video that is playing (a section's background video) moves: which part of the video moves
+    // in a given few seconds is up to the video. State of Sage's phone hero is a collage whose lower half holds still for
+    // stretches, so its bottom text read as moving on the live page and still in the copy, which plays the same video
+    // a few seconds behind (58-site run m8, 2026-11-30). A video that doesn't play doesn't count. Looked at screen by
+    // screen, with the photos: a browser pauses a muted video that is off screen.
+    const videoBlocks = () => page.evaluate(async () => {
+      const vids = [...document.querySelectorAll('video')].filter((v) => !v.paused && v.readyState >= 2);
+      const t0 = vids.map((v) => v.currentTime); await new Promise((r) => setTimeout(r, 600));
+      const boxes = vids.filter((v, i) => v.currentTime !== t0[i]).map((v) => { const r = v.getBoundingClientRect(); return { x0: r.left + scrollX, y0: r.top + scrollY, x1: r.right + scrollX, y1: r.bottom + scrollY }; }).filter((r) => r.x1 - r.x0 > 20 && r.y1 - r.y0 > 20);
+      const sel = '[id^="block-"],[data-block-id]', ids = [];
+      for (const b of document.querySelectorAll(sel)) {
+        if (b.querySelector(sel)) continue;
+        const r = b.getBoundingClientRect(), x0 = r.left + scrollX, y0 = r.top + scrollY, x1 = r.right + scrollX, y1 = r.bottom + scrollY, area = Math.max(1, (x1 - x0) * (y1 - y0));
+        if (boxes.some((m) => Math.max(0, Math.min(x1, m.x1) - Math.max(x0, m.x0)) * Math.max(0, Math.min(y1, m.y1) - Math.max(y0, m.y0)) > area * 0.5)) ids.push(b.id || b.getAttribute('data-block-id'));
+      }
+      return ids;
+    }).catch(() => []);
+    const overVideo = new Set();
     const watch = async () => {
       const blocks = await page.evaluate((gSel) => {
         for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'fixed' || p === 'sticky') && !e.dataset.pvHid) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }
@@ -327,6 +345,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         }
         return changed / (Math.ceil(bl.w / 2) * Math.ceil(bl.h / 2));
       };
+      for (const id of await videoBlocks()) overVideo.add(id);
       for (const bl of blocks) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const id = bl.at.blockId, prev = out[id];
@@ -354,6 +373,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     for (const id of await page.evaluate(ANIMATED_IMAGE_BLOCKS).catch(() => [])) {
       if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, animatedImage: true };
     }
+    for (const id of overVideo) if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, overVideo: true };
   } catch (e) { out.__error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;

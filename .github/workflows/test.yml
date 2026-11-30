@@ -183,6 +183,9 @@ jobs:
       - name: Overlapping left-out areas count once in picture comparisons
         working-directory: harness
         run: node test-diff-mask-overlap.mjs
+      - name: A block over a playing video counts as moving
+        working-directory: harness
+        run: node test-motion-video.mjs
       - name: The other-widths check pictures the whole page as a visitor scrolling sees it
         working-directory: harness
         run: node test-resize-stitch.mjs
