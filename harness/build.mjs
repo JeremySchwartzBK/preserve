@@ -1005,6 +1005,9 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('id') === '' && $(el).attr('charset') !== undefined) return null;
   if (/createElement\(\s*[\w'"]+\s*\)[\s\S]{0,400}\.(src|async)\s*=|new\s+Image\s*\(|AnalyticsObject/.test(t)) return null;
   if (/(^|[^\w.$])(Y|Static|Squarespace|SQS)\s*\.|window\.Static|fbq|gtag/.test(t)) return null;
+  // Squarespace's own start-up code, which some pages carry in the body (One Mag, 58-site run m7 2026-11-30): it lists
+  // Squarespace's script files for its loader, and a copy that kept it pointed at them although it never loads them.
+  if (/SQUARESPACE_ROLLUPS|SQUARESPACE_CONTEXT|__templateVersion|Squarespace\s*\[/.test(t)) return null;
   // Prototype Shopify adapter: theme and app code (anything naming Shopify, its apps' settings) is the platform's, not the owner's.
   if (process.env.PRESERVE_PLATFORM === 'shopify' && /shopify|appstle|_ABConfig|klaviyo|judgeme|yotpo|rebuy|bold_|loox|okendo|stamped|theme\.|window\.theme/i.test(t)) return null;
   return JQUERY_USE.test(t) ? 'jquery' : 'plain';
