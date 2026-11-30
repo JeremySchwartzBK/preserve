@@ -237,3 +237,6 @@ jobs:
       - name: A reel that moves on when a swipe is let go swipes in the copy
         working-directory: harness
         run: node test-reel-swipe.mjs
+      - name: Our film grain never repeats a picture
+        working-directory: harness
+        run: node test-grain-varies.mjs

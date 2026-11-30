@@ -826,6 +826,9 @@ if(css){var st=document.createElement('style');st.textContent=css;document.head.
 // live. Still for visitors who ask for less motion and while our checks compare pictures.
 // Strength and grain size are matched to the live effect (2026-11-11: frame-to-frame change ~4.6 levels, grains ~1.5 px);
 // the first version drew sub-pixel grains so faint they averaged out and no one could see the flicker.
+// Each step picks another frame and shifts it by a random amount, so the grain never repeats: stepping through the six
+// frames in turn came back to the same picture every 540 ms, and the motion check's pictures two seconds apart caught
+// the same frame twice and called Field Theory's phone hero frozen (58-site run m8, 2026-11-30).
 const GRAIN_SCRIPT = `<script id="preserve-grain">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,S=160,N=6,seed=7,urls=[];
 function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
@@ -835,7 +838,7 @@ var layers=[];document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(
 d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');d.style.pointerEvents='none';d.style.objectFit='';
 d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.style.mixBlendMode='overlay';d.style.opacity='0.24';im.parentNode.insertBefore(d,im.nextSibling);layers.push(d)});
 if(!layers.length||reduce)return;var k=0;
-setInterval(function(){if(window.__pvStill||document.hidden)return;k=(k+1)%N;layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')'})},90);
+setInterval(function(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})},90);
 })();</script>`;
 
 // Width and height capture added to images that had none (capture.mjs: so a lazy image has its shape before it loads).
