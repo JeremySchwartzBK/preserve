@@ -1241,7 +1241,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
-      const padded = [$('.header-menu').filter(pxPad).first(), $('section.page-section').first().filter(pxPad)].filter((x) => x.length);
+      // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,
+      // so its first real section kept its 1440-wide top space at every width (Jeremy's review 2026-11-30).
+      const firstSec = $('section.page-section').filter((_, el) => !$(el).closest('header').length).first();
+      const padded = [$('.header-menu').filter(pxPad).first(), firstSec.filter(pxPad)].filter((x) => x.length);
       if (outName !== 'index.html' && padded.length) { padded.forEach((x) => x.attr('data-pv-hpad', '')); $('body').append(HEADER_PAD_SCRIPT(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width)); }
       if (outName !== 'index.html' && $('[style*="--image-component-container-height"]').length) $('body').append(FLUID_IMAGE_SCRIPT(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
