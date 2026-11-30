@@ -253,7 +253,9 @@
         var row = el('div', 'pt-row');
         row.appendChild(el('span', 'pt-grow'));
         if (i > 0) row.appendChild(btn('Back', '', function () { open(i - 1); }));
-        row.appendChild(i < n - 1 ? btn('Next', 'pt-primary', function () { open(i + 1); }) : btn('Done', 'pt-primary', close));
+        // The last stop leads on to the Talent tab when there is any Talent (Jeremy, 2026-11-30); otherwise it closes.
+        row.appendChild(i < n - 1 ? btn('Next', 'pt-primary', function () { open(i + 1); })
+          : (tour.credits || []).length && openPanel ? btn('See Talent', 'pt-primary', function () { openPanel('credits'); }) : btn('Done', 'pt-primary', close));
         c.appendChild(row);
       });
     });
@@ -341,6 +343,12 @@
       pill.update();
       requestAnimationFrame(function () { panel && panel.classList.add('pt-show'); });
     };
+    // A click anywhere outside an open tour stop closes it, and does only that: it doesn't also follow a link or press
+    // a button on the page underneath (Jeremy, 2026-11-30).
+    window.addEventListener('click', function (e) {
+      if (!card || layer.contains(e.target)) return;
+      e.preventDefault(); e.stopImmediatePropagation(); close();
+    }, true);
     // Talent links are real links out. Keep the copy's "this is a preview" guard from swallowing them.
     window.addEventListener('click', function (e) {
       var a = e.target.closest && e.target.closest('.pt-layer a[href]');
