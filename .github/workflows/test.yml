@@ -246,3 +246,6 @@ jobs:
       - name: A picture that fits inside its box keeps its own height at other widths
         working-directory: harness
         run: node test-image-fit-box.mjs
+      - name: Text set to fill its box fills it in a substitute font
+        working-directory: harness
+        run: node test-fit-capture-width.mjs

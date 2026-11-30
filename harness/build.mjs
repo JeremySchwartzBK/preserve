@@ -858,15 +858,17 @@ each();addEventListener('DOMContentLoaded',each);
 // scaled so it fills its box again (Myrtle Village Green's title, 2026-10-22, found by the size check).
 const fitScript = (captureWidth) => `<script id="preserve-fit">(function(){
 // Lines stay as the owner broke them (only their own line breaks): a size within a hair of the box edge must never wrap
-// the last letter onto a line of its own (backbipoc's footer wordmark, 2026-11-10). At the capture width the size shrinks
-// only if the line no longer fits; at other widths it is scaled so the widest line fills the box.
+// the last letter onto a line of its own (backbipoc's footer wordmark, 2026-11-10). At the capture width the size is kept
+// while the line fills its box (within 1%: Squarespace's own fills it to within 0.5% on every site measured); otherwise,
+// and at other widths, it is scaled so the widest line fills the box. A substitute font is narrower or wider than the
+// owner's, so the size written for theirs left Myrtle Green's "Village" well short of its box (58-site run m8, 2026-11-30).
 // The box itself claims no width of its own (width 0, at least its parent's): an unbreakable line sized for a wider
 // window otherwise propped the whole section open, and backbipoc's footer ran off the right side below 1440 (2026-11-11).
 var st=document.createElement('style');st.textContent='[class*="rte-scaled-text"]:not([class*="container"]),[class*="rte-scaled-text"]:not([class*="container"]) *{white-space:nowrap!important}[class*="rte-scaled-text-container"]{width:0!important;min-width:100%}';document.head.appendChild(st);
 function fit(){var cw=document.documentElement.clientWidth;document.querySelectorAll('[class*="rte-scaled-text"]').forEach(function(s){if(/scaled-text-container/.test(s.className))return;var box=s.parentElement;if(!box)return;
 var f0=+s.dataset.pvF0||parseFloat(s.style.fontSize)||parseFloat(getComputedStyle(s).fontSize);s.dataset.pvF0=f0;s.style.fontSize=f0+'px';
 var w=s.scrollWidth||s.offsetWidth,b=box.clientWidth;if(!w||!b)return;
-if(Math.abs(cw-${captureWidth})<2){if(w>b+0.5)s.style.fontSize=(f0*b/w)+'px';return}
+if(Math.abs(cw-${captureWidth})<2&&w<=b+0.5&&w>=b*0.99)return;
 s.style.fontSize=(f0*b/w)+'px'})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
@@ -1057,7 +1059,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
