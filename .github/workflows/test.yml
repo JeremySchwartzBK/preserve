@@ -252,3 +252,6 @@ jobs:
       - name: A strip that slides sideways stays covered both ways
         working-directory: harness
         run: node test-ticker-range.mjs
+      - name: Class names the owner's code switches keep their look
+        working-directory: harness
+        run: node test-own-css-owner-classes.mjs
