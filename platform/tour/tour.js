@@ -174,13 +174,14 @@
     d.classList.toggle('pt-light', darkAt(p.x, p.y));
   }
   function place() {
-    var gone = 0;
+    var gone = 0, k = scaleK();
     tour.spots.forEach(function (s, i) {
       var d = dots[i]; if (!d) return;
       var p = point(s);
       if (!p) { d.style.display = 'none'; gone++; return; }
       d.style.display = '';
-      d.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
+      // Grown back by k in an embed so a pin is the same size however much the page is shrunk (see fit).
+      d.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' + (k !== 1 ? ' scale(' + k + ')' : '');
       tone(d, p);
       d.style.visibility = (p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
     });
@@ -196,8 +197,18 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(function () { raf = 0; place(); }); }
   addEventListener('scroll', schedule, { passive: true });
   // Too small a window (a tiny embed) to read a card comfortably: hide the tour rather than crowd the site.
-  function fit() { if (editing) return; var small = innerWidth < 300 || innerHeight < 420; layer.classList.toggle('pt-small', small); if (small) close(); }
+  // In an embed the page is shrunk to fit its frame, so the size that counts is the frame's, as the visitor sees it:
+  // the window's size divided by how much the page's own UI is grown back (--preserve-k, set by the viewer's
+  // frame-scale script from the embed's message). The whole Tour hides, pins included (Jeremy, 2026-11-30).
+  function scaleK() { return parseFloat(document.documentElement.style.getPropertyValue('--preserve-k')) || 1; }
+  function fit() {
+    if (editing) return;
+    var k = scaleK();
+    var small = innerWidth / k < 300 || innerHeight / k < 420;
+    layer.classList.toggle('pt-small', small); if (small) close();
+  }
   addEventListener('resize', function () { fit(); schedule(); });
+  addEventListener('message', function (e) { if (e.data && e.data.type === 'preserve-scale') setTimeout(function () { fit(); schedule(); }, 0); });
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
   setInterval(schedule, 400); // follows reveal animations and late images
 
@@ -206,9 +217,10 @@
     card.classList.remove('pt-sheet');
     if (openIdx < 0) { card.style.left = Math.max(12, (innerWidth - card.offsetWidth) / 2) + 'px'; card.style.top = '110px'; return; }
     var p = point(tour.spots[openIdx]); if (!p) return;
-    var w = card.offsetWidth, h = card.offsetHeight, m = 12;
-    var x = p.x + 22, y = p.y - 20;
-    if (x + w > innerWidth - m) x = p.x - 22 - w;
+    // In an embed the card and pins are grown back by k (see fit), so the card's size and its gap from the pin are too.
+    var k = scaleK(), w = card.offsetWidth * k, h = card.offsetHeight * k, m = 12 * k;
+    var x = p.x + 22 * k, y = p.y - 20 * k;
+    if (x + w > innerWidth - m) x = p.x - 22 * k - w;
     if (x < m) x = Math.min(Math.max(m, p.x - w / 2), innerWidth - w - m);
     // Kept on screen only while its pin is: once the pin scrolls away the card goes with it, never stuck to an edge
     // (Jeremy, 2026-11-30).
