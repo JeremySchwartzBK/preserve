@@ -12,6 +12,11 @@ const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a 
 const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.' };
 
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
+// Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
+// 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
+// slower one used to land last and put back the list from before a save: saved Talent vanished, then came back on the
+// next refresh (Jeremy, Coulson PC, 2026-11-30).
+let latest = 0;
 // Font files uploaded in this browser, kept as data: addresses so the preview shows them while the file is checked.
 const justUploaded = {};
 const listeners = new Set();
@@ -21,7 +26,9 @@ const say = (e) => { const m = e?.message || String(e); return ERRORS[m] ?? (m =
 const planOf = () => { const p = PLANS.find((x) => x.id === studio?.plan) || (studio?.plan === 'unlimited' ? { id: 'unlimited', name: 'Unlimited', price: 0, blurb: 'Set by the Preserve team.' } : PLANS[0]); return { ...p, copies: studio?.copy_limit ?? p.copies }; };
 
 async function refresh() {
+  const run = ++latest;
   const { data: { session } } = await sb.auth.getSession();
+  if (run !== latest) return;
   if (!session) { me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
   const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }] = await Promise.all([
@@ -33,20 +40,23 @@ async function refresh() {
     // The Adobe Fonts connection (schema-adobe.sql): whether it works, never the key.
     sb.from('studio_adobe').select('state,accepted_too,families,connected_at,checked_at').maybeSingle(),
   ]);
+  if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
   studioFonts = sf || [];
   me = person ? { email: person.email, name: person.name } : { email: session.user.email };
   studio = st;
   notes = (nt || []).map((n) => ({ at: n.created_at, copy: n.copy_id, text: n.body, read: !!n.read_at, id: n.id }));
-  copies = (cs || []).map(shape);
+  const next = (cs || []).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
   // is in the database the estimate leaves the line out.
   queue = null;
-  for (const c of copies.filter((x) => x.status === 'processing' && x.job?.state === 'queued')) {
+  for (const c of next.filter((x) => x.status === 'processing' && x.job?.state === 'queued')) {
     const { data, error } = await sb.rpc('copy_queue', { cid: c.id });
     if (error) break;
     if (data) c.queue = { ahead: data.ahead ?? 0, working: data.working ?? 0, slots: data.slots ?? 2 };
   }
+  if (run !== latest) return;
+  copies = next;
   ready = true;
   emit();
   clearTimeout(timer);
