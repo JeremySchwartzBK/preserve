@@ -291,3 +291,6 @@ jobs:
       - name: Mega menu panels follow the window
         working-directory: harness
         run: node test-megamenu.mjs
+      - name: Fixed parallax pictures follow the page like Squarespace
+        working-directory: harness
+        run: node test-parallax7-fixed.mjs
