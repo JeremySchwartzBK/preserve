@@ -357,6 +357,38 @@ async function layoutCss(base, stage, layout, report) {
       report.states.acts = { states: nActs, shown, rules, dropped: dropActs.size };
     }
 
+    // Class names the owner's own code switches (its scripts stay in the copy and keep doing it): each element that
+    // carries one, and the elements of the same kind beside it, shown with it switched, and the look written as rules
+    // keyed on that class. Our stylesheet otherwise kept only the look at rest, so Breathpod's phone pictures and the
+    // dots under them stayed on the first one while the owner's code moved "active" along (Jeremy's review, 2026-11-30).
+    const ownerCls = await page.evaluate(() => {
+      const s = new Set();
+      for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
+      return [...s].slice(0, 12);
+    });
+    if (ownerCls.length) {
+      let rules = 0, tried = 0;
+      for (const C of ownerCls) {
+        const cand = await page.evaluate((C) => {
+          const out = new Set();
+          for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
+            if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
+            const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
+            if (kind && e.parentElement) for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz'));
+          }
+          return [...out].slice(0, 40);
+        }, C);
+        for (const E of cand) {
+          if (tried++ >= 120) break;
+          await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);
+          const ch = await endObs();
+          if (Object.keys(ch).length) { addState(`owner-${C}-${E}`, diffAll(rest, await capture()), ch); rules += report.states[`owner-${C}-${E}`].rules; delete report.states[`owner-${C}-${E}`]; }
+          await revert(ch);
+        }
+      }
+      report.states.ownerClasses = { classes: ownerCls, tried, rules };
+    }
+
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
     const targets = await page.evaluate(() => window.__oc.hoverTargets(400));
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
