@@ -56,6 +56,9 @@ jobs:
       - name: Widgets saved as real content
         working-directory: harness
         run: node test-frames.mjs
+      - name: A widget frame keeps the stylesheet it loads from another site
+        working-directory: harness
+        run: node test-frame-ext-css.mjs
       - name: Background video addresses
         working-directory: harness
         run: node test-media-bg.mjs
