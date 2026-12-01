@@ -360,7 +360,7 @@ function newCopy() {
 // a background refresh never reloads it or scrolls it back to the top; only the side panel is redrawn.
 // Desktop is shown at a real 1440px desktop width, scaled down to fit, so the copy lays out as it would on a monitor.
 const DESKTOP_W = 1440, PHONE_W = 390;
-let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null };
+let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
 // Issues waiting for a refinement: the person's own pins since the last round, plus suspected issues marked "Fix issue".
 // Fonts that need the person's look before accepting (shown only when some do). Every font that needs a license asks
@@ -377,7 +377,7 @@ const toFix = (c) => pinsFor(c, 'check').filter((p) => !c.lastRoundAt || p.at > 
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null };
+  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -471,7 +471,7 @@ let lastPins = '';
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
   const list = kind ? pinsFor(c, view.tab) : [];
-  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, body: p.body, n: list.indexOf(p) + 1 }));
+  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, body: p.body, n: list.indexOf(p) + 1 }));
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
   // Every suspected issue has its own letter (Jeremy, 2026-11-21); the page nudges markers on the same spot apart so
   // none hides another. One about the whole page (the first screen, or no one block) shows as a band, not a dot.
@@ -529,8 +529,18 @@ window.showCrops = (btn) => {
 // stay as stored and show as "Not an issue": 'fine' (the first "Looks fine") and 'ignore' (the dropped "Ignore issue").
 const VERDICTS = [['fix', 'Fix issue'], ['not-a-problem', 'Not an issue']];
 const verdictOf = (p) => (['fine', 'ignore'].includes(p.meta.verdict) ? 'not-a-problem' : p.meta.verdict);
-const pinsFor = (c, tab) => c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
-  : p.kind === 'issue' && !p.meta?.report);
+const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
+  : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
+// Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
+// stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
+// stops it hasn't placed keep the order they were made in, after the placed ones. Visitors' pages number them the
+// same way (platform/tour/tour.js order()).
+const ROW = 24;   // page units: stops this close in height count as level
+function byPlace(list) {
+  const at = view.places[view.layout] || {};
+  return list.map((p, i) => ({ p, i, a: at[p.id] })).sort((m, n) => (!m.a || !n.a ? (!m.a - !n.a) || m.i - n.i
+    : Math.abs(m.a[0] - n.a[0]) < ROW ? m.a[1] - n.a[1] || m.i - n.i : m.a[0] - n.a[0])).map((m) => m.p);
+}
 
 function onFrameMessage(m, id) {
   if (m.source !== frameWin()) return;
@@ -538,7 +548,14 @@ function onFrameMessage(m, id) {
   const c = store.copy(id);
   if (d.type === 'preserve-ready') { view.fontShown = null; sendPins(c, true); if (store.fontCss) sendFonts(c, true); sendMode(); if (view.gotoAfter) { frameWin()?.postMessage({ type: 'preserve-scroll-to', ...view.gotoAfter }, '*'); view.gotoAfter = null; } }
   // Pins the page couldn't place (their block isn't there, e.g. after a refinement): tour stops are marked to move.
-  if (d.type === 'preserve-missing') { const k = (d.blockIds || []).join('|'); if (k !== view.missing.join('|')) { view.missing = d.blockIds || []; copyPage(id); } }
+  if (d.type === 'preserve-missing') {
+    const k = (d.blockIds || []).join('|');
+    // Where the tour stops landed: a new order renumbers them on the page and in the list.
+    const before = pinsFor(c, 'tour').map((p) => p.id).join('|');
+    if (d.places && view.tab === 'tour') view.places[d.layout || view.layout] = d.places;
+    const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
+    if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
+  }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
