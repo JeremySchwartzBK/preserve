@@ -1162,6 +1162,26 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // Prefetch hints are for a later page or script the copy never runs (Shopify themes queue their scripts this way).
     $('link[rel~=prefetch]').remove();
     $('base').remove();
+    // Links into this same page (capture.mjs samePageAliases): written with the page's own address or another address of
+    // it ("/home#Video" on the home page), they would leave the copy and get the "snapshot" notice. They become "#part",
+    // which scrolls the copy there as the live link scrolls the live page.
+    {
+      let ci = {}; try { ci = JSON.parse(fs.readFileSync(path.join(siteDir, 'capture-info.json'), 'utf8')); } catch {}
+      const at = ci.finalUrl || ci.url;
+      if (at) {
+        const k = (u) => { const x = new URL(u); return x.hostname.replace(/^www\./, '').toLowerCase() + (x.pathname.replace(/\/+$/, '') || '/'); };
+        const mine = new Set([k(at), ...(Array.isArray(ci.samePage) ? ci.samePage : []).map((p) => { try { return k(new URL(p, at).href); } catch { return ''; } })]);
+        $('a[href*="#"]').each((_, el) => {
+          const h = $(el).attr('href');
+          if (!h || h[0] === '#') return;
+          let u; try { u = new URL(h, at); } catch { return; }
+          if (!/^https?:$/.test(u.protocol) || u.hash.length < 2 || !mine.has(k(u.href))) return;
+          let id; try { id = decodeURIComponent(u.hash.slice(1)); } catch { return; }
+          if (!$('[id]').filter((_, x) => $(x).attr('id') === id).length && !$('[name]').filter((_, x) => $(x).attr('name') === id).length) return;
+          $(el).attr('href', u.hash);
+        });
+      }
+    }
     if (v.optimize) {
       // Below-the-fold images can wait; the first-screen pass (atf.mjs) sets priority on the hero.
       // An image with no width and height attributes may only get a size from its own pixels; lazy, it would never load

@@ -1418,6 +1418,39 @@ export function fitShapes() {
   return n;
 }
 
+// Other addresses that are this same page. Squarespace serves the home page at "/" and at its own address ("/home"), and
+// a link into the page is often written with the second: reBuild Workshop's down arrow over the hero points at
+// /home#Video. In the copy every other address shows the "snapshot" notice, so the arrow did nothing (2026-12-01). Each
+// same-site address that carries a #part this page has is asked for once; it is the same page when its canonical address
+// (or, with none, where it lands) is this page's. The build points those links at the part (build.mjs).
+const pageKey = (u) => { const x = new URL(u); return x.hostname.replace(/^www\./, '').toLowerCase() + (x.pathname.replace(/\/+$/, '') || '/'); };
+export async function samePageAliases(page, request) {
+  const { here, canon, paths } = await page.evaluate(() => {
+    const c = document.querySelector('link[rel=canonical]');
+    const out = new Set();
+    for (const a of document.querySelectorAll('a[href*="#"]')) {
+      let u; try { u = new URL(a.getAttribute('href'), location.href); } catch { continue; }
+      if (u.host !== location.host || u.pathname === location.pathname || u.hash.length < 2) continue;
+      const id = decodeURIComponent(u.hash.slice(1));
+      if (!document.getElementById(id) && !document.getElementsByName(id).length) continue;
+      out.add(u.pathname);
+    }
+    return { here: location.href, canon: c ? c.href : '', paths: [...out].slice(0, 8) };
+  });
+  const mine = new Set([pageKey(here), ...(canon ? [pageKey(canon)] : [])]);
+  const same = [];
+  for (const p of paths) {
+    const u = new URL(p, here).href;
+    const r = await request.get(u, { timeout: 15000, maxRedirects: 5 }).catch(() => null);
+    if (!r || !r.ok() || !/html/.test(r.headers()['content-type'] || '')) continue;
+    const m = (await r.text()).match(/<link[^>]+rel=["']?canonical["']?[^>]*>/i);
+    const h = m && m[0].match(/href=["']([^"']+)["']/i);
+    let theirs = r.url(); try { if (h) theirs = new URL(h[1], r.url()).href; } catch {}
+    if (mine.has(pageKey(theirs))) same.push(p);
+  }
+  return same;
+}
+
 export async function capture(url, outDir) {
   fs.mkdirSync(path.join(outDir, 'raw'), { recursive: true });
   const manifest = {}; // url -> { status, ct, file, size, type }
@@ -1497,6 +1530,7 @@ export async function capture(url, outDir) {
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0') (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
+    if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.mediaBackgrounds ||= {})[prof] = await mediaBackgrounds(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await canvasStills(page, outDir, prof, info);
     (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch(() => 0);
