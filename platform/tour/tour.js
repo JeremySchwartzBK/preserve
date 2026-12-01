@@ -38,6 +38,9 @@
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
     '.pt-card{position:absolute;left:0;top:0;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
+    '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
+    '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
+    '.pt-end .pt-group:first-child{margin-top:4px}',
     '.pt-card.pt-sheet{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;position:fixed}',
     '.pt-step{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6c6878;margin:0 0 4px}',
     '.pt-title{font:500 18px/1.25 "Preserve Newsreader",Georgia,serif;letter-spacing:-.005em;margin:0 0 6px}',
@@ -232,7 +235,7 @@
   function placeCard() {
     if (phone()) { card.classList.add('pt-sheet'); return; }
     card.classList.remove('pt-sheet');
-    if (openIdx < 0) { card.style.left = Math.max(12, (innerWidth - card.offsetWidth) / 2) + 'px'; card.style.top = '110px'; return; }
+    if (openIdx < 0) { var ks = scaleK(); card.style.left = Math.max(12 * ks, (innerWidth - card.offsetWidth * ks) / 2) + 'px'; card.style.top = Math.min(110, innerHeight / 8) * ks + 'px'; return; }
     var p = point(tour.spots[openIdx]); if (!p) return;
     // In an embed the card and pins are grown back by k (see fit), so the card's size and its gap from the pin are too.
     var k = scaleK(), w = card.offsetWidth * k, h = card.offsetHeight * k, m = 12 * k;
@@ -254,7 +257,7 @@
     closePanel();
     if (card) { card.remove(); card = null; }
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
-    openIdx = -1;
+    openIdx = -1; atEnd = false;
   }
   function showCard(i, build) {
     close(); openIdx = i; if (pill) pill.update();
@@ -275,6 +278,47 @@
     scrollTo({ top: scrollY + p.y - top, behavior: reduce ? 'auto' : 'smooth' });
     setTimeout(then, reduce ? 50 : 550);
   }
+  // Talent in two groups (2026-11-18): people (individuals, agencies) and tools (type 'tool'). Older entries are people.
+  // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
+  function talentGroups() {
+    var c = tour.credits || [];
+    return [['Talent', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
+  }
+  function talentInto(body) {
+    var groups = talentGroups(), both = groups[0][1].length && groups[1][1].length;
+    groups.forEach(function (g) {
+      if (!g[1].length) return;
+      if (both) body.appendChild(el('p', 'pt-group', g[0]));
+      var dl = el('dl', 'pt-credits');
+      g[1].forEach(function (c) {
+        var d = el('div'); d.appendChild(el('dt', '', c.role));
+        var dd = el('dd');
+        if (c.url) { var a = el('a', '', c.name + ' \u2197'); a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; dd.appendChild(a); }
+        else dd.textContent = c.name;
+        d.appendChild(dd); dl.appendChild(d);
+      });
+      body.appendChild(dl);
+    });
+  }
+  // After the last pinned stop, a last card shows the Talent and Tools behind the site, when there are any (Jeremy,
+  // 2026-12-01; it replaces a "See Talent" button). It belongs to no pin, so it sits where an unpinned card does; a long
+  // list scrolls inside it.
+  var atEnd = false;
+  function openEnd() {
+    var groups = talentGroups(), people = groups[0][1].length, tools = groups[1][1].length;
+    showCard(-1, function (c) {
+      c.classList.add('pt-end');
+      c.appendChild(el('p', 'pt-step', 'End of tour'));
+      c.appendChild(el('p', 'pt-title', people && tools ? 'Talent & Tools' : people ? 'Talent' : 'Tools'));
+      var list = el('div', 'pt-endlist'); talentInto(list); c.appendChild(list);
+      var row = el('div', 'pt-row');
+      row.appendChild(el('span', 'pt-grow'));
+      if (tour.spots.length) row.appendChild(btn('Back', '', function () { open(tour.spots.length - 1); }));
+      row.appendChild(btn('Done', 'pt-primary', close));
+      c.appendChild(row);
+    });
+    atEnd = true;
+  }
   function open(i) {
     layer.classList.add('pt-quiet'); // stop pulsing once someone has found the notes
     bringIntoView(i, function () {
@@ -286,17 +330,17 @@
         var row = el('div', 'pt-row');
         row.appendChild(el('span', 'pt-grow'));
         if (i > 0) row.appendChild(btn('Back', '', function () { open(i - 1); }));
-        // The last stop leads on to the Talent tab when there is any Talent (Jeremy, 2026-11-30); otherwise it closes.
-        row.appendChild(i < n - 1 ? btn('Next', 'pt-primary', function () { open(i + 1); })
-          : (tour.credits || []).length && openPanel ? btn('See Talent', 'pt-primary', function () { openPanel('credits'); }) : btn('Done', 'pt-primary', close));
+        // The last stop leads on to the Talent and Tools card when there is any Talent; otherwise it closes.
+        row.appendChild(i < n - 1 || (tour.credits || []).length ? btn('Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : openEnd(); }) : btn('Done', 'pt-primary', close));
         c.appendChild(row);
       });
     });
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
-    if (!editing && openIdx >= 0 && e.key === 'ArrowRight' && openIdx < tour.spots.length - 1) open(openIdx + 1);
-    if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1);
+    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1); else if ((tour.credits || []).length) openEnd(); }
+    else if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1);
+    else if (!editing && card && atEnd && e.key === 'ArrowLeft' && tour.spots.length) open(tour.spots.length - 1);
   });
 
   // Launcher pill for viewers.
@@ -349,23 +393,7 @@
           row.appendChild(btn('Start tour', 'pt-primary', function () { open(0); }));
           body.appendChild(row);
         } else {
-          // Two groups (2026-11-18): people (individuals, agencies) and tools (type 'tool'). Older entries are people.
-          // Headings only when both groups have entries.
-          var groups = [['Talent', tour.credits.filter(function (c) { return c.type !== 'tool'; })], ['Tools', tour.credits.filter(function (c) { return c.type === 'tool'; })]];
-          var both = groups[0][1].length && groups[1][1].length;
-          groups.forEach(function (g) {
-            if (!g[1].length) return;
-            if (both) body.appendChild(el('p', 'pt-group', g[0]));
-            var dl = el('dl', 'pt-credits');
-            g[1].forEach(function (c) {
-              var d = el('div'); d.appendChild(el('dt', '', c.role));
-              var dd = el('dd');
-              if (c.url) { var a = el('a', '', c.name + ' ↗'); a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; dd.appendChild(a); }
-              else dd.textContent = c.name;
-              d.appendChild(dd); dl.appendChild(d);
-            });
-            body.appendChild(dl);
-          });
+          talentInto(body);
         }
       }
       panel.appendChild(tabs); panel.appendChild(body);
