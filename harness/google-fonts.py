@@ -474,8 +474,13 @@ for family, faces_ in by_family.items():
         else:
             # Never Adobe's file: the face is left out and its text shows in the next font the site's styles list.
             result['missing'].append({'url': sorted(urls)[0], 'family': family, 'weight': weight, 'style': style, 'reason': 'Adobe font licensed to Squarespace; no lookalike'})
+        # Where the live site loads this face from Adobe: the review shows the real font from there until the person
+        # connects their own Adobe account or says they have none (Jeremy, 2026-12-01). Never fetched or kept by us.
+        # Adobe's files for a face: /l (WOFF2), /d (WOFF), /a (OpenType); the smallest one is enough for a browser.
+        live = sorted((u.replace('http://', 'https://', 1) for u in urls if u.replace('http://', 'https://', 1).startswith('https://use.typekit.net/af/')),
+                      key=lambda u: ('/l?' not in u, '/d?' not in u, u))
         result['record'].append({'family': family, 'weight': weight, 'style': style, 'holder': 'platform', 'source': 'adobe-via-squarespace',
-                                 'action': action if rec else 'left-out', **({'served_as': rec['family'], 'served_weight': rec['weight'], 'caps_only': bool(rec.get('caps_only'))} if rec else {})})
+                                 'action': action if rec else 'left-out', **({'live_src': live[0]} if live and family != 'unnamed Adobe font' else {}), **({'served_as': rec['family'], 'served_weight': rec['weight'], 'caps_only': bool(rec.get('caps_only'))} if rec else {})})
 
 # Everything else the page loaded: the owner's uploads (kept on the designer's word), Google Fonts the page linked
 # itself (open), and fonts from other hosts. Served as captured; recorded with what the font says about itself.

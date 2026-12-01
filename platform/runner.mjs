@@ -24,7 +24,7 @@ import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs'
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
-import { adobe, ensureKit, syncFamilies, checkConnection } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
 import { oneItemPerIssue, carryAnswers, sameKind } from './finding-items.mjs';
 
@@ -131,7 +131,10 @@ async function main() {
       // look: the weight the lookalike is drawn in for this face, chosen by how heavy it looks (google-fonts.py by_look),
       // and whether it draws capitals only, so the review shows the lookalike as the Preserve would.
       const lw = r.holder === 'platform' ? r.served_weight : r.alt?.weight;
-      row.faces.push({ family: r.family, weight: String(r.weight), style: r.style || 'normal', alt: r.alt?.file || null,
+      // live: where the live site loads an Adobe face (google-fonts.py live_src); the review shows it until the person
+      // connects Adobe or says they have no Adobe account (adobe.mjs adobeLive).
+      const live = r.holder === 'platform' && LIVE_SRC.test(r.live_src || '') ? r.live_src : null;
+      row.faces.push({ family: r.family, weight: String(r.weight), style: r.style || 'normal', alt: r.alt?.file || null, ...(live ? { live } : {}),
         ...(lw ? { look: { weight: String(lw), caps: !!(r.holder === 'platform' ? r.caps_only : r.alt?.caps_only) } } : {}) });
       if (r.trial_hint) row.trial = true;
       rows.set(id, row);
@@ -433,7 +436,8 @@ async function main() {
       const sv = r.stored?.[v] || {};
       const layout = sv.fmt === 2 ? { fmt: 2, pages: Object.fromEntries((sv.pages || []).map((p) => [p.path, p.page_id])) } : {};
       const swaps = fontSwaps(sv.fonts, r.font_choices, r.studio_fonts);
-      const kit = adobeKit(r, status, sv.fonts);
+      const live = adobeLive(status, r.adobe, sv.fonts, r.font_choices);
+      const kit = adobeKit(r, status, sv.fonts) || (live ? { live } : null);
       const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}) };
       const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((m, kk) => ((m[kk] = v[kk]), m), {}) : v));  // key order differs once stored as jsonb
       // A Preserve needs its desktop still: what the Desktop embed shows on phones, and the dashboard's thumbnail. Made
@@ -447,7 +451,7 @@ async function main() {
       if (canon(want) === canon(r.served) && !needStill) continue;
       await setCopy(store, { id: r.id, version: want.v, status, studio: r.slug, name: r.name, ...layout });
       if (r.live_version && r.name) await setNames(store, { studio: r.slug, id: r.id, current: r.name, old: r.old });
-      if (JSON.stringify(want.adobe ?? null) !== JSON.stringify(r.served?.adobe ?? null)) await (want.adobe ? store.kvPut(`adobe:${r.id}`, want.adobe) : store.kvDel(`adobe:${r.id}`).catch(() => {}));
+      if (canon(want.adobe ?? null) !== canon(r.served?.adobe ?? null)) await (want.adobe ? store.kvPut(`adobe:${r.id}`, want.adobe) : store.kvDel(`adobe:${r.id}`).catch(() => {}));
       if (canon(want.tour) !== canon(r.served?.tour ?? null)) await (want.tour ? store.kvPut(`tour:${r.id}`, want.tour) : store.kvDel(`tour:${r.id}`).catch(() => {}));
       if (canon(want.fonts) !== canon(r.served?.fonts ?? null)) {
         // An uploaded font goes beside the Preserve first (shared files never change, so it is written once).

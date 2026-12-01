@@ -1,6 +1,7 @@
 // Adobe Fonts calls (adobe.mjs) against a stand-in for Adobe's API, shaped like its documented answers.
 // Run: node platform/test-adobe.mjs
-import { adobe, ensureKit, syncFamilies, checkConnection } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, adobeLive } from './adobe.mjs';
+import { adobeLiveTags } from './worker/src/index.js';
 
 let fails = 0;
 const ok = (name, cond) => { if (!cond) fails++; console.log(cond ? 'PASS' : 'FAIL', name); };
@@ -72,5 +73,25 @@ function fakeAdobe({ token = 'good', lapsed = false, fontsGone = false } = {}) {
   let threw = false; try { await checkConnection(adobe('good', { fetch: down }), kit, { fetch: down }); } catch { threw = true; }
   ok('a network problem on our side throws (the state is kept)', threw);
 }
+// Before connecting (Jeremy, 2026-12-01): the review shows the real Adobe font from where the live site loads it.
+{
+  const src = 'https://use.typekit.net/af/26b618/000000000000000077586b59/31/l?subset_id=2&fvd=n4&v=3';
+  const fonts = [{ id: 'futurapt', holder: 'platform', faces: [{ family: 'futura-pt', weight: '400', style: 'normal', live: src }, { family: 'futura-pt', weight: '700', style: 'normal' }] },
+    { id: 'memories', holder: 'user', faces: [{ family: 'memories', weight: '400', style: 'normal', live: src }] }];
+  const live = adobeLive('review', null, fonts, []);
+  ok('review, not connected: the Adobe faces Adobe serves the live site', live?.length === 1 && live[0].family === 'futura-pt' && live[0].src === src);
+  ok('review, connection being checked: still the real font', adobeLive('review', { state: 'checking' }, fonts, [])?.length === 1);
+  ok('review, connection broken: still the real font', adobeLive('review', { state: 'key-refused' }, fonts, [])?.length === 1);
+  ok('connected: none (the kit takes over)', adobeLive('review', { state: 'ok' }, fonts, []) === null);
+  ok('"I don\'t have an Adobe account": none', adobeLive('review', null, fonts, [{ font_id: 'futurapt', decision: 'lookalike' }]) === null);
+  ok('changed their mind: shown again', adobeLive('review', null, fonts, [{ font_id: 'futurapt', decision: 'keep' }])?.length === 1);
+  ok('accepted (live or paused): never', adobeLive('live', null, fonts, []) === null && adobeLive('paused', null, fonts, []) === null);
+  ok('a source that isn\'t Adobe\'s font address is dropped', adobeLive('review', null, [{ id: 'a', holder: 'platform', faces: [{ family: 'a', weight: '400', style: 'normal', live: 'https://evil.example/x.woff2' }] }], []) === null);
+  const tags = adobeLiveTags([...live, { family: 'x', weight: '400', style: 'normal', src: 'https://evil.example/f.woff2' }, { family: 'y</style>', weight: '400', style: 'normal', src: 'https://use.typekit.net/af/1/2/l?a=1)x' }]);
+  ok('viewer: one @font-face per Adobe face, from Adobe, as WOFF2', tags.startsWith('<style id="preserve-adobe-live">') && tags.includes(`src:url(${src}) format("woff2")`) && (tags.match(/@font-face/g) || []).length === 1);
+  ok('viewer: nothing when there is nothing to show', adobeLiveTags(null) === '' && adobeLiveTags([]) === '');
+}
+
 console.log(fails ? `${fails} failed` : 'adobe: all checks pass');
+
 process.exit(fails ? 1 : 0);
