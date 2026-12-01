@@ -178,6 +178,12 @@ const adobeHas = (f) => { const a = store.adobe?.(); return f.holder === 'platfo
 // An Adobe font the person's Adobe plan doesn't include (Adobe refused to add it): its row says so (Jeremy, 2026-11-23).
 const adobeNotInPlan = (f) => { const a = store.adobe?.(); return f.holder === 'platform' && a?.state === 'ok' && adobeFaces(f).some((x) => a.families?.[x]?.plan === false); };
 const usesAdobe = (c) => (c.fonts || []).some((f) => f.holder === 'platform');
+// Before Adobe is connected (Jeremy, 2026-12-01), the review shows the real Adobe fonts, loaded the way the live site
+// loads them (runner/adobe.mjs adobeLive), until the person says they have no Adobe account for this Preserve: that
+// sets each Adobe font to its substitute. Visitors never see the real fonts without a connection: an accepted
+// Preserve shows the substitutes then.
+const adobeNoAccount = (c) => (c.fonts || []).some((f) => f.holder === 'platform' && f.decision === 'lookalike');
+const adobeReal = (c) => store.adobe?.()?.state !== 'ok' && !adobeNoAccount(c) && (c.fonts || []).some((f) => f.holder === 'platform' && (f.faces || []).some((x) => x.live));
 function adobeCard(c, { found = false } = {}) {
   const dlg = $('#cdlg');
   const names = [...new Set((c?.fonts || []).filter((f) => f.holder === 'platform').map((f) => f.name))];
@@ -463,9 +469,9 @@ function sendMode() { frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !
 let lastFonts = '';
 function sendFonts(c, force) {
   const css = store.fontCss ? store.fontCss(c) : '';
-  if (css === lastFonts && !force) return;
-  lastFonts = css;
-  frameWin()?.postMessage({ type: 'preserve-fonts', css }, '*');
+  if (css + adobeNoAccount(c) === lastFonts && !force) return;
+  lastFonts = css + adobeNoAccount(c);
+  frameWin()?.postMessage({ type: 'preserve-fonts', css, adobeLive: !adobeNoAccount(c) }, '*');
 }
 let lastPins = '';
 function sendPins(c, force) {
@@ -736,6 +742,12 @@ function panel(c, review) {
     showFont(f); copyPage(id);
   }));
   P.querySelectorAll('[data-adobe]').forEach((b) => (b.onclick = () => adobeCard(c)));
+  // "I don't have an Adobe account" sets each Adobe font to its substitute; "I have an Adobe account" undoes it.
+  P.querySelectorAll('[data-adobeno]').forEach((b) => (b.onclick = async () => {
+    const choice = b.dataset.adobeno === '1' ? 'lookalike' : 'keep';
+    for (const f of (c.fonts || []).filter((x) => x.holder === 'platform')) await store.setFont(id, f.id, choice);
+    if (choice === 'keep') adobeCard(store.copy(id) || c);
+  }));
   on('#refine', async () => {
     await store.refine(id);
     const c2 = store.copy(id);
@@ -774,16 +786,25 @@ function fontGroups(c) {
   const shown = fontsShown(c), adobe = store.adobe?.();
   const lic = shown.filter((f) => f.holder !== 'platform'), ado = shown.filter((f) => f.holder === 'platform');
   const steps = '<button class="link" data-adobe="1">these steps</button>';
-  const adoLine = !adobe ? `The following fonts require you to connect an Adobe Creative Cloud subscription or will be replaced by a substitute. To connect your account, follow ${steps}.`
-    : adobe.state === 'checking' ? 'Connecting to your Adobe account. Until it’s connected, these fonts show their substitute.'
-    : adobe.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
-    : `We can’t reach your Adobe account, so these fonts will be replaced by a substitute. Connect again with a new token by following ${steps}.`;
+  // Until Adobe is connected, the review shows these fonts as the site does; visitors get them only with a connection.
+  const real = adobeReal(c), none = adobeNoAccount(c);
+  const keep = 'To keep them after you accept, connect your Adobe Creative Cloud account';
+  const adoLine = adobe?.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
+    : none ? 'You don’t have an Adobe account, so your Preserve uses a substitute for these fonts.'
+    : adobe?.state === 'checking' ? `Connecting to your Adobe account. ${real ? 'Until then, your Preserve shows these fonts as your site does.' : 'Until it’s connected, these fonts show their substitute.'}`
+    : adobe ? `We can’t reach your Adobe account. ${real ? 'Your Preserve shows these fonts as your site does while you review, but visitors will see a substitute unless you' : 'These fonts will be replaced by a substitute unless you'} connect again with a new token by following ${steps}.`
+    : real ? `Your site uses Adobe fonts, and your Preserve shows them as your site does while you review. ${keep} by following ${steps}. Otherwise, visitors will see a substitute.`
+    : `The following fonts require you to connect an Adobe Creative Cloud subscription or will be replaced by a substitute. To connect your account, follow ${steps}.`;
+  // "I don't have an Adobe account" (Jeremy, 2026-12-01): asked for each Preserve; the substitutes show at once.
+  const choice = adobe?.state === 'ok' || adobe?.state === 'checking' ? ''
+    : none ? '<div class="row wrap"><button class="chip" data-adobeno="0">I have an Adobe account</button></div>'
+    : '<div class="row wrap"><button class="chip" data-adobeno="1">I don’t have an Adobe account</button></div>';
   return (lic.length ? `<p class="fgroup"><b>Licensed fonts</b>: Confirm you have the right to use these fonts or select the substitute.</p>${lic.map((f) => fontRow(c, f)).join('')}` : '')
-    + (ado.length ? `<p class="fgroup"><b>Adobe fonts</b>: ${adoLine}</p>${ado.map((f) => fontRow(c, f)).join('')}` : '');
+    + (ado.length ? `<p class="fgroup"><b>Adobe fonts</b>: ${adoLine}</p>${choice}${ado.map((f) => fontRow(c, f, real)).join('')}` : '');
 }
-function fontRow(c, f) {
+function fontRow(c, f, adobeShown = false) {
   const adobeFont = f.holder === 'platform';
-  const look = adobeFont || f.decision === 'lookalike';
+  const look = adobeFont ? !adobeShown : f.decision === 'lookalike';
   const chip = (v, t) => `<button class="chip ${f.decision === v ? 'on' : ''}" data-font="${v}" data-fid="${f.id}">${t}</button>`;
   // Fonts whose file was uploaded on this Preserve before uploads were dropped (2026-11-23) keep using it.
   const actions = adobeFont ? ''
@@ -837,6 +858,13 @@ function loadSubstitutes(c) {
 // Accept: the last step of review. Accepted Preserves can't be refined. It goes live if the plan has room for another
 // live Preserve, and otherwise starts in Archived (the database decides, so two tabs can't both take the last spot).
 async function accept(id) {
+  // One more word about Adobe before accepting (Jeremy, 2026-12-01): the review shows the real Adobe fonts, but without
+  // a connection visitors will see substitutes.
+  const c0 = store.copy(id);
+  if (c0 && adobeReal(c0) && usesAdobe(c0)) {
+    const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
+    if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
+  }
   const fix = toFix(store.copy(id));
   const yes = await confirmCard({ title: 'Accept this Preserve?',
     body: `After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.${fix ? ` This Preserve has ${count(fix, 'issue')} that ${fix === 1 ? 'has' : 'have'} not been refined.` : ''}`,

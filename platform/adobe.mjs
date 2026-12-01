@@ -110,3 +110,18 @@ export async function checkConnection(api, kit, { fetch: f = fetch } = {}) {
   }
   return { state: 'ok', problem: null };
 }
+
+// Before the person connects Adobe (Jeremy, 2026-12-01): while a Preserve is in review, it shows its Adobe fonts as the
+// live site does, loaded from Adobe the way the live site loads them (google-fonts.py live_src), so the designer
+// reviews the real look. Only in review (the viewer adds them only to the review frame, worker adobeLiveTags); never to
+// visitors, so an accepted Preserve without a connection shows the substitutes. Not once the studio's own Adobe
+// connection is working (its kit takes over), and not once the person says they have no Adobe account for this
+// Preserve (an Adobe font's choice set to the substitute). Returns [{ family, weight, style, src }] or null.
+export const LIVE_SRC = /^https:\/\/use\.typekit\.net\/af\/[\w/]+\/[lda]\?[\w=&.%-]*$/;
+export function adobeLive(status, connection, fonts, choices) {
+  if (status !== 'review' || connection?.state === 'ok') return null;
+  const rows = (fonts || []).filter((f) => f.holder === 'platform');
+  if (rows.some((f) => (choices || []).some((x) => x.font_id === f.id && x.decision === 'lookalike'))) return null;
+  const live = rows.flatMap((f) => (f.faces || []).filter((x) => LIVE_SRC.test(x.live || '')).map((x) => ({ family: x.family, weight: x.weight, style: x.style, src: x.live })));
+  return live.length ? live : null;
+}
