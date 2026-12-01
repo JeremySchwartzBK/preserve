@@ -41,6 +41,7 @@
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
     '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
     '.pt-end .pt-group:first-child{margin-top:4px}',
+    '.pt-end .pt-title{margin-right:24px}',
     '.pt-card.pt-sheet{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;position:fixed}',
     '.pt-step{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6c6878;margin:0 0 4px}',
     '.pt-title{font:500 18px/1.25 "Preserve Newsreader",Georgia,serif;letter-spacing:-.005em;margin:0 0 6px}',
@@ -67,10 +68,10 @@
     '.pt-num{flex:0 0 22px;height:22px;border-radius:50%;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}',
     '.pt-lead{margin:2px 0 12px;color:#4a4655}',
     '.pt-credits{margin:0;padding:0}',
-    '.pt-group{margin:14px 0 2px;font-size:13px;font-weight:600;color:#1d1a24}',
+    '.pt-group{margin:14px 0 2px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#1d1a24}',
     '.pt-credits div{padding:9px 0;border-top:1px solid #efedf2}',
     '.pt-credits div:first-child{border-top:0}',
-    '.pt-credits dt{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6c6878;margin:0 0 2px}',
+    '.pt-credits dt{font-size:13px;text-transform:capitalize;color:#6c6878;margin:0 0 2px}',
     '.pt-credits dd{margin:0;font:500 17px/1.3 "Preserve Newsreader",Georgia,serif}',
     '.pt-credits a{color:#1d1a24;text-decoration:underline;text-underline-offset:3px}',
     '.pt-crow{display:grid;grid-template-columns:1fr 1fr 1fr 28px;gap:6px;margin:0 0 6px}',
@@ -278,6 +279,7 @@
     scrollTo({ top: scrollY + p.y - top, behavior: reduce ? 'auto' : 'smooth' });
     setTimeout(then, reduce ? 50 : 550);
   }
+  // Group headings in capitals, roles with initial capitals (Jeremy, 2026-12-01).
   // Talent in two groups (2026-11-18): people (individuals, agencies) and tools (type 'tool'). Older entries are people.
   // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
   function talentGroups() {
@@ -308,7 +310,6 @@
     var groups = talentGroups(), people = groups[0][1].length, tools = groups[1][1].length;
     showCard(-1, function (c) {
       c.classList.add('pt-end');
-      c.appendChild(el('p', 'pt-step', 'End of tour'));
       c.appendChild(el('p', 'pt-title', people && tools ? 'Talent & Tools' : people ? 'Talent' : 'Tools'));
       var list = el('div', 'pt-endlist'); talentInto(list); c.appendChild(list);
       var row = el('div', 'pt-row');
