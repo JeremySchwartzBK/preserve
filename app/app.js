@@ -178,6 +178,12 @@ const adobeHas = (f) => { const a = store.adobe?.(); return f.holder === 'platfo
 // An Adobe font the person's Adobe plan doesn't include (Adobe refused to add it): its row says so (Jeremy, 2026-11-23).
 const adobeNotInPlan = (f) => { const a = store.adobe?.(); return f.holder === 'platform' && a?.state === 'ok' && adobeFaces(f).some((x) => a.families?.[x]?.plan === false); };
 const usesAdobe = (c) => (c.fonts || []).some((f) => f.holder === 'platform');
+// Before Adobe is connected (Jeremy, 2026-12-01), the review shows the real Adobe fonts, loaded the way the live site
+// loads them (runner/adobe.mjs adobeLive), until the person says they have no Adobe account for this Preserve: that
+// sets each Adobe font to its substitute. Visitors never see the real fonts without a connection: an accepted
+// Preserve shows the substitutes then.
+const adobeNoAccount = (c) => (c.fonts || []).some((f) => f.holder === 'platform' && f.decision === 'lookalike');
+const adobeReal = (c) => store.adobe?.()?.state !== 'ok' && !adobeNoAccount(c) && (c.fonts || []).some((f) => f.holder === 'platform' && (f.faces || []).some((x) => x.live));
 function adobeCard(c, { found = false } = {}) {
   const dlg = $('#cdlg');
   const names = [...new Set((c?.fonts || []).filter((f) => f.holder === 'platform').map((f) => f.name))];
@@ -360,7 +366,7 @@ function newCopy() {
 // a background refresh never reloads it or scrolls it back to the top; only the side panel is redrawn.
 // Desktop is shown at a real 1440px desktop width, scaled down to fit, so the copy lays out as it would on a monitor.
 const DESKTOP_W = 1440, PHONE_W = 390;
-let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null };
+let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
 // Issues waiting for a refinement: the person's own pins since the last round, plus suspected issues marked "Fix issue".
 // Fonts that need the person's look before accepting (shown only when some do). Every font that needs a license asks
@@ -377,7 +383,7 @@ const toFix = (c) => pinsFor(c, 'check').filter((p) => !c.lastRoundAt || p.at > 
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null };
+  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -463,15 +469,15 @@ function sendMode() { frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !
 let lastFonts = '';
 function sendFonts(c, force) {
   const css = store.fontCss ? store.fontCss(c) : '';
-  if (css === lastFonts && !force) return;
-  lastFonts = css;
-  frameWin()?.postMessage({ type: 'preserve-fonts', css }, '*');
+  if (css + adobeNoAccount(c) === lastFonts && !force) return;
+  lastFonts = css + adobeNoAccount(c);
+  frameWin()?.postMessage({ type: 'preserve-fonts', css, adobeLive: !adobeNoAccount(c) }, '*');
 }
 let lastPins = '';
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
   const list = kind ? pinsFor(c, view.tab) : [];
-  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, body: p.body, n: list.indexOf(p) + 1 }));
+  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, body: p.body, n: list.indexOf(p) + 1 }));
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
   // Every suspected issue has its own letter (Jeremy, 2026-11-21); the page nudges markers on the same spot apart so
   // none hides another. One about the whole page (the first screen, or no one block) shows as a band, not a dot.
@@ -529,8 +535,18 @@ window.showCrops = (btn) => {
 // stay as stored and show as "Not an issue": 'fine' (the first "Looks fine") and 'ignore' (the dropped "Ignore issue").
 const VERDICTS = [['fix', 'Fix issue'], ['not-a-problem', 'Not an issue']];
 const verdictOf = (p) => (['fine', 'ignore'].includes(p.meta.verdict) ? 'not-a-problem' : p.meta.verdict);
-const pinsFor = (c, tab) => c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
-  : p.kind === 'issue' && !p.meta?.report);
+const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
+  : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
+// Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
+// stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
+// stops it hasn't placed keep the order they were made in, after the placed ones. Visitors' pages number them the
+// same way (platform/tour/tour.js order()).
+const ROW = 24;   // page units: stops this close in height count as level
+function byPlace(list) {
+  const at = view.places[view.layout] || {};
+  return list.map((p, i) => ({ p, i, a: at[p.id] })).sort((m, n) => (!m.a || !n.a ? (!m.a - !n.a) || m.i - n.i
+    : Math.abs(m.a[0] - n.a[0]) < ROW ? m.a[1] - n.a[1] || m.i - n.i : m.a[0] - n.a[0])).map((m) => m.p);
+}
 
 function onFrameMessage(m, id) {
   if (m.source !== frameWin()) return;
@@ -538,7 +554,14 @@ function onFrameMessage(m, id) {
   const c = store.copy(id);
   if (d.type === 'preserve-ready') { view.fontShown = null; sendPins(c, true); if (store.fontCss) sendFonts(c, true); sendMode(); if (view.gotoAfter) { frameWin()?.postMessage({ type: 'preserve-scroll-to', ...view.gotoAfter }, '*'); view.gotoAfter = null; } }
   // Pins the page couldn't place (their block isn't there, e.g. after a refinement): tour stops are marked to move.
-  if (d.type === 'preserve-missing') { const k = (d.blockIds || []).join('|'); if (k !== view.missing.join('|')) { view.missing = d.blockIds || []; copyPage(id); } }
+  if (d.type === 'preserve-missing') {
+    const k = (d.blockIds || []).join('|');
+    // Where the tour stops landed: a new order renumbers them on the page and in the list.
+    const before = pinsFor(c, 'tour').map((p) => p.id).join('|');
+    if (d.places && view.tab === 'tour') view.places[d.layout || view.layout] = d.places;
+    const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
+    if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
+  }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
@@ -719,6 +742,12 @@ function panel(c, review) {
     showFont(f); copyPage(id);
   }));
   P.querySelectorAll('[data-adobe]').forEach((b) => (b.onclick = () => adobeCard(c)));
+  // "I don't have an Adobe account" sets each Adobe font to its substitute; "I have an Adobe account" undoes it.
+  P.querySelectorAll('[data-adobeno]').forEach((b) => (b.onclick = async () => {
+    const choice = b.dataset.adobeno === '1' ? 'lookalike' : 'keep';
+    for (const f of (c.fonts || []).filter((x) => x.holder === 'platform')) await store.setFont(id, f.id, choice);
+    if (choice === 'keep') adobeCard(store.copy(id) || c);
+  }));
   on('#refine', async () => {
     await store.refine(id);
     const c2 = store.copy(id);
@@ -757,16 +786,25 @@ function fontGroups(c) {
   const shown = fontsShown(c), adobe = store.adobe?.();
   const lic = shown.filter((f) => f.holder !== 'platform'), ado = shown.filter((f) => f.holder === 'platform');
   const steps = '<button class="link" data-adobe="1">these steps</button>';
-  const adoLine = !adobe ? `The following fonts require you to connect an Adobe Creative Cloud subscription or will be replaced by a substitute. To connect your account, follow ${steps}.`
-    : adobe.state === 'checking' ? 'Connecting to your Adobe account. Until it’s connected, these fonts show their substitute.'
-    : adobe.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
-    : `We can’t reach your Adobe account, so these fonts will be replaced by a substitute. Connect again with a new token by following ${steps}.`;
+  // Until Adobe is connected, the review shows these fonts as the site does; visitors get them only with a connection.
+  const real = adobeReal(c), none = adobeNoAccount(c);
+  const keep = 'To keep them after you accept, connect your Adobe Creative Cloud account';
+  const adoLine = adobe?.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
+    : none ? 'You don’t have an Adobe account, so your Preserve uses a substitute for these fonts.'
+    : adobe?.state === 'checking' ? `Connecting to your Adobe account. ${real ? 'Until then, your Preserve shows these fonts as your site does.' : 'Until it’s connected, these fonts show their substitute.'}`
+    : adobe ? `We can’t reach your Adobe account. ${real ? 'Your Preserve shows these fonts as your site does while you review, but visitors will see a substitute unless you' : 'These fonts will be replaced by a substitute unless you'} connect again with a new token by following ${steps}.`
+    : real ? `Your site uses Adobe fonts, and your Preserve shows them as your site does while you review. ${keep} by following ${steps}. Otherwise, visitors will see a substitute.`
+    : `The following fonts require you to connect an Adobe Creative Cloud subscription or will be replaced by a substitute. To connect your account, follow ${steps}.`;
+  // "I don't have an Adobe account" (Jeremy, 2026-12-01): asked for each Preserve; the substitutes show at once.
+  const choice = adobe?.state === 'ok' || adobe?.state === 'checking' ? ''
+    : none ? '<div class="row wrap"><button class="chip" data-adobeno="0">I have an Adobe account</button></div>'
+    : '<div class="row wrap"><button class="chip" data-adobeno="1">I don’t have an Adobe account</button></div>';
   return (lic.length ? `<p class="fgroup"><b>Licensed fonts</b>: Confirm you have the right to use these fonts or select the substitute.</p>${lic.map((f) => fontRow(c, f)).join('')}` : '')
-    + (ado.length ? `<p class="fgroup"><b>Adobe fonts</b>: ${adoLine}</p>${ado.map((f) => fontRow(c, f)).join('')}` : '');
+    + (ado.length ? `<p class="fgroup"><b>Adobe fonts</b>: ${adoLine}</p>${choice}${ado.map((f) => fontRow(c, f, real)).join('')}` : '');
 }
-function fontRow(c, f) {
+function fontRow(c, f, adobeShown = false) {
   const adobeFont = f.holder === 'platform';
-  const look = adobeFont || f.decision === 'lookalike';
+  const look = adobeFont ? !adobeShown : f.decision === 'lookalike';
   const chip = (v, t) => `<button class="chip ${f.decision === v ? 'on' : ''}" data-font="${v}" data-fid="${f.id}">${t}</button>`;
   // Fonts whose file was uploaded on this Preserve before uploads were dropped (2026-11-23) keep using it.
   const actions = adobeFont ? ''
@@ -820,6 +858,13 @@ function loadSubstitutes(c) {
 // Accept: the last step of review. Accepted Preserves can't be refined. It goes live if the plan has room for another
 // live Preserve, and otherwise starts in Archived (the database decides, so two tabs can't both take the last spot).
 async function accept(id) {
+  // One more word about Adobe before accepting (Jeremy, 2026-12-01): the review shows the real Adobe fonts, but without
+  // a connection visitors will see substitutes.
+  const c0 = store.copy(id);
+  if (c0 && adobeReal(c0) && usesAdobe(c0)) {
+    const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
+    if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
+  }
   const fix = toFix(store.copy(id));
   const yes = await confirmCard({ title: 'Accept this Preserve?',
     body: `After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.${fix ? ` This Preserve has ${count(fix, 'issue')} that ${fix === 1 ? 'has' : 'have'} not been refined.` : ''}`,
