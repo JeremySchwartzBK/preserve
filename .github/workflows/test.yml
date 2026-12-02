@@ -276,3 +276,6 @@ jobs:
       - name: A block hidden only at wide windows comes back as a block
         working-directory: harness
         run: node test-own-css-revert.mjs
+      - name: Only the current slide stays marked current
+        working-directory: harness
+        run: node test-gallery-stale-class.mjs
