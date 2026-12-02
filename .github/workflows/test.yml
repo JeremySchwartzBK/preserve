@@ -279,3 +279,6 @@ jobs:
       - name: Only the current slide stays marked current
         working-directory: harness
         run: node test-gallery-stale-class.mjs
+      - name: A sliding reel marks pictures visible as they come into view
+        working-directory: harness
+        run: node test-reel-visible.mjs
