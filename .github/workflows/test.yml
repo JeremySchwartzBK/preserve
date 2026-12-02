@@ -255,6 +255,9 @@ jobs:
       - name: Words beside a gallery count along with its steps
         working-directory: harness
         run: node test-gallery-labels.mjs
+      - name: A carousel box sized to its tallest slide follows it at any width
+        working-directory: harness
+        run: node test-gallery-box-height.mjs
       - name: Hover pictures leave out window-sized drawings that chase the mouse
         working-directory: harness
         run: node test-behavior-hover-canvas.mjs
