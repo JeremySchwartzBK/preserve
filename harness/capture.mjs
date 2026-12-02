@@ -432,6 +432,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       moving.forEach((i, j) => els[i].setAttribute('data-pv-gi', j));
       const labCh = labEls.map((_, k) => k).filter((k) => labs.some((l) => l[k] !== labs[0][k])).slice(0, 8);
       labCh.forEach((k, j) => labEls[k].setAttribute('data-pv-gal-lab', `${id}:${j}`));
+      // A box the carousel code sized in pixels to its tallest slide (Flickity's viewport) is marked, with the slides'
+      // parent, so the copy sizes it to its tallest slide again at any width: Ela House's quotes wrap onto more lines at
+      // 1024 wide, and the saved 288 px box crowded them against the arrows (Jeremy, 2026-11-30).
+      { const cnt = new Map(); for (const i of moving) { const p = els[i].parentElement; if (p && (p === g || g.contains(p))) cnt.set(p, (cnt.get(p) || 0) + 1); }
+        let sp = null, n = 1; for (const [p, c] of cnt) if (c > n) { sp = p; n = c; }
+        const mh = sp ? Math.max(0, ...[...sp.children].map((c) => c.getBoundingClientRect().height)) : 0;
+        if (mh > 20) for (let a = sp; a; a = a.parentElement) { if (/px$/.test(a.style.height) && Math.abs(parseFloat(a.style.height) - mh) < 1.5) { a.setAttribute('data-pv-fith', String(id)); sp.setAttribute('data-pv-fitp', String(id)); } if (a === g) break; } }
       // Back to the first slide, as the page was before (kept for the swipe test, which may need it again).
       const home = () => {
         for (const i of moving) {

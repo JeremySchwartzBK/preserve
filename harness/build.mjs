@@ -211,6 +211,8 @@ addEventListener('load',function(){draw(false)});
 // as the visitor sees it (2026-11-11, backbipoc and sunnie): a slide waiting far off to the side comes in from the edge
 // the others move away from, one leaving goes the same way before it is parked, and one that wraps round from the
 // front of the line to the back comes in from the edge too, never sweeping back across the gallery.
+// A box the carousel code sized in pixels to its tallest slide (data-pv-fith, with the slides' parent data-pv-fitp; Ela
+// House's quotes, 2026-11-30) is sized to its tallest slide again at this width, after each step and on resize.
 // A box the carousel code had sized in pixels to its slides' height at the capture width (cfg.strip.vh, Flickity's
 // viewport) is sized again to the slides' height at this width, so what follows sits where it does live.
 // A ticker (cfg.strip.drift, pixels a second: a strip the live page kept drifting sideways without rest) drifts the same
@@ -252,9 +254,12 @@ e.setAttribute('style',base[j]);if(!base[j])e.removeAttribute('style');
 if(i){var to=decl(scale(s[1]||''));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
 var a0=kv(steps[0][j][2]),a1=kv(s[2]);for(var a in a0)if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);
-});order(i);lab(i)}
+});order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]})}
+var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
+function fitH(){if(!fp||!fh.length)return;var m=0;fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});if(m>20)fh.forEach(function(a){a.style.height=m+'px'})}
+if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(frt);frt=setTimeout(fitH,60)});addEventListener('load',fitH);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitH)}
 var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[];
 function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
