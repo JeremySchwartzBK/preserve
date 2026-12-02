@@ -389,6 +389,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
+      // Words beside the gallery that its own code rewrites as it moves: a counter ("1/4"), the shown slide's title (Ela
+      // House's recent work, 2026-11-30). Short text-only elements in its block, outside the gallery, read at every step.
+      const labEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.children.length && (e.textContent || '').trim() && e.textContent.length <= 40).slice(0, 400);
+      const labAt = () => labEls.map((e) => e.textContent), labs = [labAt()];
       // Where each element sits (left edge and width, from the gallery's left edge) in every state: what the strip
       // model below is worked out from.
       const geo = () => { const gl = g.getBoundingClientRect().left; return els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round((r.left - gl) * 10) / 10, Math.round(r.width * 10) / 10]; }); };
@@ -413,7 +417,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
         if (states.some((x) => same(s, x))) { res.stop = 'repeats'; break; }
-        states.push(s); dt.push(gap); geos.push(geo()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
@@ -426,6 +430,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         let par = null, n = 1; for (const [p, c] of byPar) if (c > n) { par = p; n = c; }
         if (par) { for (const e of par.children) { const i = at.get(e); if (i !== undefined && !moving.includes(i) && /transform\s*:/.test(states[0][i][1])) moving.push(i); } moving.sort((a, b) => a - b); } }
       moving.forEach((i, j) => els[i].setAttribute('data-pv-gi', j));
+      const labCh = labEls.map((_, k) => k).filter((k) => labs.some((l) => l[k] !== labs[0][k])).slice(0, 8);
+      labCh.forEach((k, j) => labEls[k].setAttribute('data-pv-gal-lab', `${id}:${j}`));
       // Back to the first slide, as the page was before (kept for the swipe test, which may need it again).
       const home = () => {
         for (const i of moving) {
@@ -438,6 +444,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const pa = (i) => els[i].parentElement || par0[i];
         const parents = new Set(moving.map(pa).filter(Boolean));
         for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
+        for (const k of labCh) labEls[k].textContent = labs[0][k];
       };
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
@@ -542,6 +549,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (strip) { timed.strip = strip; res.strip = { slides: strip.sl.length, gap: strip.gap, align: strip.al, endless: strip.inf, sized: !!strip.ar, ms: strip.ease?.ms || null }; }
       // The arrows ran out (nothing changed on the last press): a row with an end, which stops there instead of going round.
       if (res.how !== 'timer' && res.stop === 'no change') timed.fin = 1;
+      // The words for each step, one list per element marked data-pv-gal-lab.
+      if (labCh.length) timed.lab = labCh.map((k) => labs.map((l) => l[k]));
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
