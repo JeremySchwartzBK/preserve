@@ -270,3 +270,6 @@ jobs:
       - name: Class names the owner's code switches keep their look
         working-directory: harness
         run: node test-own-css-owner-classes.mjs
+      - name: A block hidden only at wide windows comes back as a block
+        working-directory: harness
+        run: node test-own-css-revert.mjs
