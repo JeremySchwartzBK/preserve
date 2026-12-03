@@ -820,6 +820,148 @@ export async function scrollLinked(page) {
   return keep.length;
 }
 
+// Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
+// review 2026-12-03: the dots down the left side of the page, Squarespace's "index navigation"). On the live page,
+// clicking a dot glides to its section, the dot of the section on screen is the filled one, and the dots turn from
+// white to black once the first, dark section has passed. The copy drops the script that does all three, so a click
+// jumped, and the first dot stayed filled and white for good (white dots on white sections: hard to see at all).
+// Watch, never the site's code: scroll down the page and note which elements change their class names as it goes.
+// Those whose class names come back the same on the way up and stay put while the page sits still are tied to the
+// scroll. Each switch is then tied to the page's own sections (the places its links within the page lead to), so it
+// holds at any window size. Marked for our stand-in (build.mjs SPY_SCRIPT): the sections (data-pv-spyt, in order), and
+// per element the class names that change, those it has at the top, and each switch (data-pv-spy). The page's links
+// within the page are clicked once to see whether they glide (data-pv-glide on the root). Touches nothing else.
+export async function scrollSpy(page) {
+  const out = await page.evaluate(() => {
+    const T = [], seen = new Set();
+    for (const a of document.querySelectorAll('a[href^="#"]')) {
+      const id = a.getAttribute('href').slice(1); if (!id || seen.has(id)) continue; seen.add(id);
+      let t = null; try { t = document.getElementById(decodeURIComponent(id)); } catch (e) {}
+      if (!t || t.closest('header')) continue;
+      const r = t.getBoundingClientRect(); if (r.height < 40) continue;
+      T.push(t);
+    }
+    T.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    T.forEach((t, i) => t.setAttribute('data-preserve-spyt', String(i)));
+    return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
+  });
+  const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
+  if (out.targets < 2) { await clean(); return { targets: out.targets, kept: 0 }; }
+  const { H, vh } = out;
+  const step = Math.max(80, Math.round(vh / 6));
+  const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
+  await page.evaluate(() => {
+    window.__pvSP = new Set();
+    window.__pvSPo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1) window.__pvSP.add(m.target); });
+    window.__pvSPo.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+  });
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
+  const n = await page.evaluate(() => {
+    window.__pvSPo.disconnect();
+    let k = 0;
+    for (const e of window.__pvSP) {
+      if (!e.isConnected || k >= 60) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      e.setAttribute('data-preserve-spy', String(k++));
+    }
+    return k;
+  });
+  const read = () => page.evaluate(() => {
+    const top = (e) => e.getBoundingClientRect().top + scrollY;
+    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => e.getAttribute('class') || ''),
+      tops: [...document.querySelectorAll('[data-preserve-spyt]')].sort((a, b) => a.getAttribute('data-preserve-spyt') - b.getAttribute('data-preserve-spyt')).map(top) };
+  });
+  const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
+  const down = [], unsettled = new Set();
+  if (!n) down.push(await read());
+  else for (const y of ys) {
+    await page.evaluate((y) => scrollTo(0, y), y); await sleep(200);
+    const s = await settle(); if (!s) { const b = await read(); b.cls.forEach((c, i) => unsettled.add(i)); down.push(b); continue; }
+    down.push(s);
+  }
+  // Coming back up: the same class names at the same place, or it isn't tied to the scroll.
+  const once = new Set();
+  for (let j = n ? down.length - 1 : -1; j >= 0; j -= 2) {
+    await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
+    const s = (await settle()) || (await read());
+    s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+  }
+  const tops = down[0].tops;
+  // Each switch is placed between the two samples where it happened and tied to a section: "this many window heights
+  // after section k starts". The dots switch as a section reaches the top of the window, the colour as one reaches the
+  // middle, some kinds of section a third of the way down; the nearest section is not always the one that caused it, so
+  // the elements of one kind side by side (the dots of one navigation) vote on the share of the window they switch at,
+  // and each switch is tied to the section that starts at that share. The sections are measured again in the
+  // visitor's window, so the switches stay with them at any window size.
+  const keep = [];
+  for (let i = 0; i < n; i++) {
+    if (unsettled.has(i) || once.has(i)) continue;
+    const vals = down.map((s) => s.cls[i]);
+    if (vals.every((v) => v === vals[0])) continue;
+    keep.push(i);
+  }
+  const kin = await page.evaluate(() => { const ps = new Map(); return [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => { const p = e.parentElement; if (!ps.has(p)) ps.set(p, ps.size); return ps.get(p) + ':' + e.tagName + ':' + (e.getAttribute('class') || '').split(/\s+/)[0]; }); });
+  const sw = {};
+  for (const i of keep) {
+    sw[i] = [];
+    for (let j = 1; j < down.length; j++) if (down[j].cls[i] !== down[j - 1].cls[i]) sw[i].push({ j, y: (down[j - 1].y + down[j].y) / 2, tops: down[j].tops });
+  }
+  const TOL = Math.max(0.1, step / vh * 0.6);
+  const share = {};
+  for (const g of new Set(keep.map((i) => kin[i]))) {
+    const all = keep.filter((i) => kin[i] === g).flatMap((i) => sw[i]);
+    let best = null;
+    for (let a = -1; a <= 0.25001; a += 0.025) {
+      const hits = all.filter((x) => x.tops.some((t) => Math.abs((x.y - t) / vh - a) <= TOL)).length;
+      if (!best || hits > best.hits || (hits === best.hits && Math.abs(a) < Math.abs(best.a))) best = { a, hits };
+    }
+    share[g] = best.a;
+  }
+  const kept = await page.evaluate(([keep, down, sw, kin, share, vh, TOL]) => {
+    const tok = (c) => new Set(c.split(/\s+/).filter(Boolean));
+    let k = 0;
+    for (const i of keep) {
+      const e = document.querySelector(`[data-preserve-spy="${i}"]`); if (!e) continue;
+      const all = down.map((d) => tok(d.cls[i])), varies = new Set();
+      for (const a of all) for (const b of all) for (const x of a) if (!b.has(x)) varies.add(x);
+      const on = (j) => [...varies].filter((x) => all[j].has(x));
+      const want = share[kin[i]];
+      const b = sw[i].map(({ j, y, tops }) => {
+        let q = 0, d = Infinity;
+        tops.forEach((t, x) => { const dd = Math.abs((y - t) / vh - want); if (dd < d) { d = dd; q = x; } });
+        if (d > TOL) tops.forEach((t, x) => { if (Math.abs(t - y) < Math.abs(tops[q] - y)) q = x; });
+        return [q, +((y - tops[q]) / vh).toFixed(3), on(j), Math.round(y)];
+      });
+      e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(0), b }));
+      k++;
+    }
+    return k;
+  }, [keep, down, sw, kin, share, vh, TOL]);
+  // Do the page's links within the page glide? One that leads a screen or more down, clicked once from the top.
+  let glide = false;
+  {
+    await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
+    glide = await page.evaluate(async () => {
+      const href = location.href;
+      const a = [...document.querySelectorAll('a[href^="#"]')].find((a) => { const t = document.querySelector('[data-preserve-spyt]:not([data-preserve-spyt="0"])'); return t && a.getAttribute('href') === '#' + t.id; });
+      if (!a) return false;
+      const ys = []; let go = true; const f = () => { ys.push(scrollY); if (go) requestAnimationFrame(f); }; requestAnimationFrame(f);
+      a.click();
+      await new Promise((r) => setTimeout(r, 1500)); go = false;
+      const end = scrollY; history.replaceState(history.state, '', href);
+      return end > innerHeight / 2 && ys.filter((y) => y > 2 && y < end - 2).length >= 3;
+    }).catch(() => false);
+    if (glide) await page.evaluate(() => document.documentElement.setAttribute('data-pv-glide', ''));
+  }
+  await page.evaluate((kept) => {
+    if (kept) document.querySelectorAll('[data-preserve-spyt]').forEach((t) => t.setAttribute('data-pv-spyt', t.getAttribute('data-preserve-spyt')));
+    document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); });
+    scrollTo(0, 0);
+  }, kept);
+  await sleep(800);
+  return { targets: tops.length, changing: n, kept, glide };
+}
+
 // Things that move on their own, on a timer (2026-11-17, Chelsey Arce's logo strip: a plugin turns a list into a strip
 // that slides sideways forever and stops while the pointer is over it): the plugin's script is dropped, so the copy
 // froze the strip wherever it was. Find them by watching which elements get their style rewritten while the page sits
@@ -1104,6 +1246,42 @@ function markBlockAppears() {
 //   (2026-11-17): play them through the provider's own player, over a still from the video that stays if the video is
 //   ever taken down. Here we put the still in (so it is saved like any picture) and note the video for
 //   build.mjs BGVIDEO_SCRIPT. Their player is never saved.
+// Pictures the page's style rules show only in some state, such as on hover (ilovecreatives' "slashie" definition card,
+// manual review 2026-12-03: the owner's own rule puts a picture beside a text block while the pointer is over it), are
+// never requested while we capture, so the copy had nothing to show there. Every picture a rule names that we don't
+// have yet is fetched: the site's own files and Squarespace's, at most 40, each under 8 MB.
+export async function stateImages(page, request, outDir, manifest) {
+  const urls = await page.evaluate(() => {
+    const out = new Set();
+    const walk = (rules, base) => {
+      for (const r of rules) {
+        if (r.styleSheet) { try { walk(r.styleSheet.cssRules, r.styleSheet.href || base); } catch (e) {} }
+        if (r.cssRules) { try { walk(r.cssRules, base); } catch (e) {} }
+        const t = r.style && r.style.cssText; if (!t || t.indexOf('url(') < 0) continue;
+        for (const m of t.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) { try { out.add(new URL(m[2], base).href); } catch (e) {} }
+      }
+    };
+    for (const s of document.styleSheets) { try { walk(s.cssRules, s.href || document.baseURI); } catch (e) {} }
+    return [...out];
+  });
+  const site = new URL(page.url()).host;
+  const ours = (u) => { const h = new URL(u).host; return h === site || /(^|\.)(squarespace\.com|squarespace-cdn\.com|sqspcdn\.com)$/.test(h); };
+  const want = urls.filter((u) => /^https?:/.test(u) && /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(u) && !manifest[u] && ours(u)).slice(0, 40);
+  let fetched = 0;
+  for (const u of want) {
+    try {
+      const r = await request.get(u, { timeout: 20000 });
+      if (!r.ok() || !/^image\//.test(r.headers()['content-type'] || '')) continue;
+      const body = await r.body(); if (body.length > 8e6) continue;
+      const file = hash(u);
+      fs.writeFileSync(path.join(outDir, 'raw', file), body);
+      manifest[u] = { status: 200, ct: r.headers()['content-type'], file, size: body.length, type: 'image' };
+      fetched++;
+    } catch (e) {}
+  }
+  return { named: want.length, fetched };
+}
+
 export function bgVideoId(u) {
   let m;
   if ((m = /vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]{6,}))?/i.exec(u))) {
@@ -1650,6 +1828,7 @@ export async function capture(url, outDir) {
     // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
     (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop') (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
@@ -1657,6 +1836,7 @@ export async function capture(url, outDir) {
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.mediaBackgrounds ||= {})[prof] = await mediaBackgrounds(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    (info.stateImages ||= {})[prof] = await stateImages(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await canvasStills(page, outDir, prof, info);
     (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch(() => 0);
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).

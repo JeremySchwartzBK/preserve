@@ -391,6 +391,28 @@ async function layoutCss(base, stage, layout, report) {
       report.states.ownerClasses = { classes: ownerCls, tried, rules };
     }
 
+    // Navigation that follows the scroll (build.mjs SPY_SCRIPT switches the class names the live page switched as the
+    // page scrolled): the page at each point where something switched, all marked elements together as on the live
+    // page, shown once and its look written as rules keyed on those class names.
+    const spy = await page.evaluate(() => [...document.querySelectorAll('[data-pv-spy]')].map((e) => { try { return [e.getAttribute('data-pz'), JSON.parse(e.getAttribute('data-pv-spy'))]; } catch { return null; } }).filter((x) => x && x[0] != null));
+    if (spy.length) {
+      let rules = 0, shown = 0;
+      const at = (c, y) => { let s = c.s0; for (const b of c.b) if (b[3] <= y) s = b[2]; return s; };
+      const seen = new Set([JSON.stringify(spy.map(([, c]) => at(c, -1)))]);
+      const points = [...new Set(spy.flatMap(([, c]) => c.b.map((b) => b[3])))].sort((a, b) => a - b);
+      for (const y of points) {
+        const st = spy.map(([, c]) => at(c, y)), key = JSON.stringify(st);
+        if (seen.has(key)) continue; seen.add(key);
+        await startObs();
+        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = document.querySelector(`[data-pz="${E}"]`); if (e) for (const x of c.v) e.classList.toggle(x, st[j].includes(x)); }), [spy, st]);
+        await sleep(60);
+        const ch = await endObs();
+        if (Object.keys(ch).length) { addState(`spy-${y}`, diffAll(rest, await capture()), ch); rules += report.states[`spy-${y}`].rules; delete report.states[`spy-${y}`]; shown++; }
+        await revert(ch);
+      }
+      report.states.scrollSpy = { elements: spy.length, states: seen.size, shown, rules };
+    }
+
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
     const targets = await page.evaluate(() => window.__oc.hoverTargets(400));
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
@@ -523,6 +545,8 @@ async function layoutCss(base, stage, layout, report) {
       }
     });
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
+    // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
+    $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });

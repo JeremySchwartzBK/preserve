@@ -306,3 +306,6 @@ jobs:
       - name: A widget frame keeps the stylesheet it loads from another site
         working-directory: harness
         run: node test-frame-ext-css.mjs
+      - name: Navigation that follows the scroll, links that glide, hover-only pictures
+        working-directory: harness
+        run: node test-scroll-spy.mjs

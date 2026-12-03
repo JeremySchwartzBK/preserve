@@ -961,6 +961,32 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 });
 })();</script>`;
 
+// Navigation that follows the scroll (capture.mjs scrollSpy; ilovecreatives' index dots, manual review 2026-12-03):
+// each marked element (data-pv-spy) takes the class names it had on the live page at this point of the scroll. Its
+// switches are tied to the page's sections (data-pv-spyt, in order): each one so many window heights after a section
+// starts, measured in this window, so they stay with their sections at any window size. Our own stylesheet has the
+// look of each (own-css.mjs).
+const SPY_SCRIPT = `<script id="preserve-spy">(function(){
+var T=[].slice.call(document.querySelectorAll('[data-pv-spyt]')).sort(function(a,b){return a.getAttribute('data-pv-spyt')-b.getAttribute('data-pv-spyt')});
+var E=[];[].forEach.call(document.querySelectorAll('[data-pv-spy]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-spy'))])}catch(x){}});
+if(!E.length)return;
+function set(){var y=scrollY,top=T.map(function(t){return t.getBoundingClientRect().top+y});
+E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});
+c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(e.classList.contains(x)!==on)e.classList.toggle(x,on)})})}
+var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}
+set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
+})();</script>`;
+
+// Links within the page glide to their place, as they did on the live page (capture.mjs scrollSpy notes it on the root,
+// data-pv-glide). Not for visitors who ask for less motion; a click another script already handled is left alone.
+const GLIDE_SCRIPT = `<script id="preserve-glide">(function(){
+if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+document.addEventListener('click',function(ev){if(ev.defaultPrevented||ev.button||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+var a=ev.target&&ev.target.closest&&ev.target.closest('a[href^="#"]');if(!a)return;var id=a.getAttribute('href').slice(1);if(!id)return;
+var t=null;try{t=document.getElementById(decodeURIComponent(id))}catch(x){}if(!t)return;
+ev.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});try{history.pushState(null,'','#'+id)}catch(x){}});
+})();</script>`;
+
 // Pointer followers (hello world studio's 3D cursor, not crispy enough's little pictures over some blocks; 2026-11-13):
 // capture finds what moves with the mouse and marks it (capture.mjs pointerFollowers, data-pv-pointer; the block that
 // shows it, data-pv-ptrig). Ours moves it with the pointer, shows it only over its block when it has one (over a link
@@ -1268,7 +1294,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1403,6 +1429,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
+      if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
+      if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
