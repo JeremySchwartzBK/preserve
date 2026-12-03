@@ -76,5 +76,5 @@
   {"name": "A summary carousel the capture never saw working still pages", "file": "test-summary-pager.mjs", "secs": 2},
   {"name": "Section film grain drawn like the live effect", "file": "test-grain-section.mjs", "secs": 5},
   {"name": "A widget frame keeps the stylesheet it loads from another site", "file": "test-frame-ext-css.mjs", "secs": 2},
-  {"name": "Refinement writes its own fix (scripted model)", "file": "test-fix-pins.mjs", "secs": 60}
+  {"name": "Refinement writes its own fix, records its cause and looks up earlier fixes (scripted model)", "file": "test-fix-pins.mjs", "secs": 120}
 ]
