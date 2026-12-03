@@ -835,6 +835,45 @@ function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
 })();</script>`;
 
+// Animations the browser itself ties to the scroll (capture.mjs markViewTimelines, data-pv-view: keyframes, repeats and
+// the stretch of the element's way through the window each one covers, as the live page's browser held them). The
+// page's script made them and is gone; ours makes the same ones again. Where the browser has scroll timelines it gets
+// the very same animation; elsewhere (Firefox, Safari before 26) the same keyframes are held still and moved along by
+// hand as the page scrolls, by the same sums the timeline does (for a box that sticks while its section scrolls by:
+// from where it first shows to where it last does, as the browser counts it). The types of animated custom properties are
+// registered first (their values only exist once they are), and the formula that turns them into the element's look
+// (data-pv-view-use: the page's own rule, saved with the element because the copy's rewritten styles hold plain values)
+// is put on the element, also for visitors who ask for less motion, who then see everything at rest.
+const VIEW_FX_SCRIPT = `<script id="preserve-view-fx">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-view]')),all=[];
+els.forEach(function(el){var list;try{list=JSON.parse(el.getAttribute('data-pv-view'))}catch(e){return}
+var u=el.getAttribute('data-pv-view-use');if(u){try{u=JSON.parse(u);for(var k in u)el.style.setProperty(k,u[k],'important')}catch(e){}}
+(list||[]).forEach(function(c){var r=c.reg;if(r&&window.CSS&&CSS.registerProperty)for(var n in r){try{CSS.registerProperty({name:n,syntax:r[n][0],inherits:!!r[n][1],initialValue:r[n][2]})}catch(e){}}all.push({el:el,c:c})})});
+if(!all.length||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+var nat=!!(window.ViewTimeline&&window.ScrollTimeline)&&!window.__pvNoViewTimeline,D=1000,L=[],root=document.scrollingElement||document.documentElement;
+function pt(q){return (q[0]?q[0]+' ':'')+q[1]+q[2]}
+all.forEach(function(o){var c=o.c,el=o.el,sj=c.sj?document.querySelector('[data-pv-view-subj="'+c.sj+'"]'):el;if(!sj||!c.k||c.k.length<2)return;
+var t={fill:c.t.fill||'both',iterations:c.t.it||1,direction:c.t.dir||'normal',easing:c.t.ease||'linear',iterationStart:c.t.is||0};
+try{if(nat){var vo={subject:sj,axis:c.ax||'block'};if(c.ins!=='none')vo.inset=c.ins==='auto'?'auto':c.ins?c.ins[0]+'% '+c.ins[1]+'%':'0px';t.timeline=c.tl==='view'?new ViewTimeline(vo):new ScrollTimeline({source:root,axis:c.ax||'block'});
+t.rangeStart=pt(c.rs);t.rangeEnd=pt(c.re);el.animate(c.k,t)}
+else{t.duration=D;var a=el.animate(c.k,t);a.pause();L.push({a:a,c:c,sj:sj})}}catch(e){}});
+if(!L.length)return;
+function pos(e){var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y}
+function geo(o){var sj=o.sj,cs=getComputedStyle(sj),h=sj.offsetHeight;if(cs.position!=='sticky'){o.g=null;return}
+var was=sj.style.position;sj.style.position='static';var top=pos(sj);sj.style.position=was;
+var p=sj.parentElement,pc=getComputedStyle(p),bot=pos(p)+p.clientTop+p.clientHeight-(parseFloat(pc.paddingBottom)||0);
+o.g={top:top,end:Math.max(top,bot-h-(parseFloat(cs.marginBottom)||0))}}
+function at(q,top,end,h,V,i1,i2){var A=top-(V-i2),B=end+h-i1,C=top+h-(V-i2),C1=end+h-(V-i2),E0=top-i1,E=end-i1,lo=A,hi=B,n=q[0];
+if(n==='contain'){lo=Math.min(C,E0);hi=Math.max(C1,E)}else if(n==='entry'){hi=Math.min(C,E0)}else if(n==='exit'){lo=Math.max(C1,E)}else if(n==='entry-crossing'){hi=C}else if(n==='exit-crossing'){lo=E}
+return q[2]==='px'?lo+q[1]:lo+(hi-lo)*q[1]/100}
+var tick=0;function upd(){raf=0;var V=root.clientHeight,s=root.scrollTop,max=root.scrollHeight-V,rs=getComputedStyle(root),pad={t:parseFloat(rs.scrollPaddingTop)||0,b:parseFloat(rs.scrollPaddingBottom)||0},fresh=!(tick++%90);L.forEach(function(o){var c=o.c,a,b;
+if(c.tl==='view'){if(fresh||o.g===undefined)geo(o);var top=o.g?o.g.top:pos(o.sj),end=o.g?o.g.end:top,h=o.sj.offsetHeight,i1=(c.ins==='auto'||c.ins==='none')?pad.t:c.ins?c.ins[0]*V/100:0,i2=(c.ins==='auto'||c.ins==='none')?pad.b:c.ins?c.ins[1]*V/100:0;a=at(c.rs,top,end,h,V,i1,i2);b=at(c.re,top,end,h,V,i1,i2)}
+else{a=c.rs[2]==='px'?c.rs[1]:max*c.rs[1]/100;b=c.re[2]==='px'?c.re[1]:max*c.re[1]/100}
+var f=b>a?(s-a)/(b-a):(s>=a?1:0);try{o.a.currentTime=f*D*(o.c.t.it||1)}catch(e){}})}
+var raf=0;function q(){if(!raf)raf=requestAnimationFrame(upd)}
+addEventListener('scroll',q,{passive:true});addEventListener('resize',function(){tick=0;q()});addEventListener('load',function(){tick=0;q()});upd();
+})();</script>`;
+
 // Things that move on their own on a timer (capture.mjs timedMotion, data-pv-tick: which way, how fast, how far before
 // it repeats, whether hovering stops it), such as a logo strip a plugin slides sideways forever. Ours keeps it moving
 // from where it was saved (in place of any stylesheet animation that drove it), the same way at the same speed, starting over where the live one does, and stops it under
@@ -1123,7 +1162,31 @@ if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+'.html'+l
 // Block hover animations kept by capture (capture.mjs markBlockHovers): the hover's end state, eased in and out. The
 // individual rotate/scale/translate properties add to any transform the block already has (entrance animations).
 // Added by a script, since the page's own stylesheet is rebuilt from what elements look like at rest.
-const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='[data-pv-rest]{rotate:var(--pv-rr);scale:var(--pv-rs);translate:var(--pv-rtx) var(--pv-rty);opacity:var(--pv-ro)!important;transform-origin:var(--pv-hog,50% 50%)}@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)!important}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+// Blocks set to follow the pointer (capture.mjs markBlockHovers, data-pv-trail: how far, within what reach, how it
+// eases). Reach is counted from the block's middle as Squarespace counts it: the given share of half the diagonal of
+// the box the resting block takes up. The shift at the pointer's distance is that distance's share of reach times the
+// set shift, each way; past reach it eases back. The shift is kept in registered properties so it can ease while a
+// hover's own shift eases at its own pace, and both add up in one translate. Pointer devices only.
+const TRAIL_SCRIPT = `<script id="preserve-trail">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-trail]'));if(!els.length||!window.CSS||!CSS.registerProperty)return;
+if(!(window.matchMedia&&matchMedia('(hover:hover)').matches)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+['--pv-fx','--pv-fy','--pv-tx','--pv-ty'].forEach(function(n){try{CSS.registerProperty({name:n,syntax:'<length-percentage>',inherits:false,initialValue:'0px'})}catch(e){}});
+var s=document.createElement('style');s.textContent='[data-pv-trail]{--pv-tx:var(--pv-rtx,0px);--pv-ty:var(--pv-rty,0px);translate:calc(var(--pv-tx) + var(--pv-fx)) calc(var(--pv-ty) + var(--pv-fy))!important;transition:rotate var(--pv-hd,0s),scale var(--pv-hd,0s),opacity var(--pv-hd,0s),--pv-tx var(--pv-hd,0s),--pv-ty var(--pv-hd,0s),--pv-fx var(--pv-fd),--pv-fy var(--pv-fd)!important}[data-pv-trail][data-pv-hover]:hover{--pv-tx:var(--pv-hx,0px);--pv-ty:var(--pv-hy,0px)}';document.head.appendChild(s);
+var L=els.map(function(el){var c={};try{c=JSON.parse(el.getAttribute('data-pv-trail'))}catch(e){}el.style.setProperty('--pv-fd',(c.d||0.4)+'s '+(c.e||'ease-out'));
+var ht=(el.style.getPropertyValue('--pv-ht')||'').trim().split(/ +/);if(ht[0]){el.style.setProperty('--pv-hx',ht[0]);el.style.setProperty('--pv-hy',ht[1]||ht[0])}return{el:el,c:c}});
+function pos(e){var x=0,y=0;while(e){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent}return[x,y]}
+var px=null,py=null,raf=0;
+function upd(){raf=0;L.forEach(function(o){var c=o.c,el=o.el,w=el.offsetWidth,h=el.offsetHeight,fx=0,fy=0,keep=false;
+if(px!==null&&w&&h){var p=pos(el),a=(c.rr||0)*Math.PI/180,sx=c.sx||1,sy=c.sy||1,W=Math.abs(w*sx*Math.cos(a))+Math.abs(h*sy*Math.sin(a)),H=Math.abs(w*sx*Math.sin(a))+Math.abs(h*sy*Math.cos(a)),R=Math.hypot(W,H)*(c.rad||100)/200;
+var dx=px+scrollX-(p[0]+w/2),dy=py+scrollY-(p[1]+h/2),m=Math.hypot(dx,dy);
+if(m<R&&R>0){var k=c.inv?(m>0?(1-m/R)/m:0):1/R;fx=dx*k*c.x[0];fy=dy*k*c.y[0]}else if(!c.snap)keep=true}
+if(!keep){el.style.setProperty('--pv-fx',fx.toFixed(2)+(c.x[1]||'px'));el.style.setProperty('--pv-fy',fy.toFixed(2)+(c.y[1]||'px'))}})}
+function q(){if(!raf)raf=requestAnimationFrame(upd)}
+addEventListener('pointermove',function(e){if(e.pointerType==='touch')return;px=e.clientX;py=e.clientY;q()},{passive:true});
+addEventListener('scroll',function(){if(px!==null)q()},{passive:true});
+document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=null;q()}});
+})();</script>`;
 const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
@@ -1229,7 +1292,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1245,7 +1308,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $(OVERLAY_SELECTORS.join(',')).remove();
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
-    if ($('[data-pv-hover]').length) $('body').append(HOVER_FX_CSS);
+    if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
+    if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();
@@ -1366,6 +1430,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
+      if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
