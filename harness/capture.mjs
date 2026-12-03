@@ -1181,14 +1181,38 @@ async function pointerFollowers(page) {
 // Squarespace's block animations set to play on hover (not crispy enough's boxes tilt a little, 2026-11-13): the
 // settings sit in a JSON script next to the block, which Squarespace's own code reads and the copy drops. Keep the
 // hover's end state on the block itself (data-pv-hover with CSS variables) for our stylesheet (build.mjs HOVER_FX_CSS).
-function markBlockHovers() {
+export function markBlockHovers() {
   let n = 0;
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
-    const a = (j.animations || []).find((x) => x.trigger === 'hover' && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0]);
+    const mine = (x, k) => x.trigger === k && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0];
+    const a = (j.animations || []).find((x) => mine(x, 'hover')), f = (j.animations || []).find((x) => mine(x, 'follow'));
     const el = t.closest('.fe-block') || t.closest('.sqs-block');
-    if (!a || !el) continue;
-    const x = a.transforms[0], v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    if ((!a && !f) || !el) continue;
+    const v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    // The pose the block rests in (its own settings: turned a little, larger, hidden until hovered). Squarespace's rule
+    // builds it from properties its script registers, so in the copy the rule fell apart and the block showed plain:
+    // Air Skydiving Club's four pictures, hidden until the pointer is over them, showed all the time (2026-12-03).
+    const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+    const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
+    if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
+      el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
+      el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
+      if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
+      el.setAttribute('data-pv-rest', '');
+    }
+    // Set to follow the pointer: while the pointer is within reach of the block's middle, the block shifts towards it,
+    // by the set distance at the edge of reach, and eases back when the pointer goes (build.mjs TRAIL_SCRIPT). Only
+    // the plain kind, a shift; one that also turns or grows with the pointer is left at rest.
+    if (f) {
+      const y = f.transforms[0], plain = !v(y.rotation && y.rotation.z, 0) && v(y.scale && y.scale.x, 100) === 100 && v(y.scale && y.scale.y, 100) === 100 && v(y.opacity, 100) === 100;
+      const ce = String(f.customEase || '').split(',').map(Number);
+      if (plain) el.setAttribute('data-pv-trail', JSON.stringify({ x: [v(y.offset && y.offset.x, 0), u(y.offset && y.offset.x, 'px')], y: [v(y.offset && y.offset.y, 0), u(y.offset && y.offset.y, 'px')], rad: v(f.radius, 100), inv: f.invert ? 1 : 0, snap: f.snapBack === false ? 0 : 1,
+        d: Math.max(0.05, Math.min(3, v(f.duration, 0.4))), e: ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'ease-out', rr, sx: rsx, sy: rsy }));
+      if (plain) n++;
+    }
+    if (!a) continue;
+    const x = a.transforms[0];
     const dur = Math.max(0.05, Math.min(3, v(a.duration, 0.5)));
     const ease = a.ease === 'linear' ? 'linear' : a.ease === 'spring' ? `cubic-bezier(.34,${(1 + Math.min(1, v({ value: a.bounce }, 0.5)) * 0.9).toFixed(2)},.64,1)` : 'cubic-bezier(.25,.1,.25,1)';
     const o = j.transforms && j.transforms.origin;
