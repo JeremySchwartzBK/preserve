@@ -1,34 +1,21 @@
-// Builds the copy variants from a capture.
-//   frozen        rendered DOM, every site script removed, assets as captured
-//   frozen-opt    frozen + modern right-sized images, critical CSS, font preload/swap, image priority hints
-//   opt-rendered  rendered DOM + only Squarespace look-and-feel scripts + the same optimizations
-//   opt-server    original server HTML (pre-JavaScript) + Squarespace look-and-feel scripts + the same optimizations
+// Builds the copy from a capture. One kind of copy is made, named frozen-opt in folders and addresses: the page as
+// the browser drew it, the site's scripts removed (ours stand in), right-sized images, critical CSS, font
+// preload/swap and image priority hints. (Three other experimental kinds were removed 2026-12-03; none was in use.)
 import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
 import { OVERLAY_SELECTORS, PROFILES } from './lib.mjs';
 
-export const VARIANTS = {
-  frozen: { source: 'rendered', scripts: 'none', optimize: false },
-  'frozen-opt': { source: 'rendered', scripts: 'none', optimize: true },
-  'opt-rendered': { source: 'rendered', scripts: 'visual', optimize: true },
-  'opt-server': { source: 'server', scripts: 'visual', optimize: true },
-};
+export const VARIANTS = { 'frozen-opt': {} };
 
 // Server options per variant (see server.mjs).
 export function serverVariants() {
   const fontSwap = (t, ct) => (/css/.test(ct) ? t.replace(/font-display:\s*(auto|block)/g, 'font-display:swap').replace(/@font-face\s*{(?![^}]*font-display)/g, '@font-face{font-display:swap;') : t);
-  return Object.fromEntries(Object.entries(VARIANTS).map(([k, v]) => [k, { resizeImages: v.optimize, transformText: v.optimize ? fontSwap : null }]));
+  return Object.fromEntries(Object.entries(VARIANTS).map(([k]) => [k, { resizeImages: true, transformText: fontSwap }]));
 }
 
-// Third-party and non-visual scripts. Anything matching is dropped from the "visual" variants.
-const DROP_SRC = [
-  /google-analytics|googletagmanager|gtag\/js|doubleclick|google\.com\/recaptcha|gstatic\.com\/recaptcha/,
-  /facebook\.net|fbevents|connect\.facebook/,
-  /hotjar|clarity\.ms|segment\.(io|com)|mixpanel|heap(analytics)?|fullstory|amplitude|intercom|drift|hubspot|hs-scripts|klaviyo|mailchimp|pinterest|pinimg|tiktok|snap(chat)?\.com|linkedin|twitter\.com\/oct|ads-twitter|bing\.com|bat\.bing|criteo|taboola|outbrain|quantserve|scorecardresearch|newrelic|nr-data|sentry|datadog|bugsnag|cookiebot|onetrust|termly|iubenda|osano|usercentrics|cookieyes|tawk|crisp\.chat|zendesk|olark|livechat|elfsight|privy|justuno|optinmonster|sumo\.com/,
-  /squarespace\.com\/.*(performance|census|analytics|rum|cookie-banner|popup-overlay|announcement-bar|commerce-checkout|member-areas|scheduling|acuity)/i,
-];
+// Inline trackers and other non-visual code; owner code matching these is not kept.
 const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSettings|clarity|klaviyo|pintrk|ttq\.|snaptr|_linkedin|twq\(/, /SQUARESPACE_LAUNCH_TIME|Static\.COOKIE_BANNER|SQS_RUM|RecordHit|census/];
 
 const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
@@ -1222,22 +1209,6 @@ const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
 
-function classifyScript($, el) {
-  const src = $(el).attr('src');
-  const type = ($(el).attr('type') || '').toLowerCase();
-  if (type && !/javascript|module|^text\/ecmascript/.test(type)) return { keep: true, kind: 'data', what: type }; // JSON / templates, inert
-  if (src) {
-    const abs = src.startsWith('//') ? 'https:' + src : src;
-    if (DROP_SRC.some((r) => r.test(abs))) return { keep: false, kind: 'tracker/non-visual', what: abs };
-    if (/^\/[^/]/.test(src)) return { keep: true, kind: 'site-origin', what: src };
-    if (/squarespace(-cdn)?\.com|sqspcdn\.com/.test(abs)) return { keep: true, kind: 'squarespace', what: abs };
-    return { keep: false, kind: 'third-party (unknown)', what: abs };
-  }
-  const txt = $(el).html() || '';
-  if (DROP_INLINE.some((r) => r.test(txt))) return { keep: false, kind: 'inline tracker/non-visual', what: txt.trim().slice(0, 100) };
-  return { keep: true, kind: 'inline', what: txt.trim().slice(0, 100) };
-}
-
 // The site owner's own code (code blocks, footer injection): small inline scripts in the page body that only move
 // things on the page, such as counters, carousels and scrolling rows. They're kept in script-free copies when they
 // make no network calls and don't depend on Squarespace's or jQuery's scripts, which those copies don't load.
@@ -1326,10 +1297,10 @@ var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no
 export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
-  const v = VARIANTS[name];
+  if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
   const outDir = path.join(siteDir, 'variants', name);
   fs.mkdirSync(outDir, { recursive: true });
-  const pages = v.source === 'server' ? { 'index.html': 'server.html' } : { 'desktop.html': 'rendered-desktop.html', 'mobile.html': 'rendered-mobile.html' };
+  const pages = { 'desktop.html': 'rendered-desktop.html', 'mobile.html': 'rendered-mobile.html' };
   const report = { scripts: [] };
   try { CAPTURED = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200).map(([u]) => u)); } catch { CAPTURED = new Set(); }
   for (const [outName, src] of Object.entries(pages)) {
@@ -1347,8 +1318,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // Scripts.
     let owners = 0, jq = 0;
     $('script').each((_, el) => {
-      const ok = v.scripts === 'none' && !/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? ownerScriptKind($, el) : null;
-      const c = v.scripts === 'none' ? (/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? { keep: true, kind: 'data' } : ok === 'plain' ? { keep: true, kind: 'site owner code (self-contained)', what: ($(el).html() || '').trim().slice(0, 100) } : ok === 'jquery' ? { keep: true, kind: 'site owner code (uses jQuery)', what: ($(el).html() || '').trim().slice(0, 100) } : { keep: false, kind: 'all scripts dropped' }) : classifyScript($, el);
+      const ok = !/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? ownerScriptKind($, el) : null;
+      const c = (/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? { keep: true, kind: 'data' } : ok === 'plain' ? { keep: true, kind: 'site owner code (self-contained)', what: ($(el).html() || '').trim().slice(0, 100) } : ok === 'jquery' ? { keep: true, kind: 'site owner code (uses jQuery)', what: ($(el).html() || '').trim().slice(0, 100) } : { keep: false, kind: 'all scripts dropped' });
       if (c.kind === 'site owner code (self-contained)') { $(el).html(ownerWrap($(el).html())).attr('data-pv-owner', String(owners++)); }
       // jQuery comes in after the page is read (deferred, so it never holds up the first screen), so code written for it
       // waits for that moment; by then the page is all there, as it was when the owner's code ran on the live site.
@@ -1372,7 +1343,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       fs.copyFileSync(JQUERY_FILE, path.join(outDir, 'pv-lib', path.basename(JQUERY_FILE)));
       $('head').append(`<script id="preserve-lib-jquery" defer src="pv-lib/${path.basename(JQUERY_FILE)}"></script>`);
     }
-    if (v.scripts === 'none') {
+    {
       $('noscript').remove();
       $('link[rel=preload][as=script],link[rel=modulepreload]').remove();
       $('*').each((_, el) => { for (const a of Object.keys(el.attribs || {})) if (/^on/i.test(a)) $(el).removeAttr(a); });
@@ -1411,13 +1382,13 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         });
       }
     }
-    if (v.optimize) {
+    {
       // Below-the-fold images can wait; the first-screen pass (atf.mjs) sets priority on the hero.
       // An image with no width and height attributes may only get a size from its own pixels; lazy, it would never load
       // (capture.mjs adds the attributes wherever it can, so this is the rare leftover).
       $('img').each((_, el) => { if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy'); $(el).attr('decoding', 'async'); });
     }
-    if (v.scripts === 'none') {
+    {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
       $('.preFade,.preSlide,.preScale,.preClip,.preFlex').removeClass('fadeIn slideIn scaleIn clipIn flexIn');
       $('body').append(MOTION_SCRIPT);
@@ -1490,7 +1461,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     html = rewriteUrls($.html(), name, hosts, siteHost);
     fs.writeFileSync(path.join(outDir, outName), html);
   }
-  if (v.source !== 'server') fs.writeFileSync(path.join(outDir, 'index.html'), LOADER_HTML);
+  fs.writeFileSync(path.join(outDir, 'index.html'), LOADER_HTML);
   fs.writeFileSync(path.join(outDir, 'build-report.json'), JSON.stringify(report, null, 1));
   return report;
 }

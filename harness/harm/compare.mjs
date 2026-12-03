@@ -9,6 +9,16 @@ const [H, A, B, OUT, only] = process.argv.slice(2);
 const { launch, fullPageShot, sleep, FREEZE_ANIMATED_IMAGES } = await import(path.join(H, 'lib.mjs'));
 const { serve } = await import(path.join(H, 'gate.mjs'));
 const { diffPct } = await import(path.join(H, 'check.mjs'));
+// Which of our scripts and markers differ between the two copies, so a change points at the rules behind it.
+const { rulesRecord } = await import(path.join(H, 'rules.mjs')).catch(() => ({}));
+function rulesChanged(a, b) {
+  if (!rulesRecord) return [];
+  const ra = rulesRecord('', a), rb = rulesRecord('', b), out = [];
+  const say = (v) => (v == null ? 'none' : Array.isArray(v) ? v.join('+') : Object.entries(v).map(([k, n]) => `${k} ${n}`).join(', '));
+  for (const kind of ['scripts', 'marks']) for (const k of [...new Set([...Object.keys(ra[kind]), ...Object.keys(rb[kind])])].sort())
+    if (JSON.stringify(ra[kind][k]) !== JSON.stringify(rb[kind][k])) out.push(`${k}: ${say(ra[kind][k])} -> ${say(rb[kind][k])}`);
+  return out;
+}
 fs.mkdirSync(OUT, { recursive: true });
 const sites = (only ? only.split(',') : fs.readdirSync(B)).filter((s) => fs.existsSync(path.join(A, s, 'desktop.html')) && fs.existsSync(path.join(B, s, 'desktop.html')));
 const hashDir = (d) => { const h = crypto.createHash('sha1'); const walk = (p) => { for (const f of fs.readdirSync(p).sort()) { const q = path.join(p, f); if (fs.statSync(q).isDirectory()) walk(q); else { h.update(path.relative(d, q)); h.update(fs.readFileSync(q)); } } }; walk(d); return h.digest('hex'); };
@@ -39,6 +49,7 @@ for (const s of sites) {
   if (hashDir(path.join(A, s)) === hashDir(path.join(B, s))) { r.same = true; results.push(r); console.log(s, 'same files'); continue; }
   r.files = [];
   for (const f of ['desktop.html', 'mobile.html']) if (fs.readFileSync(path.join(A, s, f), 'utf8') !== fs.readFileSync(path.join(B, s, f), 'utf8')) r.files.push(f);
+  r.rules = rulesChanged(path.join(A, s), path.join(B, s));
   r.shots = [];
   for (const [layout, w] of SHOTS) {
     const fa = path.join(OUT, `${s}-${w}-a.png`), fb = path.join(OUT, `${s}-${w}-b.png`), fa2 = path.join(OUT, `${s}-${w}-a2.png`);
@@ -53,6 +64,7 @@ for (const s of sites) {
   }
   r.changed = r.shots.some((x) => x.diff > 0.5 && (x.noise == null || x.diff > x.noise * 2 + 0.5));
   results.push(r); console.log(s, JSON.stringify(r.shots.map((x) => x.error ? 'err' : `${x.w}:${x.diff?.toFixed(2)}${x.noise != null ? '/' + x.noise.toFixed(2) : ''}`)), r.changed ? 'CHANGED' : '');
+  if (r.rules.length) console.log('   rules:', r.rules.join('; '));
 }
 fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 await browser.close(); process.exit(0);
