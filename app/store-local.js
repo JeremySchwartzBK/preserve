@@ -124,8 +124,8 @@ export const store = {
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
   markRead() { db.notifications.forEach((n) => (n.read = true)); emit(); },
-  addPin(id, pin) { const c = this.copy(id); c.pins.push({ meta: {}, ...pin, at: now(), id: Math.random().toString(36).slice(2, 10), at: now() }); emit(); },
-  updatePin(id, pid, fields) { const c = this.copy(id); const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); },
+  addPin(id, pin) { const c = this.copy(id); const id2 = Math.random().toString(36).slice(2, 10); c.pins.push({ meta: {}, ...pin, at: now(), id: id2 }); emit(); return id2; },
+  updatePin(id, pid, fields) { const c = this.copy(id); const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); return true; },
   removePin(id, pid) { const c = this.copy(id); c.pins = c.pins.filter((x) => x.id !== pid); emit(); },
   // Font choices during review. decision: keep | lookalike | upload (null until the person has looked). Each change is
   // recorded with who and when; changing a font rebuilds only the fonts (seconds), not a refinement.
