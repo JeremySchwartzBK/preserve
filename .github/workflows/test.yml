@@ -65,6 +65,12 @@ jobs:
       - name: Viewer and quality check serve the same rules
         working-directory: harness
         run: node test-policy.mjs
+      - name: A step that runs out of time is stopped with everything it started
+        working-directory: harness
+        run: node test-capped.mjs
+      - name: Each copy records what our rules did, and rules can be switched off
+        working-directory: harness
+        run: node test-rules.mjs
       - name: Every test file is run by these tests
         working-directory: harness
         run: node ci-run.mjs --listed

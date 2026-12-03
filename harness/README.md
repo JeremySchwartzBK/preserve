@@ -1,7 +1,13 @@
 # Preserve capture prototype: harness
 
-Research scripts that (1) time how fast a page's first screen looks finished, (2) capture a live Squarespace page,
-(3) build four copy variants, (4) check what breaks, and (5) write a results table. Not product code.
+This folder began as research scripts that timed pages, captured a live Squarespace page, built four kinds of copy and
+compared them. It is now the code that makes every Preserve (`make-copy.mjs`; see "Steps" below).
+
+Removed 2026-12-03 (pipeline cleanup, step 3), still mentioned in the dated notes below, which are kept as history:
+the three experimental kinds of copy (`frozen`, `opt-rendered`, `opt-server`; only `frozen-opt` was ever shipped)
+and the first experiment's scripts `run-all.mjs`, `summarize.mjs`, `compare.mjs`, `export.mjs`, `check-access.mjs`,
+`debug-res.mjs`, `addvideos.mjs`, `inject-menu.mjs`, `compare-static.mjs`, `static-serve.mjs`, `serve-copy.mjs`,
+`severed.mjs`, `time-live.mjs`, `errs.mjs`, `wf.mjs`. They are in git history before that date.
 
 Tested end to end on `mock-site/` (a small Squarespace-like page). Not yet run on the real sites: the first
 environment had no outbound network access.
@@ -167,16 +173,10 @@ From the 58-site run:
 - `server.mjs`: serves one capture and its copies from a single local origin. `/<variant>/x/<host>/<path>` is a
   captured asset with URLs rewritten to stay local; optimized variants get on-the-fly AVIF/WebP resizing for
   Squarespace image URLs (`?format=750w` etc, emulating an image CDN) and `font-display: swap`. Misses are logged.
-- `build.mjs`: the four variants:
-  - `frozen`: rendered DOM, every site script removed, assets as captured.
-  - `frozen-opt`: frozen + first-screen optimizations (below). The speed ceiling with no site JavaScript.
-  - `opt-rendered`: rendered DOM + only Squarespace look-and-feel scripts + optimizations. Tests whether
-    Squarespace scripts survive running on an already-rendered page.
-  - `opt-server`: original pre-JavaScript HTML + Squarespace look-and-feel scripts + optimizations. Lets Squarespace
-    render as it normally would, from local files.
-  All variants strip overlays (DOM removal + CSS hide + context flags), drop preconnects, and add a small "this is a
-  preview copy" notice for links, forms, and add-to-cart. Script keep/drop rules are `DROP_SRC`/`DROP_INLINE`;
-  each variant's decisions are saved as `screenshots/<site>/scripts-<variant>.json`.
+- `build.mjs`: builds the copy (`frozen-opt`): rendered DOM, every site script removed (the owner's own small
+  scripts are kept, ours stand in for Squarespace's), plus the first-screen optimizations below. It strips overlays
+  (DOM removal + CSS hide + context flags), drops preconnects, and adds the "this is a snapshot" notice for links,
+  forms and add-to-cart.
 - `atf.mjs`: first-screen pass for optimized variants: inline only the CSS rules that match first-screen (or hidden)
   elements, load full stylesheets without blocking, preload up to 4 fonts, give the hero image eager loading,
   `fetchpriority=high` and a preload.

@@ -17,7 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runGate, serve } from './gate.mjs';
+import { serve } from './gate.mjs';
+import { runCapped } from './capped.mjs';
+import { stripOff } from './rules.mjs';
 import { loadPins, loadAllPins } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
@@ -44,6 +46,7 @@ const job = { id, url, state: 'working', step: null, steps: [], startedAt: new D
 const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringify(job, null, 1));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
+const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
 function run(cmd, argv, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, argv, { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -119,7 +122,17 @@ async function finish() {
     }
   }
   const verdicts = [];
-  for (const p of pages) verdicts.push(p.verdict = await step('quality-check', () => runGate({ id: path.basename(p.stage), url: p.url, siteDir: p.siteDir, copyDir: p.stage, exportReport: p.exportReport, scrubOutput: p.scrub, ownCssReport: p.ownCssReport, steadyReport: p.steadyReport })));
+  // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
+  // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
+  for (const p of pages) verdicts.push(p.verdict = await step('quality-check', async () => {
+    // Scripts of ours switched off for this job (PRESERVE_OFF, rules.mjs) leave the copy before it is checked.
+    if (process.env.PRESERVE_OFF) for (const f of ['desktop.html', 'mobile.html']) { const file = path.join(p.stage, f); if (fs.existsSync(file)) fs.writeFileSync(file, stripOff(fs.readFileSync(file, 'utf8'))); }
+    const args = path.join(p.siteDir, 'check-job.json');
+    fs.writeFileSync(args, JSON.stringify({ id: path.basename(p.stage), url: p.url, siteDir: p.siteDir, copyDir: p.stage, exportReport: p.exportReport, scrubOutput: p.scrub, ownCssReport: p.ownCssReport, steadyReport: p.steadyReport }));
+    fs.rmSync(path.join(p.siteDir, 'verdict.json'), { force: true });
+    await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check' });
+    return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
+  }));
   return mergeVerdicts(verdicts);
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };

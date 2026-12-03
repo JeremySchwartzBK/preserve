@@ -10,6 +10,7 @@
 #              version, so the base is built once per main; cmp-<base>-<new>/results.json holds the comparison.
 # Output: one line per site, e.g. `site ["1024:0.00","1440:0.40","390:0.00"]`, with CHANGED where a width differs by
 # more than 0.5% and by more than twice what the base copy differs from itself between two loads.
+# Under a site whose files differ, a "rules:" line names our scripts and markers that the two versions apply differently.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(git -C "$HERE" rev-parse --show-toplevel)
 WORK=${HARM_WORK:?set HARM_WORK to a run\'s saved work folder}; J=${3:-3}; H=${HARM_DIR:-/tmp/preserve-harm}
