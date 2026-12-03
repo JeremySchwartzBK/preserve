@@ -21,6 +21,7 @@ import { runGate, serve } from './gate.mjs';
 import { loadPins } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
+import { fixPins } from './fix-pins.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -108,6 +109,14 @@ async function finish() {
     fs.writeFileSync(path.join(p.siteDir, 'scrub-output.txt'), p.scrub);
     // Same on every load: owner code that isn't gets frozen (steady.mjs).
     p.steadyReport = await step('steady', async () => { const o = await run('node', ['steady.mjs', p.stage, p.siteDir], 10 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'steady-report.json'), JSON.stringify(r, null, 1)); return r; });
+  }
+  // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
+  // before the check, so this round's check judges the copy with the fix in it.
+  if (loadPins().length) {
+    for (const p of pages) {
+      const fixed = await step('fix-pins', () => fixPins(loadPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
+    }
   }
   const verdicts = [];
   for (const p of pages) verdicts.push(p.verdict = await step('quality-check', () => runGate({ id: path.basename(p.stage), url: p.url, siteDir: p.siteDir, copyDir: p.stage, exportReport: p.exportReport, scrubOutput: p.scrub, ownCssReport: p.ownCssReport, steadyReport: p.steadyReport })));

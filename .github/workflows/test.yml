@@ -282,3 +282,6 @@ jobs:
       - name: A sliding reel marks pictures visible as they come into view
         working-directory: harness
         run: node test-reel-visible.mjs
+      - name: Refinement writes its own fix (scripted model)
+        working-directory: harness
+        run: node test-fix-pins.mjs
