@@ -135,4 +135,21 @@ update copy_pin set meta = meta - 'outcome' where body = 'Slideshow stuck';
 select refine_copy((select id from copy where source_url like '%second%'));
 reset role;
 select t.is((select jsonb_array_length(user_context) from copy_job j join copy c on c.id = j.copy_id where c.source_url like '%second%' order by attempt desc limit 1), 1, 'the open pin goes to the refinement');
+-- Request Manual Review: only with an issue called not fixed; then Accept and Refine wait for our team.
+update copy set status = 'review' where source_url like '%second%';
+insert into copy_version (copy_id, version, verdict) select id, 9, 'pass' from copy where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails(format('select request_manual_review(%L)', (select id from copy where source_url like '%second%')), 'nothing-not-fixed');
+update copy_pin set meta = meta || '{"outcome":"not-fixed"}' where body = 'Slideshow stuck';
+select request_manual_review((select id from copy where source_url like '%second%'));
+select t.fails(format('select approve_copy(%L, 9)', (select id from copy where source_url like '%second%')), 'with-our-team');
+select t.fails(format('select refine_copy(%L)', (select id from copy where source_url like '%second%')), 'with-our-team');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select request_manual_review(%L)', (select id from copy where source_url like '%second%')), 'not-found');
+reset role;
+update copy set manual_review_at = null where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select approve_copy((select id from copy where source_url like '%second%'), 9);
+reset role;
 \echo database rules: all checks pass

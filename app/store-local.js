@@ -192,6 +192,7 @@ export const store = {
   },
   // A refinement round, guided by the user's pinned notes (at least one new since the last round); up to 20 per copy.
   MAX_ROUNDS: 20,
+  requestManualReview(id) { this.copy(id).manualReviewAt = now(); emit(); },
   refine(id) {
     const c = this.copy(id); c.status = 'processing'; c.refineFailed = false; c.rounds = (c.rounds || 0) + 1; c.lastRoundAt = now();
     // The demo can't compare with the live site: the oldest open pin stays "still different", the rest "look fixed".

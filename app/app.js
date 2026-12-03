@@ -41,6 +41,8 @@ const copyText = async (t, what) => { try { await navigator.clipboard.writeText(
 const when = (iso) => { const d = (Date.now() - Date.parse(iso)) / 1000; return d < 60 ? 'just now' : d < 3600 ? `${Math.round(d / 60)} min ago` : d < 86400 ? `${Math.round(d / 3600)} h ago` : `${Math.round(d / 86400)} d ago`; };
 const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const STATUS = { processing: ['Pending', 'busy'], review: ['Ready to review', 'attn'], ready: ['Live', 'ok'], paused: ['Paused', 'muted'], archived: ['Archived', 'muted'], failed: ['Couldn’t preserve', 'bad'] };
+// A Preserve our team is working on (Request Manual Review) is still in review, labeled for what's happening.
+const WITH_TEAM_PILL = ['With our team', 'busy'];
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // House style (Jeremy, 2026-10-27): in sentences, numbers under 10 are spelled out; labels and counters keep digits.
 // Status names (Live, Archived, Pending…) are capitalized wherever they appear in a sentence.
@@ -305,7 +307,7 @@ const failedBody = (c) => c.failKind === 'unsupported'
   ? `<p class="fail"><b>We couldn’t open this page</b>${esc(c.message || '')}</p><div class="actions"><button class="btn small" data-readdr="${c.id}">Edit address</button><button class="btn small secondary" data-rm="${c.id}">Remove</button></div>`
   : `<p class="fail"><b>We couldn’t finish this Preserve</b>We’ve been told and we’re on it.</p><div class="actions"><button class="btn small secondary" data-rm="${c.id}">Remove</button></div>`;
 function card(c) {
-  const [label, tone] = STATUS[c.status] || ['', 'muted'];
+  const [label, tone] = c.manualReviewAt && c.status === 'review' ? WITH_TEAM_PILL : STATUS[c.status] || ['', 'muted'];
   const t = thumb(c);
   const accepted = ['ready', 'paused', 'archived'].includes(c.status);
   const del = `<button class="link danger" data-del="${c.id}">Delete</button>`;
@@ -427,7 +429,8 @@ function copyPage(id) {
   } else {
     refreshHeader();
   }
-  $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${STATUS[c.status][1]}">${STATUS[c.status][0]}</span>`;
+  const [pill, ptone] = c.manualReviewAt && review ? WITH_TEAM_PILL : STATUS[c.status];
+  $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${ptone}">${pill}</span>`;
   $('#expand').textContent = `${view.wide ? 'Show' : 'Hide'} ${review ? 'review panel' : 'panel'}`;
   const nf = fontsToCheck(c).length;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
@@ -677,6 +680,8 @@ const aiNote = (p) => {
 };
 
 // The two groups after a refinement (Jeremy, 2026-12-03). An empty group isn't shown.
+// After Request Manual Review, until our team hands the Preserve back (schema-refined-review.sql): Accept and Refine wait.
+const WITH_TEAM = 'Our team is working on this Preserve, and will email you with an update within 72 hours.';
 const refinedGroups = (c, rf) => [['Appear fixed', rf.fixed], ['Do not appear fixed', rf.notFixed]].filter(([, l]) => l.length)
   .map(([t, l]) => `<p class="fgroup"><b>${t}</b></p><ol class="pins findings refined">${l.map((p) => refinedItem(c, p)).join('')}</ol>`).join('');
 
@@ -724,7 +729,8 @@ function panel(c, review) {
           <span class="row wrap"><button class="chip on" data-verdict="not-a-problem" data-fid="${p.id}" title="Press to ask about it again">Not an issue</button></span></li>`).join('')}</ul></details>` : ''}
       ${otherN ? `<p class="fine"><button class="link" data-l2="${other}">${count(otherN, 'more issue')} on ${other === 'mobile' ? 'Phone' : 'Desktop'} view</button></p>` : ''}
       <div class="stack"><button class="btn wide" data-t2="tour">Next: Create Tour</button>
-      ${manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
+      ${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>`
+        : manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
         <p class="fine">Our team will work on this Preserve, and will email you with an update within 72 hours.</p>`
         : fix && !capped ? `<button class="btn wide secondary" id="refine">Refine Preserve (${plural(fix, 'issue')} to fix)</button>
         <p class="fine">We’ll re-attempt to capture your Preserve with a focus on the issues you’ve identified. You’ll be notified when your refined Preserve is ready.</p>` : ''}
@@ -750,7 +756,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
-      ${review ? `<div class="stack">${unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
+      ${review ? `<div class="stack">${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
@@ -810,6 +816,11 @@ function panel(c, review) {
     for (const f of (c.fonts || []).filter((x) => x.holder === 'platform')) await store.setFont(id, f.id, choice);
     if (choice === 'keep') adobeCard(store.copy(id) || c);
   }));
+  on('#manual', async () => {
+    await store.requestManualReview(id);
+    if (!store.copy(id)?.manualReviewAt) return;   // the database said no (the reason was shown)
+    toast('Sent to our team');
+  });
   on('#refine', async () => {
     await store.refine(id);
     const c2 = store.copy(id);

@@ -2,12 +2,18 @@
 -- "Do not appear fixed", and the person answers each one: "Issue is fixed" or "Issue is not fixed" (copy_pin
 -- meta.outcome). An issue they call fixed is done: it no longer counts toward a refinement and isn't sent to one.
 -- (A suspected issue called fixed also gets meta.verdict 'fixed', so it already drops out below.) Safe to run again.
+
+-- Any issue called "not fixed" turns Refine Preserve into Request Manual Review: our team takes the Preserve on and
+-- emails the person within 72 hours. Meanwhile it stays in review with Accept and Refine paused (copy.manual_review_at;
+-- flagged_at marks it for us as at the refinement cap). We clear manual_review_at when we hand it back.
+alter table copy add column if not exists manual_review_at timestamptz;
 create or replace function refine_copy(cid text) returns int language plpgsql security definer set search_path = public as $$
 declare c copy; pins jsonb; last_round timestamptz; rounds int;
 begin
   select * into c from copy where id = cid and is_member(studio_id);
   if c.id is null then raise exception 'not-found'; end if;
   if c.status <> 'review' then raise exception 'not-in-review'; end if;
+  if c.manual_review_at is not null then raise exception 'with-our-team'; end if;
   select count(*) - 1, max(queued_at) into rounds, last_round from copy_job where copy_id = cid;
   if rounds >= 20 then raise exception 'refine-cap'; end if;
   if not exists (select 1 from copy_pin where copy_id = cid and resolved_at is null and (
@@ -27,3 +33,37 @@ begin
   return rounds + 1;
 end $$;
 grant execute on function refine_copy(text) to authenticated;
+
+create or replace function request_manual_review(cid text) returns void language plpgsql security definer set search_path = public as $$
+declare c copy;
+begin
+  select * into c from copy where id = cid and is_member(studio_id) for update;
+  if c.id is null then raise exception 'not-found'; end if;
+  if c.status <> 'review' then raise exception 'not-in-review'; end if;
+  if c.manual_review_at is not null then return; end if;
+  -- Last round's suspected issues are closed rows by now, so a closed finding counts too.
+  if not exists (select 1 from copy_pin where copy_id = cid and meta->>'outcome' = 'not-fixed' and (resolved_at is null or kind = 'finding'))
+    then raise exception 'nothing-not-fixed'; end if;
+  update copy set manual_review_at = now(), flagged_at = coalesce(flagged_at, now()), updated_at = now() where id = cid;
+end $$;
+revoke execute on function request_manual_review(text) from public, anon;
+grant execute on function request_manual_review(text) to authenticated;
+
+-- Accept waits while our team has it (otherwise as in schema-guards.sql).
+create or replace function approve_copy(cid text, ver int) returns void language plpgsql security definer set search_path = public as $$
+declare c copy; room boolean;
+begin
+  select * into c from copy where id = cid and is_member(studio_id);
+  if c.id is null then raise exception 'not-found'; end if;
+  -- Lock the studio's row so two accepts at once can't both take the last live spot.
+  perform 1 from studio where id = c.studio_id for update;
+  select * into c from copy where id = cid for update;
+  if c.status <> 'review' then raise exception 'not-ready'; end if;
+  if c.manual_review_at is not null then raise exception 'with-our-team'; end if;
+  if not exists (select 1 from copy_version where copy_id = cid and version = ver) then raise exception 'no-such-version'; end if;
+  room := live_copy_count(c.studio_id) < (select copy_limit from studio where id = c.studio_id);
+  update copy_version set approved_at = now() where copy_id = cid and version = ver;
+  update copy_pin set resolved_at = now() where copy_id = cid and resolved_at is null
+    and ((kind = 'issue' and coalesce(meta->>'report', '') = '') or kind = 'finding');
+  update copy set status = case when room then 'ready' else 'archived' end, live_version = ver, updated_at = now() where id = cid;
+end $$;
