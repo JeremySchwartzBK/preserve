@@ -251,11 +251,13 @@ export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () 
   try {
     for (const p of pins) {
       if (!person.includes(p)) { out.push(p); continue; }
+      // Off means off: with the switch off, fixes saved in earlier rounds aren't re-applied either.
+      if (!fixEnabled() && !given) { out.push(p); continue; }
       if (p.fix?.edits || p.fix?.adds) {
         const res = FILES.map((f) => applyFix(fs.readFileSync(path.join(copyDir, f), 'utf8'), f, p.fix));
         if (res.every((r) => r.ok)) { FILES.forEach((f, i) => fs.writeFileSync(path.join(copyDir, f), res[i].html)); out.push({ ...p, fixed: { reapplied: true, summary: p.fix.summary } }); continue; }
       }
-      if ((!fixEnabled() && !given) || n >= MAX_PINS) { out.push(p); continue; }
+      if (n >= MAX_PINS) { out.push(p); continue; }
       n++;
       try {
         if (!client) client = new (await import('@anthropic-ai/sdk')).default({ timeout: 180_000, maxRetries: 2 });
