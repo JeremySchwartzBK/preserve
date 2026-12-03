@@ -29,11 +29,13 @@ for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy
 // A scripted "model": each turn is a list of tool calls.
 function fake(script) {
   let i = 0; const seen = [];
-  return { seen, beta: { messages: { create: async (req) => {
+  const me = { seen, first: null, beta: { messages: { create: async (req) => {
+    if (i === 0) me.first = JSON.stringify(req.messages[0].content);
     if (i > 0) seen.push(JSON.parse(JSON.stringify(req.messages[req.messages.length - 1].content)));
     const calls = script[i++] || [{ name: 'finish', input: { matches: false, summary: 'script ended' } }];
     return { stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 }, content: calls.map((c, k) => ({ type: 'tool_use', id: `t${i}_${k}`, name: c.name, input: c.input })) };
   } } } };
+  return me;
 }
 process.env.PRESERVE_AI = 'on'; process.env.PRESERVE_FIX = 'on'; process.env.ANTHROPIC_API_KEY = 'test';
 const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter than on the live site', at: '2026-12-02T00:00:00Z' };
@@ -72,14 +74,21 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   const client = fake([[{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:20px;background:#00f}' } }], [{ name: 'finish', input: { matches: true, summary: 'done' } }]]);
   const [r] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy3, dir: path.join(tmp, 'w3'), client });
   assert.ok(!r.fix && r.fixed && r.fixed.kept === false, 'not kept: ' + JSON.stringify(r.fixed));
+  assert.match(r.fixed.why || '', /further from the live page/, 'says why it was not kept');
   assert.equal(fs.readFileSync(path.join(copy3, 'desktop.html'), 'utf8'), before, 'copy unchanged');
 }
 
-// 4. Pins without a block are passed through untouched; our own findings get an attempt like the person's pins.
+// 4. Pins with no note are passed through untouched; page-wide issues (no block) and our own findings get an attempt
+// like the person's pins.
 {
   const f = { from: 'quality-check:part-size-differs' };
   const [r] = await fixPins([f], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4'), client: fake([]) });
   assert.deepEqual(r, f);
+  const pw = { layout: 'desktop', from: 'quality-check:first-screen-differs', body: 'The first screen looks different' };
+  const pwc = fake([[{ name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024 } }], [{ name: 'finish', input: { matches: false, summary: 'looked' } }]]);
+  const [r1] = await fixPins([pw], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4p'), client: pwc });
+  assert.ok(r1.fixed && r1.fixed.turns >= 1 && /page as a whole/.test(pwc.first), 'page-wide issue attempted: ' + JSON.stringify(r1.fixed));
+  assert.ok(Array.isArray(pwc.seen[0][0].content) && pwc.seen[0][0].content[0].type === 'image', 'page-wide screenshot is the first screen: ' + JSON.stringify(pwc.seen[0][0]).slice(0, 200));
   const g = { block_id: 'b1', layout: 'desktop', from: 'quality-check:part-size-differs', body: 'This part is a different size here' };
   const [r2] = await fixPins([g], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4b'), client: fake([[{ name: 'finish', input: { matches: false, summary: 'looked' } }]]) });
   assert.ok(r2.fixed && r2.fixed.turns >= 1, 'finding attempted: ' + JSON.stringify(r2.fixed));
@@ -98,6 +107,16 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   live2.close();
   assert.ok(r.fixed?.kept, 'moving spot, right fix kept: ' + JSON.stringify(r.fixed));
 }
+// 6. A pin whose earlier attempt wasn't kept: the next round is told what was tried and why, and to try something else.
+{
+  const copy6 = path.join(tmp, 'copy6'); fs.mkdirSync(copy6);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy6, f), page(200));
+  const client = fake([]);
+  await fixPins([{ ...pin, fix_tries: [{ summary: 'Raised the gallery height to 400.', why: 'the check found the spot further from the live page at some width' }] }], { liveUrl, copyDir: copy6, dir: path.join(tmp, 'w6'), client });
+  assert.match(client.first || '', /Do not repeat these/, 'told not to repeat: ' + (client.first || '').slice(0, 400));
+  assert.match(client.first, /Raised the gallery height to 400\. Not kept because the check found/, 'earlier try and reason passed on');
+}
+
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log('fix pins: ok');
 process.exit(0);

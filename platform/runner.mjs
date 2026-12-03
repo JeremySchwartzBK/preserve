@@ -196,7 +196,7 @@ async function main() {
     fs.rmSync(notesFile, { force: true });
     if (j.user_context?.length) {
       // What was already tried on each pin in earlier rounds, so this round tries something else.
-      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix from copy_pin
+      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
         where copy_id = ${lit(j.copy_id)} and kind in ('finding', 'issue')`).catch(() => []);
       const pins = j.user_context.map((p) => {
         const code = codeOf(p);
@@ -204,7 +204,11 @@ async function main() {
           : [...new Set(rows.filter((r) => r.kind === 'issue' && r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at)).flatMap((r) => r.tried || []))];
         // A fix refinement wrote for this pin in an earlier round (fix-pins.mjs) is re-applied to the new capture first.
         const fix = rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at) && r.fix)?.fix;
-        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}) };
+        // Attempts that weren't kept, so this round tries something different rather than the same thing again.
+        // Our findings come back as new rows each round, so theirs are gathered from every earlier row of the same kind there.
+        const fixTries = fix ? [] : code ? rows.filter((r) => r.kind === 'finding' && r.block_id === p.block_id && sameKind(r.code, code)).flatMap((r) => r.fix_tries || [])
+          : rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at))?.fix_tries || [];
+        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why })) } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
     }
@@ -344,8 +348,8 @@ async function main() {
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
-      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb
-        where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
+      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb${r.fix || !r.fixed || r.fixed.reapplied ? '' : ` || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify([{ summary: r.fixed?.summary || r.fixed?.error || '', why: r.fixed?.why || null, version: next }]))}::jsonb)`}
+        where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id is not distinct from ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');
     // Keep the original capture for refinements. Losing it doesn't stop the copy, so a failure here is only logged.
