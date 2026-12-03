@@ -634,6 +634,18 @@ export async function scrollShown(page) {
   return Object.values(found);
 }
 
+// Where a view timeline counts from can be set by the page ("inset") or left to the browser, and the browser only
+// ever tells where the timeline ends up. Browsers differ on the left-alone case (the one the tests and the runner use
+// counts from the window's edges; newer ones count from the page's scroll padding), so what the page asked for is
+// noted as each timeline is made, before the page's scripts run, and markViewTimelines passes it on as asked: nothing
+// said ("none") or "auto" said outright, which that same older browser does not treat alike. Each visitor's browser
+// then does in the copy what it would do on the live page.
+export const VIEW_INIT = () => {
+  const VT = window.ViewTimeline; if (!VT || window.__pvViewInset) return;
+  const asked = new WeakMap();
+  window.ViewTimeline = class ViewTimeline extends VT { constructor(o) { super(o); try { asked.set(this, o && o.inset != null ? String(o.inset) : ''); } catch (e) {} } };
+  window.__pvViewInset = (t) => asked.get(t);
+};
 // Animations tied to the scroll by the browser itself (scroll-driven animations: a view or scroll timeline handed to
 // element.animate). Squarespace's block animations set to "on scroll" work this way (Air Skydiving Club, 2026-12-03: a
 // badge that turns twice as its section passes, words that slide sideways, a plane that crosses the page). The page's
@@ -701,7 +713,9 @@ export async function markViewTimelines() {
       if (!so || !eo || !s0 || !e0 || so.unit !== 'px' || eo.unit !== 'px' || s0.unit !== 'px' || e0.unit !== 'px') continue;
       const i1 = e0.value - eo.value, i2 = so.value - s0.value;  // from the top edge, from the bottom edge
       // Left to the browser ("auto"), the lines sit at the page's scroll padding, whatever that is at each width.
-      if ((p1 || p2) && Math.abs(i1 - p1) < 1.5 && Math.abs(i2 - p2) < 1.5) c.ins = 'auto';
+      const asked = window.__pvViewInset && window.__pvViewInset(tl);
+      if (asked === '') c.ins = 'none';
+      else if (asked != null ? /^\s*auto(\s+auto)?\s*$/.test(asked) : (p1 || p2) && Math.abs(i1 - p1) < 1.5 && Math.abs(i2 - p2) < 1.5) c.ins = 'auto';
       else if (Math.abs(i1) > 1.5 || Math.abs(i2) > 1.5) c.ins = [Math.round(i1 / V * 1e4) / 100, Math.round(i2 / V * 1e4) / 100];
     }
     el.setAttribute('data-pv-view', JSON.stringify(list));
@@ -1598,6 +1612,7 @@ export async function capture(url, outDir) {
     });
     // Which elements plugins listen on for clicks and the pointer (interact.mjs), noted before the page's scripts run.
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
+    await ctx.addInitScript(VIEW_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
