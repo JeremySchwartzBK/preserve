@@ -21,7 +21,8 @@ here goes live by itself: the end of the line is a pull request for Jeremy, who 
    - Two sightings in one group can be two different faults in the same script. Split them into two pull requests.
    - Reproduce on our own capture of a public site that shows the cause, and add a small test page that fails
      before the change and passes after (`test-*.mjs`, added to `.github/workflows/test.yml`).
-   - Run the harm check over the site pool: no other copy may visibly change.
+   - Run the harm check over the site pool (`harness/harm/harm.sh <baseRef> <newRef>`, with `HARM_WORK` pointing at
+     a run's saved captures): no other copy may visibly change.
    - Add an entry to `fix-causes-solved.json`: `{ key, pr, what, since: null, covers: [sighting ids] }`.
 4. **Review.** The pull request carries a risk note for Jeremy: what changes, what could break, how to roll back,
    the harm check result, and the sightings it closes. It merges on green; going live is Jeremy's separate yes.
