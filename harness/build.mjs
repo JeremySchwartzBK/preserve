@@ -820,11 +820,13 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint()
 // the very same animation; elsewhere (Firefox, Safari before 26) the same keyframes are held still and moved along by
 // hand as the page scrolls, by the same sums the timeline does (for a box that sticks while its section scrolls by:
 // from where it first shows to where it last does, as the browser counts it). The types of animated custom properties are
-// registered first (values, including the resting ones a page's own rules build on, only exist once they are), also
-// for visitors who ask for less motion, who then see everything at rest.
+// registered first (their values only exist once they are), and the formula that turns them into the element's look
+// (data-pv-view-use: the page's own rule, saved with the element because the copy's rewritten styles hold plain values)
+// is put on the element, also for visitors who ask for less motion, who then see everything at rest.
 const VIEW_FX_SCRIPT = `<script id="preserve-view-fx">(function(){
 var els=[].slice.call(document.querySelectorAll('[data-pv-view]')),all=[];
 els.forEach(function(el){var list;try{list=JSON.parse(el.getAttribute('data-pv-view'))}catch(e){return}
+var u=el.getAttribute('data-pv-view-use');if(u){try{u=JSON.parse(u);for(var k in u)el.style.setProperty(k,u[k],'important')}catch(e){}}
 (list||[]).forEach(function(c){var r=c.reg;if(r&&window.CSS&&CSS.registerProperty)for(var n in r){try{CSS.registerProperty({name:n,syntax:r[n][0],inherits:!!r[n][1],initialValue:r[n][2]})}catch(e){}}all.push({el:el,c:c})})});
 if(!all.length||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
 var nat=!!(window.ViewTimeline&&window.ScrollTimeline)&&!window.__pvNoViewTimeline,D=1000,L=[],root=document.scrollingElement||document.documentElement;

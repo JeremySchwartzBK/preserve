@@ -53,8 +53,16 @@ assert.equal(marks.grow[0].ins, 'auto', 'lines left to the browser are noted as 
 assert.deepEqual(marks.badge[0].reg['--m-0-rot'], ['<angle>', 0, '0deg'], 'an animated property\'s type, inheritance and starting value');
 assert.deepEqual(marks.words[0].reg['--m-0-x'], ['<length-percentage>', 0, '0px']);
 assert.equal(marks.bar[0].tl, 'scroll');
-// The copy: the page as saved (no page script), plus ours.
-const saved = await cap.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+{ const use = await cap.evaluate(() => JSON.parse(document.getElementById('badge').getAttribute('data-pv-view-use')));
+  assert.equal(use.transform.replace(/\s+/g, ''), 'translate(0px,0)rotate(calc(180deg+var(--m-0-rot)))scale(var(--m-0-s))', 'the rule that turns the animated properties into a look is kept with the element, every other variable filled in');
+  assert.equal(use.opacity, undefined, 'a rule that reads no animated property is left to the copy\'s styles');
+  const w = await cap.evaluate(() => JSON.parse(document.getElementById('words').getAttribute('data-pv-view-use')));
+  assert.equal(w.opacity.replace(/\s+/g, ''), 'calc(1*var(--m-0-opacity))'); }
+// The copy: the page as saved (no page script), plus ours. Its styles are rewritten as plain values (own-css.mjs), so
+// the page's rule that read the animated properties is gone: frozen where it stood.
+const saved = await cap.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove());
+  const st = document.querySelector('style'); st.textContent = st.textContent.replace(/\.m\{[^}]*\}/, '.m{transform:rotate(180deg)}');
+  return '<!doctype html>' + document.documentElement.outerHTML; });
 await cap.close();
 const copy = saved.replace('</body>', VIEW_FX_SCRIPT + '</body>');
 assert.ok(copy.includes('preserve-view-fx'));

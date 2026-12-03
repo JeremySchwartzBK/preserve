@@ -705,6 +705,19 @@ export async function markViewTimelines() {
       else if (Math.abs(i1) > 1.5 || Math.abs(i2) > 1.5) c.ins = [Math.round(i1 / V * 1e4) / 100, Math.round(i2 / V * 1e4) / 100];
     }
     el.setAttribute('data-pv-view', JSON.stringify(list));
+    // Animated custom properties do nothing by themselves: a rule of the page turns them into a look (Squarespace
+    // adds each animation's turn, shift and size to the block's resting ones in one transform). The copy's styles are
+    // rewritten as plain values (own-css.mjs), which would freeze that rule where it stood, so keep the formula with
+    // the element: the declarations that read an animated property, with every other variable filled in.
+    const names = new Set(list.flatMap((c) => Object.keys(c.k[0]).filter((p) => p.startsWith('--'))));
+    if (!names.size) continue;
+    const uses = {}, imp = {}, ecs = getComputedStyle(el);
+    const take = (style) => { for (const prop of style) { if (prop.startsWith('--')) continue; const v = style.getPropertyValue(prop); if (!v.includes('var(') || ![...names].some((nm) => v.includes(nm))) continue; const pri = style.getPropertyPriority(prop) === 'important'; if (imp[prop] && !pri) continue; uses[prop] = v; imp[prop] = pri; } };
+    const walk = (rules) => { for (const r of rules) { if (r.style && r.selectorText) { if (![...names].some((nm) => r.cssText.includes(nm))) continue; let hit = false; try { hit = el.matches(r.selectorText); } catch {} if (hit) take(r.style); } else if (r.cssRules && (!r.media || matchMedia(r.media.mediaText).matches)) walk(r.cssRules); } };
+    for (const sh of document.styleSheets) { let rs; try { rs = sh.cssRules; } catch { continue; } walk(rs); }
+    take(el.style);
+    for (const prop in uses) uses[prop] = uses[prop].replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, nm, fb) => names.has(nm) ? `var(${nm})` : (ecs.getPropertyValue(nm).trim() || (fb || '').trim() || m));
+    if (Object.keys(uses).length) el.setAttribute('data-pv-view-use', JSON.stringify(uses));
   }
   return n;
 }
