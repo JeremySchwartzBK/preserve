@@ -120,6 +120,9 @@ jobs:
       - name: Animations the browser ties to the scroll play in the copy as on the live page
         working-directory: harness
         run: node test-view-timeline.mjs
+      - name: Blocks hidden or turned until hovered rest that way, and follow the pointer
+        working-directory: harness
+        run: node test-block-rest.mjs
       - name: Entrance animations start as soon as any of the element is on screen
         working-directory: harness
         run: node test-build-entrance.mjs
