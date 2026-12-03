@@ -528,7 +528,16 @@ if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var h=o.it.offsetParent||document.body,q=h.getBoundingClientRect(),r=o.s.getBoundingClientRect();
 o.it.style.top=(r.top-q.top)+'px';o.it.style.left=(r.left-q.left)+'px';o.it.style.width=r.width+'px';o.it.style.height=r.height+'px';
 if(o.f)o.f.style.bottom=(-(vh-r.height)/2)+'px'})}
+// Fixed items (desktop) follow the page as Squarespace moves them: with its section while the section is on screen
+// (parked off to the left otherwise), the picture inside drifting at half the scroll speed. The recorded scroll samples
+// (every 225px, at one width) swept One Mag's last picture in diagonally between samples (Jeremy's review 2026-11-30).
+var F=L.filter(function(o){return getComputedStyle(o.it).position==='fixed'});
+F.forEach(function(o){o.it.removeAttribute('data-pv-scroll');if(o.f)o.f.removeAttribute('data-pv-scroll')});
+function move(){var vh=innerHeight,y=scrollY;F.forEach(function(o){var r=o.s.getBoundingClientRect(),on=r.top<vh&&r.bottom>0;
+o.it.style.transform=on?'translate3d(0px,'+(-y)+'px,0px)':'translate3d('+(-o.it.offsetWidth||-innerWidth)+'px,0px,0px)';
+if(on&&o.f)o.f.style.transform='translate3d(0px,'+(-r.top/2)+'px,0px)'})}
 addEventListener('resize',upd);addEventListener('load',upd);if(window.ResizeObserver){var ro=new ResizeObserver(upd);L.forEach(function(o){ro.observe(o.s)})}upd();
+if(F.length){addEventListener('scroll',move,{passive:true});addEventListener('resize',move);addEventListener('load',move);if(window.ResizeObserver)new ResizeObserver(move).observe(document.documentElement);move()}
 })();</script>`;
 
 // Squarespace's "liquid" image effect (capture.mjs mediaBackgrounds, data-pv-liquid; Xanadu, 2026-11-27): the picture
