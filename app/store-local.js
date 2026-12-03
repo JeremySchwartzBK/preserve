@@ -125,7 +125,7 @@ export const store = {
   notifications() { return db.notifications; },
   markRead() { db.notifications.forEach((n) => (n.read = true)); emit(); },
   addPin(id, pin) { const c = this.copy(id); c.pins.push({ meta: {}, ...pin, at: now(), id: Math.random().toString(36).slice(2, 10), at: now() }); emit(); },
-  updatePin(id, pid, fields) { const p = this.copy(id).pins.find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); },
+  updatePin(id, pid, fields) { const c = this.copy(id); const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); },
   removePin(id, pid) { const c = this.copy(id); c.pins = c.pins.filter((x) => x.id !== pid); emit(); },
   // Font choices during review. decision: keep | lookalike | upload (null until the person has looked). Each change is
   // recorded with who and when; changing a font rebuilds only the fonts (seconds), not a refinement.
@@ -196,6 +196,14 @@ export const store = {
     const c = this.copy(id); c.status = 'processing'; c.refineFailed = false; c.rounds = (c.rounds || 0) + 1; c.lastRoundAt = now();
     // The demo can't compare with the live site: the oldest open pin stays "still different", the rest "look fixed".
     const judge = () => c.pins.filter((p) => p.kind === 'issue' && !p.meta?.report).forEach((p, i) => { p.meta = { ...p.meta, round_result: i === 0 ? 'still-different' : 'looks-fixed', round_version: c.versions.length + 1 }; });
-    run(c, c.rounds + 1, () => { judge(); c.status = 'review'; c.pins = c.pins.filter((p) => p.kind !== 'finding'); c.findings = []; c.versions.push({ v: c.versions.length + 1, at: now(), from: 'refinement' }); emit(); });
+    // Suspected issues marked "Fix issue": the first is found again (its answer carries), the rest are gone and are
+    // listed under Appear fixed (store-supabase.js pastFindings).
+    run(c, c.rounds + 1, () => {
+      judge();
+      const v = c.versions.length, olds = c.pins.filter((p) => p.kind === 'finding'), fixes = olds.filter((p) => p.meta?.verdict === 'fix');
+      c.pastFindings = olds.map((p) => ({ ...p, version: v, meta: { ...p.meta } }));
+      c.pins = c.pins.filter((p) => p.kind !== 'finding').concat(fixes.slice(0, 1).map((p) => ({ ...p, id: Math.random().toString(36).slice(2, 10), meta: { code: p.meta.code, verdict: 'fix', carried: true } })));
+      c.status = 'review'; c.findings = []; c.versions.push({ v: v + 1, at: now(), from: 'refinement' }); emit();
+    });
   },
 };

@@ -78,6 +78,9 @@ function shape(r) {
     findings: r.status === 'review' ? (last?.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f)) : [],
     notes: (last?.notes || []).map((f) => f.text || f),
     pins: (r.copy_pin || []).filter((p) => !p.resolved_at && (p.kind !== 'finding' || r.status === 'review')).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, label: p.meta?.label, meta: p.meta || {}, at: p.created_at })),
+    // Last round's suspected issues, closed when the refinement finished. Review after a refinement (app.js refinedOf)
+    // lists the ones marked "Fix issue" that the check no longer finds, under Appear fixed.
+    pastFindings: r.status === 'review' ? (r.copy_pin || []).filter((p) => p.resolved_at && p.kind === 'finding').map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, meta: p.meta || {}, at: p.created_at, version: p.version })) : [],
     // The job being made now (or the last one), for the progress bar and time estimate on the dashboard (app.js eta).
     job: job ? { state: job.state, step: job.step, attempt: job.attempt, tries: 0, queuedAt: job.queued_at, startedAt: job.started_at } : null,
     rounds: Math.max(0, jobs.length - 1), // When the last round that went through started. A failed or cancelled job doesn't count, so pins sent with it are

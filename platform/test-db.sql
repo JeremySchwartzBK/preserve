@@ -124,4 +124,15 @@ select t.is((select state from studio_adobe), 'disconnected', 'disconnect');
 reset role;
 select t.is((select count(*) from vault.decrypted_secrets where name like 'adobe-fonts:%'), 0::bigint, 'disconnect deletes the key');
 select t.is((select count(*) from studio_adobe_log), 5::bigint, 'every step is logged');
+-- Review after a refinement (schema-refined-review.sql): an issue the person calls fixed doesn't ask for a refinement
+-- and isn't sent to one.
+update copy set status = 'review' where source_url like '%second%';
+insert into copy_pin (copy_id, kind, body, meta, created_at) select id, 'issue', 'Slideshow stuck', '{"round_result":"still-different","outcome":"fixed"}', now() - interval '1 day'
+  from copy where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails(format('select refine_copy(%L)', (select id from copy where source_url like '%second%')), 'no-new-notes');
+update copy_pin set meta = meta - 'outcome' where body = 'Slideshow stuck';
+select refine_copy((select id from copy where source_url like '%second%'));
+reset role;
+select t.is((select jsonb_array_length(user_context) from copy_job j join copy c on c.id = j.copy_id where c.source_url like '%second%' order by attempt desc limit 1), 1, 'the open pin goes to the refinement');
 \echo database rules: all checks pass
