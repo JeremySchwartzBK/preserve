@@ -135,7 +135,12 @@ update copy_pin set meta = meta - 'outcome' where body = 'Slideshow stuck';
 select refine_copy((select id from copy where source_url like '%second%'));
 reset role;
 select t.is((select jsonb_array_length(user_context) from copy_job j join copy c on c.id = j.copy_id where c.source_url like '%second%' order by attempt desc limit 1), 1, 'the open pin goes to the refinement');
--- Request Manual Review: only with an issue called not fixed; then Accept and Refine wait for our team.
+-- Request Manual Review: only with an issue called not fixed; then Accept and Refine wait for our team, and the case
+-- goes to the team's Airtable automation (a stand-in for pg_net records the call).
+create schema if not exists net; create table net.calls (url text, body jsonb);
+create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int) returns bigint language sql as $$
+  insert into net.calls values (url, body) returning 1::bigint $$;
+insert into vault.decrypted_secrets values ('manual_review_hook', 'https://hooks.example/manual');
 update copy set status = 'review' where source_url like '%second%';
 insert into copy_version (copy_id, version, verdict) select id, 9, 'pass' from copy where source_url like '%second%';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
@@ -144,6 +149,11 @@ update copy_pin set meta = meta || '{"outcome":"not-fixed"}' where body = 'Slide
 select request_manual_review((select id from copy where source_url like '%second%'));
 reset role;
 select t.is((select manual_review_by from copy where source_url like '%second%'), '00000000-0000-0000-0000-00000000000a'::uuid, 'who asked is kept');
+select t.is((select count(*) from net.calls where url = 'https://hooks.example/manual'), 1::bigint, 'the case is sent once');
+select t.is((select body->>'requested_by' from net.calls), 'ann@example.com', 'with who asked');
+select t.is((select body->>'issues' from net.calls), '- Their pin: Slideshow stuck', 'and the issues called not fixed');
+select t.is((select (body->>'due_at')::timestamptz - (body->>'requested_at')::timestamptz from net.calls), interval '72 hours', 'update due in 72 hours');
+select t.is((select manual_review_logged_at is not null from copy where source_url like '%second%'), true, 'the send is recorded');
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails(format('select approve_copy(%L, 9)', (select id from copy where source_url like '%second%')), 'with-our-team');
 select t.fails(format('select refine_copy(%L)', (select id from copy where source_url like '%second%')), 'with-our-team');

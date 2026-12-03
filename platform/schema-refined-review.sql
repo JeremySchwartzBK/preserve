@@ -7,7 +7,7 @@
 -- emails the person within 72 hours. Meanwhile it stays in review with Accept and Refine paused (copy.manual_review_at;
 -- flagged_at marks it for us as at the refinement cap). We clear manual_review_at when we hand it back.
 alter table copy add column if not exists manual_review_at timestamptz;
--- Who asked, and when the case reached the team (the runner host posts it to Airtable, host/src/manual-review.js).
+-- Who asked, and when the case was sent to the team (send_manual_review_case below).
 alter table copy add column if not exists manual_review_by uuid;
 alter table copy add column if not exists manual_review_logged_at timestamptz;
 create or replace function refine_copy(cid text) returns int language plpgsql security definer set search_path = public as $$
@@ -37,6 +37,32 @@ begin
 end $$;
 grant execute on function refine_copy(text) to authenticated;
 
+-- The team hears at once (Jeremy, 2026-12-03: "send an email and log it as a case in an Airtable base"): the case goes
+-- to the Airtable automation "Manual review requested" (base "Preserve Manual Reviews"), which logs it in Cases and
+-- emails the team. Its webhook address lives in Supabase Vault as 'manual_review_hook'; without it nothing is sent.
+-- Sent with pg_net after the request commits, never waiting for an answer; manual_review_logged_at records the send.
+-- The field names match the automation's captured sample: change both together.
+create or replace function send_manual_review_case(cid text) returns void language plpgsql security definer set search_path = public as $$
+declare hook text; c copy; body jsonb;
+begin
+  select decrypted_secret into hook from vault.decrypted_secrets where name = 'manual_review_hook';
+  if hook is null then return; end if;
+  select * into c from copy where id = cid;
+  body := jsonb_build_object(
+    'preserve', coalesce(c.title, c.source_url), 'preserve_id', c.id, 'site', c.source_url,
+    'requested_by', coalesce((select email from auth.users where id = c.manual_review_by), ''),
+    'requested_at', to_char(c.manual_review_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'due_at', to_char((c.manual_review_at + interval '72 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'rounds', (select greatest(count(*) - 1, 0) from copy_job where copy_id = cid),
+    'issues', coalesce((select string_agg('- ' || case when p.kind = 'issue' then 'Their pin: ' else 'Our check: ' end || p.body
+          || coalesce(' (' || case p.layout when 'mobile' then 'phone' else p.layout end || ')', ''), E'\n' order by p.kind desc, p.created_at)
+        from copy_pin p where p.copy_id = cid and p.meta->>'outcome' = 'not-fixed' and (p.resolved_at is null or p.kind = 'finding')), '(none listed)'),
+    'app_link', 'https://app.preserve.studio/#/copy/' || c.id);
+  perform net.http_post(url := hook, body := body, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 5000);
+  update copy set manual_review_logged_at = now() where id = cid;
+end $$;
+revoke execute on function send_manual_review_case(text) from public, anon, authenticated;
+
 create or replace function request_manual_review(cid text) returns void language plpgsql security definer set search_path = public as $$
 declare c copy;
 begin
@@ -48,6 +74,7 @@ begin
   if not exists (select 1 from copy_pin where copy_id = cid and meta->>'outcome' = 'not-fixed' and (resolved_at is null or kind = 'finding'))
     then raise exception 'nothing-not-fixed'; end if;
   update copy set manual_review_at = now(), manual_review_by = auth.uid(), flagged_at = coalesce(flagged_at, now()), updated_at = now() where id = cid;
+  perform send_manual_review_case(cid);
 end $$;
 revoke execute on function request_manual_review(text) from public, anon;
 grant execute on function request_manual_review(text) to authenticated;

@@ -13,7 +13,6 @@ import { Container } from '@cloudflare/containers';
 import postgres from 'postgres';
 import { WINDOW_MIN, readState, alertFor, alertsOn, sendAlert } from './alerts.js';
 import { runnersMax, runnersNeeded } from './scale.js';
-import { manualReviewOn, logManualReviews } from './manual-review.js';
 import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 
@@ -55,8 +54,7 @@ async function workWaiting(env) {
     // jobs: waiting to be made (queued, or dropped by a runner that stopped). busy: being made right now.
     const [r] = await db`select (select count(*)::int from copy_job where state = 'queued' or (state = 'working' and lease_until < now())) as jobs,
       (select count(*)::int from copy_job where state = 'working' and lease_until >= now()) as busy,
-      exists (select 1 from serving_outbox) or exists (select 1 from copy_tombstone where cleared_at is null) as serving,
-      exists (select 1 from copy where manual_review_at is not null and manual_review_logged_at is null) as manual`;
+      exists (select 1 from serving_outbox) or exists (select 1 from copy_tombstone where cleared_at is null) as serving`;
     return { ...r, count: runnersNeeded(r, runnersMax(env)) };
   } finally { await db.end(); }
 }
@@ -111,9 +109,7 @@ export default {
   async scheduled(event, env, ctx) {
     // If the database can't be reached, the alert check below says so (when alerts are on).
     let waiting = false, dbError = null, count = 1;
-    try { const w = await workWaiting(env); waiting = w.jobs > 0 || w.serving; count = w.count;
-      // A new Request Manual Review: log the case and email the team (manual-review.js).
-      if (w.manual && manualReviewOn(env)) ctx.waitUntil((async () => { const db = postgres(env.DATABASE_URL, { max: 1, prepare: false }); try { await logManualReviews(env, db); } finally { await db.end(); } })().catch((e) => console.error('manual review log failed:', e.message))); if (count > 1) console.log(`runners wanted: ${count} (waiting ${w.jobs}, being made ${w.busy})`); } catch (e) { dbError = e.message || String(e); console.error('queue check failed:', dbError); }
+    try { const w = await workWaiting(env); waiting = w.jobs > 0 || w.serving; count = w.count; if (count > 1) console.log(`runners wanted: ${count} (waiting ${w.jobs}, being made ${w.busy})`); } catch (e) { dbError = e.message || String(e); console.error('queue check failed:', dbError); }
     // Every 15 minutes: tell the team about failed jobs, a backed-up queue or a runner that won't start (alerts.js).
     if (alertsOn(env) && new Date(event.scheduledTime).getUTCMinutes() % WINDOW_MIN === 0) {
       ctx.waitUntil(checkAndAlert(env, waiting, dbError, count).catch((e) => console.error('alert check failed:', e.message)));
