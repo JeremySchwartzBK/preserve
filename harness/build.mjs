@@ -71,6 +71,27 @@ var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
 })();</script>`;
 
+// A summary block in carousel design that the capture never saw working (hidden at the capture width; One Mag's "ONE
+// Online" shows only below 1024 wide): Next/Previous move the row a page of cards at a time and the arrow at the end
+// greys out, as live (Jeremy's review 2026-11-30). Carousels the capture recorded (data-pv-gal) keep their player.
+const SUMMARY_PAGER_SCRIPT = `<script id="preserve-summary-pager">(function(){
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+[].forEach.call(document.querySelectorAll('.summary-block-setting-design-carousel .summary-item-list-container'),function(c){
+var list=c.querySelector('.summary-item-list'),prev=c.querySelector('.summary-carousel-pager-prev'),next=c.querySelector('.summary-carousel-pager-next');
+if(!list||!prev||!next||c.closest('[data-pv-gal]')||c.querySelector('[data-pv-gal]')||/(^|\\s)(ps|sqs)-hidden(\\s|$)/.test(next.className))return;
+var items=[].filter.call(list.children,function(e){return e.classList.contains('summary-item')});if(items.length<2)return;
+var step=100+Math.abs(parseFloat(list.style.marginLeft)||0),page=0;
+function inView(){var w=items[0].getBoundingClientRect().width,W=c.getBoundingClientRect().width;return w&&W?Math.max(1,Math.round(W/w)):items.length}
+function pages(){return Math.max(1,Math.ceil(items.length/inView()))}
+function mark(b,off){b.classList.toggle(document.getElementById('pv-css')?'ps-disabled':'sqs-disabled',off);b.setAttribute('aria-disabled',off?'true':'false');b.style.opacity=off?'0.4':'1';b.style.cursor=off?'default':'pointer'}
+function draw(anim){var n=pages();if(page>n-1)page=n-1;list.style.transition=anim&&!reduce?'transform 0.4s':'none';
+list.style.transform='translateX('+(-page*step)+'%)';mark(prev,page<=0);mark(next,page>=n-1)}
+function go(d){return function(e){e.preventDefault();var p=Math.max(0,Math.min(pages()-1,page+d));if(p!==page){page=p;draw(true)}}}
+prev.addEventListener('click',go(-1));next.addEventListener('click',go(1));
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(page)draw(false)},60)});
+});
+})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -1173,7 +1194,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1274,6 +1295,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
+      if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       $('body').append(MENU_SCRIPT);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);

@@ -294,3 +294,6 @@ jobs:
       - name: Fixed parallax pictures follow the page like Squarespace
         working-directory: harness
         run: node test-parallax7-fixed.mjs
+      - name: A summary carousel the capture never saw working still pages
+        working-directory: harness
+        run: node test-summary-pager.mjs
