@@ -303,3 +303,6 @@ jobs:
       - name: Section film grain drawn like the live effect
         working-directory: harness
         run: node test-grain-section.mjs
+      - name: A widget frame keeps the stylesheet it loads from another site
+        working-directory: harness
+        run: node test-frame-ext-css.mjs

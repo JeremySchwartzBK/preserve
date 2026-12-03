@@ -9,7 +9,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.' };
 
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
@@ -78,6 +78,9 @@ function shape(r) {
     findings: r.status === 'review' ? (last?.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f)) : [],
     notes: (last?.notes || []).map((f) => f.text || f),
     pins: (r.copy_pin || []).filter((p) => !p.resolved_at && (p.kind !== 'finding' || r.status === 'review')).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, label: p.meta?.label, meta: p.meta || {}, at: p.created_at })),
+    // Last round's suspected issues, closed when the refinement finished. Review after a refinement (app.js refinedOf)
+    // lists the ones marked "Fix issue" that the check no longer finds, under Appear fixed.
+    pastFindings: r.status === 'review' ? (r.copy_pin || []).filter((p) => p.resolved_at && p.kind === 'finding').map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, meta: p.meta || {}, at: p.created_at, version: p.version })) : [],
     // The job being made now (or the last one), for the progress bar and time estimate on the dashboard (app.js eta).
     job: job ? { state: job.state, step: job.step, attempt: job.attempt, tries: 0, queuedAt: job.queued_at, startedAt: job.started_at } : null,
     rounds: Math.max(0, jobs.length - 1), // When the last round that went through started. A failed or cancelled job doesn't count, so pins sent with it are
@@ -87,6 +90,8 @@ function shape(r) {
     // Why it failed: a site we don't cover yet, an address the person can change, or something on our side.
     failKind: r.status === 'failed' ? (UNSUPPORTED_CODES.includes(job?.code) || /^(This page isn’t on|We can’t preserve this site yet)/.test(job?.error || '') ? 'unsupported' : ADDRESS_CODES.includes(job?.code) || /^(We couldn’t open this page|This page is password)/.test(job?.error || '') ? 'address' : 'ours') : null,
     // The latest refinement didn't finish: the earlier version is still the one in review.
+    // Request Manual Review (schema-refined-review.sql): our team has it; Accept and Refine wait.
+    manualReviewAt: r.status === 'review' ? r.manual_review_at || null : null,
     refineFailed: r.status === 'review' && job?.state === 'failed' && job.attempt > 1,
     fonts: r.status === 'review' || last?.fonts?.length ? fontsOf(r, last) : null,
   };
@@ -216,6 +221,7 @@ export const store = {
     try { return { id: await rpc('request_copy', { page_url: u.href }) }; } catch (e) { return { error: say(e) }; }
   },
   refine: (id) => act('refine_copy', { cid: id }),
+  requestManualReview: (id) => act('request_manual_review', { cid: id }),
   MAX_ROUNDS: 20,
 };
 refresh();
