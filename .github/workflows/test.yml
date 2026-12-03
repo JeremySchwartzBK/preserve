@@ -65,6 +65,12 @@ jobs:
       - name: Viewer and quality check serve the same rules
         working-directory: harness
         run: node test-policy.mjs
+      - name: A step that runs out of time is stopped with everything it started
+        working-directory: harness
+        run: node test-capped.mjs
+      - name: Each copy records what our rules did, and rules can be switched off
+        working-directory: harness
+        run: node test-rules.mjs
       - name: Scripts parse
         run: for f in platform/*.mjs platform/worker/*.mjs harness/*.mjs app/*.js; do node --check "$f" || exit 1; done
   # Tests that need a browser. Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
