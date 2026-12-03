@@ -162,13 +162,15 @@ export const store = {
   async markRead() { await sb.from('notification').update({ read_at: new Date().toISOString() }).is('read_at', null); refresh(); },
   async addPin(id, p) {
     const c = copies.find((x) => x.id === id);
-    const { error } = await sb.from('copy_pin').insert({ copy_id: id, kind: p.kind, body: p.body, block_id: p.blockId ?? null, x: p.x ?? null, y: p.y ?? null, layout: p.kind === 'issue' ? p.layout : null, version: c?.versions.at(-1)?.v, meta: { ...(p.meta || {}), label: p.label }, created_by: (await sb.auth.getUser()).data.user?.id });
+    const { data, error } = await sb.from('copy_pin').insert({ copy_id: id, kind: p.kind, body: p.body, block_id: p.blockId ?? null, x: p.x ?? null, y: p.y ?? null, layout: p.kind === 'issue' ? p.layout : null, version: c?.versions.at(-1)?.v, meta: { ...(p.meta || {}), label: p.label }, created_by: (await sb.auth.getUser()).data.user?.id }).select('id').maybeSingle();
     if (error) alert(say(error)); await refresh();
+    return error ? null : (data?.id ?? null);
   },
   // f.blockId/x/y move a pin (a tour stop moved to a new spot).
   async updatePin(id, pid, f) {
     const row = { body: f.body, meta: f.meta, ...(f.blockId ? { block_id: f.blockId, x: f.x, y: f.y } : {}) };
     const { error } = await sb.from('copy_pin').update(row).eq('id', pid); if (error) alert(say(error)); await refresh();
+    return !error;
   },
   async removePin(id, pid) { await sb.from('copy_pin').delete().eq('id', pid); await refresh(); },
   // Fonts during review: each choice is recorded with who and when, and the viewer swaps the font in (no refinement).
