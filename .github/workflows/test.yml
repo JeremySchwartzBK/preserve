@@ -285,3 +285,9 @@ jobs:
       - name: Refinement writes its own fix (scripted model)
         working-directory: harness
         run: node test-fix-pins.mjs
+      - name: An image block caption set to slide up waits until its picture is half on screen
+        working-directory: harness
+        run: node test-card-reveal.mjs
+      - name: The first section outside the header follows the header height
+        working-directory: harness
+        run: node test-build-header-pad-menu.mjs
