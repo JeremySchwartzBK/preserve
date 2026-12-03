@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
-import { loadPins, loadAllPins } from './pins.mjs';
+import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { fixPins } from './fix-pins.mjs';
@@ -160,6 +160,8 @@ try {
   if (!verdict) {
     for (const p of pages) await pageTask(p);
     verdict = await finish();
+    // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
+    if (verdict.info?.pins && job.pinFixes?.length) verdict.info.pins = trustCheckedFixes(verdict.info.pins, job.pinFixes);
     // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
     if (pages.length === 1 && verdict.reasons?.some((r) => r.spots?.length)) {
       const srv = await serve(path.dirname(pages[0].stage));

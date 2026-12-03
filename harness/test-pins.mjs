@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { comparePins } from './pins.mjs';
+import { comparePins, trustCheckedFixes } from './pins.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pins-'));
 const png = (name, colour) => sharp({ create: { width: 200, height: 120, channels: 3, background: colour } }).png().toFile(path.join(dir, name));
@@ -31,5 +31,23 @@ assert.equal(out[1].result, 'looks-fixed');
 assert.equal(out[2].result, 'looks-fixed', 'a layout that does not show the block is skipped');
 assert.equal(out[2].layouts.desktop.result, 'not-found');
 assert.equal(out[3].result, 'not-found', 'the pinned layout still decides "not found"');
+
+// A fix checked against the live page and kept counts as fixed, whatever a still picture of a moving part says
+// (Marine Federal, 2026-12-03).
+const kept = { kept: true, matches: true };
+const judged = trustCheckedFixes([
+  { block_id: 's', at: '1', from: 'person', result: 'still-different', diff: 47 },
+  { block_id: 's', at: '2', from: 'person', result: 'still-different', diff: 47 },
+  { block_id: 'm', at: '1', from: 'person', result: 'still-different', how: 'tried-movement' },
+  { block_id: 'g', at: '1', from: 'person', result: 'not-found' },
+  { block_id: 'r', at: '1', from: 'person', result: 'still-different' },
+  { block_id: 'n', at: '1', from: 'person', result: 'still-different' },
+], [
+  { block_id: 's', at: '1', fixed: kept }, { block_id: 's', at: '2', fixed: { kept: false, matches: true } },
+  { block_id: 'm', at: '1', fixed: kept }, { block_id: 'g', at: '1', fixed: kept },
+  { block_id: 'r', at: '1', fixed: { reapplied: true } }, { block_id: 'n', at: '9', fixed: kept },
+]);
+assert.deepEqual(judged.map((p) => p.result), ['looks-fixed', 'still-different', 'still-different', 'not-found', 'still-different', 'still-different']);
+assert.equal(judged[0].how, 'fix-checked');
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('pins: ok');
