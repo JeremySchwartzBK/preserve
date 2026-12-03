@@ -4,6 +4,7 @@
 import { store, PLANS } from './store.js';
 import { GOOGLE } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
+import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -150,24 +151,40 @@ function confirmCard({ title, body, ok, cancel = 'Cancel', danger }) {
 }
 // "Copy embed code": three codes. Desktop and Phone always show that layout (a case-study page can show both); Auto
 // picks by the frame's width.
+let embedFrame = { kind: 'none', color: LINE_COLORS[0][1], corners: 'subtle' };  // the last frame picked, kept while the app is open
 function embedCard(c) {
   const dlg = $('#cdlg');
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
-  dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste it where you want the Preserve to appear. Desktop and Phone always show that layout, scaled to fit, whatever the visitor’s screen.</p>
+  const draw = () => {
+    const mini = (l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(embedFrame, l).open}<div class="fsite"><b>Studio</b></div>${frameShell(embedFrame, l).close}</div>`;
+    dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
+    <p class="fgroup">Frame</p>
+    <div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
+    ${embedFrame.kind === 'line' ? `<div class="framecolors">${LINE_COLORS.map(([n, h]) => `<button type="button" aria-label="${n}" data-fc="${h}" style="background:${h}" class="${h === embedFrame.color ? 'on' : ''}"></button>`).join('')}</div>` : ''}
+    ${embedFrame.kind === 'device' ? '' : `<p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`}
+    <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
+    dlg.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, kind: b.dataset.fr }; draw(); }));
+    dlg.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, corners: b.dataset.co }; draw(); }));
+    dlg.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, color: b.dataset.fc }; draw(); }));
+    wire();
+  };
+  const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
   dlg.querySelectorAll('[data-emb]').forEach((b) => (b.onclick = async () => {
-    const l = b.dataset.emb, code = store.embed(c, l);
+    const l = b.dataset.emb, code = store.embed(c, l, embedFrame);
     try { await navigator.clipboard.writeText(code); } catch { prompt(`Copy the ${LABEL[l].toLowerCase()} code:`, code); return; }
     dlg.querySelectorAll('[data-emb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LABEL[x.dataset.emb]}</span>`; });
     b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
     $('#copied', dlg).textContent = `${LABEL[l]} code copied. Paste it where your site lets you add HTML or embed code.`;
     clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LABEL[l]}</span>`; }, 2500);
   }));
+  };
+  draw();
   dlg.returnValue = '';
   dlg.onclose = () => { if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
   dlg.showModal();
@@ -580,7 +597,9 @@ function refinedItem(c, p) {
     ${mine ? `<small>${esc([p.layout, p.label].filter(Boolean).join(' · '))}</small>${aiNote(p)}` : ''}
     <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on Page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
-const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
+// The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
+const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
+const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
   : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
 // Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
 // stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
@@ -737,19 +756,26 @@ function panel(c, review) {
     P.innerHTML = `<h2>Fonts</h2>${fontGroups(c)}
       <div class="stack"><button class="btn wide" data-t2="check">Next: Look and Feel</button></div>`;
   } else if (view.tab === 'tour') {
+    // Saving the button redraws this panel; keep what is being typed in the other box.
+    const ae = document.activeElement, keepCta = ae && /^cta[lu]$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(p.blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${fix ? `<p class="note">${cap(count(fix, 'issue'))} ${fix === 1 ? 'is' : 'are'} waiting for refinement, but tour stops dropped on the current Preserve will carry over to refined Preserves.</p>` : ''}
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
+      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to open your link in a new tab.</p>
+        <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
+        <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
+    if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
+    wireCta(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
     const tk = view.talentKind || 'person';
     const cr = pinsFor(c, 'talent').filter((p) => talentKind(p) === tk);
-    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Let visitors know the talent and tools that created this design.</p>
+    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
@@ -952,7 +978,23 @@ async function accept(id) {
 
 const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
-const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Used for, e.g. Website platform' : 'Role, e.g. Photography'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Name, e.g. Squarespace' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Link (optional)" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
+const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
+// The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
+let ctaQ = Promise.resolve();
+function wireCta(c) {
+  const save = () => (ctaQ = ctaQ.then(async () => {
+    const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();
+    if (!$('#ctau')) return;
+    const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
+    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
+    if (!url) { if (cur) await store.removePin(c.id, cur.id); return; }
+    const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
+    const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
+    if (ok) toast('Button saved');
+  }).catch(() => {}));
+  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) e.onchange = save; });
+}
+
 function wireCred(id) {
   app.querySelectorAll('.cred').forEach((row) => {
     const get = (f) => row.querySelector(`[data-f="${f}"]`).value.trim();
