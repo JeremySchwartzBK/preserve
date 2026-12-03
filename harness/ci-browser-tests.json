@@ -76,5 +76,6 @@
   {"name": "A summary carousel the capture never saw working still pages", "file": "test-summary-pager.mjs", "secs": 2},
   {"name": "Section film grain drawn like the live effect", "file": "test-grain-section.mjs", "secs": 5},
   {"name": "A widget frame keeps the stylesheet it loads from another site", "file": "test-frame-ext-css.mjs", "secs": 2},
-  {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25}
+  {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25},
+  {"name": "A gallery whose picture only repaints faintly has not moved", "file": "test-gallery-moved.mjs", "secs": 2}
 ]
