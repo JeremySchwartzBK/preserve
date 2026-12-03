@@ -52,6 +52,46 @@ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isInter
 requestAnimationFrame(function(){requestAnimationFrame(function(){figs.forEach(function(f){io.observe(f)})})});
 })();</script>`;
 
+// Will Myers' mega menu (a Squarespace plugin): live, each panel is as wide as the page's client area and its section
+// 100vw, so the panel shows the site's styled scrollbar along its bottom; the panel is as tall as the open section at the
+// current width. The capture froze both at 1440 (Field Theory's Shop menu, Jeremy's review 2026-11-30).
+const MEGAMENU_SCRIPT = `<script id="preserve-megamenu">(function(){
+// Mega menu panels: like the live site, each panel is as wide as the page's client area (viewport minus the
+// page scrollbar) while its section is 100vw, so the panel scrolls sideways and shows the site's styled
+// (red) scrollbar along its bottom edge. Panel height follows the open panel's section at the current width.
+var m=document.querySelector('.wm-mega-menu');if(!m)return;var w=m.querySelector('.mega-menu-wrapper');if(!w)return;
+function items(){return [].slice.call(m.querySelectorAll('.mega-menu-item'))}
+function fitW(){var cw=document.documentElement.clientWidth;items().forEach(function(i){i.style.width=cw+'px'})}
+function fitH(){var a=m.classList.contains('open')&&m.querySelector('.mega-menu-item.active');var s=a&&a.querySelector('section');
+if(!s){w.style.removeProperty('height');items().forEach(function(i){i.style.removeProperty('height')});return}
+var h=Math.round(s.getBoundingClientRect().height)+'px';w.style.height=h;items().forEach(function(i){i.style.height=h});m.style.setProperty('--active-menu-height',h)}
+function fit(){fitW();fitH()}
+new MutationObserver(fitH).observe(m,{attributes:true,attributeFilter:['class','data-active-menu'],subtree:true});
+var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
+})();</script>`;
+
+// A summary block in carousel design that the capture never saw working (hidden at the capture width; One Mag's "ONE
+// Online" shows only below 1024 wide): Next/Previous move the row a page of cards at a time and the arrow at the end
+// greys out, as live (Jeremy's review 2026-11-30). Carousels the capture recorded (data-pv-gal) keep their player.
+const SUMMARY_PAGER_SCRIPT = `<script id="preserve-summary-pager">(function(){
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+[].forEach.call(document.querySelectorAll('.summary-block-setting-design-carousel .summary-item-list-container'),function(c){
+var list=c.querySelector('.summary-item-list'),prev=c.querySelector('.summary-carousel-pager-prev'),next=c.querySelector('.summary-carousel-pager-next');
+if(!list||!prev||!next||c.closest('[data-pv-gal]')||c.querySelector('[data-pv-gal]')||/(^|\\s)(ps|sqs)-hidden(\\s|$)/.test(next.className))return;
+var items=[].filter.call(list.children,function(e){return e.classList.contains('summary-item')});if(items.length<2)return;
+var step=100+Math.abs(parseFloat(list.style.marginLeft)||0),page=0;
+function inView(){var w=items[0].getBoundingClientRect().width,W=c.getBoundingClientRect().width;return w&&W?Math.max(1,Math.round(W/w)):items.length}
+function pages(){return Math.max(1,Math.ceil(items.length/inView()))}
+function mark(b,off){b.classList.toggle(document.getElementById('pv-css')?'ps-disabled':'sqs-disabled',off);b.setAttribute('aria-disabled',off?'true':'false');b.style.opacity=off?'0.4':'1';b.style.cursor=off?'default':'pointer'}
+function draw(anim){var n=pages();if(page>n-1)page=n-1;list.style.transition=anim&&!reduce?'transform 0.4s':'none';
+list.style.transform='translateX('+(-page*step)+'%)';mark(prev,page<=0);mark(next,page>=n-1)}
+function go(d){return function(e){e.preventDefault();var p=Math.max(0,Math.min(pages()-1,page+d));if(p!==page){page=p;draw(true)}}}
+prev.addEventListener('click',go(-1));next.addEventListener('click',go(1));
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(page)draw(false)},60)});
+});
+})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -509,7 +549,16 @@ if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var h=o.it.offsetParent||document.body,q=h.getBoundingClientRect(),r=o.s.getBoundingClientRect();
 o.it.style.top=(r.top-q.top)+'px';o.it.style.left=(r.left-q.left)+'px';o.it.style.width=r.width+'px';o.it.style.height=r.height+'px';
 if(o.f)o.f.style.bottom=(-(vh-r.height)/2)+'px'})}
+// Fixed items (desktop) follow the page as Squarespace moves them: with its section while the section is on screen
+// (parked off to the left otherwise), the picture inside drifting at half the scroll speed. The recorded scroll samples
+// (every 225px, at one width) swept One Mag's last picture in diagonally between samples (Jeremy's review 2026-11-30).
+var F=L.filter(function(o){return getComputedStyle(o.it).position==='fixed'});
+F.forEach(function(o){o.it.removeAttribute('data-pv-scroll');if(o.f)o.f.removeAttribute('data-pv-scroll')});
+function move(){var vh=innerHeight,y=scrollY;F.forEach(function(o){var r=o.s.getBoundingClientRect(),on=r.top<vh&&r.bottom>0;
+o.it.style.transform=on?'translate3d(0px,'+(-y)+'px,0px)':'translate3d('+(-o.it.offsetWidth||-innerWidth)+'px,0px,0px)';
+if(on&&o.f)o.f.style.transform='translate3d(0px,'+(-r.top/2)+'px,0px)'})}
 addEventListener('resize',upd);addEventListener('load',upd);if(window.ResizeObserver){var ro=new ResizeObserver(upd);L.forEach(function(o){ro.observe(o.s)})}upd();
+if(F.length){addEventListener('scroll',move,{passive:true});addEventListener('resize',move);addEventListener('load',move);if(window.ResizeObserver)new ResizeObserver(move).observe(document.documentElement);move()}
 })();</script>`;
 
 // Squarespace's "liquid" image effect (capture.mjs mediaBackgrounds, data-pv-liquid; Xanadu, 2026-11-27): the picture
@@ -681,6 +730,33 @@ cv.addEventListener('webglcontextlost',function(){cv.remove();im.style.visibilit
 }
 })();</script>`;
 
+// Video blocks that embed a Vimeo or YouTube video (Squarespace's click-to-play wrapper; gap list, Clean Energy Bridge
+// 2026-12-03): the still and play button show as captured; a tap or Enter on the block puts the provider's own player
+// over it and starts the video, with sound and controls, as on the live site. Same rule as background videos (Jeremy
+// 2026-11-17): the video plays from the provider and is never saved, and the still stays if it is taken down. The
+// player only loads when asked for, so the first screen stays fast. Not while our checks compare pictures, and not in a
+// sealed page (the provider's player can't start there; the viewer serves pages with data-pv-embed unsealed).
+export function embedVideoId(html) {
+  const u = (/<iframe[^>]*\ssrc=["']([^"']+)/i.exec(html || '') || [])[1] || '';
+  let m;
+  if ((m = /player\.vimeo\.com\/video\/(\d+)/i.exec(u))) { const h = (/[?&]h=([0-9a-f]+)/i.exec(u) || [])[1]; return { p: 'vimeo', id: m[1], ...(h ? { h } : {}) }; }
+  if ((m = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/i.exec(u))) return { p: 'youtube', id: m[1] };
+  return null;
+}
+const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
+if(window.__pvStill||self.origin==='null')return;
+function start(box){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
+if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
+f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
+:'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
+f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
+f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
+if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);f.focus&&f.focus()}
+function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
+document.addEventListener('click',hit,true);
+document.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' ')hit(e)},true);
+})();</script>`;
+
 // Background videos hosted on Vimeo or YouTube (capture.mjs mediaBackgrounds, data-pv-bgvideo; Jeremy 2026-11-17): the
 // still from the video shows first; once the page has loaded, the provider's own background player (muted, looping, no
 // controls) goes in over it, sized to cover the section as live, and fades in only when it reports that it is playing.
@@ -720,11 +796,15 @@ function num(v,i){return parseFloat(String(v||'').split(' ')[i]||String(v||'').s
 var L=[].slice.call(document.querySelectorAll('[data-pv-appear]')).map(function(el){var c={};try{c=JSON.parse(el.getAttribute('data-pv-appear'))}catch(e){}
 var cs=getComputedStyle(el),s0=cs.getPropertyValue('--pv-as').trim(),t0=cs.getPropertyValue('--pv-at').trim().split(/ +/);
 var o={el:el,c:c,p:0,done:false,r:parseFloat(cs.getPropertyValue('--pv-ar'))||0,sx:num(s0,0),sy:num(s0,1),tx:t0[0]||'0px',ty:t0[1]||t0[0]||'0px',op:parseFloat(cs.getPropertyValue('--pv-ao'))};
-if(isNaN(o.sx))o.sx=1;if(isNaN(o.sy))o.sy=o.sx;if(isNaN(o.op))o.op=1;el.style.transformOrigin=cs.getPropertyValue('--pv-aog').trim()||'50% 50%';set(o,0);return o});
+if(isNaN(o.sx))o.sx=1;if(isNaN(o.sy))o.sy=o.sx;if(isNaN(o.op))o.op=1;el.style.transformOrigin=cs.getPropertyValue('--pv-aog').trim()||cs.getPropertyValue('--pv-hog').trim()||'50% 50%';
+if(el.hasAttribute('data-pv-rest')){var rs=cs.getPropertyValue('--pv-rs').trim();o.rest={r:parseFloat(cs.getPropertyValue('--pv-rr'))||0,sx:num(rs,0),sy:num(rs,1),tx:cs.getPropertyValue('--pv-rtx').trim()||'0px',ty:cs.getPropertyValue('--pv-rty').trim()||'0px',op:parseFloat(cs.getPropertyValue('--pv-ro'))};
+['sx','sy','op'].forEach(function(k){if(isNaN(o.rest[k]))o.rest[k]=1})}set(o,0);return o});
 if(!L.length)return;
 function mix(a,b,p){return a+(b-a)*p}
 function len(v,p){var m=/^(-?[0-9.]+)([a-z%]*)$/.exec(v);if(!m)return '0px';return (parseFloat(m[1])*(1-p)).toFixed(3)+(m[2]||'px')}
-function set(o,p){var e=o.el.style;e.rotate=(o.r*(1-p)).toFixed(3)+'deg';e.scale=Math.max(1e-6,mix(o.sx,1,p)).toFixed(5)+' '+Math.max(1e-6,mix(o.sy,1,p)).toFixed(5);
+function set(o,p){var e=o.el.style,R=o.rest;if(R){e.rotate=(R.r+o.r*(1-p)).toFixed(3)+'deg';e.scale=Math.max(1e-6,R.sx*mix(o.sx,1,p)).toFixed(5)+' '+Math.max(1e-6,R.sy*mix(o.sy,1,p)).toFixed(5);
+e.translate='calc('+R.tx+' + '+len(o.tx,p)+') calc('+R.ty+' + '+len(o.ty,p)+')';e.setProperty('opacity',String(R.op*mix(o.op,1,p)),'important');return}
+e.rotate=(o.r*(1-p)).toFixed(3)+'deg';e.scale=Math.max(1e-6,mix(o.sx,1,p)).toFixed(5)+' '+Math.max(1e-6,mix(o.sy,1,p)).toFixed(5);
 e.translate=len(o.tx,p)+' '+len(o.ty,p);e.opacity=String(mix(o.op,1,p))}
 function at(q,vh,h){var m=q&&q[0],v=q?q[1]:0;if(m==='cover')return v*(vh+h);if(m==='contain')return Math.min(h,vh)+v*Math.abs(vh-h);if(m==='exit')return Math.max(h,vh)+v*Math.min(h,vh);return v*Math.min(h,vh)}
 function ease(p){return 1-Math.pow(1-p,3)}
@@ -757,6 +837,45 @@ function css(t){return t.raw!=null?t.raw:'translate('+t.x.toFixed(2)+'px,'+t.y.t
 var raf=0;function paint(){raf=0;items.forEach(function(it){var l=look(it);it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important')})}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
+})();</script>`;
+
+// Animations the browser itself ties to the scroll (capture.mjs markViewTimelines, data-pv-view: keyframes, repeats and
+// the stretch of the element's way through the window each one covers, as the live page's browser held them). The
+// page's script made them and is gone; ours makes the same ones again. Where the browser has scroll timelines it gets
+// the very same animation; elsewhere (Firefox, Safari before 26) the same keyframes are held still and moved along by
+// hand as the page scrolls, by the same sums the timeline does (for a box that sticks while its section scrolls by:
+// from where it first shows to where it last does, as the browser counts it). The types of animated custom properties are
+// registered first (their values only exist once they are), and the formula that turns them into the element's look
+// (data-pv-view-use: the page's own rule, saved with the element because the copy's rewritten styles hold plain values)
+// is put on the element, also for visitors who ask for less motion, who then see everything at rest.
+const VIEW_FX_SCRIPT = `<script id="preserve-view-fx">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-view]')),all=[];
+els.forEach(function(el){var list;try{list=JSON.parse(el.getAttribute('data-pv-view'))}catch(e){return}
+var u=el.getAttribute('data-pv-view-use');if(u){try{u=JSON.parse(u);for(var k in u)el.style.setProperty(k,u[k],'important')}catch(e){}}
+(list||[]).forEach(function(c){var r=c.reg;if(r&&window.CSS&&CSS.registerProperty)for(var n in r){try{CSS.registerProperty({name:n,syntax:r[n][0],inherits:!!r[n][1],initialValue:r[n][2]})}catch(e){}}all.push({el:el,c:c})})});
+if(!all.length||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+var nat=!!(window.ViewTimeline&&window.ScrollTimeline)&&!window.__pvNoViewTimeline,D=1000,L=[],root=document.scrollingElement||document.documentElement;
+function pt(q){return (q[0]?q[0]+' ':'')+q[1]+q[2]}
+all.forEach(function(o){var c=o.c,el=o.el,sj=c.sj?document.querySelector('[data-pv-view-subj="'+c.sj+'"]'):el;if(!sj||!c.k||c.k.length<2)return;
+var t={fill:c.t.fill||'both',iterations:c.t.it||1,direction:c.t.dir||'normal',easing:c.t.ease||'linear',iterationStart:c.t.is||0};
+try{if(nat){var vo={subject:sj,axis:c.ax||'block'};if(c.ins!=='none')vo.inset=c.ins==='auto'?'auto':c.ins?c.ins[0]+'% '+c.ins[1]+'%':'0px';t.timeline=c.tl==='view'?new ViewTimeline(vo):new ScrollTimeline({source:root,axis:c.ax||'block'});
+t.rangeStart=pt(c.rs);t.rangeEnd=pt(c.re);el.animate(c.k,t)}
+else{t.duration=D;var a=el.animate(c.k,t);a.pause();L.push({a:a,c:c,sj:sj})}}catch(e){}});
+if(!L.length)return;
+function pos(e){var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y}
+function geo(o){var sj=o.sj,cs=getComputedStyle(sj),h=sj.offsetHeight;if(cs.position!=='sticky'){o.g=null;return}
+var was=sj.style.position;sj.style.position='static';var top=pos(sj);sj.style.position=was;
+var p=sj.parentElement,pc=getComputedStyle(p),bot=pos(p)+p.clientTop+p.clientHeight-(parseFloat(pc.paddingBottom)||0);
+o.g={top:top,end:Math.max(top,bot-h-(parseFloat(cs.marginBottom)||0))}}
+function at(q,top,end,h,V,i1,i2){var A=top-(V-i2),B=end+h-i1,C=top+h-(V-i2),C1=end+h-(V-i2),E0=top-i1,E=end-i1,lo=A,hi=B,n=q[0];
+if(n==='contain'){lo=Math.min(C,E0);hi=Math.max(C1,E)}else if(n==='entry'){hi=Math.min(C,E0)}else if(n==='exit'){lo=Math.max(C1,E)}else if(n==='entry-crossing'){hi=C}else if(n==='exit-crossing'){lo=E}
+return q[2]==='px'?lo+q[1]:lo+(hi-lo)*q[1]/100}
+var tick=0;function upd(){raf=0;var V=root.clientHeight,s=root.scrollTop,max=root.scrollHeight-V,rs=getComputedStyle(root),pad={t:parseFloat(rs.scrollPaddingTop)||0,b:parseFloat(rs.scrollPaddingBottom)||0},fresh=!(tick++%90);L.forEach(function(o){var c=o.c,a,b;
+if(c.tl==='view'){if(fresh||o.g===undefined)geo(o);var top=o.g?o.g.top:pos(o.sj),end=o.g?o.g.end:top,h=o.sj.offsetHeight,i1=(c.ins==='auto'||c.ins==='none')?pad.t:c.ins?c.ins[0]*V/100:0,i2=(c.ins==='auto'||c.ins==='none')?pad.b:c.ins?c.ins[1]*V/100:0;a=at(c.rs,top,end,h,V,i1,i2);b=at(c.re,top,end,h,V,i1,i2)}
+else{a=c.rs[2]==='px'?c.rs[1]:max*c.rs[1]/100;b=c.re[2]==='px'?c.re[1]:max*c.re[1]/100}
+var f=b>a?(s-a)/(b-a):(s>=a?1:0);try{o.a.currentTime=f*D*(o.c.t.it||1)}catch(e){}})}
+var raf=0;function q(){if(!raf)raf=requestAnimationFrame(upd)}
+addEventListener('scroll',q,{passive:true});addEventListener('resize',function(){tick=0;q()});addEventListener('load',function(){tick=0;q()});upd();
 })();</script>`;
 
 // Things that move on their own on a timer (capture.mjs timedMotion, data-pv-tick: which way, how fast, how far before
@@ -887,17 +1006,52 @@ if(css){var st=document.createElement('style');st.textContent=css;document.head.
 // the same frame twice and called Field Theory's phone hero frozen (58-site run m8, 2026-11-30).
 const GRAIN_SCRIPT = `<script id="preserve-grain">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,S=160,N=6,seed=7,urls=[];
+// A section background: drawn the way the live effect draws it (Field Theory's hero, Jeremy's review 2026-11-30), our own
+// code: the clean picture, cover-fitted at its focal point, each pixel times 1+g*0.5*(luma*0.75-1), g fresh 3D simplex
+// noise every frame at a random point per pixel; drawn at up to 1.5 pixels per CSS pixel, as live.
+// Squarespace's defaults for a section's film grain: intensity 50, shadow 0, speed 30 (time +0.003 a frame).
+var GV='attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+var GF='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,I,F;uniform float t,amt,dep;'+
+'float hh(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}'+
+'vec3 gd(vec3 c){float a=hh(c)*6.2831853,z=hh(c+19.19)*2.-1.,r=sqrt(max(0.,1.-z*z));return vec3(r*cos(a),r*sin(a),z);}'+
+'float sx(vec3 p){vec3 i=floor(p+dot(p,vec3(1./3.))),x0=p-i+dot(i,vec3(1./6.));vec3 g=step(x0.yzx,x0.xyz),l=1.-g,i1=min(g,l.zxy),i2=max(g,l.zxy);'+
+'vec3 x1=x0-i1+1./6.,x2=x0-i2+1./3.,x3=x0-.5;vec4 w=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);w*=w;w*=w;'+
+'return 42.*dot(w,vec4(dot(gd(i),x0),dot(gd(i+i1),x1),dot(gd(i+i2),x2),dot(gd(i+1.),x3)));}'+
+'float rn(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}'+
+'void main(){vec2 w=vec2(v.x,1.-v.y);float ar=R.x/R.y,ri=I.x/I.y;vec2 sc=ri>ar?vec2(ar/ri,1.):vec2(1.,ri/ar);'+
+'vec4 c=texture2D(T,clamp(F+(w-F)*sc,0.,1.));vec2 u=w*R;float r=rn(u+t);float g=sx(vec3(u,r)+r);'+
+'float l=dot(c.rgb,vec3(.299,.587,.114));gl_FragColor=vec4(c.rgb*(1.+g*amt*(-1.+dep+l*.75)),1.);}';
+function gl2(im){var box=im.parentNode,sec=box&&box.closest('.section-background'),src=sec&&sec.querySelector('img.background-image-fx');if(!src)return false;
+var cv=document.createElement('canvas'),gl=null;cv.setAttribute('aria-hidden','true');cv.setAttribute('data-pv-grain2','');
+cv.style.cssText='position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;pointer-events:none;display:block';
+try{gl=cv.getContext('webgl',{premultipliedAlpha:false})}catch(e){}if(!gl)return false;
+function sh(k,x){var o=gl.createShader(k);gl.shaderSource(o,x);gl.compileShader(o);return o}
+var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,GV));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,GF));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return false;gl.useProgram(pr);
+var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);var al=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
+var U={};['T','R','I','F','t','amt','dep'].forEach(function(k){U[k]=gl.getUniformLocation(pr,k)});gl.uniform1f(U.amt,.5);gl.uniform1f(U.dep,0);
+var tx=gl.createTexture(),ok=false,t=0,raf=0,on=true;gl.bindTexture(gl.TEXTURE_2D,tx);[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(function(k){gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)});gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+var pic=new Image();pic.crossOrigin='anonymous';function fail(){if(ok)return;ok=null;ov(im)}pic.onload=function(){try{gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic)}catch(e){return fail()}if(gl.getError())return fail();ok=true;box.insertBefore(cv,im.nextSibling);size();draw();im.style.visibility='hidden';if(!reduce)loop()};
+pic.onerror=fail;pic.src=src.currentSrc||src.src;
+function size(){var r=box.getBoundingClientRect(),k=Math.min(window.devicePixelRatio||1,1.5);if(!r.width||!r.height)return;cv.width=Math.ceil(r.width*k);cv.height=Math.ceil(r.height*k);gl.viewport(0,0,cv.width,cv.height);
+var p=getComputedStyle(src).objectPosition.match(/(-?[\\d.]+)%\\s+(-?[\\d.]+)%/);gl.uniform2f(U.R,r.width,r.height);gl.uniform2f(U.I,pic.naturalWidth,pic.naturalHeight);gl.uniform2f(U.F,p?+p[1]/100:.5,p?+p[2]/100:.5)}
+function draw(){if(!ok)return;gl.uniform1f(U.t,t);gl.drawArrays(gl.TRIANGLES,0,3)}
+function loop(){raf=requestAnimationFrame(loop);if(!on||window.__pvStill||document.hidden)return;t+=.003;draw()}
+if(window.IntersectionObserver)new IntersectionObserver(function(es){on=es[0].isIntersecting}).observe(box);
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){size();draw()},60)});
+cv.addEventListener('webglcontextlost',function(){cancelAnimationFrame(raf);cv.remove();im.style.visibility='';if(ok){ok=null;ov(im)}});
+return true}
 function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
 for(var f=0;f<N;f++){var cv=document.createElement('canvas');cv.width=cv.height=S;var x=cv.getContext('2d');if(!x)return;var im=x.createImageData(S,S);
 for(var i=0;i<im.data.length;i+=4){var v=rnd()*255|0;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255}x.putImageData(im,0,0);urls.push(cv.toDataURL())}
-var layers=[];document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){var d=document.createElement('div');if(im.className)d.className=im.className;
+var layers=[],ti=0;function ov(im){var d=document.createElement('div');if(im.className)d.className=im.className;
 d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');d.style.pointerEvents='none';d.style.objectFit='';
 d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.style.mixBlendMode='overlay';d.style.opacity='0.24';
 if(im.hasAttribute('data-pv-grainmask')){var cs=getComputedStyle(im),of=cs.objectFit,m='url("'+(im.currentSrc||im.src).replace(/"/g,'%22')+'")',ms=of==='cover'||of==='contain'?of:of==='none'?'auto':'100% 100%';
 ['maskImage','webkitMaskImage'].forEach(function(k){d.style[k]=m});['maskSize','webkitMaskSize'].forEach(function(k){d.style[k]=ms});['maskPosition','webkitMaskPosition'].forEach(function(k){d.style[k]=cs.objectPosition});['maskRepeat','webkitMaskRepeat'].forEach(function(k){d.style[k]='no-repeat'})}
-im.parentNode.insertBefore(d,im.nextSibling);layers.push(d)});
-if(!layers.length||reduce)return;var k=0;
-setInterval(function(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})},90);
+im.parentNode.insertBefore(d,im.nextSibling);layers.push(d);if(!ti&&!reduce)ti=setInterval(tick,90)}
+document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){if(!im.hasAttribute('data-pv-grainmask')&&gl2(im))return;ov(im)});
+var k=0;
+function tick(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})}
 })();</script>`;
 
 // Width and height capture added to images that had none (capture.mjs: so a lazy image has its shape before it loads).
@@ -1012,7 +1166,31 @@ if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+'.html'+l
 // Block hover animations kept by capture (capture.mjs markBlockHovers): the hover's end state, eased in and out. The
 // individual rotate/scale/translate properties add to any transform the block already has (entrance animations).
 // Added by a script, since the page's own stylesheet is rebuilt from what elements look like at rest.
-const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='[data-pv-rest]{rotate:var(--pv-rr);scale:var(--pv-rs);translate:var(--pv-rtx) var(--pv-rty);opacity:var(--pv-ro)!important;transform-origin:var(--pv-hog,50% 50%)}@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)!important}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+// Blocks set to follow the pointer (capture.mjs markBlockHovers, data-pv-trail: how far, within what reach, how it
+// eases). Reach is counted from the block's middle as Squarespace counts it: the given share of half the diagonal of
+// the box the resting block takes up. The shift at the pointer's distance is that distance's share of reach times the
+// set shift, each way; past reach it eases back. The shift is kept in registered properties so it can ease while a
+// hover's own shift eases at its own pace, and both add up in one translate. Pointer devices only.
+const TRAIL_SCRIPT = `<script id="preserve-trail">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-trail]'));if(!els.length||!window.CSS||!CSS.registerProperty)return;
+if(!(window.matchMedia&&matchMedia('(hover:hover)').matches)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+['--pv-fx','--pv-fy','--pv-tx','--pv-ty'].forEach(function(n){try{CSS.registerProperty({name:n,syntax:'<length-percentage>',inherits:false,initialValue:'0px'})}catch(e){}});
+var s=document.createElement('style');s.textContent='[data-pv-trail]{--pv-tx:var(--pv-rtx,0px);--pv-ty:var(--pv-rty,0px);translate:calc(var(--pv-tx) + var(--pv-fx)) calc(var(--pv-ty) + var(--pv-fy))!important;transition:rotate var(--pv-hd,0s),scale var(--pv-hd,0s),opacity var(--pv-hd,0s),--pv-tx var(--pv-hd,0s),--pv-ty var(--pv-hd,0s),--pv-fx var(--pv-fd),--pv-fy var(--pv-fd)!important}[data-pv-trail][data-pv-hover]:hover{--pv-tx:var(--pv-hx,0px);--pv-ty:var(--pv-hy,0px)}';document.head.appendChild(s);
+var L=els.map(function(el){var c={};try{c=JSON.parse(el.getAttribute('data-pv-trail'))}catch(e){}el.style.setProperty('--pv-fd',(c.d||0.4)+'s '+(c.e||'ease-out'));
+var ht=(el.style.getPropertyValue('--pv-ht')||'').trim().split(/ +/);if(ht[0]){el.style.setProperty('--pv-hx',ht[0]);el.style.setProperty('--pv-hy',ht[1]||ht[0])}return{el:el,c:c}});
+function pos(e){var x=0,y=0;while(e){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent}return[x,y]}
+var px=null,py=null,raf=0;
+function upd(){raf=0;L.forEach(function(o){var c=o.c,el=o.el,w=el.offsetWidth,h=el.offsetHeight,fx=0,fy=0,keep=false;
+if(px!==null&&w&&h){var p=pos(el),a=(c.rr||0)*Math.PI/180,sx=c.sx||1,sy=c.sy||1,W=Math.abs(w*sx*Math.cos(a))+Math.abs(h*sy*Math.sin(a)),H=Math.abs(w*sx*Math.sin(a))+Math.abs(h*sy*Math.cos(a)),R=Math.hypot(W,H)*(c.rad||100)/200;
+var dx=px+scrollX-(p[0]+w/2),dy=py+scrollY-(p[1]+h/2),m=Math.hypot(dx,dy);
+if(m<R&&R>0){var k=c.inv?(m>0?(1-m/R)/m:0):1/R;fx=dx*k*c.x[0];fy=dy*k*c.y[0]}else if(!c.snap)keep=true}
+if(!keep){el.style.setProperty('--pv-fx',fx.toFixed(2)+(c.x[1]||'px'));el.style.setProperty('--pv-fy',fy.toFixed(2)+(c.y[1]||'px'))}})}
+function q(){if(!raf)raf=requestAnimationFrame(upd)}
+addEventListener('pointermove',function(e){if(e.pointerType==='touch')return;px=e.clientX;py=e.clientY;q()},{passive:true});
+addEventListener('scroll',function(){if(px!==null)q()},{passive:true});
+document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=null;q()}});
+})();</script>`;
 const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
@@ -1118,7 +1296,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1134,7 +1312,6 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $(OVERLAY_SELECTORS.join(',')).remove();
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
-    if ($('[data-pv-hover]').length) $('body').append(HOVER_FX_CSS);
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();
@@ -1218,6 +1395,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('.preFade,.preSlide,.preScale,.preClip,.preFlex').removeClass('fadeIn slideIn scaleIn clipIn flexIn');
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
+      if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
+      if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       $('body').append(MENU_SCRIPT);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
@@ -1253,10 +1432,22 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
+      if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
+      // Added here, after the page's scripts were sorted: added before, these two were taken for the owner's code, which
+      // the own-stylesheet step leaves out of its before and after photos, so a block hidden at rest showed in one
+      // photo and not the other (Air Skydiving Club, 2026-12-03).
+      if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
+      if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
+      $('.sqs-video-wrapper[data-html], .ps-video-wrapper[data-html]').each((_, el) => {
+        const v = embedVideoId($(el).attr('data-html'));
+        const t = (/\stitle=["']([^"']*)/i.exec($(el).attr('data-html')) || [])[1];
+        if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
+      });
+      if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
