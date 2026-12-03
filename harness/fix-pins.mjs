@@ -31,7 +31,7 @@ export const fixEnabled = () => process.env.PRESERVE_AI === 'on' && process.env.
 const FILES = ['desktop.html', 'mobile.html'];
 const TOOL_MS = 90e3;
 const withTimeout = (pr, ms) => { let t; return Promise.race([pr, new Promise((_, no) => { t = setTimeout(() => no(new Error(`no answer after ${ms / 1000} s; the page may be stuck, try a smaller step`)), ms); })]).finally(() => clearTimeout(t)); };
-const MAX_TURNS = 40, MAX_MS = 15 * 60e3, MAX_PINS = 4, OUT_MAX = 6000;
+const MAX_TURNS = 40, MAX_MS = 15 * 60e3, MAX_PINS = 10, OUT_MAX = 6000;
 const WIDTHS = { desktop: [1024, 1440, 1728], mobile: [390] };
 const OUTSIDE = /\b(?:https?:)?\/\/(?!127\.0\.0\.1|localhost)[a-z0-9.-]+\.[a-z]{2,}/i;
 
