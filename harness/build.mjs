@@ -964,15 +964,16 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 // Navigation that follows the scroll (capture.mjs scrollSpy; ilovecreatives' index dots, manual review 2026-12-03):
 // each marked element (data-pv-spy) takes the class names it had on the live page at this point of the scroll. Its
 // switches are tied to the page's sections (data-pv-spyt, in order): each one so many window heights after a section
-// starts, measured in this window, so they stay with their sections at any window size. Our own stylesheet has the
-// look of each (own-css.mjs).
+// starts, measured in this window, so they stay with their sections at any window size. The root names the whole
+// set (data-pv-spys), which our own stylesheet's rules for each point of the scroll are keyed on (own-css.mjs).
 const SPY_SCRIPT = `<script id="preserve-spy">(function(){
 var T=[].slice.call(document.querySelectorAll('[data-pv-spyt]')).sort(function(a,b){return a.getAttribute('data-pv-spyt')-b.getAttribute('data-pv-spyt')});
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-spy]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-spy'))])}catch(x){}});
 if(!E.length)return;
-function set(){var y=scrollY,top=T.map(function(t){return t.getBoundingClientRect().top+y});
-E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});
-c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(e.classList.contains(x)!==on)e.classList.toggle(x,on)})})}
+function set(){var y=scrollY,top=T.map(function(t){return t.getBoundingClientRect().top+y}),key=[];
+E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});key.push(s.join(' '));
+c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(e.classList.contains(x)!==on)e.classList.toggle(x,on)})});
+document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
 var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
 })();</script>`;

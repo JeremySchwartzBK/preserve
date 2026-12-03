@@ -393,9 +393,11 @@ async function layoutCss(base, stage, layout, report) {
 
     // Navigation that follows the scroll (build.mjs SPY_SCRIPT switches the class names the live page switched as the
     // page scrolled): the page at each point where something switched, all marked elements together as on the live
-    // page, shown once and its look written as rules keyed on those class names.
-    const spy = await page.evaluate(() => [...document.querySelectorAll('[data-pv-spy]')].map((e) => { try { return [e.getAttribute('data-pz'), JSON.parse(e.getAttribute('data-pv-spy'))]; } catch { return null; } }).filter((x) => x && x[0] != null));
-    if (spy.length) {
+    // page, shown once and its look written as rules keyed on the whole set, which the stand-in names on the root
+    // (data-pv-spys). Keyed on the whole set because the look of one dot can hang on two of them at once (the
+    // navigation's colour and the dot's own "current"), which rules keyed on one changed element got wrong.
+    const spy = await page.evaluate(() => [...document.querySelectorAll('[data-pv-spy]')].map((e) => { try { return [e.getAttribute('data-pz'), JSON.parse(e.getAttribute('data-pv-spy'))]; } catch { return null; } }).filter(Boolean));
+    if (spy.some(([E]) => E != null)) {
       let rules = 0, shown = 0;
       const at = (c, y) => { let s = c.s0; for (const b of c.b) if (b[3] <= y) s = b[2]; return s; };
       const seen = new Set([JSON.stringify(spy.map(([, c]) => at(c, -1)))]);
@@ -404,10 +406,15 @@ async function layoutCss(base, stage, layout, report) {
         const st = spy.map(([, c]) => at(c, y)), key = JSON.stringify(st);
         if (seen.has(key)) continue; seen.add(key);
         await startObs();
-        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = document.querySelector(`[data-pz="${E}"]`); if (e) for (const x of c.v) e.classList.toggle(x, st[j].includes(x)); }), [spy, st]);
+        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = E != null && document.querySelector(`[data-pz="${E}"]`); if (e) for (const x of c.v) e.classList.toggle(x, st[j].includes(x)); }), [spy, st]);
         await sleep(60);
         const ch = await endObs();
-        if (Object.keys(ch).length) { addState(`spy-${y}`, diffAll(rest, await capture()), ch); rules += report.states[`spy-${y}`].rules; delete report.states[`spy-${y}`]; shown++; }
+        if (Object.keys(ch).length) {
+          const d = diffAll(rest, await capture());
+          const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
+          for (const i in d) { if (!T.get(+i)) continue; unique.add(+i); for (const ps in d[i]) { stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
+          shown++;
+        }
         await revert(ch);
       }
       report.states.scrollSpy = { elements: spy.length, states: seen.size, shown, rules };
