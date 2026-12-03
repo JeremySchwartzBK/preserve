@@ -4,6 +4,7 @@
 import { store, PLANS } from './store.js';
 import { GOOGLE } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
+import { shell as frameShell, FRAMES, LINE_COLORS } from './embed-frame.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -150,24 +151,38 @@ function confirmCard({ title, body, ok, cancel = 'Cancel', danger }) {
 }
 // "Copy embed code": three codes. Desktop and Phone always show that layout (a case-study page can show both); Auto
 // picks by the frame's width.
+let embedFrame = { kind: 'none', color: LINE_COLORS[0][1] };  // the last frame picked, kept while the app is open
 function embedCard(c) {
   const dlg = $('#cdlg');
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
-  dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste it where you want the Preserve to appear. Desktop and Phone always show that layout, scaled to fit, whatever the visitor’s screen.</p>
+  const draw = () => {
+    const mini = (l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(embedFrame, l).open}<div class="fsite"><b>Studio</b></div>${frameShell(embedFrame, l).close}</div>`;
+    dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
+    <p class="fgroup">Frame</p>
+    <div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
+    ${embedFrame.kind === 'line' ? `<div class="framecolors">${LINE_COLORS.map(([n, h]) => `<button type="button" aria-label="${n}" data-fc="${h}" style="background:${h}" class="${h === embedFrame.color ? 'on' : ''}"></button>`).join('')}</div>` : ''}
+    <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
+    dlg.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, kind: b.dataset.fr }; draw(); }));
+    dlg.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, color: b.dataset.fc }; draw(); }));
+    wire();
+  };
+  const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
   dlg.querySelectorAll('[data-emb]').forEach((b) => (b.onclick = async () => {
-    const l = b.dataset.emb, code = store.embed(c, l);
+    const l = b.dataset.emb, code = store.embed(c, l, embedFrame);
     try { await navigator.clipboard.writeText(code); } catch { prompt(`Copy the ${LABEL[l].toLowerCase()} code:`, code); return; }
     dlg.querySelectorAll('[data-emb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LABEL[x.dataset.emb]}</span>`; });
     b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
     $('#copied', dlg).textContent = `${LABEL[l]} code copied. Paste it where your site lets you add HTML or embed code.`;
     clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LABEL[l]}</span>`; }, 2500);
   }));
+  };
+  draw();
   dlg.returnValue = '';
   dlg.onclose = () => { if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
   dlg.showModal();
