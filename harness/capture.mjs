@@ -634,6 +634,108 @@ export async function scrollShown(page) {
   return Object.values(found);
 }
 
+// Where a view timeline counts from can be set by the page ("inset") or left to the browser, and the browser only
+// ever tells where the timeline ends up. Browsers differ on the left-alone case (the one the tests and the runner use
+// counts from the window's edges; newer ones count from the page's scroll padding), so what the page asked for is
+// noted as each timeline is made, before the page's scripts run, and markViewTimelines passes it on as asked: nothing
+// said ("none") or "auto" said outright, which that same older browser does not treat alike. Each visitor's browser
+// then does in the copy what it would do on the live page.
+export const VIEW_INIT = () => {
+  const VT = window.ViewTimeline; if (!VT || window.__pvViewInset) return;
+  const asked = new WeakMap();
+  window.ViewTimeline = class ViewTimeline extends VT { constructor(o) { super(o); try { asked.set(this, o && o.inset != null ? String(o.inset) : ''); } catch (e) {} } };
+  window.__pvViewInset = (t) => asked.get(t);
+};
+// Animations tied to the scroll by the browser itself (scroll-driven animations: a view or scroll timeline handed to
+// element.animate). Squarespace's block animations set to "on scroll" work this way (Air Skydiving Club, 2026-12-03: a
+// badge that turns twice as its section passes, words that slide sideways, a plane that crosses the page). The page's
+// script makes them, the copy drops that script, and nothing moved: scrollLinked (below) watches for style attributes
+// being rewritten, which these never do. The browser holds each one exactly (its keyframes, how often it repeats, which
+// stretch of the element's way through the window it covers), so read that instead of sampling: marked on the element
+// (data-pv-view) for our stand-in (build.mjs VIEW_FX_SCRIPT), which makes the same animation again. Animated custom
+// properties only blend when the page's script has registered their type; that registration goes with the script, so
+// note each one's type, starting value and whether children inherit it. Ones a stylesheet declares
+// (animation-timeline) stay with the stylesheet and are not touched. Touches nothing on the page.
+export async function markViewTimelines() {
+  const VT = window.ViewTimeline, ST = window.ScrollTimeline;
+  if (!VT || !ST) return 0;
+  const rootEl = document.scrollingElement || document.documentElement;
+  const point = (r, name, d) => {
+    if (r == null || r === 'normal') return [name, d, '%'];
+    const o = r.offset;
+    if (o == null) return [r.rangeName || name, d, '%'];
+    if (o.unit === 'percent') return [r.rangeName || name, o.value, '%'];
+    if (o.unit === 'px') return [r.rangeName || name, o.value, 'px'];
+    return null;
+  };
+  const kind = (vals) => vals.every((v) => /^-?[\d.]+(e-?\d+)?$/.test(v)) ? '<number>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(deg|rad|grad|turn)$/.test(v)) ? '<angle>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(px|%|r?em|v[wh]|vmin|vmax|ch|ex)?$/.test(v)) ? '<length-percentage>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?m?s$/.test(v)) ? '<time>' : '*';
+  const inherits = (name, val) => { const a = document.createElement('div'), b = document.createElement('div'); a.appendChild(b); a.style.cssText = 'position:absolute;visibility:hidden'; a.style.setProperty(name, val); document.body.appendChild(a); const r = getComputedStyle(b).getPropertyValue(name).trim() === getComputedStyle(a).getPropertyValue(name).trim(); a.remove(); return r; };
+  const by = new Map(), probes = []; let subj = 0, n = 0;
+  for (const a of document.getAnimations()) {
+    const fx = a.effect, tl = a.timeline;
+    if (!fx || !(fx instanceof KeyframeEffect) || !fx.target || fx.pseudoElement || a.constructor.name !== 'Animation') continue;
+    const view = tl instanceof VT; if (!view && !(tl instanceof ST)) continue;
+    if (!view && tl.source && tl.source !== rootEl && tl.source !== document.documentElement) continue;
+    const el = fx.target, t = fx.getTiming();
+    if (!isFinite(t.iterations) || !el.isConnected || el.closest('[data-pv-gal]')) continue;
+    const rs = point(a.rangeStart, view ? 'cover' : null, 0), re = point(a.rangeEnd, view ? 'cover' : null, 100);
+    if (!rs || !re) continue;
+    const kf = fx.getKeyframes().map((k) => { const o = {}; for (const p in k) if (p !== 'computedOffset' && p !== 'composite') o[p] = k[p]; if (o.offset == null) o.offset = k.computedOffset; return o; });
+    if (kf.length < 2) continue;
+    const c = { k: kf, t: { it: t.iterations, dir: t.direction, ease: t.easing, fill: t.fill === 'auto' ? 'both' : t.fill, is: t.iterationStart || 0 }, tl: view ? 'view' : 'scroll', ax: tl.axis || 'block', rs, re };
+    if (view) {
+      const sj = tl.subject; if (!sj || !sj.isConnected) continue;
+      if (sj !== el) { if (!sj.hasAttribute('data-pv-view-subj')) sj.setAttribute('data-pv-view-subj', String(++subj)); c.sj = sj.getAttribute('data-pv-view-subj'); }
+      // A timeline can count from lines set in from the window's edges, and the browser only tells where it ends up
+      // starting and ending. Ask the browser where a timeline on the same box with no insets would start and end
+      // (probes, read below once the browser has laid them out) and take the difference.
+      c.probe = probes.length; probes.push({ tl, zero: new VT({ subject: sj, axis: c.ax, inset: '0px' }) });
+    }
+    const reg = {};
+    for (const p of Object.keys(kf[0])) {
+      if (!p.startsWith('--')) continue;
+      const init = getComputedStyle(document.documentElement).getPropertyValue(p).trim();
+      if (!init) continue;  // not registered on the live page either: it jumps there too
+      const vals = kf.map((k) => String(k[p] ?? init).trim()), other = vals.find((v) => v !== init);
+      reg[p] = [kind([init, ...vals]), other != null && inherits(p, other) ? 1 : 0, init];
+    }
+    if (Object.keys(reg).length) c.reg = reg;
+    if (!by.has(el)) by.set(el, []);
+    by.get(el).push(c); n++;
+  }
+  if (probes.length) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const V = rootEl.clientHeight, cs = getComputedStyle(rootEl), p1 = parseFloat(cs.scrollPaddingTop) || 0, p2 = parseFloat(cs.scrollPaddingBottom) || 0;
+  for (const [el, list] of by) {
+    for (const c of list) {
+      if (c.probe == null) continue;
+      const { tl, zero } = probes[c.probe]; delete c.probe;
+      const so = tl.startOffset, eo = tl.endOffset, s0 = zero.startOffset, e0 = zero.endOffset;
+      if (!so || !eo || !s0 || !e0 || so.unit !== 'px' || eo.unit !== 'px' || s0.unit !== 'px' || e0.unit !== 'px') continue;
+      const i1 = e0.value - eo.value, i2 = so.value - s0.value;  // from the top edge, from the bottom edge
+      // Left to the browser ("auto"), the lines sit at the page's scroll padding, whatever that is at each width.
+      const asked = window.__pvViewInset && window.__pvViewInset(tl);
+      if (asked === '') c.ins = 'none';
+      else if (asked != null ? /^\s*auto(\s+auto)?\s*$/.test(asked) : (p1 || p2) && Math.abs(i1 - p1) < 1.5 && Math.abs(i2 - p2) < 1.5) c.ins = 'auto';
+      else if (Math.abs(i1) > 1.5 || Math.abs(i2) > 1.5) c.ins = [Math.round(i1 / V * 1e4) / 100, Math.round(i2 / V * 1e4) / 100];
+    }
+    el.setAttribute('data-pv-view', JSON.stringify(list));
+    // Animated custom properties do nothing by themselves: a rule of the page turns them into a look (Squarespace
+    // adds each animation's turn, shift and size to the block's resting ones in one transform). The copy's styles are
+    // rewritten as plain values (own-css.mjs), which would freeze that rule where it stood, so keep the formula with
+    // the element: the declarations that read an animated property, with every other variable filled in.
+    const names = new Set(list.flatMap((c) => Object.keys(c.k[0]).filter((p) => p.startsWith('--'))));
+    if (!names.size) continue;
+    const uses = {}, imp = {}, ecs = getComputedStyle(el);
+    const take = (style) => { for (const prop of style) { if (prop.startsWith('--')) continue; const v = style.getPropertyValue(prop); if (!v.includes('var(') || ![...names].some((nm) => v.includes(nm))) continue; const pri = style.getPropertyPriority(prop) === 'important'; if (imp[prop] && !pri) continue; uses[prop] = v; imp[prop] = pri; } };
+    const walk = (rules) => { for (const r of rules) { if (r.style && r.selectorText) { if (![...names].some((nm) => r.cssText.includes(nm))) continue; let hit = false; try { hit = el.matches(r.selectorText); } catch {} if (hit) take(r.style); } else if (r.cssRules && (!r.media || matchMedia(r.media.mediaText).matches)) walk(r.cssRules); } };
+    for (const sh of document.styleSheets) { let rs; try { rs = sh.cssRules; } catch { continue; } walk(rs); }
+    take(el.style);
+    for (const prop in uses) uses[prop] = uses[prop].replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, nm, fb) => names.has(nm) ? `var(${nm})` : (ecs.getPropertyValue(nm).trim() || (fb || '').trim() || m));
+    if (Object.keys(uses).length) el.setAttribute('data-pv-view-use', JSON.stringify(uses));
+  }
+  return n;
+}
+
 // Effects tied to the scroll position (2026-11-16: not crispy enough's piece that turns as you scroll, a plugin running
 // GSAP's ScrollTrigger; any script that moves, turns, scales or fades something in step with the scroll): the owner's
 // script is dropped, so the copy froze it where it sat at the top of the page. Find what such scripts move by watching
@@ -657,6 +759,7 @@ export async function scrollLinked(page) {
     let k = 0;
     for (const e of window.__pvSL) {
       if (!e.isConnected || k >= 60) continue;
+      if (e.hasAttribute('data-pv-view')) continue;
       if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-sl', String(k++));
@@ -744,6 +847,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     let k = 0;
     for (const e of window.__pvTM) {
       if (!e.isConnected || k >= 20) continue;
+      if (e.hasAttribute('data-pv-view')) continue;
       if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-tm', String(k++));
@@ -935,14 +1039,38 @@ async function pointerFollowers(page) {
 // Squarespace's block animations set to play on hover (not crispy enough's boxes tilt a little, 2026-11-13): the
 // settings sit in a JSON script next to the block, which Squarespace's own code reads and the copy drops. Keep the
 // hover's end state on the block itself (data-pv-hover with CSS variables) for our stylesheet (build.mjs HOVER_FX_CSS).
-function markBlockHovers() {
+export function markBlockHovers() {
   let n = 0;
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
-    const a = (j.animations || []).find((x) => x.trigger === 'hover' && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0]);
+    const mine = (x, k) => x.trigger === k && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0];
+    const a = (j.animations || []).find((x) => mine(x, 'hover')), f = (j.animations || []).find((x) => mine(x, 'follow'));
     const el = t.closest('.fe-block') || t.closest('.sqs-block');
-    if (!a || !el) continue;
-    const x = a.transforms[0], v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    if ((!a && !f) || !el) continue;
+    const v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    // The pose the block rests in (its own settings: turned a little, larger, hidden until hovered). Squarespace's rule
+    // builds it from properties its script registers, so in the copy the rule fell apart and the block showed plain:
+    // Air Skydiving Club's four pictures, hidden until the pointer is over them, showed all the time (2026-12-03).
+    const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+    const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
+    if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
+      el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
+      el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
+      if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
+      el.setAttribute('data-pv-rest', '');
+    }
+    // Set to follow the pointer: while the pointer is within reach of the block's middle, the block shifts towards it,
+    // by the set distance at the edge of reach, and eases back when the pointer goes (build.mjs TRAIL_SCRIPT). Only
+    // the plain kind, a shift; one that also turns or grows with the pointer is left at rest.
+    if (f) {
+      const y = f.transforms[0], plain = !v(y.rotation && y.rotation.z, 0) && v(y.scale && y.scale.x, 100) === 100 && v(y.scale && y.scale.y, 100) === 100 && v(y.opacity, 100) === 100;
+      const ce = String(f.customEase || '').split(',').map(Number);
+      if (plain) el.setAttribute('data-pv-trail', JSON.stringify({ x: [v(y.offset && y.offset.x, 0), u(y.offset && y.offset.x, 'px')], y: [v(y.offset && y.offset.y, 0), u(y.offset && y.offset.y, 'px')], rad: v(f.radius, 100), inv: f.invert ? 1 : 0, snap: f.snapBack === false ? 0 : 1,
+        d: Math.max(0.05, Math.min(3, v(f.duration, 0.4))), e: ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'ease-out', rr, sx: rsx, sy: rsy }));
+      if (plain) n++;
+    }
+    if (!a) continue;
+    const x = a.transforms[0];
     const dur = Math.max(0.05, Math.min(3, v(a.duration, 0.5)));
     const ease = a.ease === 'linear' ? 'linear' : a.ease === 'spring' ? `cubic-bezier(.34,${(1 + Math.min(1, v({ value: a.bounce }, 0.5)) * 0.9).toFixed(2)},.64,1)` : 'cubic-bezier(.25,.1,.25,1)';
     const o = j.transforms && j.transforms.origin;
@@ -963,7 +1091,7 @@ function markBlockHovers() {
 // drops Squarespace's code and so showed every block at rest from the start. Keep the start state on the block (CSS
 // variables) and when it plays (data-pv-appear) for our stand-in (build.mjs APPEAR_SCRIPT). "scrolls" ones follow the
 // scroll between two points of the block's way up the screen and, as live, don't go back once played.
-function markBlockAppears() {
+export function markBlockAppears() {
   let n = 0;
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
@@ -971,6 +1099,19 @@ function markBlockAppears() {
     const el = t.closest('.fe-block') || t.closest('.sqs-block');
     if (!a || !el || el.hasAttribute('data-pv-hover')) continue;
     const x = a.transforms[0], v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    // The pose the block rests in (turned, moved, resized, faded), as markBlockHovers keeps it: Squarespace's rule adds
+    // each animation's turn and shift to the resting ones and multiplies sizes and fades, from properties its script
+    // registers, so in the copy the block rested plain (gap 109, 2026-12-03). The appear then plays into this pose.
+    if (!el.hasAttribute('data-pv-view') && !el.hasAttribute('data-pv-rest')) {
+      const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+      const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
+      if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
+        el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
+        el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
+        if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
+        el.setAttribute('data-pv-rest', '');
+      }
+    }
     const sx = v(x.scale && x.scale.x, 100) / 100, sy = v(x.scale && x.scale.y, 100) / 100, r = v(x.rotation && x.rotation.z, 0);
     const tx = `${v(x.offset && x.offset.x, 0)}${u(x.offset && x.offset.x, 'px')}`, ty = `${v(x.offset && x.offset.y, 0)}${u(x.offset && x.offset.y, 'px')}`;
     const op = v(x.opacity, 100) / 100;
@@ -1508,6 +1649,7 @@ export async function capture(url, outDir) {
     });
     // Which elements plugins listen on for clicks and the pointer (interact.mjs), noted before the page's scripts run.
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
+    await ctx.addInitScript(VIEW_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -1542,6 +1684,8 @@ export async function capture(url, outDir) {
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
     if (pins.length) (info.pinStills ||= {})[prof] = await markPinStills(page, prof, pins);
     (info.scrollShown ||= {})[prof] = await scrollShown(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
+    (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop') (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));

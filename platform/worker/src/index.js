@@ -241,9 +241,9 @@ async function serveCopy(req, env, ctx, id, rest) {
   // Pages made before stage one (no preserve-steady script) point at SVG icon files, which a sealed page can't use:
   // they keep the no-network rules without the seal, so they look exactly as they did when accepted.
   let text = asset ? null : currentReplica(await obj.text());
-  // Sealed (sandboxed) when it runs the owner's kept code, except where a background video plays through Vimeo's or
-  // YouTube's player, which can't start in a sealed page (Jeremy 2026-11-17). The rest of the policy still applies.
-  if (file.endsWith('.html')) h.set('content-security-policy', text.includes('id="preserve-steady"') && !text.includes('data-pv-bgvideo=') ? PRESERVE_CSP : PRESERVE_CSP.replace(/; sandbox .*$/, ''));
+  // Sealed (sandboxed) when it runs the owner's kept code, except where a background video or a video block plays through
+  // Vimeo's or YouTube's player, which can't start in a sealed page (Jeremy 2026-11-17). The rest of the policy still applies.
+  if (file.endsWith('.html')) h.set('content-security-policy', text.includes('id="preserve-steady"') && !text.includes('data-pv-bgvideo=') && !text.includes('data-pv-embed=') ? PRESERVE_CSP : PRESERVE_CSP.replace(/; sandbox .*$/, ''));
   else h.set('access-control-allow-origin', '*');
   // Review mode (the app's review and pin editor): add the small bridge that lets the app place pins on blocks.
   const fonts = asset ? null : await lookup(env, `fonts:${id}`);
