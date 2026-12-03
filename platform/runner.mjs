@@ -26,6 +26,7 @@ import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
 import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
+import { knownFrom } from '../harness/fix-known.mjs';
 import { oneItemPerIssue, carryAnswers, sameKind } from './finding-items.mjs';
 
 // Our findings and the person's pins come back each round; a fix tried on one in an earlier round is never tried on it
@@ -193,7 +194,9 @@ async function main() {
     const work = path.join(RUN, 'work'), out = path.join(RUN, 'ready');
     fs.mkdirSync(work, { recursive: true });
     const notesFile = path.join(work, `${j.copy_id}.user-notes.json`);
+    const knownFile = path.join(work, `${j.copy_id}.known-fixes.json`);
     fs.rmSync(notesFile, { force: true });
+    fs.rmSync(knownFile, { force: true });
     if (j.user_context?.length) {
       // What was already tried on each pin in earlier rounds, so this round tries something else.
       const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix from copy_pin
@@ -207,6 +210,13 @@ async function main() {
         return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
+      // Fixes refinement kept on other Preserves, with their causes, for the fix step to look up before it writes a
+      // new one (fix-pins.mjs earlier_fixes). Only the cause, the summary and the code we wrote: knownFrom leaves out
+      // what a fix replaced on the other site's page. Without it the fix step works as before.
+      const earlier = await sql(`select p.id, p.meta->'fix' as fix from copy_pin p
+        where p.copy_id <> ${lit(j.copy_id)} and p.meta->'fix'->'cause' is not null and jsonb_typeof(p.meta->'fix'->'cause') = 'object'
+        order by p.created_at desc limit 300`).catch(() => []);
+      fs.writeFileSync(knownFile, JSON.stringify(knownFrom(earlier)));
     }
     const jobFile = path.join(work, j.copy_id, 'job.json');
     fs.rmSync(jobFile, { force: true });
@@ -233,7 +243,7 @@ async function main() {
     }
     const code = refused ? 1 : await new Promise((res) => {
       // Own process group, so stopping the job also stops the browsers and servers it started.
-      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
+      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(fs.existsSync(knownFile) ? { PRESERVE_KNOWN_FIXES: knownFile } : {}), ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
       ctl.child = p;
       const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
       p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(d); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(d); });

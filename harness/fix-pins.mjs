@@ -26,6 +26,8 @@ import { serve } from './gate.mjs';
 import { diffPct } from './check.mjs';
 import { AI_MODEL } from './ai-pins.mjs';
 
+import { earlierFixes, knownFrom, loadKnown } from './fix-known.mjs';
+export { earlierFixes, knownFrom, loadKnown };
 export const fixEnabled = () => process.env.PRESERVE_AI === 'on' && process.env.PRESERVE_FIX === 'on' && !!process.env.ANTHROPIC_API_KEY;
 
 const FILES = ['desktop.html', 'mobile.html'];
@@ -83,6 +85,10 @@ export function touchedParts(orig, fix) {
   return [...ids].sort();
 }
 
+const EARLIER_TOOL = { name: 'earlier_fixes', description: 'Look up fixes written earlier for other Preserves with a cause like the one you found. Call it once you know the cause and before you change the copy. Returns up to three, each with a ref, its cause, what was done and the code that was written for that page.', input_schema: { type: 'object', properties: { where: { type: 'string', enum: CAUSE_WHERE }, part: { type: 'string' }, what: { type: 'string', description: 'The mechanism in one sentence, no site names.' } }, required: ['where', 'part', 'what'] } };
+const EARLIER_RULE = `
+- Once you know the cause, and before you change the copy, call earlier_fixes with it. When one of the fixes it returns has the same cause, don't start over: adapt that fix to this page (selectors, sizes and timings will differ; check them against this live site), keep its way of solving the problem, and give its ref as same_as and its part name as your cause's part when you finish. When none has the same cause, build a new fix.`;
+
 const SYSTEM = `You are the refinement step of a product that makes Preserves: self-contained copies of one page of a designer's website, as it looked at one moment. A Preserve is desktop.html and mobile.html plus files in a/. Our pipeline replaces the site's moving parts (galleries, marquees, image effects, cursors, menus) with stand-in scripts of our own, embedded in the page as <script id="preserve-..."> elements, and writes its own stylesheet.
 
 A person reviewed their Preserve next to the live site and pinned a spot with a note about what differs. Make THIS Preserve match the live site for what the note describes, using the tools. You change only this copy.
@@ -108,6 +114,7 @@ const TOOLS = [
     part: { type: 'string', description: 'The id of our script when where is our-script (e.g. preserve-gallery). Otherwise the feature in the site builder\'s own terms, lower case, a few words (e.g. "list section carousel", "image block caption slide-up", "section film grain"). Never the site\'s name or its wording.' },
     what: { type: 'string', description: 'One sentence saying what goes wrong, true on any site that uses this feature the same way. No site names, no block ids.' },
     general: { type: 'boolean', description: 'true when other sites with the same feature would show the same problem; false when it depends on something only this site has.' },
+    same_as: { type: 'string', description: 'The ref of the earlier fix (from earlier_fixes) that has this same cause and that you adapted, if any.' },
   }, required: ['where', 'part', 'what', 'general'] } }, required: ['matches', 'summary', 'cause'] } },
 ];
 
@@ -161,8 +168,11 @@ async function shot(pages, side, layout, width, target = 'pin', scrollY = 0, wai
 }
 
 // The model's turn loop for one pin. Returns { fix, matches, summary, turns, tokens, ms } or { error }.
-async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, log = () => {} }) {
+async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, known = [], log = () => {} }) {
   const t0 = Date.now();
+  // The lookup is offered only when there is something to look up; then the copy can't be changed before it is used.
+  const tools = known.length ? [...TOOLS.slice(0, -1), EARLIER_TOOL, TOOLS.at(-1)] : TOOLS, system = known.length ? SYSTEM.replace('\n- When it matches, or when', EARLIER_RULE + '\n- When it matches, or when') : SYSTEM;
+  let looked = !known.length; const shown = new Set();
   fs.rmSync(work, { recursive: true, force: true });
   fs.cpSync(copyDir, work, { recursive: true });
   const orig = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(path.join(work, f), 'utf8')]));
@@ -207,7 +217,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     let tokens = { in: 0, out: 0 }, turns = 0, done = null;
     while (turns < maxTurns && Date.now() - t0 < MAX_MS && !done) {
       turns++;
-      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system: SYSTEM, tools: TOOLS, messages }).catch((e) => { e.tokens = tokens; e.turns = turns; throw e; });
+      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }).catch((e) => { e.tokens = tokens; e.turns = turns; throw e; });
       tokens.in += res.usage?.input_tokens || 0; tokens.out += res.usage?.output_tokens || 0;
       tokens.cacheRead = (tokens.cacheRead || 0) + (res.usage?.cache_read_input_tokens || 0); tokens.cacheWrite = (tokens.cacheWrite || 0) + (res.usage?.cache_creation_input_tokens || 0);
       if (res.stop_reason === 'refusal') throw new Error('declined');
@@ -221,7 +231,12 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
         try {
           // A page that never answers (a stuck script, an endless wait) can't hold the whole round: each tool gets 90 s.
           await withTimeout((async () => {
-          if (u.name === 'finish') { done = { matches: !!x.matches, summary: String(x.summary || '').slice(0, 1000), cause: cleanCause(x.cause) }; content = 'ok'; }
+          if (u.name === 'finish') { const c = cleanCause(x.cause); done = { matches: !!x.matches, summary: String(x.summary || '').slice(0, 1000), cause: c && shown.has(x.cause?.same_as) ? { ...c, same_as: x.cause.same_as } : c }; content = 'ok'; }
+          else if (u.name === 'earlier_fixes') {
+            looked = true;
+            const hits = earlierFixes(known, x); hits.forEach((h) => shown.add(h.ref));
+            content = hits.length ? JSON.stringify(hits).slice(0, 16000) : 'No earlier fix has a cause like this. Build a new one.';
+          }
           else if (u.name === 'screenshot') { const s = await shot(pages, x.side, x.layout, x.width, x.target, x.scroll_y, x.wait_ms); content = s.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: s.image.toString('base64') } }] : s.text; }
           else if (u.name === 'run_js') {
             const { page, errors } = await pages.get(x.side, x.layout, x.width);
@@ -231,6 +246,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
             const t = fs.readFileSync(path.join(work, x.file), 'utf8');
             if (x.find) { const hits = []; let i = -1; while (hits.length < 12 && (i = t.indexOf(x.find, i + 1)) >= 0) hits.push(`@${i}: ${t.slice(Math.max(0, i - 300), i + x.find.length + 300)}`); content = hits.length ? hits.join('\n---\n') : 'not found'; }
             else { const a = Math.max(0, +x.from || 0); content = t.slice(a, Math.min(t.length, a + 8000, +x.to || a + 8000)) || '(empty)'; }
+          } else if ((u.name === 'edit_copy' || u.name === 'add_code') && !looked) { content = 'refused: first call earlier_fixes with the cause you found';
           } else if (u.name === 'edit_copy' || u.name === 'add_code') {
             const next = { edits: [...fix.edits], adds: [...fix.adds] };
             if (u.name === 'edit_copy') next.edits.push({ file: x.file, old: String(x.old), new: String(x.new) });
@@ -274,7 +290,7 @@ async function sizeOf(f) { try { const m = await (await import('sharp')).default
 
 // Applies each pin's fix to the copy in place. Pins with an earlier fix get it re-applied first; when it applies, the
 // pin keeps it (checked by this round's quality check, like any other change). Others get a new one. Never throws.
-export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null }) {
+export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown() }) {
   const out = [];
   // Every issue with a spot gets a genuine attempt, the person's pins and our own findings alike (Jeremy, 2026-12-03).
   const person = pins.filter((p) => p.block_id);
@@ -294,7 +310,7 @@ export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () 
         if (!client) client = new (await import('@anthropic-ai/sdk')).default({ timeout: 180_000, maxRetries: 2 });
         if (!browser) browser = await launch();
         const work = path.join(dir, `pin${n}`);
-        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, log: (m) => log(`pin ${n}: ${m}`) });
+        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, known, log: (m) => log(`pin ${n}: ${m}`) });
         if (r.fix) { for (const f of FILES) fs.writeFileSync(path.join(copyDir, f), fs.readFileSync(path.join(work, f), 'utf8')); }
         const { fix, ...rest } = r;
         out.push({ ...p, ...(fix ? { fix: { ...fix, summary: r.summary, ...(r.cause ? { cause: r.cause } : {}) } } : {}), fixed: rest });

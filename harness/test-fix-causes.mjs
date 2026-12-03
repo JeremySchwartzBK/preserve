@@ -32,6 +32,11 @@ assert.equal(g.notFound, 1); assert.equal(g.unlabelled, 1);
 assert.equal(group([...sightings, s('k', 'five.com', c('our-script', 'preserve-ticker'))], solved).groups.find((x) => x.key === 'our-script:preserve-ticker').next, 'draft');
 // With the bar at one site, a one-site cause in the owner's own code is drafted too.
 assert.equal(group(sightings, solved, { minSites: 1 }).groups.find((x) => x.key === 'site-code:owner-slider').next, 'draft');
+// A fix adapted from an earlier one joins that fix's group whatever it was called, and the match alone asks for a draft.
+{
+  const m = group([s('pin:1', 'one.com', c('site-code', 'owner slider')), s('pin:2', 'one.com', c('site-code', 'sliding thing', { same_as: 'pin:1' }))], []);
+  assert.equal(m.groups.length, 1); assert.equal(m.groups[0].key, 'site-code:owner-slider'); assert.equal(m.groups[0].next, 'draft');
+}
 const text = report(g);
 assert.match(text, /5 open causes: 1 seen again, 2 to draft, 1 gaps, 1 to watch\. 1 solved/);
 assert.ok(!text.includes('preserve-ticker'), 'solved causes are left out unless asked for');

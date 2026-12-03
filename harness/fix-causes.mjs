@@ -5,7 +5,7 @@
 // Every attempt records its cause (fix-pins.mjs: where, part, what, general, and which of our own scripts its edits
 // changed). This file reads the attempts, groups them, and says for each group what happens next:
 //   draft   a shared fix should be drafted now: the cause is in our shared code and at least one Preserve's fix was
-//           kept by the check (or the same cause was seen on --min-sites sites)
+//           kept by the check, or the same cause was seen on --min-sites sites, or a fix was adapted from an earlier one
 //   gap     the cause is in our shared code but no attempt could fix it locally: it goes on the gap list as it is
 //   watch   the cause looks specific to one site (the owner's code, or general: false) and was seen on one site
 //   back    a shared fix was merged for this cause, and it was seen again on a copy made after that
@@ -44,8 +44,11 @@ export function keyOf(cause) {
 export function group(sightings, solved = [], { minSites = 2 } = {}) {
   const groups = new Map();
   let notFound = 0, unlabelled = 0;
+  // A fix that was adapted from an earlier one (same_as) belongs to that fix's group, whatever its own words say.
+  const byId = new Map(sightings.map((s) => [s.id, s]));
+  const keyFor = (s, seen = new Set()) => { const e = s.cause?.same_as && !seen.has(s.id) ? byId.get(s.cause.same_as) : null; return e ? keyFor(e, seen.add(s.id)) || keyOf(s.cause) : keyOf(s.cause); };
   for (const s of sightings) {
-    const key = keyOf(s.cause);
+    const key = keyFor(s);
     if (!key) { unlabelled++; continue; }
     if (key === 'not-found') { notFound++; continue; }
     if (!groups.has(key)) groups.set(key, { key, sightings: [] });
@@ -63,7 +66,7 @@ export function group(sightings, solved = [], { minSites = 2 } = {}) {
     g.sites = sites.size; g.kept = kept.length; g.prs = fixes.map((x) => x.pr).filter(Boolean);
     g.next = !open.length ? 'solved'
       : open.some((s) => s.state === 'after') ? 'back'
-      : (shared && kept.length) || sites.size >= minSites ? 'draft'
+      : (shared && kept.length) || sites.size >= minSites || open.some((s) => s.cause.same_as) ? 'draft'
       : shared ? 'gap' : 'watch';
     out.push(g);
   }
@@ -102,7 +105,7 @@ export function report({ groups, notFound, unlabelled }, { fixes = false, all = 
     for (const s of g.sightings) {
       if (s.state === 'covered' && !all) continue;
       L.push(`- ${s.id} · ${s.site} · ${s.layout || '?'} · ${s.kept ? 'fix kept' : 'not fixed'}${s.state === 'covered' ? ' · covered' : s.state === 'after' ? ' · after the shared fix' : ''}`,
-        `  - Cause (${s.cause.where}, ${s.cause.part}${s.cause.general === false ? ', this site only' : ''}): ${s.cause.what}`,
+        `  - Cause (${s.cause.where}, ${s.cause.part}${s.cause.general === false ? ', this site only' : ''}${s.cause.same_as ? ', adapted from ' + s.cause.same_as : ''}): ${s.cause.what}`,
         `  - Note: ${s.note || ''}`, `  - What was done: ${s.summary || ''}`);
       if (fixes && s.fix) L.push('', '```json', JSON.stringify({ edits: s.fix.edits, adds: s.fix.adds }, null, 1), '```');
     }

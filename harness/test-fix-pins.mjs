@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { applyFix, fixPins, touchedParts, cleanCause } from './fix-pins.mjs';
+import { applyFix, fixPins, touchedParts, cleanCause, knownFrom, earlierFixes } from './fix-pins.mjs';
 
 const page = (h, extra = '') => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#blk{height:${h}px;background:#c33;color:#fff}</style></head><body><div style="height:200px"></div><div id="blk" data-block-id="b1">Box</div><div style="height:900px"></div>${extra}<script id="preserve-x">window.__h=${h}</script></body></html>`;
 const live = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(260)); }).listen(0, '127.0.0.1');
@@ -108,6 +108,37 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   live2.close();
   assert.ok(r.fixed?.kept, 'moving spot, right fix kept: ' + JSON.stringify(r.fixed));
 }
+// 6. Earlier fixes: with some on hand, the copy can't be changed before the lookup; a match is returned without what it
+// replaced on the other site; the fix adapted from it records which one; a ref that was never shown is dropped.
+{
+  const copy6 = path.join(tmp, 'copy6'); fs.mkdirSync(copy6);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy6, f), page(120));
+  const known = knownFrom([
+    { id: 7, fix: { summary: 'Set the box to its live height.', cause: { where: 'capture', part: 'box height', what: 'The box keeps the height it had at the capture width.', general: true, touched: [] }, edits: [{ file: 'desktop.html', old: 'SECRET-OTHER-SITE-TEXT', new: 'height:300px' }], adds: [{ file: 'desktop.html', css: '.box{height:300px}', js: '' }] } },
+    { id: 8, fix: { summary: 'Ticker loop.', cause: { where: 'our-script', part: 'preserve-ticker', what: 'A strip that slides rightwards starts its loop in the wrong place.', general: true, touched: ['preserve-ticker'] }, edits: [], adds: [] } },
+    { id: 9, fix: { summary: 'none', cause: { where: 'not-found', part: 'x', what: 'y', general: true }, edits: [], adds: [] } },
+  ]);
+  assert.equal(known.length, 2, 'attempts that found nothing are not offered');
+  assert.ok(!JSON.stringify(known).includes('SECRET-OTHER-SITE-TEXT'), 'what a fix replaced on the other page is left out');
+  assert.deepEqual(earlierFixes(known, { where: 'our-script', part: 'preserve-ticker', what: 'loop gap' }).map((k) => k.ref), ['pin:8']);
+  assert.deepEqual(earlierFixes(known, { where: 'no-stand-in', part: 'cursor', what: 'The pointer follower never changes over links.' }), []);
+  const cause = { where: 'capture', part: 'box height', what: 'The box keeps its capture-width height at other widths.', general: true };
+  const client = fake([
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }],
+    [{ name: 'earlier_fixes', input: cause }],
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }],
+    [{ name: 'finish', input: { matches: true, summary: 'Adapted the earlier height fix.', cause: { ...cause, same_as: 'pin:7' } } }],
+  ]);
+  const [r] = await fixPins([pin], { liveUrl, copyDir: copy6, dir: path.join(tmp, 'w6'), client, known, maxTurns: 10 });
+  assert.match(client.seen[0][0].content, /refused: first call earlier_fixes/);
+  assert.ok(client.seen[1][0].content.includes('"pin:7"') && client.seen[1][0].content.includes('.box{height:300px}') && !client.seen[1][0].content.includes('pin:8'), 'the lookup returns the matching fix: ' + client.seen[1][0].content);
+  assert.equal(r.fix?.cause?.same_as, 'pin:7', JSON.stringify(r.fixed));
+  const copy7 = path.join(tmp, 'copy7'); fs.mkdirSync(copy7);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy7, f), page(120));
+  const [r2] = await fixPins([pin], { liveUrl, copyDir: copy7, dir: path.join(tmp, 'w7'), known, maxTurns: 10, client: fake([[{ name: 'earlier_fixes', input: { where: 'no-stand-in', part: 'cursor', what: 'pointer' } }], [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }], [{ name: 'finish', input: { matches: true, summary: 'New.', cause: { ...cause, same_as: 'pin:8' } } }]]) });
+  assert.ok(r2.fix && !('same_as' in r2.fix.cause), 'a ref the lookup never returned is dropped');
+}
+
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log('fix pins: ok');
 process.exit(0);
