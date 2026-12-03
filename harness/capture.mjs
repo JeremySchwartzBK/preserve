@@ -1233,7 +1233,7 @@ export function markBlockHovers() {
 // drops Squarespace's code and so showed every block at rest from the start. Keep the start state on the block (CSS
 // variables) and when it plays (data-pv-appear) for our stand-in (build.mjs APPEAR_SCRIPT). "scrolls" ones follow the
 // scroll between two points of the block's way up the screen and, as live, don't go back once played.
-function markBlockAppears() {
+export function markBlockAppears() {
   let n = 0;
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
@@ -1241,6 +1241,19 @@ function markBlockAppears() {
     const el = t.closest('.fe-block') || t.closest('.sqs-block');
     if (!a || !el || el.hasAttribute('data-pv-hover')) continue;
     const x = a.transforms[0], v = (o, d) => (o && o.value != null ? o.value : d), u = (o, d) => (o && o.unit) || d;
+    // The pose the block rests in (turned, moved, resized, faded), as markBlockHovers keeps it: Squarespace's rule adds
+    // each animation's turn and shift to the resting ones and multiplies sizes and fades, from properties its script
+    // registers, so in the copy the block rested plain (gap 109, 2026-12-03). The appear then plays into this pose.
+    if (!el.hasAttribute('data-pv-view') && !el.hasAttribute('data-pv-rest')) {
+      const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+      const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
+      if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
+        el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
+        el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
+        if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
+        el.setAttribute('data-pv-rest', '');
+      }
+    }
     const sx = v(x.scale && x.scale.x, 100) / 100, sy = v(x.scale && x.scale.y, 100) / 100, r = v(x.rotation && x.rotation.z, 0);
     const tx = `${v(x.offset && x.offset.x, 0)}${u(x.offset && x.offset.x, 'px')}`, ty = `${v(x.offset && x.offset.y, 0)}${u(x.offset && x.offset.y, 'px')}`;
     const op = v(x.opacity, 100) / 100;

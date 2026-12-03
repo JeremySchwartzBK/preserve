@@ -123,6 +123,9 @@ jobs:
       - name: Blocks hidden or turned until hovered rest that way, and follow the pointer
         working-directory: harness
         run: node test-block-rest.mjs
+      - name: A block with its own resting pose appears into that pose
+        working-directory: harness
+        run: node test-appear-rest.mjs
       - name: Entrance animations start as soon as any of the element is on screen
         working-directory: harness
         run: node test-build-entrance.mjs
