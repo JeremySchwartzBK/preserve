@@ -703,7 +703,7 @@ function panel(c, review) {
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
     const tk = view.talentKind || 'person';
     const cr = pinsFor(c, 'talent').filter((p) => talentKind(p) === tk);
-    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Let visitors know the talent and tools that created this design.</p>
+    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
@@ -888,7 +888,7 @@ async function accept(id) {
 
 const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
-const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Used for, e.g. Website platform' : 'Role, e.g. Photography'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Name, e.g. Squarespace' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Link (optional)" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
+const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
 // The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
 let ctaQ = Promise.resolve();
 function wireCta(c) {
