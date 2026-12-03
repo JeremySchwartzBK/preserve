@@ -642,13 +642,10 @@ function panel(c, review) {
   const id = c.id, P = $('#panel');
   const flash = view.flash ? `<p class="note ok">${view.flash}</p>` : '';
   const fix = review ? toFix(c) : 0;
-  // Talent is typed straight into the panel (stored as copy_pin kind 'credit'): once drawn, the rows are left alone (only new rows get their ids), so a
+  // Talent is typed straight into the panel (stored as copy_pin kind 'credit'): once drawn, the rows are left alone (a row takes its id from its own save), so a
   // save when a field loses focus never redraws the panel under the next click.
   const key = `${id}|${view.tab}|${view.talentKind || 'person'}|${c.status}|${view.flash || ''}`;
   if (view.tab === 'talent' && P.dataset.k === key) {
-    const shown = new Set([...P.querySelectorAll('.cred')].map((r) => r.dataset.cid));
-    const added = pinsFor(c, 'talent').filter((p) => !shown.has(String(p.id)));
-    P.querySelectorAll('.cred[data-cid="saving"]').forEach((r, i) => { if (added[i]) r.dataset.cid = added[i].id; });
     return;
   }
   P.dataset.k = view.tab === 'talent' ? key : '';
@@ -886,18 +883,24 @@ const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-k
 function wireCred(id) {
   app.querySelectorAll('.cred').forEach((row) => {
     const get = (f) => row.querySelector(`[data-f="${f}"]`).value.trim();
-    const save = async () => {
+    // Saves for one row go one at a time, each reading the fields as they are when its turn comes. Tabbing on to the next
+    // box while the first save is still going used to send an update for an id that didn't exist yet, so Link and Role
+    // edits were lost or an error showed (Jeremy, Talent and Tools saving, 2026-12-02).
+    row._q ||= Promise.resolve();
+    const save = () => (row._q = row._q.then(async () => {
+      if (row._gone) return;
       const name = get('name'), role = get('role'), url = get('url').replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
-      const pid = row.dataset.cid;
       if (!name) return;
       const meta = { role, url: url || null, type: row.dataset.kind === 'tool' ? 'tool' : 'person' };
-      if (pid) await store.updatePin(id, pid, { body: name, meta });
-      else { row.dataset.cid = 'saving'; await store.addPin(id, { kind: 'credit', body: name, meta }); }
-      toast('Talent saved');
-      row.querySelector('.saved')?.remove(); row.insertAdjacentHTML('beforeend', SAVED_TICK);
-    };
+      let ok;
+      if (row.dataset.cid) ok = await store.updatePin(id, row.dataset.cid, { body: name, meta });
+      else { const pid = await store.addPin(id, { kind: 'credit', body: name, meta }); if (pid) row.dataset.cid = pid; ok = !!pid; }
+      row.querySelector('.saved')?.remove();
+      if (!ok) return;
+      toast(row.dataset.kind === 'tool' ? 'Tool saved' : 'Talent saved'); row.insertAdjacentHTML('beforeend', SAVED_TICK);
+    }).catch(() => {}));
     row.querySelectorAll('input').forEach((i) => { i.onchange = save; });
-    row.querySelector('[data-crm]').onclick = () => { const pid = row.dataset.cid; row.remove(); if (pid && pid !== 'saving') store.removePin(id, pid); };
+    row.querySelector('[data-crm]').onclick = () => { row.remove(); row._gone = true; row._q = row._q.then(() => { if (row.dataset.cid) return store.removePin(id, row.dataset.cid); }).catch(() => {}); };
   });
 }
 
