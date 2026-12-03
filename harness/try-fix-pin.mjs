@@ -19,7 +19,7 @@ const [r] = await fixPins([pin], { liveUrl, copyDir: work, dir: path.join(outDir
 // Claude Opus 5.5 list prices per million tokens: input $4, output $20, cache read $0.20, cache write $5 (1.25x input).
 const t = r.fixed?.tokens || {};
 const cost = ((t.in || 0) * 4 + (t.out || 0) * 20 + (t.cacheRead || 0) * 0.2 + (t.cacheWrite || 0) * 5) / 1e6;
-const out = { blockId, note, layout, kept: r.fixed?.kept ?? false, matches: r.fixed?.matches ?? null, summary: r.fixed?.summary ?? r.fixed?.error ?? null, before: r.fixed?.before, after: r.fixed?.after, turns: r.fixed?.turns, tokens: t, costUsd: +cost.toFixed(2), minutes: +((Date.now() - t0) / 60000).toFixed(1), fix: r.fix || null, copy: work };
+const out = { blockId, note, layout, kept: r.fixed?.kept ?? false, matches: r.fixed?.matches ?? null, summary: r.fixed?.summary ?? r.fixed?.error ?? null, cause: r.fixed?.cause ?? null, before: r.fixed?.before, after: r.fixed?.after, turns: r.fixed?.turns, tokens: t, costUsd: +cost.toFixed(2), minutes: +((Date.now() - t0) / 60000).toFixed(1), fix: r.fix || null, copy: work };
 fs.writeFileSync(path.join(outDir, 'result.json'), JSON.stringify(out, null, 1));
 console.log(JSON.stringify({ ...out, fix: out.fix ? `${(out.fix.edits || []).length} edits, ${(out.fix.adds || []).length} adds` : null }, null, 1));
 process.exit(0);
