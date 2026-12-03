@@ -1162,7 +1162,31 @@ if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+'.html'+l
 // Block hover animations kept by capture (capture.mjs markBlockHovers): the hover's end state, eased in and out. The
 // individual rotate/scale/translate properties add to any transform the block already has (entrance animations).
 // Added by a script, since the page's own stylesheet is rebuilt from what elements look like at rest.
-const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='[data-pv-rest]{rotate:var(--pv-rr);scale:var(--pv-rs);translate:var(--pv-rtx) var(--pv-rty);opacity:var(--pv-ro)!important;transform-origin:var(--pv-hog,50% 50%)}@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)!important}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+// Blocks set to follow the pointer (capture.mjs markBlockHovers, data-pv-trail: how far, within what reach, how it
+// eases). Reach is counted from the block's middle as Squarespace counts it: the given share of half the diagonal of
+// the box the resting block takes up. The shift at the pointer's distance is that distance's share of reach times the
+// set shift, each way; past reach it eases back. The shift is kept in registered properties so it can ease while a
+// hover's own shift eases at its own pace, and both add up in one translate. Pointer devices only.
+const TRAIL_SCRIPT = `<script id="preserve-trail">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-trail]'));if(!els.length||!window.CSS||!CSS.registerProperty)return;
+if(!(window.matchMedia&&matchMedia('(hover:hover)').matches)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+['--pv-fx','--pv-fy','--pv-tx','--pv-ty'].forEach(function(n){try{CSS.registerProperty({name:n,syntax:'<length-percentage>',inherits:false,initialValue:'0px'})}catch(e){}});
+var s=document.createElement('style');s.textContent='[data-pv-trail]{--pv-tx:var(--pv-rtx,0px);--pv-ty:var(--pv-rty,0px);translate:calc(var(--pv-tx) + var(--pv-fx)) calc(var(--pv-ty) + var(--pv-fy))!important;transition:rotate var(--pv-hd,0s),scale var(--pv-hd,0s),opacity var(--pv-hd,0s),--pv-tx var(--pv-hd,0s),--pv-ty var(--pv-hd,0s),--pv-fx var(--pv-fd),--pv-fy var(--pv-fd)!important}[data-pv-trail][data-pv-hover]:hover{--pv-tx:var(--pv-hx,0px);--pv-ty:var(--pv-hy,0px)}';document.head.appendChild(s);
+var L=els.map(function(el){var c={};try{c=JSON.parse(el.getAttribute('data-pv-trail'))}catch(e){}el.style.setProperty('--pv-fd',(c.d||0.4)+'s '+(c.e||'ease-out'));
+var ht=(el.style.getPropertyValue('--pv-ht')||'').trim().split(/ +/);if(ht[0]){el.style.setProperty('--pv-hx',ht[0]);el.style.setProperty('--pv-hy',ht[1]||ht[0])}return{el:el,c:c}});
+function pos(e){var x=0,y=0;while(e){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent}return[x,y]}
+var px=null,py=null,raf=0;
+function upd(){raf=0;L.forEach(function(o){var c=o.c,el=o.el,w=el.offsetWidth,h=el.offsetHeight,fx=0,fy=0,keep=false;
+if(px!==null&&w&&h){var p=pos(el),a=(c.rr||0)*Math.PI/180,sx=c.sx||1,sy=c.sy||1,W=Math.abs(w*sx*Math.cos(a))+Math.abs(h*sy*Math.sin(a)),H=Math.abs(w*sx*Math.sin(a))+Math.abs(h*sy*Math.cos(a)),R=Math.hypot(W,H)*(c.rad||100)/200;
+var dx=px+scrollX-(p[0]+w/2),dy=py+scrollY-(p[1]+h/2),m=Math.hypot(dx,dy);
+if(m<R&&R>0){var k=c.inv?(m>0?(1-m/R)/m:0):1/R;fx=dx*k*c.x[0];fy=dy*k*c.y[0]}else if(!c.snap)keep=true}
+if(!keep){el.style.setProperty('--pv-fx',fx.toFixed(2)+(c.x[1]||'px'));el.style.setProperty('--pv-fy',fy.toFixed(2)+(c.y[1]||'px'))}})}
+function q(){if(!raf)raf=requestAnimationFrame(upd)}
+addEventListener('pointermove',function(e){if(e.pointerType==='touch')return;px=e.clientX;py=e.clientY;q()},{passive:true});
+addEventListener('scroll',function(){if(px!==null)q()},{passive:true});
+document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=null;q()}});
+})();</script>`;
 const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
@@ -1268,7 +1292,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const v = VARIANTS[name];
@@ -1284,7 +1308,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $(OVERLAY_SELECTORS.join(',')).remove();
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
-    if ($('[data-pv-hover]').length) $('body').append(HOVER_FX_CSS);
+    if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
+    if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();
