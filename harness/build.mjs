@@ -1308,8 +1308,6 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $(OVERLAY_SELECTORS.join(',')).remove();
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
-    if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
-    if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();
@@ -1431,6 +1429,11 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
+      // Added here, after the page's scripts were sorted: added before, these two were taken for the owner's code, which
+      // the own-stylesheet step leaves out of its before and after photos, so a block hidden at rest showed in one
+      // photo and not the other (Air Skydiving Club, 2026-12-03).
+      if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
+      if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
