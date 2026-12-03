@@ -306,6 +306,9 @@
   // 2026-12-01; it replaces a "See Talent" button). It belongs to no pin, so it sits where an unpinned card does; a long
   // list scrolls inside it.
   var atEnd = false;
+  // Next on the last stop opens the panel on its Talent tab, the one the bottom-left button opens (Jeremy, 2026-12-02);
+  // the centred card (openEnd) is kept only for pages with no panel.
+  function toTalent() { if (openPanel) openPanel('credits'); else openEnd(); }
   function openEnd() {
     var groups = talentGroups(), people = groups[0][1].length, tools = groups[1][1].length;
     showCard(-1, function (c) {
@@ -332,14 +335,14 @@
         row.appendChild(el('span', 'pt-grow'));
         if (i > 0) row.appendChild(btn('Back', '', function () { open(i - 1); }));
         // The last stop leads on to the Talent and Tools card when there is any Talent; otherwise it closes.
-        row.appendChild(i < n - 1 || (tour.credits || []).length ? btn('Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : openEnd(); }) : btn('Done', 'pt-primary', close));
+        row.appendChild(i < n - 1 || (tour.credits || []).length ? btn('Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : toTalent(); }) : btn('Done', 'pt-primary', close));
         c.appendChild(row);
       });
     });
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
-    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1); else if ((tour.credits || []).length) openEnd(); }
+    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1); else if ((tour.credits || []).length) toTalent(); }
     else if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1);
     else if (!editing && card && atEnd && e.key === 'ArrowLeft' && tour.spots.length) open(tour.spots.length - 1);
   });
