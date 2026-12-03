@@ -1212,7 +1212,9 @@ export const MARK_HEADER_H0 = async () => {
   // drifted apart. Elaine Tunnat's phone page was saved with the full header's padding (82) but measured with the shrunk
   // header (69), so the copy kept the full padding as the page scrolled while the live page drops to the shrunk one, and
   // the scroll check called the first section's change lost (Nov 29 showcase re-run).
-  for (const e of [...document.querySelectorAll('.header-menu'), document.querySelector('section.page-section')]) {
+  // The first section outside the header (Field Theory's mega-menu panels are page sections inside it).
+  const first = [...document.querySelectorAll('section.page-section')].find((e) => !e.closest('header'));
+  for (const e of [...document.querySelectorAll('.header-menu'), first]) {
     if (e && /padding-top:\s*[\d.]+px/.test(e.getAttribute('style') || '')) e.setAttribute('data-pv-p0h', String(parseFloat(e.style.paddingTop)));
   }
 };
