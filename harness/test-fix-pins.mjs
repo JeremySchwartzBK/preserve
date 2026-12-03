@@ -75,11 +75,14 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   assert.equal(fs.readFileSync(path.join(copy3, 'desktop.html'), 'utf8'), before, 'copy unchanged');
 }
 
-// 4. Our own findings and pins without a block are passed through untouched.
+// 4. Pins without a block are passed through untouched; our own findings get an attempt like the person's pins.
 {
-  const f = { block_id: 'b1', from: 'quality-check:part-size-differs' };
+  const f = { from: 'quality-check:part-size-differs' };
   const [r] = await fixPins([f], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4'), client: fake([]) });
   assert.deepEqual(r, f);
+  const g = { block_id: 'b1', layout: 'desktop', from: 'quality-check:part-size-differs', body: 'This part is a different size here' };
+  const [r2] = await fixPins([g], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4b'), client: fake([[{ name: 'finish', input: { matches: false, summary: 'looked' } }]]) });
+  assert.ok(r2.fixed && r2.fixed.turns >= 1, 'finding attempted: ' + JSON.stringify(r2.fixed));
 }
 
 // 5. A spot that keeps moving on the live page (a carousel): the right fix is kept even though the pictures differ a lot

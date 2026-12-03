@@ -175,7 +175,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
   };
   try {
     { const c = await cmp(layout); for (const i of c.imgs) { before[i.w] = i.pct; boxBefore[i.w] = i.boxErr; } }
-    const user = `Layout the pin was placed on: ${layout}. Block: ${pin.block_id}.\nThe person's note: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}Live page: ${liveUrl}`;
+    const user = `Layout the pin was placed on: ${layout}. Block: ${pin.block_id}.\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}Live page: ${liveUrl}`;
     const messages = [{ role: 'user', content: user }];
     let tokens = { in: 0, out: 0 }, turns = 0, done = null;
     while (turns < maxTurns && Date.now() - t0 < MAX_MS && !done) {
@@ -246,7 +246,8 @@ async function sizeOf(f) { try { const m = await (await import('sharp')).default
 // pin keeps it (checked by this round's quality check, like any other change). Others get a new one. Never throws.
 export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null }) {
   const out = [];
-  const person = pins.filter((p) => p.block_id && !/^quality-check:/.test(p.from || ''));
+  // Every issue with a spot gets a genuine attempt, the person's pins and our own findings alike (Jeremy, 2026-12-03).
+  const person = pins.filter((p) => p.block_id);
   let client = given, browser = null, n = 0;
   try {
     for (const p of pins) {
