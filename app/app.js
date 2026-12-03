@@ -41,6 +41,8 @@ const copyText = async (t, what) => { try { await navigator.clipboard.writeText(
 const when = (iso) => { const d = (Date.now() - Date.parse(iso)) / 1000; return d < 60 ? 'just now' : d < 3600 ? `${Math.round(d / 60)} min ago` : d < 86400 ? `${Math.round(d / 3600)} h ago` : `${Math.round(d / 86400)} d ago`; };
 const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const STATUS = { processing: ['Pending', 'busy'], review: ['Ready to review', 'attn'], ready: ['Live', 'ok'], paused: ['Paused', 'muted'], archived: ['Archived', 'muted'], failed: ['Couldn’t preserve', 'bad'] };
+// A Preserve our team is working on (Request Manual Review) is still in review, labeled for what's happening.
+const WITH_TEAM_PILL = ['With our team', 'busy'];
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // House style (Jeremy, 2026-10-27): in sentences, numbers under 10 are spelled out; labels and counters keep digits.
 // Status names (Live, Archived, Pending…) are capitalized wherever they appear in a sentence.
@@ -305,7 +307,7 @@ const failedBody = (c) => c.failKind === 'unsupported'
   ? `<p class="fail"><b>We couldn’t open this page</b>${esc(c.message || '')}</p><div class="actions"><button class="btn small" data-readdr="${c.id}">Edit address</button><button class="btn small secondary" data-rm="${c.id}">Remove</button></div>`
   : `<p class="fail"><b>We couldn’t finish this Preserve</b>We’ve been told and we’re on it.</p><div class="actions"><button class="btn small secondary" data-rm="${c.id}">Remove</button></div>`;
 function card(c) {
-  const [label, tone] = STATUS[c.status] || ['', 'muted'];
+  const [label, tone] = c.manualReviewAt && c.status === 'review' ? WITH_TEAM_PILL : STATUS[c.status] || ['', 'muted'];
   const t = thumb(c);
   const accepted = ['ready', 'paused', 'archived'].includes(c.status);
   const del = `<button class="link danger" data-del="${c.id}">Delete</button>`;
@@ -378,7 +380,10 @@ const KIND_FOR = { check: 'issue', tour: 'tour' };
 const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision));
 const fontsToCheck = (c) => unanswered(c);
 // Pins to fix: new since the last refinement, or still different from the live site after it (a pin is never needed twice).
-const toFix = (c) => pinsFor(c, 'check').filter((p) => !c.lastRoundAt || p.at > c.lastRoundAt || p.meta?.round_result === 'still-different').length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix').length;
+// After a refinement only new issues ask for another one: the person's new pins and newly found suspected issues
+// marked "Fix issue". What the refinement worked on is answered under Appear fixed / Do not appear fixed (refinedOf).
+const toFix = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at > c.lastRoundAt).length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix' && !p.meta.carried).length
+  : pinsFor(c, 'check').filter((p) => !c.lastRoundAt || p.at > c.lastRoundAt || p.meta?.round_result === 'still-different').length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix').length;
 
 function copyPage(id) {
   const c = store.copy(id);
@@ -424,7 +429,8 @@ function copyPage(id) {
   } else {
     refreshHeader();
   }
-  $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${STATUS[c.status][1]}">${STATUS[c.status][0]}</span>`;
+  const [pill, ptone] = c.manualReviewAt && review ? WITH_TEAM_PILL : STATUS[c.status];
+  $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${ptone}">${pill}</span>`;
   $('#expand').textContent = `${view.wide ? 'Show' : 'Hide'} ${review ? 'review panel' : 'panel'}`;
   const nf = fontsToCheck(c).length;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
@@ -481,7 +487,7 @@ function sendPins(c, force) {
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
   // Every suspected issue has its own letter (Jeremy, 2026-11-21); the page nudges markers on the same spot apart so
   // none hides another. One about the whole page (the first screen, or no one block) shows as a band, not a dot.
-  if (view.tab === 'check') placedOf(c).forEach((p, i) => { const at = spotIn(p); pins.push({ kind: p.meta.verdict ? 'finding-done' : 'finding', blockId: p.blockId, x: at.x, y: at.y, body: fText(p), n: letter(i),
+  if (view.tab === 'check') letteredOf(c).forEach((p, i) => { const at = spotIn(p); pins.push({ kind: p.meta.verdict || outcomeOf(p) ? 'finding-done' : 'finding', blockId: p.blockId, x: at.x, y: at.y, body: fText(p), n: letter(i),
     ...(pageWide(p) ? { wide: true, top: p.meta.code === 'first-screen-differs' ? 0 : at.pageY ?? 0 } : {}) }); });
   const key = JSON.stringify(pins);
   if (key === lastPins && !force) return;   // unchanged: don't touch the page
@@ -492,7 +498,7 @@ function sendPins(c, force) {
 // A suspected issue the person called "Not an issue" in an earlier round stays answered in later refinements, on
 // phone and desktop alike (runner.mjs carries the answer). It drops out of the list and off the page, into a collapsed
 // list where the answer can still be changed (Jeremy, 2026-11-20).
-const dismissedEarlier = (p) => !!p.meta.carried && verdictOf(p) === 'not-a-problem';
+const dismissedEarlier = (p) => !!p.meta.carried && verdictOf(p) === 'not-a-problem' && !outcomeOf(p);
 // Suspected issues the person can see and judge in review (Jeremy, 2026-11-20). Older Preserves still carry markers the
 // check now keeps to itself: our own leftovers, and part-by-part findings seen only at a window size between the two
 // layouts (their text names a width but no layout).
@@ -510,6 +516,10 @@ const dismissedOf = (c, layout = view.layout) => c.pins.filter((p) => p.kind ===
 // Letters are given out fresh, in page order, every time the list is drawn, so none is skipped.
 const findingsOf = (c, layout = view.layout) => c.pins.filter((p) => p.kind === 'finding' && inView(p, layout) && reviewable(p) && !dismissedEarlier(p)).sort((a, b) => !a.blockId - !b.blockId || (spotIn(a, layout).pageY ?? 1e9) - (spotIn(b, layout).pageY ?? 1e9) || a.sort - b.sort);
 const placedOf = (c, layout = view.layout) => findingsOf(c, layout).filter((p) => p.blockId);
+// Everything lettered on the page: the suspected issues in the list, plus last round's that the refinement appears to
+// have fixed (refinedOf), all in page order so the letters run top to bottom.
+const letteredOf = (c, layout = view.layout) => [...placedOf(c, layout), ...(refinedOf(c, layout)?.goneQc || []).filter((p) => p.blockId)]
+  .sort((a, b) => (spotIn(a, layout).pageY ?? 1e9) - (spotIn(b, layout).pageY ?? 1e9) || a.sort - b.sort);
 const letter = (i) => String.fromCharCode(65 + (i % 26));
 const pageWide = (p) => p.meta.code === 'first-screen-differs' || p.blockId === 'el:body';
 // The "Your site" and "Preserve" pictures the runner cut for a finding (finding-crops.mjs), from the viewer on the
@@ -534,7 +544,42 @@ window.showCrops = (btn) => {
 // The person's answer for each suspected issue: two answers since user testing (Jeremy, 2026-11-12). Older answers
 // stay as stored and show as "Not an issue": 'fine' (the first "Looks fine") and 'ignore' (the dropped "Ignore issue").
 const VERDICTS = [['fix', 'Fix issue'], ['not-a-problem', 'Not an issue']];
-const verdictOf = (p) => (['fine', 'ignore'].includes(p.meta.verdict) ? 'not-a-problem' : p.meta.verdict);
+// 'fixed' ("Issue is fixed" after a refinement) counts as answered the same way in later rounds.
+const verdictOf = (p) => (['fine', 'ignore', 'fixed'].includes(p.meta.verdict) ? 'not-a-problem' : p.meta.verdict);
+
+// Review after a refinement (Jeremy, 2026-12-03). Every issue the refinement worked on, the person's pins and our
+// suspected issues together, is listed under "Appear fixed" or "Do not appear fixed", by what the check saw after the
+// refinement; each keeps its number or letter, so the numbers aren't in strict order. The person answers each one with
+// "Issue is fixed" or "Issue is not fixed" (meta.outcome). Any "not fixed" turns Refine Preserve into Request Manual
+// Review.
+//   Pins: the refinement's verdict on each (meta.round_result). Looks fixed = Appear fixed; still different, or the
+//     spot couldn't be found = Do not appear fixed.
+//   Suspected issues marked "Fix issue": found again (the answer carried, runner.mjs) = Do not appear fixed; no longer
+//     found = Appear fixed (last round's row, closed by the refinement: store pastFindings).
+const OUTCOMES = [['fixed', 'Issue is fixed'], ['not-fixed', 'Issue is not fixed']];
+const outcomeOf = (p) => p.meta?.outcome || null;
+const codesOf = (p) => p.meta.codes || [p.meta.code];
+const sameIssue = (a, b) => a.blockId === b.blockId && codesOf(a).some((k) => codesOf(b).includes(k));
+function refinedOf(c, layout = view.layout) {
+  if (!c.lastRoundAt) return null;
+  const seen = (p) => !layout || inView(p, layout);
+  const mine = pinsFor(c, 'check').filter((p) => p.meta?.round_result && p.at <= c.lastRoundAt);
+  const now = c.pins.filter((p) => p.kind === 'finding' && reviewable(p));
+  const stillQc = now.filter((p) => p.meta.carried && (p.meta.verdict === 'fix' || outcomeOf(p)) && seen(p));
+  const past = c.pastFindings || [], lastV = Math.max(0, ...past.map((p) => p.version || 0));
+  const goneQc = past.filter((p) => p.version === lastV && p.meta.verdict === 'fix' && reviewable(p) && seen(p) && !now.some((q) => sameIssue(p, q)));
+  const fixed = [...mine.filter((p) => p.meta.round_result === 'looks-fixed'), ...goneQc];
+  const notFixed = [...mine.filter((p) => p.meta.round_result !== 'looks-fixed'), ...stillQc];
+  return { fixed, notFixed, stillQc, goneQc, all: [...fixed, ...notFixed] };
+}
+// One issue in those two groups: its number (a pin) or letter (a suspected issue), and the three actions.
+function refinedItem(c, p) {
+  const mine = p.kind === 'issue';
+  const mark = mine ? pinsFor(c, 'check').indexOf(p) + 1 : p.blockId ? letter(letteredOf(c).indexOf(p)) : '';
+  return `<li class="${mark ? '' : 'nopin'}">${mark ? `<b class="ltr ${mine ? 'num' : ''}">${mark}</b>` : ''}<span class="pbody">${esc(mine ? p.body : fText(p))}</span>
+    ${mine ? `<small>${esc([p.layout, p.label].filter(Boolean).join(' · '))}</small>${aiNote(p)}` : ''}
+    <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on Page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
+}
 // The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
 const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
 const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
@@ -607,19 +652,15 @@ function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forW
 // While a pin is being placed its button turns green; the label stays the same (the hint above the preview says what to do).
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
 const pinList = (c, tab, opts = {}) => {
-  const list = pinsFor(c, tab);
-  if (!list.length) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
-  return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${list.map((p) => `<li>${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+  const list = pinsFor(c, tab), shown = opts.only ? list.filter(opts.only) : list;
+  if (!shown.length) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
+  return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
     <small>${esc([tab === 'tour' ? '' : p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
-    ${tab === 'check' && p.meta?.round_result ? roundResult(p) + aiNote(p) : ''}
+    ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && view.missing.includes(p.blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
     <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(p.blockId)}" data-n="${list.indexOf(p) + 1}">Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
 };
 
-// How a pin came out in the last refinement (the check compares the pinned spot with the live site).
-const roundResult = (p) => p.meta.round_result === 'looks-fixed' ? '<small class="ok">Looks fixed in the latest refinement. Remove the pin if you agree.</small>'
-  : p.meta.round_result === 'still-different' ? '<small class="warn">Still different from your site after the latest refinement. It will be included in the next one.</small>'
-  : '<small class="warn">We couldn’t find this spot after the latest refinement. Check it, and pin it again if it’s still wrong.</small>';
 
 // What the refinement made of the pin's note, when AI read it (harness/ai-pins.mjs). Fixed wording per pick; the
 // model's own words are never shown.
@@ -640,6 +681,12 @@ const aiNote = (p) => {
   return t ? `<small>${esc(t)}</small>` : '';
 };
 
+// The two groups after a refinement (Jeremy, 2026-12-03). An empty group isn't shown.
+// After Request Manual Review, until our team hands the Preserve back (schema-refined-review.sql): Accept and Refine wait.
+const WITH_TEAM = 'Our team is working on this Preserve, and will email you with an update within 72 hours.';
+const refinedGroups = (c, rf) => [['Appear fixed', rf.fixed], ['Do not appear fixed', rf.notFixed]].filter(([, l]) => l.length)
+  .map(([t, l]) => `<p class="fgroup"><b>${t}</b></p><ol class="pins findings refined">${l.map((p) => refinedItem(c, p)).join('')}</ol>`).join('');
+
 function panel(c, review) {
   const id = c.id, P = $('#panel');
   const flash = view.flash ? `<p class="note ok">${view.flash}</p>` : '';
@@ -653,7 +700,11 @@ function panel(c, review) {
   P.dataset.k = view.tab === 'talent' ? key : '';
   if (view.tab === 'check') {
     const capped = (c.rounds || 0) >= store.MAX_ROUNDS;
-    const found = findingsOf(c), gone = dismissedOf(c);
+    // After a refinement: what it worked on, in two groups, then anything new (refinedOf).
+    const rf = refinedOf(c), rfAll = refinedOf(c, null);
+    const found = findingsOf(c).filter((p) => !rf?.stillQc.includes(p)), gone = dismissedOf(c);
+    const newPin = (p) => !rf?.all.includes(p);
+    const manual = !!rfAll?.all.some((p) => outcomeOf(p) === 'not-fixed');
     const other = view.layout === 'desktop' ? 'mobile' : 'desktop', otherN = findingsOf(c, other).filter((p) => p.layout === other && !inView(p, view.layout)).length;
     // Preserves checked before unplaced findings became answerable (2026-11-21) keep them only as text: listed with the
     // rest, without buttons.
@@ -662,22 +713,26 @@ function panel(c, review) {
       .map((f) => ({ ...f, text: f.code ? pageMessage(f.code) : f.text }));
     P.innerHTML = `<h2>Look and Feel</h2>${c.refineFailed ? '<p class="note">This refinement didn’t finish and we’re investigating.</p>' : ''}
       <p class="fgroup">You can flag components that don’t match the look and feel of the live site, and we’ll attempt to address by refining this Preserve.</p>
-      <p class="fgroup"><b>Your review</b>: Flag and describe anything that doesn’t match the look and feel of the live site.</p>
+      ${rf?.all.length ? refinedGroups(c, rf) : ''}
+      <p class="fgroup"><b>${rf?.all.length ? 'New issues' : 'Your review'}</b>: Flag and describe anything that doesn’t match the look and feel of the live site.</p>
       <p>${pinButton('check', `${ic('plus')} Issue`)}</p>
-      ${pinsFor(c, 'check').length ? pinList(c, 'check', {}) : ''}
+      ${pinList(c, 'check', { only: newPin })}
       ${capped ? `<p class="note">We’ve refined this Preserve as far as we can for now. What’s still off is logged, and we’ll let you know when we can do better. You can accept it as it is, or leave it here.</p>`
         : ''}
       ${found.length || older.length || gone.length || otherN ? '<p class="fgroup"><b>Our review</b>: Let us know whether issues we identified through an automated quality check should be fixed.</p>' : ''}
       ${found.length || older.length ? `
-        <ol class="pins findings">${found.map((p, i) => `<li class="${p.blockId ? '' : 'nopin'}">${p.blockId ? `<b class="ltr">${letter(i)}</b>` : ''}<span class="pbody">${esc(fText(p))}</span>${cropPair(c, p)}${p.meta?.note ? `<small class="fnote">${esc(p.meta.note)}</small>` : ''}
-          <span class="row wrap">${VERDICTS.map(([v, t]) => `<button class="chip ${verdictOf(p) === v ? 'on' : ''}" data-verdict="${v}" data-fid="${p.id}">${t}</button>`).join('')}${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${letter(i)}">Show</button>` : ''}${verdictOf(p) === 'fix' ? `<button class="link" data-fnote="${p.id}">${p.meta?.note ? 'Edit note' : 'Add note'}</button>` : ''}${isSaved(p) ? SAVED_TICK : ''}</span></li>`).join('')}${older.map((f) => `<li class="nopin"><span class="pbody">${esc(f.text)}</span></li>`).join('')}</ol>` : ''}
+        <ol class="pins findings">${found.map((p, i) => `<li class="${p.blockId ? '' : 'nopin'}">${p.blockId ? `<b class="ltr">${letter(letteredOf(c).indexOf(p))}</b>` : ''}<span class="pbody">${esc(fText(p))}</span>${cropPair(c, p)}${p.meta?.note ? `<small class="fnote">${esc(p.meta.note)}</small>` : ''}
+          <span class="row wrap">${VERDICTS.map(([v, t]) => `<button class="chip ${verdictOf(p) === v ? 'on' : ''}" data-verdict="${v}" data-fid="${p.id}">${t}</button>`).join('')}${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${letter(letteredOf(c).indexOf(p))}">Show</button>` : ''}${verdictOf(p) === 'fix' ? `<button class="link" data-fnote="${p.id}">${p.meta?.note ? 'Edit note' : 'Add note'}</button>` : ''}${isSaved(p) ? SAVED_TICK : ''}</span></li>`).join('')}${older.map((f) => `<li class="nopin"><span class="pbody">${esc(f.text)}</span></li>`).join('')}</ol>` : ''}
       ${gone.length ? `<details class="dismissed"><summary>${cap(count(gone.length, 'issue'))} you said ${gone.length === 1 ? 'is' : 'are'} fine</summary>
         <ul class="pins findings">${gone.map((p) => `<li><span class="pbody">${esc(fText(p))}</span>
           <span class="row wrap"><button class="chip on" data-verdict="not-a-problem" data-fid="${p.id}" title="Press to ask about it again">Not an issue</button></span></li>`).join('')}</ul></details>` : ''}
       ${otherN ? `<p class="fine"><button class="link" data-l2="${other}">${count(otherN, 'more issue')} on ${other === 'mobile' ? 'Phone' : 'Desktop'} view</button></p>` : ''}
       <div class="stack"><button class="btn wide" data-t2="tour">Next: Create Tour</button>
-      ${fix && !capped ? `<button class="btn wide secondary" id="refine">Refine Preserve (${plural(fix, 'issue')} to fix)</button>
-        <p class="fine">We’ll re-capture the page and focus on the spots you pinned. Check the rest once more before accepting.</p>` : ''}
+      ${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>`
+        : manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
+        <p class="fine">Our team will work on this Preserve, and will email you with an update within 72 hours.</p>`
+        : fix && !capped ? `<button class="btn wide secondary" id="refine">Refine Preserve (${plural(fix, 'issue')} to fix)</button>
+        <p class="fine">We’ll re-attempt to capture your Preserve with a focus on the issues you’ve identified. You’ll be notified when your refined Preserve is ready.</p>` : ''}
 </div>`;
   } else if (view.tab === 'fonts') {
     loadSubstitutes(c);
@@ -707,7 +762,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
-      ${review ? `<div class="stack">${unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
+      ${review ? `<div class="stack">${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
@@ -734,6 +789,19 @@ function panel(c, review) {
     markSaved({ id: p.id });
     store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, verdict: v, marked_at: v ? new Date().toISOString() : null } });
   }));
+  // "Issue is fixed" / "Issue is not fixed" after a refinement; pressing the chosen one again clears it. On a suspected
+  // issue found again, "fixed" is also its answer for later rounds (verdict 'fixed': never asked again) and the
+  // refinement leaves it alone; otherwise it stays "Fix issue". The person's own pins marked fixed are left out of the
+  // next refinement (refine_copy).
+  P.querySelectorAll('[data-outcome]').forEach((b) => (b.onclick = () => {
+    const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === b.dataset.oid);
+    if (!p) return;
+    const o = outcomeOf(p) === b.dataset.outcome ? null : b.dataset.outcome;
+    const meta = { ...p.meta, outcome: o, outcome_at: o ? new Date().toISOString() : null };
+    if (p.kind === 'finding' && c.pins.includes(p)) meta.verdict = o === 'fixed' ? 'fixed' : 'fix';
+    markSaved({ id: p.id });
+    store.updatePin(id, p.id, { body: p.body, meta });
+  }));
   // A note on one of our findings (Jeremy, 2026-11-24): what the person sees, in their words. The refinement reads it
   // with our description when it picks a fix.
   P.querySelectorAll('[data-fnote]').forEach((b) => (b.onclick = () => { const p = c.pins.find((x) => String(x.id) === b.dataset.fnote); noteDialog('finding', { body: p.meta?.note || '' }, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, note: v.body } }); }); }));
@@ -754,6 +822,11 @@ function panel(c, review) {
     for (const f of (c.fonts || []).filter((x) => x.holder === 'platform')) await store.setFont(id, f.id, choice);
     if (choice === 'keep') adobeCard(store.copy(id) || c);
   }));
+  on('#manual', async () => {
+    await store.requestManualReview(id);
+    if (!store.copy(id)?.manualReviewAt) return;   // the database said no (the reason was shown)
+    toast('Sent to our team');
+  });
   on('#refine', async () => {
     await store.refine(id);
     const c2 = store.copy(id);

@@ -50,7 +50,8 @@ function serialize(opt) {
   const fixCss = (t, b) => t.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (/^(data|blob):/i.test(u) ? m : `url('${abs(u, b).replace(/'/g, '%27')}')`));
   let css = '';
   for (const s of document.styleSheets) {
-    let rules; try { rules = s.cssRules; } catch { continue; }
+    // A stylesheet from another site (the widget's CDN) can't be read here: marked, and fetched by fillExt.
+    let rules; try { rules = s.cssRules; } catch { if (s.href && !s.disabled) css += `/*pv-ext:${encodeURIComponent(s.href)}|${encodeURIComponent((s.media && s.media.mediaText) || '')}*/\n`; continue; }
     if (s.disabled) continue;
     const txt = fixCss([...rules].map((r) => r.cssText).join('\n'), s.href || location.href);
     const mt = s.media && s.media.mediaText;
@@ -208,6 +209,29 @@ function pressClose() {
 
 const EXT = { 'image/webp': 'webp', 'image/avif': 'avif', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'ttf', 'font/otf': 'otf', 'application/font-woff': 'woff', 'application/font-woff2': 'woff2', 'application/x-font-ttf': 'ttf' };
 
+// Stylesheets the frame couldn't read from inside (another site's, no CORS: OpenTable's booking widget at Borrachito
+// was saved with no styling, 2026-11-30): fetched here, their addresses made absolute, and put where they were.
+async function fillExt(states, outDir, manifest, request) {
+  const got = new Map();
+  const get = async (u) => {
+    if (got.has(u)) return got.get(u);
+    let t = null; const rec = manifest[u];
+    if (rec && rec.status < 300) { try { t = fs.readFileSync(path.join(outDir, 'raw', rec.file), 'utf8'); } catch {} }
+    if (t == null) { try { const r = await request.get(u, { timeout: 20000 }); if (r.ok()) t = await r.text(); } catch {} }
+    if (t != null) t = t.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, x) => { if (/^(data|blob):/i.test(x)) return m; try { return `url('${new URL(x, u).href.replace(/'/g, '%27')}')`; } catch { return m; } });
+    got.set(u, t); return t;
+  };
+  for (const s of states) {
+    if (!s.css || !s.css.includes('/*pv-ext:')) continue;
+    const parts = [];
+    for (const m of s.css.matchAll(/\/\*pv-ext:([^|*]*)\|([^*]*)\*\//g)) {
+      const t = await get(decodeURIComponent(m[1])), mt = decodeURIComponent(m[2]);
+      parts.push([m[0], t == null ? '' : mt && mt !== 'all' ? `@media ${mt}{${t}}` : t]);
+    }
+    for (const [k, v] of parts) s.css = s.css.split(k).join(v);
+  }
+}
+
 // Every image and font a saved frame uses, saved beside it (frames/files/), and its address replaced by pfa:<file>.
 // From the capture's own record when the browser fetched it, otherwise fetched now. Anything else is dropped.
 async function localize(states, outDir, manifest, request) {
@@ -294,6 +318,7 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
         await sleep(1000);
       }
       states.push(...details);
+      await fillExt(states, outDir, manifest, request);
       const files = await localize(states, outDir, manifest, request);
       const box = await el.boundingBox();
       const key = `${prof}-${n++}`;

@@ -129,6 +129,8 @@ main.full{max-width:none;padding-left:24px;padding-right:24px}
 /* Quality-check findings: lettered like their dots on the page; three answers each */
 .pins.findings{list-style:none;padding-left:0}.pins.findings li{position:relative;padding-left:30px}
 .ltr{position:absolute;left:0;top:2px;width:22px;height:22px;border-radius:50%;background:#6e56cf;color:#fff;font-size:.75rem;line-height:22px;text-align:center}
+/* After a refinement, the person's pins sit in the same groups as the suspected issues: numbered, in the pins' red */
+.ltr.num{background:#e5484d}
 .chip{font:inherit;font-size:.8rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 .chip:hover{border-color:var(--sub)}.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 /* The side panel scrolls on its own, so a long list of notes never scrolls the preview out of view */
