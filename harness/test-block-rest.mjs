@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { markBlockHovers } from './capture.mjs';
-import { HOVER_FX_CSS, TRAIL_SCRIPT } from './build.mjs';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { HOVER_FX_CSS, TRAIL_SCRIPT, buildVariant } from './build.mjs';
 
 const q = (value, unit) => ({ value, unit });
 const pose = (rot, scale, opacity, x = 0, y = 0) => ({ rotation: { z: q(rot, 'deg') }, scale: { x: q(scale, '%'), y: q(scale, '%') }, opacity: q(opacity, '%'), offset: { x: q(x, 'px'), y: q(y, 'px') } });
@@ -27,6 +28,15 @@ await cap.close();
 assert.ok(/id="pic"[^>]*data-pv-rest/.test(saved) && /id="pic"[^>]*data-pv-trail/.test(saved) && /id="tilt"[^>]*data-pv-rest/.test(saved));
 assert.ok(!/id="plain"[^>]*data-pv-rest/.test(saved), 'a block that rests plain is left plain');
 const copy = saved.replace('</body>', HOVER_FX_CSS + TRAIL_SCRIPT + '</body>');
+// The build adds both as ours, never as the owner's code: later steps leave the owner's code out of some of their
+// pictures of the page, and a block hidden at rest then showed in one picture and not the other.
+{ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-rest-'));
+  for (const f of ['rendered-desktop.html', 'rendered-mobile.html']) fs.writeFileSync(path.join(dir, f), saved);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), '{}');
+  buildVariant(dir, 'frozen-opt', { hosts: new Set(), siteHost: 'example.com' });
+  const built = fs.readFileSync(path.join(dir, 'variants', 'frozen-opt', 'desktop.html'), 'utf8');
+  for (const id of ['preserve-hover-fx', 'preserve-trail']) { const tag = new RegExp(`<script[^>]*id="${id}"[^>]*>`).exec(built); assert.ok(tag, `${id} is in the built page`); assert.ok(!/data-pv-owner/.test(tag[0]), `${id} is ours, not the owner's`); }
+  fs.rmSync(dir, { recursive: true, force: true }); }
 
 const rd = (p, id) => p.evaluate((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, o: +getComputedStyle(e).opacity }; }, id);
 const near = (a, b, t, m) => assert.ok(Math.abs(a - b) <= t, `${m} (${a} vs ${b})`);

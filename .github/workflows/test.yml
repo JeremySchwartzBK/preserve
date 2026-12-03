@@ -65,253 +65,38 @@ jobs:
       - name: Viewer and quality check serve the same rules
         working-directory: harness
         run: node test-policy.mjs
+      - name: Every test file is run by these tests
+        working-directory: harness
+        run: node ci-run.mjs --listed
       - name: Scripts parse
         run: for f in platform/*.mjs platform/worker/*.mjs harness/*.mjs app/*.js; do node --check "$f" || exit 1; done
-  # Tests that need a browser. Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
-  browser:
+  # Tests that need a browser, run side by side in parts. The list is harness/ci-browser-tests.json (add a new test
+  # there, with a guess at its seconds); harness/ci-run.mjs shares the list out by how long each test takes and runs
+  # every test in its part even after one fails, so one run shows everything that is broken.
+  # Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
+  browser-part:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    name: browser (part ${{ matrix.part }} of 5)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Our own stylesheet's cascade
-        working-directory: harness
-        run: npm ci --ignore-scripts && npx playwright install --with-deps chromium && node test-own-css-cascade.mjs
-      - name: Clicks and hovers plugins drive, recorded and replayed
-        working-directory: harness
-        run: node test-acts.mjs
-      - name: A carousel our taps moved, that moves itself back there later, is saved where it started
-        working-directory: harness
-        run: node test-acts-carousel-state.mjs
-      - name: A page that leaves itself during capture is captured again
-        working-directory: harness
-        run: node test-capture-leave.mjs
-      - name: A file that redirects is saved under the address the page asked for too
-        working-directory: harness
-        run: node test-capture-redirect.mjs
-      - name: A link into the page written with another address of it scrolls the copy there
-        working-directory: harness
-        run: node test-capture-same-page.mjs
-      - name: The header's height is read once it has settled
-        working-directory: harness
-        run: node test-capture-header-h0.mjs
-      - name: The first section's padding follows a header that shrinks as the page scrolls
-        working-directory: harness
-        run: node test-build-header-pad-pair.mjs
-      - name: A page that scrolls itself during capture is pictured from the top
-        working-directory: harness
-        run: node test-capture-scroll.mjs
-      - name: A churning gradient caught flat is photographed again on screen
-        working-directory: harness
-        run: node test-capture-gradient.mjs
-      - name: An animated picture too big to convert is kept as it is
-        working-directory: harness
-        run: node test-server-big-gif.mjs
-      - name: A carousel of words alone is recorded like any other
-        working-directory: harness
-        run: node test-capture-text-carousel.mjs
-      - name: A section drawing the site hides off screen is still photographed
-        working-directory: harness
-        run: node test-capture-canvas-asleep.mjs
-      - name: Older parallax sections keep covering their sections at any width
-        working-directory: harness
-        run: node test-build-parallax7.mjs
-      - name: Animations the browser ties to the scroll play in the copy as on the live page
-        working-directory: harness
-        run: node test-view-timeline.mjs
-      - name: Blocks hidden or turned until hovered rest that way, and follow the pointer
-        working-directory: harness
-        run: node test-block-rest.mjs
-      - name: A block with its own resting pose appears into that pose
-        working-directory: harness
-        run: node test-appear-rest.mjs
-      - name: Entrance animations start as soon as any of the element is on screen
-        working-directory: harness
-        run: node test-build-entrance.mjs
-      - name: The colour behind the page changes as you scroll, as Digital Moves' adaptive background does
-        working-directory: harness
-        run: node test-build-adaptive-bg.mjs
-      - name: Owner code written for jQuery runs on our own jQuery, never twice
-        working-directory: harness
-        run: node test-owner-jquery.mjs
-      - name: Our liquid-image ripple draws over the picture only and never leaves it blank
-        working-directory: harness
-        run: node test-liquid.mjs
-      - name: Our refracted circles and lines bend the picture, follow the pointer or scroll, and rest plain
-        working-directory: harness
-        run: node test-refract.mjs
-      - name: Whole-page pictures stay as wide as the window
-        working-directory: harness
-        run: node test-full-width.mjs
-      - name: Our own stylesheet's check leaves out parts the owner's code would build again
-        working-directory: harness
-        run: node test-own-css-owner.mjs
-      - name: Animated pictures, and parts laid over them, count as moving
-        working-directory: harness
-        run: node test-motion-animated.mjs
-      - name: Blocks that can't be seen, or sit over a slideshow, aren't judged by what's behind them
-        working-directory: harness
-        run: node test-motion-hidden.mjs
-      - name: A signup popup that opens late isn't taken for a lost scroll effect
-        working-directory: harness
-        run: node test-behavior-popup.mjs
-      - name: A hero video on its own frame isn't taken for a lost scroll effect
-        working-directory: harness
-        run: node test-behavior-video.mjs
-      - name: A custom cursor isn't taken for blocks reacting to the mouse
-        working-directory: harness
-        run: node test-behavior-cursor.mjs
-      - name: A section background that fades in with the scroll is replayed with the scroll, not popped on
-        working-directory: harness
-        run: node test-capture-backdrop.mjs
-      - name: A shape block stretches with its block at other window widths
-        working-directory: harness
-        run: node test-capture-shapes.mjs
-      - name: A heading over a slideshow's stacked pictures isn't called moved off them
-        working-directory: harness
-        run: node test-layout-stacked.mjs
-      - name: A widget stopped by a bot check on the live page isn't taken for one the copy lost
-        working-directory: harness
-        run: node test-layout-botcheck.mjs
-      - name: The size check at other widths leaves out a widget a bot check stopped on the live page
-        working-directory: harness
-        run: node test-resize-botcheck.mjs
-      - name: On phones, a still section isn't read as changing when the page scrolls
-        working-directory: harness
-        run: node test-behavior-phone.mjs
-      - name: The size check at other widths draws the live page in the copy's substitute fonts
-        working-directory: harness
-        run: node test-resize-fonts.mjs
-      - name: A slideshow that takes a slide out of the page between slides gets it back when put on its first slide
-        working-directory: harness
-        run: node test-capture-gallery-home.mjs
-      - name: The page itself is never taken for a gallery
-        working-directory: harness
-        run: node test-gallery-sel.mjs
-      - name: Animated pictures are left out of picture comparisons like videos
-        working-directory: harness
-        run: node test-animated-mask.mjs
-      - name: Overlapping left-out areas count once in picture comparisons
-        working-directory: harness
-        run: node test-diff-mask-overlap.mjs
-      - name: A block over a playing video counts as moving
-        working-directory: harness
-        run: node test-motion-video.mjs
-      - name: Hover pictures leave videos out
-        working-directory: harness
-        run: node test-behavior-hover-video.mjs
-      - name: The other-widths check pictures the whole page as a visitor scrolling sees it
-        working-directory: harness
-        run: node test-resize-stitch.mjs
-      - name: The stitched whole-page picture draws the header once, at the top
-        working-directory: harness
-        run: node test-resize-stitch-fixed.mjs
-
-      - name: The stitched whole-page picture is right on a page that scrolls smoothly
-        working-directory: harness
-        run: node test-resize-stitch-smooth.mjs
-
-      - name: The check's whole-page picture of a copy is taken from the top
-        working-directory: harness
-        run: node test-check-full-top.mjs
-
-      - name: The scroll check judges a header by itself, not by what shows through it
-        working-directory: harness
-        run: node test-behavior-header-backdrop.mjs
-
-      - name: The size check leaves effect backgrounds out on both sides
-        working-directory: harness
-        run: node test-resize-fx-background.mjs
-
-      - name: Scrolling text keeps its size and shows every word when some were hidden at capture
-        working-directory: harness
-        run: node test-build-marquee-hidden.mjs
-
-      - name: Taps are put back to how the page was when recording began
-        working-directory: harness
-        run: node test-acts-menu-base.mjs
-      - name: Own stylesheet renames classes in markup kept inside attributes
-        working-directory: harness
-        run: node test-own-css-attr-markup.mjs
-      - name: Resize check allows what the live page moves by itself
-        working-directory: harness
-        run: node test-resize-live-varies.mjs
-      - name: inKind's desktop offer is a marketing overlay
-        working-directory: harness
-        run: node test-overlay-inkind-desktop.mjs
-      - name: Owner code that loads its own files runs in the copy
-        working-directory: harness
-        run: node test-owner-files.mjs
-      - name: Checks hold the copy to the live page in its substitute fonts
-        working-directory: harness
-        run: node test-font-substitute-ref.mjs
-      - name: A reel that moves on when a swipe is let go swipes in the copy
-        working-directory: harness
-        run: node test-reel-swipe.mjs
-      - name: Our film grain never repeats a picture
-        working-directory: harness
-        run: node test-grain-varies.mjs
-      - name: A ticker's box keeps up with its slides at every width
-        working-directory: harness
-        run: node test-ticker-box-height.mjs
-      - name: A pointer follower takes the classes it took live over a link
-        working-directory: harness
-        run: node test-pointer-hover-class.mjs
-      - name: Our liquid effect follows its smoothness setting; grain covers only the picture
-        working-directory: harness
-        run: node test-liquid-lens.mjs
-      - name: Words beside a gallery count along with its steps
-        working-directory: harness
-        run: node test-gallery-labels.mjs
-      - name: A carousel box sized to its tallest slide follows it at any width
-        working-directory: harness
-        run: node test-gallery-box-height.mjs
-      - name: Hover pictures leave out window-sized drawings that chase the mouse
-        working-directory: harness
-        run: node test-behavior-hover-canvas.mjs
-      - name: A picture that fits inside its box keeps its own height at other widths
-        working-directory: harness
-        run: node test-image-fit-box.mjs
-      - name: Text set to fill its box fills it in a substitute font
-        working-directory: harness
-        run: node test-fit-capture-width.mjs
-      - name: A strip that slides sideways stays covered both ways
-        working-directory: harness
-        run: node test-ticker-range.mjs
-      - name: Class names the owner's code switches keep their look
-        working-directory: harness
-        run: node test-own-css-owner-classes.mjs
-      - name: A block hidden only at wide windows comes back as a block
-        working-directory: harness
-        run: node test-own-css-revert.mjs
-      - name: Only the current slide stays marked current
-        working-directory: harness
-        run: node test-gallery-stale-class.mjs
-      - name: A sliding reel marks pictures visible as they come into view
-        working-directory: harness
-        run: node test-reel-visible.mjs
-      - name: An image block caption set to slide up waits until its picture is half on screen
-        working-directory: harness
-        run: node test-card-reveal.mjs
-      - name: The first section outside the header follows the header height
-        working-directory: harness
-        run: node test-build-header-pad-menu.mjs
-      - name: Mega menu panels follow the window
-        working-directory: harness
-        run: node test-megamenu.mjs
-      - name: Fixed parallax pictures follow the page like Squarespace
-        working-directory: harness
-        run: node test-parallax7-fixed.mjs
-      - name: A summary carousel the capture never saw working still pages
-        working-directory: harness
-        run: node test-summary-pager.mjs
-      - name: Section film grain drawn like the live effect
-        working-directory: harness
-        run: node test-grain-section.mjs
-      - name: A widget frame keeps the stylesheet it loads from another site
-        working-directory: harness
-        run: node test-frame-ext-css.mjs
-      - name: Navigation that follows the scroll, links that glide, hover-only pictures
-        working-directory: harness
-        run: node test-scroll-spy.mjs
+      - name: Browser
+        working-directory: harness
+        run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
+      - name: Tests
+        working-directory: harness
+        run: node ci-run.mjs ${{ matrix.part }} 5
+  # One result for all the parts, under the name the single job had.
+  browser:
+    runs-on: ubuntu-latest
+    needs: browser-part
+    if: always()
+    steps:
+      - name: Every part passed
+        run: test "${{ needs.browser-part.result }}" = "success"
