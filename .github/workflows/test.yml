@@ -288,3 +288,6 @@ jobs:
       - name: The first section outside the header follows the header height
         working-directory: harness
         run: node test-build-header-pad-menu.mjs
+      - name: Mega menu panels follow the window
+        working-directory: harness
+        run: node test-megamenu.mjs
