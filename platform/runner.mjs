@@ -208,7 +208,7 @@ async function main() {
         // Our findings come back as new rows each round, so theirs are gathered from every earlier row of the same kind there.
         const fixTries = fix ? [] : code ? rows.filter((r) => r.kind === 'finding' && r.block_id === p.block_id && sameKind(r.code, code)).flatMap((r) => r.fix_tries || [])
           : rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at))?.fix_tries || [];
-        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why })) } : {}) };
+        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why, code: x.code })) } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
     }
@@ -348,7 +348,7 @@ async function main() {
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
-      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb${r.fix || !r.fixed || r.fixed.reapplied ? '' : ` || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify([{ summary: r.fixed?.summary || r.fixed?.error || '', why: r.fixed?.why || null, version: next }]))}::jsonb)`}
+      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb${r.fix || !r.fixed || r.fixed.reapplied ? '' : ` || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify([{ summary: r.fixed?.summary || r.fixed?.error || '', why: r.fixed?.why || null, code: r.fixed?.tried_code || null, version: next }]))}::jsonb)`}
         where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id is not distinct from ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');

@@ -75,6 +75,7 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   const [r] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy3, dir: path.join(tmp, 'w3'), client });
   assert.ok(!r.fix && r.fixed && r.fixed.kept === false, 'not kept: ' + JSON.stringify(r.fixed));
   assert.match(r.fixed.why || '', /further from the live page/, 'says why it was not kept');
+  assert.match(r.fixed.tried_code || '', /height:20px/, 'the code it tried is kept for the next round');
   assert.equal(fs.readFileSync(path.join(copy3, 'desktop.html'), 'utf8'), before, 'copy unchanged');
 }
 
@@ -115,6 +116,17 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   await fixPins([{ ...pin, fix_tries: [{ summary: 'Raised the gallery height to 400.', why: 'the check found the spot further from the live page at some width' }] }], { liveUrl, copyDir: copy6, dir: path.join(tmp, 'w6'), client });
   assert.match(client.first || '', /Do not repeat these/, 'told not to repeat: ' + (client.first || '').slice(0, 400));
   assert.match(client.first, /Raised the gallery height to 400\. Not kept because the check found/, 'earlier try and reason passed on');
+}
+
+// 7. Behaviour can be looked at: a click (real mouse) before the picture; a selector that matches nothing says so.
+{
+  const copy7 = path.join(tmp, 'copy7'); fs.mkdirSync(copy7);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy7, f), page(200));
+  const client = fake([[{ name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024, target: 'pin', action: { kind: 'click' } } }, { name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024, target: 'pin', action: { kind: 'hover', selector: '#nope' } } }, { name: 'compare', input: { layout: 'desktop', action: { kind: 'click' } } }]]);
+  await fixPins([{ ...pin }], { liveUrl, copyDir: copy7, dir: path.join(tmp, 'w7'), client });
+  assert.ok(Array.isArray(client.seen[0][0].content) && client.seen[0][0].content[0].type === 'image', 'click then picture: ' + JSON.stringify(client.seen[0][0]).slice(0, 200));
+  assert.match(String(client.seen[0][1].content), /nothing matches #nope/, 'missing selector reported');
+  assert.match(client.seen[0][2].content[0].text, /desktop 1440 wide/, 'compare with a click looks at one width: ' + client.seen[0][2].content[0].text);
 }
 
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });
