@@ -681,6 +681,33 @@ cv.addEventListener('webglcontextlost',function(){cv.remove();im.style.visibilit
 }
 })();</script>`;
 
+// Video blocks that embed a Vimeo or YouTube video (Squarespace's click-to-play wrapper; gap list, Clean Energy Bridge
+// 2026-12-03): the still and play button show as captured; a tap or Enter on the block puts the provider's own player
+// over it and starts the video, with sound and controls, as on the live site. Same rule as background videos (Jeremy
+// 2026-11-17): the video plays from the provider and is never saved, and the still stays if it is taken down. The
+// player only loads when asked for, so the first screen stays fast. Not while our checks compare pictures, and not in a
+// sealed page (the provider's player can't start there; the viewer serves pages with data-pv-embed unsealed).
+export function embedVideoId(html) {
+  const u = (/<iframe[^>]*\ssrc=["']([^"']+)/i.exec(html || '') || [])[1] || '';
+  let m;
+  if ((m = /player\.vimeo\.com\/video\/(\d+)/i.exec(u))) { const h = (/[?&]h=([0-9a-f]+)/i.exec(u) || [])[1]; return { p: 'vimeo', id: m[1], ...(h ? { h } : {}) }; }
+  if ((m = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/i.exec(u))) return { p: 'youtube', id: m[1] };
+  return null;
+}
+const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
+if(window.__pvStill||self.origin==='null')return;
+function start(box){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
+if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
+f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
+:'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
+f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
+f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
+if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);f.focus&&f.focus()}
+function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
+document.addEventListener('click',hit,true);
+document.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' ')hit(e)},true);
+})();</script>`;
+
 // Background videos hosted on Vimeo or YouTube (capture.mjs mediaBackgrounds, data-pv-bgvideo; Jeremy 2026-11-17): the
 // still from the video shows first; once the page has loaded, the provider's own background player (muted, looping, no
 // controls) goes in over it, sized to cover the section as live, and fades in only when it reports that it is playing.
@@ -1257,6 +1284,12 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
+      $('.sqs-video-wrapper[data-html], .ps-video-wrapper[data-html]').each((_, el) => {
+        const v = embedVideoId($(el).attr('data-html'));
+        const t = (/\stitle=["']([^"']*)/i.exec($(el).attr('data-html')) || [])[1];
+        if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
+      });
+      if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
