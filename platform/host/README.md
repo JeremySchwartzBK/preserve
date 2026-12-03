@@ -35,6 +35,10 @@ queue and start again.
   waited more than 15 minutes, the runner won't start, or the database can't be reached. Off until all three secrets
   are set: `RESEND_API_KEY`, `ALERT_TO` (comma-separated addresses), `ALERT_FROM` (an address on our sending domain).
   Test: `node test-alerts.mjs`.
+- Request Manual Review (`src/manual-review.js`): the minute check posts each new request to the Airtable automation
+  "Manual review requested" (base "Preserve Manual Reviews"), which logs the case and emails the team. Off until the
+  secret `MANUAL_REVIEW_HOOK` (the automation's webhook address) is set. Needs `schema-refined-review.sql` loaded first:
+  the minute check reads `copy.manual_review_at`. Test: `node test-manual-review.mjs`.
 
 ## Before the first deploy (Jeremy)
 1. Workers Paid plan on the Cloudflare account (Containers need it).

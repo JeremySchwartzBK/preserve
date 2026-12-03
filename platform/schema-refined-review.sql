@@ -7,6 +7,9 @@
 -- emails the person within 72 hours. Meanwhile it stays in review with Accept and Refine paused (copy.manual_review_at;
 -- flagged_at marks it for us as at the refinement cap). We clear manual_review_at when we hand it back.
 alter table copy add column if not exists manual_review_at timestamptz;
+-- Who asked, and when the case reached the team (the runner host posts it to Airtable, host/src/manual-review.js).
+alter table copy add column if not exists manual_review_by uuid;
+alter table copy add column if not exists manual_review_logged_at timestamptz;
 create or replace function refine_copy(cid text) returns int language plpgsql security definer set search_path = public as $$
 declare c copy; pins jsonb; last_round timestamptz; rounds int;
 begin
@@ -44,7 +47,7 @@ begin
   -- Last round's suspected issues are closed rows by now, so a closed finding counts too.
   if not exists (select 1 from copy_pin where copy_id = cid and meta->>'outcome' = 'not-fixed' and (resolved_at is null or kind = 'finding'))
     then raise exception 'nothing-not-fixed'; end if;
-  update copy set manual_review_at = now(), flagged_at = coalesce(flagged_at, now()), updated_at = now() where id = cid;
+  update copy set manual_review_at = now(), manual_review_by = auth.uid(), flagged_at = coalesce(flagged_at, now()), updated_at = now() where id = cid;
 end $$;
 revoke execute on function request_manual_review(text) from public, anon;
 grant execute on function request_manual_review(text) to authenticated;

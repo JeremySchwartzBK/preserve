@@ -142,6 +142,9 @@ set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a')
 select t.fails(format('select request_manual_review(%L)', (select id from copy where source_url like '%second%')), 'nothing-not-fixed');
 update copy_pin set meta = meta || '{"outcome":"not-fixed"}' where body = 'Slideshow stuck';
 select request_manual_review((select id from copy where source_url like '%second%'));
+reset role;
+select t.is((select manual_review_by from copy where source_url like '%second%'), '00000000-0000-0000-0000-00000000000a'::uuid, 'who asked is kept');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails(format('select approve_copy(%L, 9)', (select id from copy where source_url like '%second%')), 'with-our-team');
 select t.fails(format('select refine_copy(%L)', (select id from copy where source_url like '%second%')), 'with-our-team');
 reset role;
