@@ -535,7 +535,9 @@ window.showCrops = (btn) => {
 // stay as stored and show as "Not an issue": 'fine' (the first "Looks fine") and 'ignore' (the dropped "Ignore issue").
 const VERDICTS = [['fix', 'Fix issue'], ['not-a-problem', 'Not an issue']];
 const verdictOf = (p) => (['fine', 'ignore'].includes(p.meta.verdict) ? 'not-a-problem' : p.meta.verdict);
-const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit'
+// The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
+const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
+const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
   : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
 // Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
 // stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
@@ -682,13 +684,20 @@ function panel(c, review) {
     P.innerHTML = `<h2>Fonts</h2>${fontGroups(c)}
       <div class="stack"><button class="btn wide" data-t2="check">Next: Look and Feel</button></div>`;
   } else if (view.tab === 'tour') {
+    // Saving the button redraws this panel; keep what is being typed in the other box.
+    const ae = document.activeElement, keepCta = ae && /^cta[lu]$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(p.blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${fix ? `<p class="note">${cap(count(fix, 'issue'))} ${fix === 1 ? 'is' : 'are'} waiting for refinement, but tour stops dropped on the current Preserve will carry over to refined Preserves.</p>` : ''}
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
+      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to open your link in a new tab.</p>
+        <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
+        <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
+    if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
+    wireCta(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
@@ -880,6 +889,22 @@ async function accept(id) {
 const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Used for, e.g. Website platform' : 'Role, e.g. Photography'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Name, e.g. Squarespace' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Link (optional)" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
+// The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
+let ctaQ = Promise.resolve();
+function wireCta(c) {
+  const save = () => (ctaQ = ctaQ.then(async () => {
+    const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();
+    if (!$('#ctau')) return;
+    const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
+    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
+    if (!url) { if (cur) await store.removePin(c.id, cur.id); return; }
+    const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
+    const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
+    if (ok) toast('Button saved');
+  }).catch(() => {}));
+  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) e.onchange = save; });
+}
+
 function wireCred(id) {
   app.querySelectorAll('.cred').forEach((row) => {
     const get = (f) => row.querySelector(`[data-f="${f}"]`).value.trim();
