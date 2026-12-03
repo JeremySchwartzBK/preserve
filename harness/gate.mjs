@@ -35,6 +35,11 @@ export const LIMITS = {
 // Behavior check (behavior.mjs): moving pictures, videos under a still, hover, drag and scroll effects. On by default;
 // PRESERVE_BEHAVIOR_CHECK=0 turns it off.
 const BEHAVIOR_CHECK = process.env.PRESERVE_BEHAVIOR_CHECK !== '0';
+// Pipeline cleanup step 4 (2026-12-03): the copy's own motion and behavior are read while the live page is being read,
+// in a second browser, and not afterwards. The copy is served from this machine and asks nothing of the live site, so
+// the live site is still visited by one browser at a time (two at once made it look less steady, 2026-11-16). Off
+// unless PRESERVE_CHECK_TOGETHER=1, until a run of the showcase sites gives the same verdicts both ways.
+const CHECK_TOGETHER = process.env.PRESERVE_CHECK_TOGETHER === '1';
 // Part-by-part check (layout.mjs): each block's size, place, text wrapping, pictures and embedded widgets against the
 // same block on the live page, at desktop, tablet and phone widths. On by default; PRESERVE_LAYOUT_CHECK=0 turns it off.
 const LAYOUT_CHECK = process.env.PRESERVE_LAYOUT_CHECK !== '0';
@@ -282,7 +287,23 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
+  const early = {};
+  let earlyDone = null;
+  if (CHECK_TOGETHER) {
+    earlyDone = (async () => {
+      for (const prof of ['desktop', 'mobile']) {
+        const t0 = Date.now(); early[prof] = {};
+        try { early[prof].motion = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() })); } catch { /* read in its usual place below */ }
+        const t1 = Date.now(); timingParts[`copy ${prof}: motion, alongside the live page`] = +((t1 - t0) / 1000).toFixed(1);
+        if (BEHAVIOR_CHECK) {
+          try { early[prof].behavior = await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true })); } catch { /* as above */ }
+          timingParts[`copy ${prof}: behavior, alongside the live page`] = +((Date.now() - t1) / 1000).toFixed(1);
+        }
+      }
+    })();
+  }
   info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
+  if (earlyDone) { await earlyDone; lap(null); }
   try {
     for (const prof of ['desktop', 'mobile']) {
       mark(`${prof}-page`);
@@ -336,7 +357,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       {
         mark(`${prof}-motion`);
         const liveM = info.liveSelfDiff[prof]?.motion || {};
-        const copyM = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+        const copyM = early[prof]?.motion || await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
         info.motion = { ...(info.motion || {}), [prof]: { live: Object.values(liveM).filter((m) => m?.moving).length, copy: Object.values(copyM).filter((m) => m?.moving).length } };
         let frozen = Object.entries(liveM).filter(([k, m]) => m?.moving && copyM[k] && !copyM[k].moving);
         // Confirm before holding: a second look at both pages. Small changes that come and go (a block caught mid
@@ -357,7 +378,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       // What the live page does when hovered, dragged or scrolled, the copy must do too (behavior.mjs).
       if (BEHAVIOR_CHECK) {
         mark(`${prof}-behavior`);
-        const copyB = await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
+        const copyB = early[prof]?.behavior || await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
         const liveB = info.liveSelfDiff[prof]?.behavior;
         if (liveB?.error) warnings.push(L(`behavior check on the live page: ${liveB.error}`));
         if (copyB.error) warnings.push(L(`behavior check on the copy: ${copyB.error}`));

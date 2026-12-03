@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
+import { PNG } from 'pngjs';
 
 export const PROFILES = {
   // DevTools "Slow 4G": 150ms RTT, 1.6 Mbps down, 750 kbps up, plus 4x CPU slowdown (mid-range phone).
@@ -275,4 +277,27 @@ export async function routeFontSwaps(ctx, fontSwaps = {}) {
     const f = swap.get(r.request().url().split('?')[0]);
     try { return r.fulfill({ status: 200, body: fs.readFileSync(f), contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' } }); } catch { return r.continue(); }
   });
+}
+
+// The window as pixels ({ width, height, data } in RGBA, the shape pngjs gives), for the checks that take many pictures
+// in a row (the behavior check takes 72 while the mouse sweeps a page). On desktop it asks the browser directly for a
+// quickly packed picture and unpacks it with sharp: the same pixels as page.screenshot({ scale: 'css' }), in about a
+// quarter of the time (75 ms against 300, measured 2026-12-03). Phones keep the usual way: their pictures are scaled
+// down from the screen's own pixels, which the direct call does differently.
+const shotSessions = new WeakMap();
+export async function fastShot(page) {
+  let cdp = shotSessions.get(page);
+  if (cdp === undefined) {
+    const dpr = await page.evaluate(() => devicePixelRatio).catch(() => 0);
+    cdp = dpr === 1 ? await page.context().newCDPSession(page).catch(() => null) : null;
+    shotSessions.set(page, cdp);
+  }
+  if (cdp) {
+    try {
+      const r = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true });
+      const { data, info } = await sharp(Buffer.from(r.data, 'base64')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { width: info.width, height: info.height, data };
+    } catch { /* fall through to the usual way */ }
+  }
+  return PNG.sync.read(await page.screenshot({ scale: 'css' }));
 }
