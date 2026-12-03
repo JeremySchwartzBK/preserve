@@ -14,6 +14,13 @@ export function loadPins() {
   if (!f) return [];
   try { return (JSON.parse(fs.readFileSync(f, 'utf8')) || []).filter((p) => p && p.block_id); } catch { return []; }
 }
+// Every pin, including ones about the page as a whole (our page-wide findings have no block): refinement's own fix
+// step (fix-pins.mjs) attempts those too.
+export function loadAllPins() {
+  const f = process.env.PRESERVE_PINS;
+  if (!f) return [];
+  try { return (JSON.parse(fs.readFileSync(f, 'utf8')) || []).filter((p) => p && (p.block_id || p.body)); } catch { return []; }
+}
 // A pin applies to its block on every layout, not just the one it was placed on (Jeremy, 2026-11-13: "a pinned issue on
 // one view should be solved for both views"). Phone and desktop are the same page, so the block has the same id on both;
 // where a layout hides it, the lookup finds nothing (or nothing visible) and that layout is skipped.

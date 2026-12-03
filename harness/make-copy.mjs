@@ -18,7 +18,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runGate, serve } from './gate.mjs';
-import { loadPins } from './pins.mjs';
+import { loadPins, loadAllPins } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { fixPins } from './fix-pins.mjs';
@@ -112,9 +112,9 @@ async function finish() {
   }
   // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
   // before the check, so this round's check judges the copy with the fix in it.
-  if (loadPins().length) {
+  if (loadAllPins().length) {
     for (const p of pages) {
-      const fixed = await step('fix-pins', () => fixPins(loadPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
       job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
     }
   }

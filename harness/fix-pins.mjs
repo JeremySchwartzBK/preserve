@@ -141,7 +141,10 @@ class Pages {
     }
     return e;
   }
-  async toPin(page, noScroll = false) { return page.evaluate(([find, id, ns]) => { const el = id ? eval(`(${find})`)(id) : null; if (!el) return null; if (!ns) el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, [FIND.toString(), this.pin.block_id, noScroll]).catch(() => null); }
+  async toPin(page, noScroll = false) {
+    // A pin about the page as a whole (no block): its spot is the first screen.
+    if (!this.pin.block_id) return page.evaluate((ns) => { if (!ns) scrollTo(0, 0); return { x: 0, y: 0, w: innerWidth, h: innerHeight }; }, noScroll).catch(() => null);
+    return page.evaluate(([find, id, ns]) => { const el = id ? eval(`(${find})`)(id) : null; if (!el) return null; if (!ns) el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, [FIND.toString(), this.pin.block_id, noScroll]).catch(() => null); }
   async closeAll() { for (const e of this.open.values()) await e.ctx.close().catch(() => {}); this.open.clear(); }
 }
 
@@ -212,7 +215,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
   };
   try {
     { const c = await cmp(layout); for (const i of c.imgs) { before[i.w] = i.pct; boxBefore[i.w] = i.boxErr; } }
-    const user = `Layout the pin was placed on: ${layout}. Block: ${pin.block_id}.\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}Live page: ${liveUrl}`;
+    const user = `Layout the pin was placed on: ${layout}. ${pin.block_id ? 'Block: ' + pin.block_id + '.' : 'It is about the page as a whole, not one block: `pin` is null in run_js, and "the pinned block" in screenshot and compare means the first screen; look further down with target viewport and scroll_y.'}\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}${pin.fix_tries?.length ? 'Earlier rounds already tried to fix this and the attempt was not kept. Do not repeat these; look for a different cause or take a different approach (a new stand-in, different code, another element):\n' + pin.fix_tries.slice(-3).map((x, i) => `${i + 1}. ${x.summary || '(no summary)'}${x.why ? ' Not kept because ' + x.why + '.' : ''}`).join('\n') + '\n' : ''}Live page: ${liveUrl}`;
     const messages = [{ role: 'user', content: user }];
     let tokens = { in: 0, out: 0 }, turns = 0, done = null;
     while (turns < maxTurns && Date.now() - t0 < MAX_MS && !done) {
@@ -280,10 +283,11 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     // size counts there.
     const closer = changed && Object.keys(before).every((w) => after[w] == null || (((noise[w] || 0) >= 3 || after[w] <= before[w] + 0.5) && !(boxAfter[w] > (boxBefore[w] ?? Infinity) + 2)));
     const keep = done.matches && changed && closer;
+    const why = keep ? null : !changed ? 'no change was made' : !done.matches ? 'the fixer judged the copy still did not match the live page' : 'the check found the spot further from the live page at some width';
     // The cause is recorded whether or not the fix is kept: an attempt that found the cause but couldn't match it is
     // still a sighting of that cause.
     const cause = done.cause ? { ...done.cause, touched: touchedParts(orig, fix) } : null;
-    return { fix: keep ? fix : null, matches: done.matches, kept: keep, summary: done.summary, ...(cause ? { cause } : {}), before, after, noise, turns, tokens, ms: Date.now() - t0, model: AI_MODEL };
+    return { fix: keep ? fix : null, matches: done.matches, kept: keep, why, summary: done.summary, ...(cause ? { cause } : {}), before, after, noise, turns, tokens, ms: Date.now() - t0, model: AI_MODEL };
   } finally { await pages.closeAll(); srv.close(); }
 }
 async function sizeOf(f) { try { const m = await (await import('sharp')).default(f).metadata(); return `${m.width}x${m.height}`; } catch { return '?'; } }
@@ -293,7 +297,7 @@ async function sizeOf(f) { try { const m = await (await import('sharp')).default
 export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown() }) {
   const out = [];
   // Every issue with a spot gets a genuine attempt, the person's pins and our own findings alike (Jeremy, 2026-12-03).
-  const person = pins.filter((p) => p.block_id);
+  const person = pins.filter((p) => p.block_id || p.body);
   let client = given, browser = null, n = 0;
   try {
     for (const p of pins) {
