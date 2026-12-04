@@ -502,10 +502,15 @@ function sendFonts(c, force) {
   frameWin()?.postMessage({ type: 'preserve-fonts', css, adobeLive: !adobeNoAccount(c) }, '*');
 }
 let lastPins = '';
+// Where a tour stop sits on a layout. Phone and desktop each keep their own spot once the stop has been moved on that
+// layout (meta.layouts[layout]); until then both use the spot it was first placed at. Moving it on one layout leaves
+// the other where it was (Jeremy, 2026-12-02). Visitors' pages read the same (runner tour data `at`, tour.js spot()).
+const stopAt = (p, layout = view.layout) => ({ blockId: p.blockId, x: p.x, y: p.y, ...(p.meta?.layouts?.[layout] || {}) });
+
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
   const list = kind ? pinsFor(c, view.tab) : [];
-  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, body: p.body, n: list.indexOf(p) + 1 }));
+  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, ...(p.kind === 'tour' ? stopAt(p) : {}), body: p.body, n: list.indexOf(p) + 1 }));
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
   // Every suspected issue has its own letter (Jeremy, 2026-11-21); the page nudges markers on the same spot apart so
   // none hides another. One about the whole page (the first screen, or no one block) shows as a band, not a dot.
@@ -634,7 +639,7 @@ function onFrameMessage(m, id) {
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
-    if (p) { markSaved({ id: p.id }); store.updatePin(id, p.id, { body: p.body, meta: p.meta, blockId: d.blockId, x: d.x, y: d.y }).then(() => toast('Stop moved')); }
+    if (p) { markSaved({ id: p.id }); store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, layouts: { ...p.meta?.layouts, [d.layout || view.layout]: { blockId: d.blockId, x: d.x, y: d.y } } } }).then(() => toast('Stop moved')); }
     copyPage(id); return;
   }
   if (d.type === 'preserve-pin' && view.pinFor) {
@@ -679,8 +684,8 @@ const pinList = (c, tab, opts = {}) => {
   return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
     <small>${esc([tab === 'tour' ? '' : p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
-    ${tab === 'tour' && view.missing.includes(p.blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(p.blockId)}" data-n="${list.indexOf(p) + 1}">Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
+    ${tab === 'tour' && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}">Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
 };
 
 
@@ -763,7 +768,7 @@ function panel(c, review) {
   } else if (view.tab === 'tour') {
     // Saving the button redraws this panel; keep what is being typed in the other box.
     const ae = document.activeElement, keepCta = ae && /^cta[lu]$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
-    const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(p.blockId)).length;
+    const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${fix ? `<p class="note">${cap(count(fix, 'issue'))} ${fix === 1 ? 'is' : 'are'} waiting for refinement, but tour stops dropped on the current Preserve will carry over to refined Preserves.</p>` : ''}
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
