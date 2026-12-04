@@ -440,8 +440,8 @@ if(S.drift&&!reduce){var seen=true,lt=0;if(window.IntersectionObserver)new Inter
 (function tick(now){if(lt&&seen&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
 return true}
 if(cfg.strip&&strip())return;
-function go(i,dir){cur=((i%n)+n)%n;draw(cur,true,dir)}
-g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur0;return}cur=i;draw(i,false)};
+var pk=function(){};function go(i,dir){cur=((i%n)+n)%n;draw(cur,true,dir);pk(cur)}
+g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur0;pk(cur);return}cur=i;draw(i,false);pk(i)};
 // A recorded rhythm (dt: ms before each step) can split one slide change into quick steps; an arrow plays a whole one.
 var dt=cfg.dt||null;function wait(i){return dt?dt[i]||cfg.auto:cfg.auto}var dmax=dt?Math.max.apply(null,dt):0;function major(i){return !dt||dt[i]>=dmax/2}
 var timer=null,sub=null;function restart(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;
@@ -450,6 +450,14 @@ function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
 function bind(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();slide(d);restart()},true)})}
 bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
+// Slide pickers (capture.mjs, cfg.pick: the slide each one brought up live): pressing one goes to its slide, and the one
+// for the slide on screen wears what the marked one wore at capture (its classes the others lacked, and theirs not;
+// never our stylesheet's one-element names, u0, u1…, which stay with their element).
+var P=cfg.pick;if(P){var pe=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
+var pa=pe[P.indexOf(cur0)],pb=pe.filter(function(e){return e&&e!==pa})[0],pOn=[],pOff=[];
+function own(c){return !/^u\\d+$/.test(c)}if(pa&&pb){pOn=[].filter.call(pa.classList,function(c){return own(c)&&!pb.classList.contains(c)});pOff=[].filter.call(pb.classList,function(c){return own(c)&&!pa.classList.contains(c)})}
+pk=function(i){var k=-1;P.forEach(function(s,j){if(s>=0&&s<=i&&(k<0||s>=P[k]))k=j});pe.forEach(function(e,j){if(!e)return;var y=j===k;pOn.forEach(function(c){e.classList.toggle(c,y)});pOff.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')})};
+pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
 // Drag or swipe: Squarespace lets visitors slide carousels and slideshows with the mouse held down or a finger, so a
 // sideways drag of more than 40 pixels plays one step, like the arrow on that side. A drag doesn't count as a click.
 // Not where the capture swiped the live one and nothing changed (cfg.swipe 0: colorize's summary carousel).
