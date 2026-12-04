@@ -879,7 +879,6 @@ const lookOf = (f) => {
   const face = (f.faces || []).find((x) => x.look && x.weight === f.fox?.weight && x.style === f.fox?.style) || (f.faces || []).find((x) => x.look);
   return { weight: face?.look.weight || f.fox?.weight || '400', caps: !!(f.fox?.caps || face?.look.caps) };
 };
-const fontDate = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 // The Fonts step in groups, each with one line saying what it needs (Jeremy, 2026-11-23); no overview paragraph.
 //   Licensed fonts: ones the owner added to their site; the person confirms their rights or picks the substitute.
 //   Adobe fonts: shown with their lookalike; what the line says depends on the Adobe connection.

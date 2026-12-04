@@ -117,7 +117,6 @@ export const ANCHOR = () => {
   window.__pvCompSel = '.swiper, [data-pv-gal], [data-pv-swiper], .gallery-fullscreen-slideshow, .gallery-slideshow, .gallery-reel, .user-items-list-carousel, .user-items-list-banner-slideshow, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .flickity-enabled, .slick-slider, .splide, .glide';
 };
 
-const shotHash = async (loc) => { try { const b = await loc.screenshot({ timeout: 3000 }); return b.toString('base64').length + ':' + b.subarray(b.length / 2, b.length / 2 + 64).toString('hex'); } catch { return null; } };
 
 // Galleries, carousels and slideshows, each one on the page (2026-10-28; before, only the first "next" arrow was tried).
 // Run in a page of its own, without __pvStill, so our slideshow scripts play the way a visitor sees them. For each:
