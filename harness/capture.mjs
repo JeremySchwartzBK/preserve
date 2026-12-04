@@ -1215,13 +1215,33 @@ export function markBlockHovers() {
     if (!a) continue;
     const x = a.transforms[0];
     const dur = Math.max(0.05, Math.min(3, v(a.duration, 0.5)));
-    const ease = a.ease === 'linear' ? 'linear' : a.ease === 'spring' ? `cubic-bezier(.34,${(1 + Math.min(1, v({ value: a.bounce }, 0.5)) * 0.9).toFixed(2)},.64,1)` : 'cubic-bezier(.25,.1,.25,1)';
+    // The curves, as the live page hands them to the browser (read from its running animations with other settings
+    // swapped in, Dec 4; no code of theirs read). A spring moves turn, size and shift: a plain damped spring whose
+    // damping is 1 less the bounce, swinging once per duration, run until it stays within a thousandth of rest
+    // (checked every sixth of a second) and squeezed into the duration. Fade goes on a curve the bounce bends. Other
+    // curves are fixed: ease, ease out, ease in, ease in and out, linear, or the owner's four numbers. A delay holds
+    // the hover back, not the way out of it.
+    const ce = String(a.customEase || '').split(',').map(Number), b = Math.max(0, Math.min(1, +a.bounce || 0));
+    const FIXED = { ease: 'cubic-bezier(.4,.2,.2,1)', 'ease-out': 'cubic-bezier(.22,.6,.36,1)', 'ease-in': 'cubic-bezier(.22,0,.74,0)', 'ease-in-out': 'cubic-bezier(.78,0,.22,1)', linear: 'linear' };
+    let ease = FIXED[a.ease] || (a.ease === 'custom' && ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'linear'), fade = ease;
+    if (a.ease === 'spring') {
+      const z = Math.max(0.05, Math.min(1, 1 - b)), w = (2 * Math.PI) / dur, wd = w * Math.sqrt(Math.max(1e-9, 1 - z * z));
+      const X = (t) => (z >= 1 ? 1 - Math.exp(-w * t) * (1 + w * t) : 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t)));
+      let T = 1 / 6;
+      for (; T < 30; T += 1 / 6) { let ok = true; for (let k = 0; k <= 48 && ok; k++) ok = Math.abs(X(T + (k * 2 * Math.PI) / wd / 24) - 1) < 1e-3; if (ok) break; }
+      ease = `linear(${Array.from({ length: 61 }, (_, i) => `${+X((T * i) / 60).toFixed(5)} ${+((100 * i) / 60).toFixed(3)}%`).join(',')})`;
+      const f = Math.pow(2, -5 * b);
+      fade = `cubic-bezier(${+(0.1 + 0.2 * f).toFixed(4)},${+(1 - 0.2 * f).toFixed(4)},${+(0.2 + 0.35 * f).toFixed(4)},${+(1 + 0.2 * b).toFixed(4)})`;
+    }
+    const delay = Math.max(0, Math.min(5, v(a.delay, 0)));
     const o = j.transforms && j.transforms.origin;
     el.style.setProperty('--pv-hr', `${v(x.rotation && x.rotation.z, 0)}deg`);
     el.style.setProperty('--pv-hs', `${v(x.scale && x.scale.x, 100) / 100} ${v(x.scale && x.scale.y, 100) / 100}`);
     el.style.setProperty('--pv-ht', `${v(x.offset && x.offset.x, 0)}${u(x.offset && x.offset.x, 'px')} ${v(x.offset && x.offset.y, 0)}${u(x.offset && x.offset.y, 'px')}`);
     el.style.setProperty('--pv-ho', `${v(x.opacity, 100) / 100}`);
     el.style.setProperty('--pv-hd', `${dur}s ${ease}`);
+    el.style.setProperty('--pv-hod', `${dur}s ${fade}`);
+    if (delay) el.style.setProperty('--pv-hdl', `${delay}s`);
     if (o) el.style.setProperty('--pv-hog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
     el.setAttribute('data-pv-hover', '');
     n++;
