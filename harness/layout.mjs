@@ -18,7 +18,7 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Widths compared: the two layouts a Preserve keeps, a laptop-sized window (Minaa B's color block only came apart
@@ -198,7 +198,7 @@ async function framesDrawn(page) {
 export async function probeLayout(browser, url, { prof = 'desktop', width, isCopy = false, fontSwaps = {} } = {}) {
   const base = PROFILES[prof].context;
   const ctx = await browser.newContext({ ...base, viewport: { width: width || base.viewport.width, height: base.viewport.height }, ignoreHTTPSErrors: true });
-  if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
+  if (isCopy) await copyOnly(ctx);
   // The live page in the copy's substitute fonts (lib.mjs fontSwapsFor): a substitute's taller lines made Mei Wen
   // See's intro read as a different size (Nov 29 showcase re-run).
   if (!isCopy) await routeFontSwaps(ctx, fontSwaps);
