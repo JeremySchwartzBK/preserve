@@ -20,9 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
-import { loadPins } from './pins.mjs';
+import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
+import { fixPins } from './fix-pins.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -112,6 +113,14 @@ async function finish() {
     // Same on every load: owner code that isn't gets frozen (steady.mjs).
     p.steadyReport = await step('steady', async () => { const o = await run('node', ['steady.mjs', p.stage, p.siteDir], 10 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'steady-report.json'), JSON.stringify(r, null, 1)); return r; });
   }
+  // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
+  // before the check, so this round's check judges the copy with the fix in it.
+  if (loadAllPins().length) {
+    for (const p of pages) {
+      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
+    }
+  }
   const verdicts = [];
   // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
   // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
@@ -151,6 +160,8 @@ try {
   if (!verdict) {
     for (const p of pages) await pageTask(p);
     verdict = await finish();
+    // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
+    if (verdict.info?.pins && job.pinFixes?.length) verdict.info.pins = trustCheckedFixes(verdict.info.pins, job.pinFixes);
     // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
     if (pages.length === 1 && verdict.reasons?.some((r) => r.spots?.length)) {
       const srv = await serve(path.dirname(pages[0].stage));

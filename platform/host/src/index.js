@@ -25,7 +25,8 @@ export class Runner extends Container {
     super(ctx, env);
     this.envVars = { DATABASE_URL: env.DATABASE_URL, CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN };
     // AI for refinements (harness/ai-pins.mjs): off until both are set; PRESERVE_AI=on is the switch.
-    if (env.ANTHROPIC_API_KEY && env.PRESERVE_AI) Object.assign(this.envVars, { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, PRESERVE_AI: env.PRESERVE_AI });
+    if (env.ANTHROPIC_API_KEY && env.PRESERVE_AI) Object.assign(this.envVars, { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, PRESERVE_AI: env.PRESERVE_AI, PRESERVE_FIX: env.PRESERVE_FIX || 'off' });
+    // Refinement writes its own fix for each pin (harness/fix-pins.mjs): PRESERVE_FIX=on is its own switch, off by default.
     // Switches for the copy job, set as secrets when needed (harness/rules.mjs): PRESERVE_OFF names rules to leave out
     // while one is under suspicion; PRESERVE_CHECK_CAP_MIN changes the quality check's time cap.
     for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN']) if (env[k]) this.envVars[k] = env[k];

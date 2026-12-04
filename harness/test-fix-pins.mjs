@@ -1,0 +1,134 @@
+// Refinement writes its own fix (fix-pins.mjs), with the model replaced by a script of tool calls: the tools change
+// only the working copy, refuse outside addresses, keep a fix only when it brings the spot closer to the live page, and
+// a kept fix is re-applied to a later capture. Usage: node test-fix-pins.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+import { applyFix, fixPins } from './fix-pins.mjs';
+
+const page = (h, extra = '') => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#blk{height:${h}px;background:#c33;color:#fff}</style></head><body><div style="height:200px"></div><div id="blk" data-block-id="b1">Box</div><div style="height:900px"></div>${extra}<script id="preserve-x">window.__h=${h}</script></body></html>`;
+const live = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(260)); }).listen(0, '127.0.0.1');
+await new Promise((r) => live.once('listening', r));
+const liveUrl = `http://127.0.0.1:${live.address().port}/`;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fixpins-'));
+const copy = path.join(tmp, 'copy');
+fs.mkdirSync(copy);
+for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy, f), page(120));
+
+// applyFix: exact edits must match once; added code goes before </body>.
+{
+  const h = page(120);
+  assert.equal(applyFix(h, 'desktop.html', { edits: [{ file: 'desktop.html', old: 'nope', new: 'x' }] }).ok, false);
+  const r = applyFix(h, 'desktop.html', { edits: [{ file: 'desktop.html', old: 'window.__h=120', new: 'window.__h=1' }], adds: [{ file: 'desktop.html', css: '#blk{outline:0}' }] });
+  assert.ok(r.ok && r.html.includes('window.__h=1') && /<style data-pv-fix>#blk\{outline:0\}<\/style><\/body>/.test(r.html));
+  assert.equal(applyFix(h, 'mobile.html', { edits: [{ file: 'desktop.html', old: 'nope', new: 'x' }] }).ok, true, 'edits for the other file are ignored');
+}
+
+// A scripted "model": each turn is a list of tool calls.
+function fake(script) {
+  let i = 0; const seen = [];
+  const me = { seen, first: null, beta: { messages: { create: async (req) => {
+    if (i === 0) me.first = JSON.stringify(req.messages[0].content);
+    if (i > 0) seen.push(JSON.parse(JSON.stringify(req.messages[req.messages.length - 1].content)));
+    const calls = script[i++] || [{ name: 'finish', input: { matches: false, summary: 'script ended' } }];
+    return { stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 }, content: calls.map((c, k) => ({ type: 'tool_use', id: `t${i}_${k}`, name: c.name, input: c.input })) };
+  } } } };
+  return me;
+}
+process.env.PRESERVE_AI = 'on'; process.env.PRESERVE_FIX = 'on'; process.env.ANTHROPIC_API_KEY = 'test';
+const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter than on the live site', at: '2026-12-02T00:00:00Z' };
+
+// 1. A good fix: an outside address is refused, the right CSS is kept and lands in the copy.
+{
+  const client = fake([
+    [{ name: 'screenshot', input: { side: 'live', layout: 'desktop', width: 1024 } }, { name: 'run_js', input: { side: 'copy', layout: 'desktop', body: 'return pin.getBoundingClientRect().height' } }],
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{background:url(https://evil.example/x.png)}' } }],
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }, { name: 'add_code', input: { file: 'mobile.html', css: '#blk{height:260px}' } }],
+    [{ name: 'compare', input: { layout: 'desktop', widths: [1024] } }],
+    [{ name: 'finish', input: { matches: true, summary: 'The box height was frozen at 120 px; set to 260 px like the live site.' } }],
+  ]);
+  const [r] = await fixPins([pin], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w1'), client, maxTurns: 10 });
+  assert.equal(client.seen[0][1].content, '120', 'run_js reads the copy: ' + JSON.stringify(client.seen[0][1]));
+  assert.ok(Array.isArray(client.seen[0][0].content) && client.seen[0][0].content[0].type === 'image', 'screenshot returns a picture: ' + JSON.stringify(client.seen[0][0]).slice(0, 300));
+  assert.match(client.seen[1][0].content, /refused: .*outside/, 'outside addresses are refused');
+  assert.match(client.seen[3][0].content[0].text, /1024 wide: 0\.0% differs/, 'compare reports the match: ' + client.seen[3][0].content[0].text);
+  assert.ok(r.fixed?.kept && r.fix?.adds?.length === 2, 'the fix is kept: ' + JSON.stringify(r.fixed));
+  assert.ok(!JSON.stringify(r.fix).includes('evil.example'), 'the refused change is not part of the fix');
+  assert.ok(fs.readFileSync(path.join(copy, 'desktop.html'), 'utf8').includes('#blk{height:260px}'), 'the copy now carries the fix');
+
+  // 2. A later refinement re-applies the kept fix to a fresh capture, without asking the model.
+  const copy2 = path.join(tmp, 'copy2'); fs.mkdirSync(copy2);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy2, f), page(120));
+  const never = fake([]); never.beta.messages.create = async () => { throw new Error('model called'); };
+  const [r2] = await fixPins([r], { liveUrl, copyDir: copy2, dir: path.join(tmp, 'w2'), client: never });
+  assert.ok(r2.fixed?.reapplied && fs.readFileSync(path.join(copy2, 'mobile.html'), 'utf8').includes('#blk{height:260px}'), 're-applied: ' + JSON.stringify(r2.fixed));
+}
+
+// 3. A claimed match that makes the spot further from the live page is not kept, and the copy is left alone.
+{
+  const copy3 = path.join(tmp, 'copy3'); fs.mkdirSync(copy3);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy3, f), page(200));
+  const before = fs.readFileSync(path.join(copy3, 'desktop.html'), 'utf8');
+  const client = fake([[{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:20px;background:#00f}' } }], [{ name: 'finish', input: { matches: true, summary: 'done' } }]]);
+  const [r] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy3, dir: path.join(tmp, 'w3'), client });
+  assert.ok(!r.fix && r.fixed && r.fixed.kept === false, 'not kept: ' + JSON.stringify(r.fixed));
+  assert.match(r.fixed.why || '', /further from the live page/, 'says why it was not kept');
+  assert.match(r.fixed.tried_code || '', /height:20px/, 'the code it tried is kept for the next round');
+  assert.equal(fs.readFileSync(path.join(copy3, 'desktop.html'), 'utf8'), before, 'copy unchanged');
+}
+
+// 4. Pins with no note are passed through untouched; page-wide issues (no block) and our own findings get an attempt
+// like the person's pins.
+{
+  const f = { from: 'quality-check:part-size-differs' };
+  const [r] = await fixPins([f], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4'), client: fake([]) });
+  assert.deepEqual(r, f);
+  const pw = { layout: 'desktop', from: 'quality-check:first-screen-differs', body: 'The first screen looks different' };
+  const pwc = fake([[{ name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024 } }], [{ name: 'finish', input: { matches: false, summary: 'looked' } }]]);
+  const [r1] = await fixPins([pw], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4p'), client: pwc });
+  assert.ok(r1.fixed && r1.fixed.turns >= 1 && /page as a whole/.test(pwc.first), 'page-wide issue attempted: ' + JSON.stringify(r1.fixed));
+  assert.ok(Array.isArray(pwc.seen[0][0].content) && pwc.seen[0][0].content[0].type === 'image', 'page-wide screenshot is the first screen: ' + JSON.stringify(pwc.seen[0][0]).slice(0, 200));
+  const g = { block_id: 'b1', layout: 'desktop', from: 'quality-check:part-size-differs', body: 'This part is a different size here' };
+  const [r2] = await fixPins([g], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w4b'), client: fake([[{ name: 'finish', input: { matches: false, summary: 'looked' } }]]) });
+  assert.ok(r2.fixed && r2.fixed.turns >= 1, 'finding attempted: ' + JSON.stringify(r2.fixed));
+}
+
+// 5. A spot that keeps moving on the live page (a carousel): the right fix is kept even though the pictures differ a lot
+// both before and after, because the live spot differs from itself as much (Naughty Nancy, Part D trial 2026-12-02).
+{
+  const moving = (h) => `<!doctype html><html><head><style>body{margin:0}#blk{height:${h}px;background:#eee;overflow:hidden;position:relative}#s{position:absolute;top:0;left:0;width:300px;height:100%;background:#123}</style></head><body><div style="height:200px"></div><div id="blk" data-block-id="b2"><div id="s"></div></div><div style="height:900px"></div><script>var x=0;setInterval(function(){x=(x+137)%900;document.getElementById('s').style.left=x+'px'},250)</script></body></html>`;
+  const live2 = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(moving(260)); }).listen(0, '127.0.0.1');
+  await new Promise((r) => live2.once('listening', r));
+  const copy5 = path.join(tmp, 'copy5'); fs.mkdirSync(copy5);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy5, f), moving(120));
+  const client = fake([[{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px!important}' } }], [{ name: 'finish', input: { matches: true, summary: 'height' } }]]);
+  const [r] = await fixPins([{ block_id: 'b2', layout: 'desktop', body: 'box too short', at: '2026-12-02T00:00:00Z' }], { liveUrl: `http://127.0.0.1:${live2.address().port}/`, copyDir: copy5, dir: path.join(tmp, 'w5'), client });
+  live2.close();
+  assert.ok(r.fixed?.kept, 'moving spot, right fix kept: ' + JSON.stringify(r.fixed));
+}
+// 6. A pin whose earlier attempt wasn't kept: the next round is told what was tried and why, and to try something else.
+{
+  const copy6 = path.join(tmp, 'copy6'); fs.mkdirSync(copy6);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy6, f), page(200));
+  const client = fake([]);
+  await fixPins([{ ...pin, fix_tries: [{ summary: 'Raised the gallery height to 400.', why: 'the check found the spot further from the live page at some width' }] }], { liveUrl, copyDir: copy6, dir: path.join(tmp, 'w6'), client });
+  assert.match(client.first || '', /Do not repeat these/, 'told not to repeat: ' + (client.first || '').slice(0, 400));
+  assert.match(client.first, /Raised the gallery height to 400\. Not kept because the check found/, 'earlier try and reason passed on');
+}
+
+// 7. Behaviour can be looked at: a click (real mouse) before the picture; a selector that matches nothing says so.
+{
+  const copy7 = path.join(tmp, 'copy7'); fs.mkdirSync(copy7);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy7, f), page(200));
+  const client = fake([[{ name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024, target: 'pin', action: { kind: 'click' } } }, { name: 'screenshot', input: { side: 'copy', layout: 'desktop', width: 1024, target: 'pin', action: { kind: 'hover', selector: '#nope' } } }, { name: 'compare', input: { layout: 'desktop', action: { kind: 'click' } } }]]);
+  await fixPins([{ ...pin }], { liveUrl, copyDir: copy7, dir: path.join(tmp, 'w7'), client });
+  assert.ok(Array.isArray(client.seen[0][0].content) && client.seen[0][0].content[0].type === 'image', 'click then picture: ' + JSON.stringify(client.seen[0][0]).slice(0, 200));
+  assert.match(String(client.seen[0][1].content), /nothing matches #nope/, 'missing selector reported');
+  assert.match(client.seen[0][2].content[0].text, /desktop 1440 wide/, 'compare with a click looks at one width: ' + client.seen[0][2].content[0].text);
+}
+
+live.close(); fs.rmSync(tmp, { recursive: true, force: true });
+console.log('fix pins: ok');
+process.exit(0);

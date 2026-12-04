@@ -202,13 +202,19 @@ async function main() {
     fs.rmSync(notesFile, { force: true });
     if (j.user_context?.length) {
       // What was already tried on each pin in earlier rounds, so this round tries something else.
-      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried from copy_pin
+      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
         where copy_id = ${lit(j.copy_id)} and kind in ('finding', 'issue')`).catch(() => []);
       const pins = j.user_context.map((p) => {
         const code = codeOf(p);
         const tried = code ? triedFor(rows.filter((r) => r.kind === 'finding'), code, p.block_id)
           : [...new Set(rows.filter((r) => r.kind === 'issue' && r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at)).flatMap((r) => r.tried || []))];
-        return tried.length ? { ...p, tried } : p;
+        // A fix refinement wrote for this pin in an earlier round (fix-pins.mjs) is re-applied to the new capture first.
+        const fix = rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at) && r.fix)?.fix;
+        // Attempts that weren't kept, so this round tries something different rather than the same thing again.
+        // Our findings come back as new rows each round, so theirs are gathered from every earlier row of the same kind there.
+        const fixTries = fix ? [] : code ? rows.filter((r) => r.kind === 'finding' && r.block_id === p.block_id && sameKind(r.code, code)).flatMap((r) => r.fix_tries || [])
+          : rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at))?.fix_tries || [];
+        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why, code: x.code })) } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
     }
@@ -337,6 +343,9 @@ async function main() {
     // In the pin updates below, the list of tried actions is built under the alias t(action): copy_pin has its own column
     // x, so a bare x would name the pin's column and Postgres refuses the update ("aggregate functions are not allowed in
     // UPDATE"). Comments go here, never inside the SQL text: Postgres reads // as an error.
+    // Each pin's fix this round; an attempt that wasn't kept is added to the pin's list of tries (fix_tries), so the next
+    // round is told what not to repeat.
+    const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
       update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
@@ -347,7 +356,9 @@ async function main() {
         values (${lit(j.copy_id)}, ${lit(j.page_id)}, 'finding', ${lit(p.blockId)}, ${+p.x || 0}, ${+p.y || 0}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.verdict ? { verdict: p.verdict, carried: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
-        where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
+        where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
+      ${fixRows.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify(r.tries))}::jsonb)
+        where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id is not distinct from ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');
     // Keep the original capture for refinements. Losing it doesn't stop the copy, so a failure here is only logged.
