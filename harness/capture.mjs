@@ -454,6 +454,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
       };
+      // Stepped on with its arrows: step back with its own back arrow first, so the site's code is on the first slide
+      // too and not only the page. Put back by hand alone, a carousel still thinks it is on its last slide, and a drag
+      // toward the next one goes nowhere; the swipe test below then read "can't be dragged" (DGA Health's doctors and
+      // reviews, 2026-12-04, live and copy). One that came round to its first slide by itself (an endless one) is there.
+      const prev = prevs.find(shown) || prevs[0];
+      if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
       // copy's own files only where the page uses them, not inside this record.
