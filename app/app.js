@@ -208,7 +208,7 @@ function adobeCard(c, { found = false } = {}) {
   const names = [...new Set((c?.fonts || []).filter((f) => f.holder === 'platform').map((f) => f.name))];
   dlg.innerHTML = `<form method="dialog" class="adobe"><h2>Show your Adobe fonts</h2>
     <p class="sub">${names.length ? `Your site uses ${names.length === 1 ? 'an Adobe font' : 'Adobe fonts'}: ${esc(names.join(', '))}. ` : found ? 'This page uses Adobe fonts. ' : ''}If you have Adobe Creative Cloud, connect it once and your Preserves show your Adobe fonts instead of substitutes.</p>
-    <ol class="steps"><li><a href="${ADOBE_TOKENS}" target="_blank" rel="noopener">Open your Adobe Fonts API token page</a> and sign in with your Adobe account.</li>
+    <ol class="steps"><li><a href="${ADOBE_TOKENS}" target="_blank" rel="noopener">Go to your Adobe Fonts API token page</a> and sign in with your Adobe account.</li>
       <li>Click “Make me a new API token”.</li><li>Copy the token and paste it here.</li></ol>
     <input id="adkey" autocomplete="off" spellcheck="false" placeholder="Paste your token" aria-label="Adobe Fonts API token">
     <p class="fine bad" id="aderr" aria-live="polite"></p>
@@ -251,7 +251,7 @@ function signIn() {
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); const em = $('#email').value;
     if (store.real) { const err = await store.signIn(em); if (err) return fail(err); }
-    app.innerHTML = `<div class="signin"><div class="card narrow"><h1>Check your email</h1><p class="lede">We sent a sign-in link to <b>${esc(em)}</b>. Open it in this browser. It works once and expires in an hour.</p>${store.real ? '' : '<button class="btn wide" id="go">Open the link (demo)</button>'}</div></div>`;
+    app.innerHTML = `<div class="signin"><div class="card narrow"><h1>Check your email</h1><p class="lede">We sent a sign-in link to <b>${esc(em)}</b>. Use it in this browser. It works once and expires in an hour.</p>${store.real ? '' : '<button class="btn wide" id="go">Use the link (demo)</button>'}</div></div>`;
     if (!store.real) $('#go').onclick = () => { store.signIn(em); location.hash = '#/'; };
   };
 }
@@ -338,7 +338,7 @@ function card(c) {
     ${c.refineFailed ? '<p class="note small">This refinement didn’t finish and we’re investigating.</p>' : ''}
     ${accepted ? `<div class="actions"><button class="btn small" data-link="${c.id}">Copy link</button><button class="btn small secondary" data-embed="${c.id}">Copy embed code</button></div>
       <div class="actions minor"><label class="switch"><input type="checkbox" data-live="${c.id}" ${c.status === 'archived' ? '' : 'checked'}><span class="knob"></span><span class="on">Live</span><span class="off">Archived</span></label>
-        <a class="link" href="#/copy/${c.id}">Open</a><span class="push"></span>${del}</div>`
+        <a class="link" href="#/copy/${c.id}">Manage</a><span class="push"></span>${del}</div>`
       : c.status === 'review' ? `<div class="actions"><a class="btn small" href="#/copy/${c.id}">Review</a></div><div class="actions minor">${del}</div>`
       : c.status === 'failed' ? failedBody(c) : ''}
   </article>`;
@@ -427,12 +427,12 @@ function copyPage(id) {
     view.frameKey = key;
     const frameSrc = `${store.view}/c/${c.id}/${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
     // The desktop frame shrinks a 1440-wide page to fit, which on rare designs makes a hairline appear or vanish
-    // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "Open full size"
+    // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "View full size"
     // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03).
     // Title, link and the preview controls share one row so the preview starts high and gets the height.
     shell(`<div class="head copyhead"><div class="ttlwrap"><div class="ttlrow"><h1 id="ttl"></h1><div class="morewrap"><button class="link more" id="morebtn" aria-label="More actions" aria-haspopup="true">${ic('more', 18)}</button><div class="pop menu" id="more" hidden><button class="link danger" id="del">Delete this Preserve</button></div></div></div><p class="sub"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a></p></div>
           <div class="toolbar"><div class="seg"><button data-l="desktop" class="${view.layout === 'desktop' ? 'on' : ''}">Desktop</button><button data-l="mobile" class="${view.layout === 'mobile' ? 'on' : ''}">Phone</button></div>
-            ${review && view.layout === 'desktop' ? `<a class="btn small secondary" id="full" href="${esc(frameSrc)}" target="_blank" rel="noopener">Open full size</a>` : ''}
+            ${review && view.layout === 'desktop' ? `<a class="btn small secondary" id="full" href="${esc(frameSrc)}" target="_blank" rel="noopener">View full size</a>` : ''}
             <button class="btn small secondary" id="expand"></button></div></div>
       <div class="split ${view.wide ? 'wide' : ''}">
         <div class="stage">
@@ -769,7 +769,7 @@ function panel(c, review) {
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
-      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to open your link in a new tab.</p>
+      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to go to your link in a new tab.</p>
         <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
         <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
@@ -789,7 +789,7 @@ function panel(c, review) {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
         <div class="linkedit"><span>${esc(base.replace(/^https?:\/\//, ''))}</span><input id="nm" value="${esc(c.name)}" spellcheck="false" aria-label="Name in the link"><span>/</span></div></label>
-      <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">Open</a></div>
+      <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <p class="fine">Old links keep working after a name change. Embed codes never change.</p>
 `;
   }
