@@ -24,6 +24,14 @@ assert.equal(kind(`$('#b').click(function(){ window.location.href = '/shop'; })`
 assert.equal(kind(`$('.r').click(function(){ window.location=$(this).attr('href'); return false; })`), null);
 assert.equal(kind(`if (location.hash === '#x') { document.body.classList.add('x') }`), 'plain');
 assert.equal(kind(`var _0x270b=['a','b']; (function(_0x1d2e){})(_0x270b)`), null, 'scrambled paid-plugin code is not shipped');
+// Half of a pair: code that puts the page root into a state the live page had left by capture (Marine Federal's
+// "wf-loading", taken off by Adobe's font loader, which a copy drops) stays out; a state the page still had stays in.
+const rootKind = (htmlCls, code) => { const $ = cheerio.load(`<html class="${htmlCls}"><body class="b1"><script>${code}</script></body></html>`); return ownerScriptKind($, $('script')[0]); };
+assert.equal(rootKind('js wf-active', `document.documentElement.classList.add('wf-loading')`), null, 'a loading state the page had left stays out');
+assert.equal(rootKind('js wf-active', `document.documentElement.classList.add("wf-loading");\n`), null);
+assert.equal(rootKind('js wf-loading', `document.documentElement.classList.add('wf-loading')`), 'plain', 'a state the captured page still had stays in');
+assert.equal(rootKind('js', `document.body.classList.add('b1')`), 'plain');
+assert.equal(rootKind('js', `document.documentElement.classList.add('x'); doMore()`), 'plain', 'code that does more than add a root class is judged as before');
 
 // A stage as the copy step leaves it: Samuel Sparrow-style code that adds links once (already in the copy), and
 // Xanadu-style code that opens a section on a click. The copy shows a stand-in phone number; the code holds the real one.
