@@ -343,6 +343,9 @@ async function main() {
     // In the pin updates below, the list of tried actions is built under the alias t(action): copy_pin has its own column
     // x, so a bare x would name the pin's column and Postgres refuses the update ("aggregate functions are not allowed in
     // UPDATE"). Comments go here, never inside the SQL text: Postgres reads // as an error.
+    // Each pin's fix this round; an attempt that wasn't kept is added to the pin's list of tries (fix_tries), so the next
+    // round is told what not to repeat.
+    const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
       update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
@@ -354,7 +357,7 @@ async function main() {
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
-      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb${r.fix || !r.fixed || r.fixed.reapplied ? '' : ` || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify([{ summary: r.fixed?.summary || r.fixed?.error || '', why: r.fixed?.why || null, code: r.fixed?.tried_code || null, version: next }]))}::jsonb)`}
+      ${fixRows.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify(r.tries))}::jsonb)
         where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id is not distinct from ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');
