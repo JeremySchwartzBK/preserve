@@ -1,11 +1,13 @@
 // End-to-end test of the serving Worker on Miniflare (local R2 + KV), with a real browser.
-// Usage: node test-local.mjs <copyFolder> [<harnessDir>]
+// Usage: node test-local.mjs [<copyFolder>] [<harnessDir>]
+// With no folder it serves fixtures/copy, a two-layout page small enough to keep in the repo, so the test runs on every
+// change (.github/workflows/test.yml); give it a real exported copy to try the Worker on one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Miniflare } from 'miniflare';
 import { bindingStore, uploadVersion, uploadPages, setCopy, setNames } from './copy-store.mjs';
 
-const [dir, harness = new URL('../../harness', import.meta.url).pathname] = process.argv.slice(2);
+const [dir = new URL('./fixtures/copy', import.meta.url).pathname, harness = new URL('../../harness', import.meta.url).pathname] = process.argv.slice(2);
 const { launch, PROFILES, sleep } = await import(path.join(harness, 'lib.mjs'));
 const mf = new Miniflare({ modules: true, scriptPath: new URL('./src/index.js', import.meta.url).pathname, r2Buckets: ['COPIES'], kvNamespaces: ['LOOKUP'], port: 8787, compatibilityDate: '2025-09-01' });
 const base = (await mf.ready).origin;

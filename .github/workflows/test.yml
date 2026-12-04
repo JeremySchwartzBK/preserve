@@ -74,6 +74,9 @@ jobs:
       - name: Every test file is run by these tests
         working-directory: harness
         run: node ci-run.mjs --listed
+      - name: The quick address check on Create Preserve
+        working-directory: platform/host
+        run: node test-page-check.mjs
       - name: Scripts parse
         run: for f in platform/*.mjs platform/worker/*.mjs harness/*.mjs app/*.js; do node --check "$f" || exit 1; done
   # Tests that need a browser, run side by side in parts. The list is harness/ci-browser-tests.json (add a new test
@@ -98,6 +101,27 @@ jobs:
       - name: Tests
         working-directory: harness
         run: node ci-run.mjs ${{ matrix.part }} 5
+  # The Worker that serves Preserves to visitors, on a local stand-in for Cloudflare and with a real browser. These
+  # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
+  viewer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        working-directory: harness
+        run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
+      - name: The Worker's own packages
+        working-directory: platform/worker
+        run: npm ci
+      - name: Who can see a Preserve's still picture
+        working-directory: platform/worker
+        run: node test-still.mjs
+      - name: Serving a Preserve, end to end
+        working-directory: platform/worker
+        run: node test-local.mjs
   # One result for all the parts, under the name the single job had.
   browser:
     runs-on: ubuntu-latest
