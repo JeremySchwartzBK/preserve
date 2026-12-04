@@ -135,7 +135,7 @@
     tour.spots.forEach(function (s, i) {
       var d = el('button', 'pt-dot', String(i + 1)); d.type = 'button';
       d.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ': ' + s.title);
-      d.onclick = function (e) { e.stopPropagation(); if (d._dragged) return; editing ? editSpot(i) : open(i); };
+      d.onclick = function (e) { e.stopPropagation(); if (d._dragged) return; editing ? editSpot(i) : open(i, true); };
       if (editing) dragable(d, i);
       layer.appendChild(d); dots.push(d);
     });
@@ -275,12 +275,41 @@
     placeCard();
     requestAnimationFrame(function () { card && card.classList.add('pt-show'); });
   }
-  function bringIntoView(i, then) {
+  // How far down the site's own fixed or sticky header reaches at the top of the window (0 when there is none), so a
+  // stop is never brought up underneath it. Only bars that start at the very top and are shallower than a third of
+  // the window count; anything bigger is a cover or a menu, not a header.
+  function headerBottom() {
+    var low = 0;
+    [0.25, 0.5, 0.75].forEach(function (f) {
+      var stack = document.elementsFromPoint(innerWidth * f, 2);
+      for (var i = 0; i < stack.length; i++) {
+        if (layer.contains(stack[i])) continue;
+        for (var a = stack[i]; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+          var pos = getComputedStyle(a).position;
+          if (pos !== 'fixed' && pos !== 'sticky') continue;
+          var r = a.getBoundingClientRect();
+          if (r.top <= 2 && r.bottom > low && r.bottom < innerHeight / 3) low = r.bottom;
+          break;
+        }
+        break;
+      }
+    });
+    return low;
+  }
+  // Next brings a stop up near the top of the window, not to the middle: notes usually describe what sits below
+  // their pin, so that is the part that needs the room (Jeremy, 2026-12-04). On a computer the top of the stop's text
+  // box lands a comfortable gap below the top (or below the site's own fixed header); on a phone, where the text sits
+  // at the bottom of the screen, the pin does. A stop already there stays put; near the end of the page the browser
+  // stops the scroll where it can. A pin the visitor taps where they can already see it leaves the page where it is.
+  function bringIntoView(i, then, tapped) {
     var p = point(tour.spots[i]);
     if (!p) return then();
-    var top = phone() ? innerHeight * 0.3 : innerHeight * 0.4;
-    if (p.y > 80 && p.y < innerHeight - (phone() ? 260 : 120)) return then();
-    scrollTo({ top: scrollY + p.y - top, behavior: reduce ? 'auto' : 'smooth' });
+    if (tapped && p.y > 80 && p.y < innerHeight - (phone() ? 260 : 120)) return then();
+    var k = scaleK();
+    var gap = Math.max(innerHeight * 0.12, headerBottom() + 20 * k);
+    var want = gap + 20 * k; // the pin sits 20 below the top of its card (see placeCard)
+    if (Math.abs(p.y - want) < 24 * k) return then();
+    scrollTo({ top: scrollY + p.y - want, behavior: reduce ? 'auto' : 'smooth' });
     setTimeout(then, reduce ? 50 : 550);
   }
   // Group headings in capitals, roles with initial capitals (Jeremy, 2026-12-01).
@@ -327,7 +356,7 @@
     });
     atEnd = true;
   }
-  function open(i) {
+  function open(i, tapped) {
     layer.classList.add('pt-quiet'); // stop pulsing once someone has found the notes
     bringIntoView(i, function () {
       var s = tour.spots[i], n = tour.spots.length;
@@ -348,7 +377,7 @@
         row.appendChild(i < n - 1 || (tour.credits || []).length ? btn('Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : toTalent(); }) : btn('Done', 'pt-primary', close));
         c.appendChild(row);
       });
-    });
+    }, tapped);
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
