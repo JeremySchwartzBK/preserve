@@ -171,7 +171,9 @@ export const FREEZE_ANIMATED_IMAGES = async () => {
   if (!('ImageDecoder' in window)) return 0;
   const TYPES = { webp: 'image/webp', gif: 'image/gif', png: 'image/png', apng: 'image/apng', avif: 'image/avif' };
   let n = 0;
-  await Promise.all([...document.images].map(async (i) => {
+  // Each picture gets 15 seconds, so one that never answers can't hold the page's pictures, or the check, up.
+  const capped = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 15000))]);
+  await Promise.all([...document.images].map((i) => capped((async () => {
     const u = i.currentSrc || i.src; const ext = (u.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
     if (!TYPES[ext]) return;
     try {
@@ -183,9 +185,12 @@ export const FREEZE_ANIMATED_IMAGES = async () => {
       const blob = await new Promise((res) => c.toBlob(res));
       const pic = i.parentElement && i.parentElement.tagName === 'PICTURE' ? i.parentElement : null;
       if (pic) pic.querySelectorAll('source').forEach((s) => s.remove());
-      i.removeAttribute('srcset'); i.src = URL.createObjectURL(blob); await i.decode().catch(() => {}); n++;
+      // Waits a moment at most for the new picture to draw: a picture marked to load only when scrolled near, out of
+      // view, never finishes decoding, and waiting on it held hello-world-kosa's size check until the job's time cap,
+      // twice (2026-12-04). It shows its first frame whenever it does load.
+      i.removeAttribute('srcset'); i.src = URL.createObjectURL(blob); await Promise.race([i.decode().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); n++;
     } catch {}
-  }));
+  })())));
   return n;
 };
 
