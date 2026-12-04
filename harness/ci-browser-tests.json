@@ -63,6 +63,7 @@
   {"name": "Owner code that loads its own files runs in the copy", "file": "test-owner-files.mjs", "secs": 106},
   {"name": "Checks hold the copy to the live page in its substitute fonts", "file": "test-font-substitute-ref.mjs", "secs": 9},
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
+  {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},
   {"name": "Our film grain never repeats a picture", "file": "test-grain-varies.mjs", "secs": 4},
   {"name": "A ticker's box keeps up with its slides at every width", "file": "test-ticker-box-height.mjs", "secs": 2},
   {"name": "A pointer follower takes the classes it took live over a link", "file": "test-pointer-hover-class.mjs", "secs": 1},
