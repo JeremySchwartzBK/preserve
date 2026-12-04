@@ -48,6 +48,7 @@
   {"name": "The scroll check judges a header by itself, not by what shows through it", "file": "test-behavior-header-backdrop.mjs", "secs": 165},
   {"name": "The size check leaves effect backgrounds out on both sides", "file": "test-resize-fx-background.mjs", "secs": 28},
   {"name": "Scrolling text keeps its size and shows every word when some were hidden at capture", "file": "test-build-marquee-hidden.mjs", "secs": 1},
+  {"name": "Scrolling text set to pause on hover stops under the mouse", "file": "test-marquee-hover-pause.mjs", "secs": 3},
   {"name": "Taps are put back to how the page was when recording began", "file": "test-acts-menu-base.mjs", "secs": 5},
   {"name": "Own stylesheet renames classes in markup kept inside attributes", "file": "test-own-css-attr-markup.mjs", "secs": 28},
   {"name": "Resize check allows what the live page moves by itself", "file": "test-resize-live-varies.mjs", "secs": 78},
