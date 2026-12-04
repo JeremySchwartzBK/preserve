@@ -139,6 +139,9 @@ function tick(t){var dt=last?Math.min(50,t-last):16.7;last=t;if(!hold)p+=dir*sp*
 requestAnimationFrame(tick)});
 })();
 // Accordion blocks (FAQ dropdowns): same attributes and classes Squarespace's own script sets, with its height slide.
+// The slide is slow at both ends over 0.25 s, opening and closing alike (measured on Breathpod and Gucha Gucha, Dec 4:
+// counted from the click, 8% open at 0.09 s, 25% at 0.13 s, 60% at 0.16 s, 96% at 0.23 s); ours took 0.3 s and was
+// fastest at the start.
 (function(){
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.accordion-item__click-target');if(!b)return;
 var li=b.closest('.accordion-item'),dd=li&&li.querySelector('.accordion-item__dropdown');if(!dd||li.hasAttribute('data-is-item-animating'))return;e.preventDefault();
@@ -148,8 +151,8 @@ function set(item,open){var d=item.querySelector('.accordion-item__dropdown'),t=
 if(open)item.setAttribute('data-is-open','true');else item.removeAttribute('data-is-open');if(t)t.setAttribute('aria-expanded',open?'true':'false');
 if(reduce){d.classList.toggle('accordion-item__dropdown--open',open);return}
 item.setAttribute('data-is-item-animating','true');d.classList.add('accordion-item__dropdown--open');var h=d.scrollHeight;
-d.style.height=(open?0:h)+'px';d.style.transition='height 300ms ease';d.offsetHeight;d.style.height=(open?h:0)+'px';
-setTimeout(function(){d.style.removeProperty('height');d.style.removeProperty('transition');if(!open)d.classList.remove('accordion-item__dropdown--open');item.removeAttribute('data-is-item-animating')},300)}
+d.style.height=(open?0:h)+'px';d.style.transition='height 250ms cubic-bezier(.65,0,.35,1)';d.offsetHeight;d.style.height=(open?h:0)+'px';
+setTimeout(function(){d.style.removeProperty('height');d.style.removeProperty('transition');if(!open)d.classList.remove('accordion-item__dropdown--open');item.removeAttribute('data-is-item-animating')},260)}
 var open=li.getAttribute('data-is-open')!=='true';
 if(open&&!multi&&list)list.querySelectorAll('.accordion-item[data-is-open="true"]').forEach(function(o){if(o!==li)set(o,false)});
 set(li,open)},true);
