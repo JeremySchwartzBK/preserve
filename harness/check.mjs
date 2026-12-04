@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
 
 
 
@@ -140,7 +140,7 @@ export function galleryMoved(pa, pb, ka = pa, kb = pb) {
 
 export async function probeGalleries(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
-  if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
+  if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = [];
@@ -309,7 +309,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true, bypassCSP: isCopy });
-  if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
+  if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = {};
@@ -454,7 +454,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const browser = await launch();
   const ctx = await browser.newContext({ ...prof.context, ignoreHTTPSErrors: true });
   const external = new Set();
-  if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); if (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol)) return r.continue(); external.add(u.hostname); return r.abort(); });
+  if (isCopy) await copyOnly(ctx, external);
   // Our slideshow script holds still, showing the slide the capture saw, so the copy compares with the live shots.
   if (isCopy) await ctx.addInitScript(() => { window.__pvStill = true; });
   const page = await ctx.newPage();

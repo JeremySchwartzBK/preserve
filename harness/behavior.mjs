@@ -15,7 +15,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
@@ -57,7 +57,7 @@ const blocksOnScreen = (page) => page.evaluate(() => {
 
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
-  if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
+  if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = { animated: {}, videos: [], hover: {}, drag: {}, scroll: {}, at: {} };
