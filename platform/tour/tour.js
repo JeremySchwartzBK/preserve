@@ -103,11 +103,14 @@
   // Our clicks must never reach the copy's own handlers (or the replica notice).
   layer.addEventListener('click', function (e) { e.stopPropagation(); });
 
-  function target(s) { try { return document.querySelector(s.sel); } catch (e) { return null; } }
+  // A stop moved on one layout keeps its own spot there (at.mobile / at.desktop); otherwise both use the first spot.
+  function spot(s) { return (s.at && s.at[phone() ? 'mobile' : 'desktop']) || s; }
+  function target(s) { try { return document.querySelector(spot(s).sel); } catch (e) { return null; } }
   function point(s) {
     var t = target(s); if (!t) return null;
     var r = t.getBoundingClientRect(); if (!r.width && !r.height) return null;
-    return { x: r.left + s.x * r.width, y: r.top + s.y * r.height };
+    var a = spot(s);
+    return { x: r.left + a.x * r.width, y: r.top + a.y * r.height };
   }
 
   // Stops are numbered by where they sit on this layout: top to bottom, and left to right for stops level with each
