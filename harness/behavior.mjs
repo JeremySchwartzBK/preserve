@@ -14,7 +14,8 @@
 //   followers n                small things that follow the mouse (desktop), left out of the hover pictures
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, fastShot } from './lib.mjs';
+import { PNG } from 'pngjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
@@ -41,7 +42,7 @@ function changed(a, b, r, dx = 0, dy = 0) {
 // window (its screen's pixel density), so on phones each block's box picked out the wrong part of the picture and a
 // scroll moved the picture three times further than the box allowed for (Colorize, 2026-11-28: a still sign-up section
 // read as 56% changed by the scroll).
-const shot = (page) => fastShot(page);
+const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
 const r3 = (v) => +v.toFixed(3);
 
 // Leaf blocks on screen (as probeMotion picks them), in viewport pixels.
