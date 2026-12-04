@@ -460,6 +460,39 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // reviews, 2026-12-04, live and copy). One that came round to its first slide by itself (an endless one) is there.
       const prev = prevs.find(shown) || prevs[0];
       if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
+      // Its slide pickers: a row of buttons beside it, one per slide (dots, numbers, the site's own buttons), that jump
+      // straight to a slide. Each is pressed once on the live page and the slide it brings up is noted, so the copy's
+      // buttons jump there too and the one for the slide on screen is marked. Marine Federal's hero dots, built by the
+      // site's own code over Squarespace's hidden thumbnails, did nothing in the copy (Jeremy, 2026-12-04). Last, the
+      // one for the first slide is pressed, so the site's code is back on the first slide too.
+      let pickAt = null;
+      {
+        const rows = new Map();
+        for (const e of block.querySelectorAll('button,[role="button"],[role="tab"]')) {
+          // Never one that could leave the page or send something: a link to elsewhere, a form's button.
+          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
+        }
+        const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total));
+        if (picks) {
+          const x0 = scrollX, y0 = scrollY, at = [];
+          // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
+          // slides change (a class some element drops again, like "active"), when no other matches as well. Classes that
+          // only ever pile up ("loaded") and the other small marks a jump leaves are not compared (Marine Federal's slides
+          // swap their class order and hide the others outright when a dot is pressed).
+          const toks = (v) => v[0].split(/\s+/).filter(Boolean);
+          const goes = new Set(); for (let k = 1; k < states.length; k++) states[k].forEach((v, i) => { const now = toks(v); for (const t of toks(states[k - 1][i])) if (!now.includes(t)) goes.add(t); });
+          const cset = (x) => x.map((v) => toks(v).filter((t) => goes.has(t)).sort().join(' '));
+          const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
+            const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
+            return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
+          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
+          const hit = at.filter((k) => k >= 0);
+          if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
+          const b0 = picks[at.indexOf(0)]; if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          scrollTo(x0, y0);
+        }
+      }
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
       // copy's own files only where the page uses them, not inside this record.
@@ -565,6 +598,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (res.how !== 'timer' && res.stop === 'no change') timed.fin = 1;
       // The words for each step, one list per element marked data-pv-gal-lab.
       if (labCh.length) timed.lab = labCh.map((k) => labs.map((l) => l[k]));
+      if (pickAt) timed.pick = pickAt;
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
