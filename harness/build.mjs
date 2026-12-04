@@ -79,6 +79,41 @@ var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(funct
 });
 })();</script>`;
 
+// Squarespace 7.1 fixed headers turn solid ("shrink") once the page scrolls; its script did that on the live site.
+// Measured live (Dec 4, backbipoc, Mei Wen See, Myrtle Green, Hotel Weekend): the scrolled look starts once the page
+// is more than 10 px down and goes again at 10 px or less. Set to "scroll back", the header also slides away on any
+// downward scroll past that point, and comes back only after more than 200 px of unbroken upward scroll: a downward
+// nudge, or a pause of about 0.4 s between scroll steps, starts the count again. At the top it always shows, and
+// never hides while the menu is open. The slide is the site's own rule (0.14 s); ours is only a stand-in for a page
+// without one.
+const HEADER_SCRIPT = `<script id="preserve-header">(function(){var b=document.body;if(!b.classList.contains('tweak-fixed-header'))return;var h=document.querySelector('header.header,#header');if(!h)return;
+var back=b.classList.contains('tweak-fixed-header-style-scroll-back'),y0=scrollY,run=0,t0=0;if(back&&!h.style.transition&&!/transform|all/.test(getComputedStyle(h).transitionProperty))h.style.transition='transform .14s ease-in-out';
+function f(){var y=scrollY,top=y<=10,now=Date.now();h.classList.toggle('shrink',!top);if(back){var hide=h.style.transform!=='';if(now-t0>400)run=0;t0=now;
+if(y>y0){run=0;hide=true}else if(y<y0){run+=y0-y;if(run>200)hide=false}if(top||/menu-open/.test(b.className))hide=false;h.style.transform=hide?'translateY(-100%)':''}y0=y}
+addEventListener('scroll',f,{passive:true});f()})();</script>`;
+
+// "Open in lightbox" on an image block (Myrtle Green's 18 garden pictures, Dec 4): a click shows the picture large over a
+// dark screen. Measured live: a black backdrop at 95%, the picture fitted inside 18 px top and bottom and 29 px each side,
+// a 24 px pale X 18 px from the top and 29 px from the right; it fades in and out over 0.2 s, evenly. A click on the
+// picture leaves it open; the X, Escape or a click beside the picture closes it; the page doesn't scroll behind it.
+// One picture at a time, as live (the arrow keys do nothing). Our own small viewer, not the site's.
+const LIGHTBOX_SCRIPT = `<script id="preserve-lightbox">(function(){
+var box=null,ov0='';function close(){if(!box)return;var b=box;box=null;b.style.opacity='0';document.body.style.overflow=ov0;setTimeout(function(){b.remove()},200)}
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-pv-lightbox-btn]');if(!t||box)return;var im=t.querySelector('img');if(!im)return;e.preventDefault();e.stopPropagation();
+var light=t.getAttribute('data-pv-lightbox-btn')==='light';box=document.createElement('div');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Image');box.setAttribute('data-pv-lightbox','');
+box.style.cssText='position:fixed;inset:0;z-index:2147483646;opacity:0;transition:opacity .2s linear';
+var bg=document.createElement('div');bg.style.cssText='position:absolute;inset:0;background:'+(light?'#fff':'#000')+';opacity:.95';
+var pic=document.createElement('img');pic.alt=im.alt||'';pic.src=im.currentSrc||im.src;pic.style.cssText='position:absolute;left:29px;top:18px;width:calc(100% - 58px);height:calc(100% - 36px);object-fit:contain;max-width:none;max-height:none;margin:0';
+var x=document.createElement('button');x.setAttribute('aria-label','Close');x.style.cssText='position:absolute;right:29px;top:18px;width:24px;height:24px;padding:0;border:0;background:none;cursor:pointer;color:'+(light?'#333':'#ccc');
+x.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+box.appendChild(bg);box.appendChild(pic);box.appendChild(x);document.body.appendChild(box);ov0=document.body.style.overflow;document.body.style.overflow='hidden';
+box.addEventListener('click',function(ev){ev.stopPropagation();if(ev.target===x||x.contains(ev.target))return close();
+var r=pic.getBoundingClientRect(),w=pic.naturalWidth||r.width,h=pic.naturalHeight||r.height,k=Math.min(r.width/w,r.height/h),dw=w*k,dh=h*k,l=r.left+(r.width-dw)/2,tp=r.top+(r.height-dh)/2;
+if(ev.clientX<l||ev.clientX>l+dw||ev.clientY<tp||ev.clientY>tp+dh)close()});
+box.offsetHeight;box.style.opacity='1';x.focus({preventScroll:true})},true);
+document.addEventListener('keydown',function(e){if(box&&e.key==='Escape')close()});
+})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -119,10 +154,16 @@ if(H0>0)svg.style.height=(H0*s)+'px';if(T0)svg.style.transform='translateY('+(pa
 var sp=parseFloat(m.getAttribute('data-animation-speed')||'1')||1;var dir=m.getAttribute('data-animation-direction')==='right'?-1:1;
 var p=-parseFloat(tp.getAttribute('startOffset')||'0')||0;var last=0;
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(fit,80)});if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);fit();
-function tick(t){var dt=last?Math.min(50,t-last):16.7;last=t;p+=dir*sp*dt/16.7;var i=((p%w)+w)%w;tp.setAttribute('startOffset',String(-i));if(path)path.setAttribute('stroke-dashoffset',String(i));requestAnimationFrame(tick)}
+// "Pause on hover": the live block stops dead while the pointer is over it and carries on from there when it leaves
+// (measured on Sunnie, Dec 3). The setting rides on the block as data-paused-on-hover.
+var hold=false;if(m.getAttribute('data-paused-on-hover')==='true'){m.addEventListener('pointerenter',function(e){if(e.pointerType==='mouse')hold=true});m.addEventListener('pointerleave',function(){hold=false})}
+function tick(t){var dt=last?Math.min(50,t-last):16.7;last=t;if(!hold)p+=dir*sp*dt/16.7;var i=((p%w)+w)%w;tp.setAttribute('startOffset',String(-i));if(path)path.setAttribute('stroke-dashoffset',String(i));requestAnimationFrame(tick)}
 requestAnimationFrame(tick)});
 })();
 // Accordion blocks (FAQ dropdowns): same attributes and classes Squarespace's own script sets, with its height slide.
+// The slide is slow at both ends over 0.25 s, opening and closing alike (measured on Breathpod and Gucha Gucha, Dec 4:
+// counted from the click, 8% open at 0.09 s, 25% at 0.13 s, 60% at 0.16 s, 96% at 0.23 s); ours took 0.3 s and was
+// fastest at the start.
 (function(){
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.accordion-item__click-target');if(!b)return;
 var li=b.closest('.accordion-item'),dd=li&&li.querySelector('.accordion-item__dropdown');if(!dd||li.hasAttribute('data-is-item-animating'))return;e.preventDefault();
@@ -132,8 +173,8 @@ function set(item,open){var d=item.querySelector('.accordion-item__dropdown'),t=
 if(open)item.setAttribute('data-is-open','true');else item.removeAttribute('data-is-open');if(t)t.setAttribute('aria-expanded',open?'true':'false');
 if(reduce){d.classList.toggle('accordion-item__dropdown--open',open);return}
 item.setAttribute('data-is-item-animating','true');d.classList.add('accordion-item__dropdown--open');var h=d.scrollHeight;
-d.style.height=(open?0:h)+'px';d.style.transition='height 300ms ease';d.offsetHeight;d.style.height=(open?h:0)+'px';
-setTimeout(function(){d.style.removeProperty('height');d.style.removeProperty('transition');if(!open)d.classList.remove('accordion-item__dropdown--open');item.removeAttribute('data-is-item-animating')},300)}
+d.style.height=(open?0:h)+'px';d.style.transition='height 250ms cubic-bezier(.65,0,.35,1)';d.offsetHeight;d.style.height=(open?h:0)+'px';
+setTimeout(function(){d.style.removeProperty('height');d.style.removeProperty('transition');if(!open)d.classList.remove('accordion-item__dropdown--open');item.removeAttribute('data-is-item-animating')},260)}
 var open=li.getAttribute('data-is-open')!=='true';
 if(open&&!multi&&list)list.querySelectorAll('.accordion-item[data-is-open="true"]').forEach(function(o){if(o!==li)set(o,false)});
 set(li,open)},true);
@@ -251,7 +292,9 @@ addEventListener('load',function(){draw(false)});
 // the others move away from, one leaving goes the same way before it is parked, and one that wraps round from the
 // front of the line to the back comes in from the edge too, never sweeping back across the gallery.
 // A box the carousel code sized in pixels to its tallest slide (data-pv-fith, with the slides' parent data-pv-fitp; Ela
-// House's quotes, 2026-11-30) is sized to its tallest slide again at this width, after each step and on resize.
+// House's quotes, 2026-11-30) is sized to its tallest slide again at this width, after each step and on resize. Slides
+// that take their height from the box (Shop Memor's phone pictures, 2026-12-04) measure nothing once it is squeezed to
+// measure them, so then the box keeps the height it had instead of staying squeezed shut.
 // A box the carousel code had sized in pixels to its slides' height at the capture width (cfg.strip.vh, Flickity's
 // viewport) is sized again to the slides' height at this width, so what follows sits where it does live.
 // A ticker (cfg.strip.drift, pixels a second: a strip the live page kept drifting sideways without rest) drifts the same
@@ -299,7 +342,7 @@ var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]})}
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
-function fitH(){if(!fp||!fh.length)return;var m=0;fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});if(m>20)fh.forEach(function(a){a.style.height=m+'px'})}
+function fitH(){if(!fp||!fh.length)return;var m=0,was=fh.map(function(a){return a.style.height});fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});fh.forEach(function(a,i){a.style.height=m>20?m+'px':was[i]})}
 if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(frt);frt=setTimeout(fitH,60)});addEventListener('load',fitH);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitH)}
 var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[];
 function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
@@ -772,6 +815,25 @@ box.appendChild(f)})}
 if(document.readyState==='complete')setTimeout(go,300);else addEventListener('load',function(){setTimeout(go,300)});
 })();</script>`;
 
+// Content the template fades or slides in the first time it comes into view (capture.mjs scrollReveals, data-pv-reveal:
+// Caylon Hackwith's project pictures, La Playa's gallery tiles). Each one holds the animation the browser ran on the live
+// page (keyframes, length, curve, delay) and how far up the screen its top was when it started, as a share of the window
+// (its top as laid out, before the start pose shifts it);
+// it waits at its first frame until it gets there, then plays exactly that and hands back to its own styles. One that
+// starts above that line plays at once, as live. At rest while our checks compare pictures (and while our own stylesheet
+// is worked out from the page) and for visitors who ask for less motion.
+const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
+if(window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-reveal]'),function(el){var c;try{c=JSON.parse(el.getAttribute('data-pv-reveal'))}catch(e){return}if(!el.animate||!c||!c.a)return;
+var as=[];c.a.forEach(function(x){try{var a=el.animate(x.k,{duration:x.d,delay:(x.dl||0)+(c.st||0),easing:x.e||'linear',iterations:x.n||1,direction:x.dir||'normal',fill:'both'});a.pause();as.push(a)}catch(e){}});
+if(as.length)L.push({el:el,f:+c.f||0,as:as})});
+if(!L.length)return;
+function go(o){o.done=true;var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
+function top(e){var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
+function upd(){var vh=innerHeight;L.forEach(function(o){if(!o.done&&top(o.el)<vh*(1-o.f))go(o)})}
+var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
+})();</script>`;
+
 // Squarespace block animations that play as the block comes into view (capture.mjs markBlockAppears, data-pv-appear):
 // the block starts from the saved start state (turn, size, move, fade) and comes to rest. "Scrolls" ones follow the
 // scroll between the two points Squarespace names (the block's entry onto the screen, or how far it has crossed it) and
@@ -794,11 +856,15 @@ e.translate='calc('+R.tx+' + '+len(o.tx,p)+') calc('+R.ty+' + '+len(o.ty,p)+')';
 e.rotate=(o.r*(1-p)).toFixed(3)+'deg';e.scale=Math.max(1e-6,mix(o.sx,1,p)).toFixed(5)+' '+Math.max(1e-6,mix(o.sy,1,p)).toFixed(5);
 e.translate=len(o.tx,p)+' '+len(o.ty,p);e.opacity=String(mix(o.op,1,p))}
 function at(q,vh,h){var m=q&&q[0],v=q?q[1]:0;if(m==='cover')return v*(vh+h);if(m==='contain')return Math.min(h,vh)+v*Math.abs(vh-h);if(m==='exit')return Math.max(h,vh)+v*Math.min(h,vh);return v*Math.min(h,vh)}
-function ease(p){return 1-Math.pow(1-p,3)}
+// The owner's curve along the way (capture.mjs markBlockAppears: tc), worked out by the browser itself; copies made
+// before the curve was kept use our old ease-out.
+var EZ=document.createElement('i');function curve(c){if(!c.tc||!EZ.animate)return function(p){return 1-Math.pow(1-p,3)};var a;try{a=EZ.animate([{opacity:0},{opacity:1}],{duration:1000,easing:c.tc,fill:'both'});a.pause()}catch(e){return function(p){return 1-Math.pow(1-p,3)}}
+return function(p){a.currentTime=p*1000;return a.effect.getComputedTiming().progress}}
+L.forEach(function(o){o.ease=curve(o.c)});
 function upd(){var vh=innerHeight;L.forEach(function(o){if(o.done)return;var el=o.el,c=o.c,b=(el.parentElement||el).getBoundingClientRect(),h=el.offsetHeight||b.height;
 var r=el.getBoundingClientRect(),top=r.top+r.height/2-h/2,gone=vh-top;
-if(c.s){var a=at(c.rs,vh,h),z=at(c.re,vh,h),p=z>a?(gone-a)/(z-a):(gone>=a?1:0);p=Math.min(1,Math.max(0,p));if(p>o.p){o.p=p;set(o,ease(p))}if(p>=1)o.done=true;return}
-var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=true;var e=o.el.style;e.transition='rotate '+c.d+'s ease '+c.dl+'s,scale '+c.d+'s cubic-bezier(.34,1.3,.64,1) '+c.dl+'s,translate '+c.d+'s ease '+c.dl+'s,opacity '+c.d+'s ease '+c.dl+'s';requestAnimationFrame(function(){set(o,1)})}})}
+if(c.s){var a=at(c.rs,vh,h),z=at(c.re,vh,h),p=z>a?(gone-a)/(z-a):(gone>=a?1:0);p=Math.min(1,Math.max(0,p));if(p>o.p){o.p=p;set(o,o.ease(p))}if(p>=1)o.done=true;return}
+var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=true;var e=o.el.style;var tc=c.tc||'ease',fc=c.fc||tc,sc=c.tc||'cubic-bezier(.34,1.3,.64,1)';e.transition='rotate '+c.d+'s '+tc+' '+c.dl+'s,scale '+c.d+'s '+sc+' '+c.dl+'s,translate '+c.d+'s '+tc+' '+c.dl+'s,opacity '+c.d+'s '+fc+' '+c.dl+'s';requestAnimationFrame(function(){set(o,1)})}})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
 })();</script>`;
 
@@ -902,6 +968,15 @@ if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEvent
 });
 })();</script>`;
 
+// Captures from before interact.mjs kept an added element's own display only once: one that several states add carries
+// our own "none" as its display and would never show (Field Theory's mega menu page dimmer, gap 103).
+function fixSharedAdds($) {
+  try {
+    const n = {}; for (const d of JSON.parse($('#preserve-acts-data').html() || '[]')) for (const id of d.add || []) n[id] = (n[id] || 0) + 1;
+    for (const id in n) if (n[id] > 1) $(`[data-pv-at="${id}"][data-pv-hide="none!"]`).attr('data-pv-hide', '');
+  } catch {}
+}
+
 // Clicks and hovers that plugins drive (capture.mjs via interact.mjs: script#preserve-acts-data, elements numbered
 // data-pv-at, ones a plugin added kept hidden by an inline display:none, their own display in data-pv-hide). Each state is the plugin's own changes (class names,
 // attributes, inline style properties, added elements shown), made on the same gesture and undone the way live undid
@@ -915,13 +990,24 @@ const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
 var on=[];
-function set(i,v){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;
+// One state closing undoes its changes; states still open then make theirs again (a mega menu's links each have a
+// state with the same open menu and page dimmer: leaving one link for the next must not close what the next opened).
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+function put(i,v,fade){var d=D[i];
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var a=v?c.c[0]:c.c[1],r=v?c.c[1]:c.c[0];a.forEach(function(x){e.classList.add(x)});r.forEach(function(x){e.classList.remove(x)})}
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0];if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}}
-(d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';if(!v)e.style.setProperty('display','none','important');else if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display')})}
-window.__pvAct=set;window.__pvActN=D.length;
+// An added element stays while another open state also adds it (a mega menu's page dimmer, shared by every link's
+// state). Closed by a gesture, it first plays out the goodbye the page's own styles give it (the dimmer fades out
+// over .3s, then live removes it): hidden once its animations that end have ended, at most a second later.
+(d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';clearTimeout(e.__pvBye);
+if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');return}
+if(D.some(function(o,j){return j!==i&&on[j]&&(o.add||[]).indexOf(id)>=0}))return;
+function hide(){clearTimeout(e.__pvBye);if(!D.some(function(o,j){return on[j]&&(o.add||[]).indexOf(id)>=0}))e.style.setProperty('display','none','important')}
+var an=fade&&e.getAnimations?e.getAnimations().filter(function(a){var t=a.effect&&a.effect.getComputedTiming&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)}):[];
+if(!an.length)return hide();e.__pvBye=setTimeout(hide,1000);Promise.all(an.map(function(a){return a.finished})).then(hide,hide)})}
+window.__pvAct=function(i,v){set(i,v)};window.__pvActN=D.length;
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
@@ -929,13 +1015,13 @@ function inside(d,n){return parts(d).some(function(e){return e!==document.body&&
 D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
 t.addEventListener('mouseenter',function(){clearTimeout(tm);set(i,1)});
-if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
+if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
-t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0)});set(i,1)}else if(u.again)set(i,0)})}})});
-document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0)})});
-D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0)})});
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0)})},true);
+t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
+D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
+document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
 })();</script>`;
 
 // Pieces that show once the visitor scrolls down, such as "back to top" buttons (capture.mjs scrollShown,
@@ -1180,7 +1266,7 @@ if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+'.html'+l
 // Block hover animations kept by capture (capture.mjs markBlockHovers): the hover's end state, eased in and out. The
 // individual rotate/scale/translate properties add to any transform the block already has (entrance animations).
 // Added by a script, since the page's own stylesheet is rebuilt from what elements look like at rest.
-const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='[data-pv-rest]{rotate:var(--pv-rr);scale:var(--pv-rs);translate:var(--pv-rtx) var(--pv-rty);opacity:var(--pv-ro)!important;transform-origin:var(--pv-hog,50% 50%)}@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hd);transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)!important}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
+const HOVER_FX_CSS = `<script id="preserve-hover-fx">(function(){var s=document.createElement('style');s.textContent='[data-pv-rest]{rotate:var(--pv-rr);scale:var(--pv-rs);translate:var(--pv-rtx) var(--pv-rty);opacity:var(--pv-ro)!important;transform-origin:var(--pv-hog,50% 50%)}@media (hover:hover){[data-pv-hover]{transition:rotate var(--pv-hd),scale var(--pv-hd),translate var(--pv-hd),opacity var(--pv-hod,var(--pv-hd));transform-origin:var(--pv-hog,50% 50%)}[data-pv-hover]:hover{rotate:var(--pv-hr);scale:var(--pv-hs);translate:var(--pv-ht);opacity:var(--pv-ho)!important;transition-delay:var(--pv-hdl,0s)}}@media (prefers-reduced-motion:reduce){[data-pv-hover]{transition:none}}';document.head.appendChild(s)})();</script>`;
 // Blocks set to follow the pointer (capture.mjs markBlockHovers, data-pv-trail: how far, within what reach, how it
 // eases). Reach is counted from the block's middle as Squarespace counts it: the given share of half the diagonal of
 // the box the resting block takes up. The shift at the pointer's distance is that distance's share of reach times the
@@ -1294,7 +1380,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1439,6 +1525,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
       if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
+      // Image blocks set to open in a lightbox: marked with our own name (the site's own names don't survive the clean-up).
+      const lbs = $('[data-sqsp-image-block-lightbox-button]');
+      if (lbs.length) { lbs.each((_, el) => $(el).attr('data-pv-lightbox-btn', $(el).attr('data-lightbox-theme') === 'light' ? 'light' : 'dark')); $('body').append(LIGHTBOX_SCRIPT); }
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
@@ -1449,9 +1538,13 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       });
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
+      if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
-      if ($('#preserve-acts-data').length) $('body').append(ACT_SCRIPT);
+      if ($('#preserve-acts-data').length) {
+        fixSharedAdds($);
+        $('body').append(ACT_SCRIPT);
+      }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));

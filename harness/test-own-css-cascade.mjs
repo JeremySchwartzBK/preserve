@@ -16,12 +16,14 @@ await page.setContent(`<style>
 @container (width > 1000px) and (min-width: 50em){.body{color:rgb(1,2,3)}}
 @container card (max-width: 900px){.body{order:2}}
 .cap{transform-origin:0 0} .cap{transform:rotate(-90deg)}
+.box{height:var(--h);width:12.5px;transform:scale(1.23456789)}
 </style>
 <div class=wide><div class=body data-pz=1>a</div></div>
 <div class=narrow><div class=body data-pz=2>b</div></div>
 <div class=named><div class=wide><div class=body data-pz=3>c</div></div></div>
 <div class=body data-pz=4>d</div>
-<div class=cap data-pz=5>e</div>`);
+<div class=cap data-pz=5>e</div>
+<div class=box data-pz=6 style="--h:104.19861042664037px">f</div>`);
 await page.addScriptTag({ content: ENGINE });
 const cap = await page.evaluate(() => window.__oc.capture());
 const get = (pz, prop) => (cap[pz][''] || []).find(([k]) => k === prop)?.[1];
@@ -33,5 +35,9 @@ assert.equal(get(3, 'order'), '2', 'named container: found past the nearer unnam
 assert.equal(get(3, 'display'), 'flex', 'unnamed query: nearest container is the wide one');
 assert.equal(get(4, 'display'), 'flex', 'no container: size queries do not apply');
 assert.ok(/^0(px)? 0(px)?$/.test(get(5, 'transform-origin') || ''), 'transform must not wipe out transform-origin');
+// Lengths a script worked out are kept to a thousandth of a pixel, so two builds of one capture are the same file.
+assert.equal(get(6, 'height'), '104.199px');
+assert.equal(get(6, 'width'), '12.5px', 'short lengths are left as written');
+assert.ok(/^scale\(1\.2345\d+\)$/.test(get(6, 'transform') || ''), 'only lengths are touched');
 await b.close();
 console.log('own-css cascade: ok');

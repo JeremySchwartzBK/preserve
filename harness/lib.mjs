@@ -276,3 +276,12 @@ export async function routeFontSwaps(ctx, fontSwaps = {}) {
     try { return r.fulfill({ status: 200, body: fs.readFileSync(f), contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' } }); } catch { return r.continue(); }
   });
 }
+
+// A copy must ask for nothing outside itself. Every check that opens a copy (served from this machine) uses this: a
+// request to anywhere else is stopped, and its host is noted in `seen` when one is given (the outside-requests check).
+export const copyOnly = (ctx, seen = null) => ctx.route('**/*', (r) => {
+  const u = new URL(r.request().url());
+  if (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol)) return r.continue();
+  if (seen) seen.add(u.hostname);
+  return r.abort();
+});

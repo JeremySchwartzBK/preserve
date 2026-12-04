@@ -186,6 +186,12 @@
     return v;
   }
 
+  // Lengths a script worked out arrive with a dozen decimals, and the last few differ from one run to the next (asc,
+  // 2026-12-04: a picture box 104.19861042664037px tall in one build of a capture and 104.19862365292951px in the
+  // next). A thousandth of a pixel is far finer than a browser places anything, and two builds of one capture then
+  // come out as the same file.
+  const steadyPx = (v) => v.replace(/(\d+\.\d{4,})px/g, (_, n) => +(+n).toFixed(3) + 'px');
+
   function capture() {
     if (!RULES) collect();
     const els = [...document.querySelectorAll('[data-pz]')];
@@ -202,7 +208,7 @@
       const res = {};
       for (const ps in o) {
         const d = cascade(o[ps].sort(cmpNormal));
-        if (d.length) res[ps] = d.map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v) : v, i]);
+        if (d.length) res[ps] = d.map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
     }

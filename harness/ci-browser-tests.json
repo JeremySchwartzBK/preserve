@@ -48,6 +48,14 @@
   {"name": "The scroll check judges a header by itself, not by what shows through it", "file": "test-behavior-header-backdrop.mjs", "secs": 165},
   {"name": "The size check leaves effect backgrounds out on both sides", "file": "test-resize-fx-background.mjs", "secs": 28},
   {"name": "Scrolling text keeps its size and shows every word when some were hidden at capture", "file": "test-build-marquee-hidden.mjs", "secs": 1},
+  {"name": "Scrolling text set to pause on hover stops under the mouse", "file": "test-marquee-hover-pause.mjs", "secs": 3},
+  {"name": "A fixed header switches and comes back the way the live one does", "file": "test-header-scroll.mjs", "secs": 4},
+  {"name": "An accordion opens and closes on the live curve", "file": "test-accordion-curve.mjs", "secs": 2},
+  {"name": "Parallax on an image block moves its picture in the copy", "file": "test-block-parallax.mjs", "secs": 2},
+  {"name": "An image block set to open in a lightbox does so in the copy", "file": "test-lightbox.mjs", "secs": 3},
+  {"name": "Block hover animations move on the live curves", "file": "test-hover-curves.mjs", "secs": 2},
+  {"name": "Block animations that play into view move on the live curves", "file": "test-appear-curves.mjs", "secs": 2},
+  {"name": "Content a template fades in the first time it comes into view plays the same animation at the same point", "file": "test-reveal.mjs", "secs": 12},
   {"name": "Taps are put back to how the page was when recording began", "file": "test-acts-menu-base.mjs", "secs": 5},
   {"name": "Own stylesheet renames classes in markup kept inside attributes", "file": "test-own-css-attr-markup.mjs", "secs": 28},
   {"name": "Resize check allows what the live page moves by itself", "file": "test-resize-live-varies.mjs", "secs": 78},
@@ -77,5 +85,9 @@
   {"name": "Section film grain drawn like the live effect", "file": "test-grain-section.mjs", "secs": 5},
   {"name": "A widget frame keeps the stylesheet it loads from another site", "file": "test-frame-ext-css.mjs", "secs": 2},
   {"name": "Refinement writes its own fix, records its cause and looks up earlier fixes (scripted model)", "file": "test-fix-pins.mjs", "secs": 120},
-  {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25}
+  {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25},
+  {"name": "A gallery whose picture only repaints faintly has not moved", "file": "test-gallery-moved.mjs", "secs": 2},
+  {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
+  {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
+  {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 12}
 ]

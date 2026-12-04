@@ -244,3 +244,6 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .eta .bar i{display:block;height:100%;background:var(--busy);border-radius:2px;transition:width .6s ease}
 .copy .fail{margin:0;padding:10px 14px 0;font-size:.88rem;color:var(--sub)}.copy .fail b{display:block;color:var(--bad);font-weight:600}
 .copy .note.small{font-size:.82rem;margin:10px 14px 0}
+.ctabox{margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.ctabox h3{margin:0 0 4px;font-size:.95rem}.ctabox .fine{margin:0 0 8px}.ctabox input{display:block;width:100%;box-sizing:border-box;margin:0 0 6px;font-size:.88rem;padding:7px 9px}
+.framepick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.framecolors{display:flex;gap:10px;margin:0 0 10px}.framecolors button{width:26px;height:26px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px transparent;cursor:pointer;padding:0}.framecolors button.on{box-shadow:0 0 0 2px #1d1a24}
+.frameprev{display:flex;gap:18px;align-items:flex-end;background:#ece9f2;border-radius:12px;padding:14px;margin:0 0 14px;justify-content:center}.fprev .preserve-embed{height:100%!important;max-height:none!important}.fsite{position:absolute;inset:0;background:linear-gradient(135deg,#c9b8a3,#8f7f6b);display:flex;align-items:flex-end;padding:8px;color:#fff;font-size:12px}

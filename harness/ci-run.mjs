@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tests = JSON.parse(fs.readFileSync(path.join(HERE, 'ci-browser-tests.json'), 'utf8'));
 // Test files no automatic run starts, each with why. Anything else unlisted is a mistake.
-const NOT_RUN = { 'test-owner.mjs': 'a hand tool: needs a capture folder given to it', 'test-vet.mjs': 'needs a served copy and a live page given to it' };
+const NOT_RUN = { 'test-vet.mjs': 'needs a served copy and a live page given to it' };
 
 export function plan(of) {
   const parts = Array.from({ length: of }, () => ({ secs: 0, tests: [] }));
