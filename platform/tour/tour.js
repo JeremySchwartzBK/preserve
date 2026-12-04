@@ -50,6 +50,7 @@
     '.pt-row .pt-grow{flex:1}',
     '.pt-btn{font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;border:1px solid #d9d6e0;background:#fff;color:#1d1a24;border-radius:999px;padding:6px 14px;cursor:pointer}',
     '.pt-btn.pt-primary{background:#1d1a24;border-color:#1d1a24;color:#fff}',
+    '.pt-cta{display:block;text-align:center;text-decoration:none;box-sizing:border-box;margin:0 0 10px;padding:9px 14px;border-radius:999px;background:#1d1a24;color:#fff;font:600 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
     '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
@@ -331,6 +332,12 @@
         c.appendChild(el('p', 'pt-step', 'Tour stop ' + (i + 1) + ' of ' + n));
         c.appendChild(el('p', 'pt-title', s.title));
         if (s.body) c.appendChild(el('p', 'pt-body', s.body));
+        // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
+        if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
+          var cta = el('a', 'pt-cta', tour.cta.label || 'Get in touch');
+          cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
+          c.appendChild(cta);
+        }
         var row = el('div', 'pt-row');
         row.appendChild(el('span', 'pt-grow'));
         if (i > 0) row.appendChild(btn('Back', '', function () { open(i - 1); }));

@@ -128,6 +128,17 @@ const SETTLE_MS = 5000, WATCH_MS = 7000, MAX_GALLERIES = 6;
 const DOT_SEL = '.swiper-pagination-bullet, .gallery-fullscreen-slideshow-bullet, .user-items-list-banner-slideshow__nav-button, .gallery-slideshow-bullet, .slick-dots button, .flickity-page-dot, .glide__bullet, .splide__pagination__page, button[aria-label^="Go to slide" i], button[aria-label^="slide " i]';
 const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
+// Two gallery pictures (PNG) count as different when over 0.3% of their pixels changed visibly. Unknown pictures fall
+// back to an exact match. Exported for its test.
+export function galleryMoved(pa, pb, ka = pa, kb = pb) {
+  if (ka === kb) return false;
+  if (!pa || !pb) return true;
+  const a = PNG.sync.read(pa), b = PNG.sync.read(pb);
+  if (a.width !== b.width || a.height !== b.height) return true;
+  const n = pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0.15 });
+  return n > a.width * a.height * 0.003;
+}
+
 export async function probeGalleries(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   if (isCopy) await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
@@ -167,11 +178,16 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
     // Pinned things outside the galleries (menus, badges) would sit in a gallery's picture: hide them while probing.
     await page.evaluate(() => { for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'fixed' || p === 'sticky') && !e.querySelector('[data-pv-g]') && !e.closest('[data-pv-g]')) e.style.setProperty('visibility', 'hidden', 'important'); } });
     // A picture of the part of the gallery on screen (a reel can be far wider than the window).
+    const pics = new Map();
     const shot = async (i) => {
       const box = await page.evaluate((i) => { const r = document.querySelector(`[data-pv-g="${i}"]`)?.getBoundingClientRect(); if (!r) return null; const x = Math.max(0, r.left), y = Math.max(0, r.top); return { x, y, width: Math.min(innerWidth, r.right) - x, height: Math.min(innerHeight, r.bottom) - y }; }, i);
       if (!box || box.width < 10 || box.height < 10) return null;
-      try { return sha(await page.screenshot({ clip: box, timeout: 5000 })); } catch { return null; }
+      try { const b = await page.screenshot({ clip: box, timeout: 5000 }); const k = sha(b); pics.set(k, b); if (pics.size > 40) pics.delete(pics.keys().next().value); return k; } catch { return null; }
     };
+    // Whether two pictures differ by more than a repaint: an image finishing its decode or a soft fade redraws a few
+    // pixels faintly, and an exact match read that as "the drag moved it" (Marine Federal's Instagram grid, 2026-12-03:
+    // no pixel off by more than 24 of 255, yet flagged as a broken drag). A real step moves far more than this.
+    const moved = (a, b) => galleryMoved(pics.get(a), pics.get(b), a, b);
     // Where its slides are, as the page's own state (positions, transforms, which slide is active, scroll offsets): it
     // sees the gallery alone, where a picture would also catch a spinning badge or a pinned menu drawn over it.
     const state = (i) => page.evaluate((i) => {
@@ -225,7 +241,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       if (r.autoplay) {
         const p0 = await shot(g.i); let seen = false;
-        for (let t = 0; t < WATCH_MS + SETTLE_MS && p0; t += 1000) { await sleep(1000); const p1 = await shot(g.i); if (p1 && p1 !== p0) { seen = true; break; } }
+        for (let t = 0; t < WATCH_MS + SETTLE_MS && p0; t += 1000) { await sleep(1000); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { seen = true; break; } }
         if (p0 && !seen) { r.autoplay = false; r.stateOnly = true; }
       }
       if (r.autoplay) { await sleep(1200); r.blankSlides = Math.max(r.blankSlides, await blank(g.i)); }
@@ -245,18 +261,24 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
         const before = await shot(g.i);
         await page.mouse.click(dot.x, dot.y); await sleep(1200); await page.mouse.move(0, 0); await sleep(200);
         const after = await shot(g.i);
-        r.dots = !before || !after ? 'unknown' : before !== after ? 'pass' : 'fail'; r.dot = dot.at;
+        r.dots = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail'; r.dot = dot.at;
       }
       // Dragging it sideways (mouse; phones swipe the same way): the picture must change.
       {
         const box = await page.evaluate((i) => { const r = document.querySelector(`[data-pv-g="${i}"]`)?.getBoundingClientRect(); return r && r.width > 200 ? { x: r.left + r.width / 2, y: Math.max(20, Math.min(innerHeight - 20, r.top + r.height / 2)), w: Math.min(r.width, innerWidth) } : null; }, g.i);
         r.drag = 'n/a';
         if (box) {
+          // A slideshow that plays by itself changes picture whether dragged or not, so a drag counted only when its
+          // picture changed read as "drags" on the live page and could fail here on timing alone (Marine Federal,
+          // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
+          if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
           const before = await shot(g.i);
           await page.mouse.move(box.x + box.w * 0.2, box.y); await page.mouse.down(); await page.mouse.move(box.x - box.w * 0.2, box.y, { steps: 12 }); await page.mouse.up();
-          await sleep(1200); await page.mouse.move(0, 0); await sleep(200);
+          // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
+          // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
+          await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
           const after = await shot(g.i);
-          r.drag = !before || !after ? 'unknown' : before !== after ? 'pass' : 'fail';
+          r.drag = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
@@ -266,7 +288,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
         await sleep(1200);
         await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await sleep(200);
         const after = await shot(g.i);
-        r.next = !before || !after ? 'unknown' : before !== after ? 'pass' : 'fail';
+        r.next = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
         if (r.next === 'pass') r.blankSlides = Math.max(r.blankSlides, await blank(g.i));
       }
       out.push(r);
