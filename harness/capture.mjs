@@ -1352,7 +1352,7 @@ async function grabVideoFrame(page, v) {
     return best && bestS > 12 ? best : null;
   }).catch(() => null);
 }
-async function mediaBackgrounds(page, request, outDir, manifest) {
+export async function mediaBackgrounds(page, request, outDir, manifest) {
   const found = { parallax: 0, liquid: 0, videos: [] };
   found.parallax = await page.evaluate(() => {
     let n = 0;
@@ -1380,6 +1380,17 @@ async function mediaBackgrounds(page, request, outDir, manifest) {
       // drawn parts only (build.mjs GRAIN_SCRIPT, data-pv-grainmask), not over the see-through parts around them.
       if (im && fx && fx.type === 'filmGrain' && box.classList.contains('imageEffectContainer')) {
         im.setAttribute('data-pv-fx', 'film-grain'); im.setAttribute('data-pv-grainmask', '1');
+        box.querySelectorAll('canvas').forEach((cv) => cv.remove());
+        im.style.visibility = 'visible';
+        n++;
+        return;
+      }
+      // Parallax on an image block (Air Skydiving Club's opening picture, Dec 4): the same settings as a section's
+      // (intensity, direction, zoom at start and end), so the section's script moves it (build.mjs PARALLAX_SCRIPT),
+      // measured against the picture's own frame.
+      if (im && fx && fx.type === 'parallax' && box.classList.contains('imageEffectContainer')) {
+        const f = (im.getAttribute('data-image-focal-point') || '0.5,0.5').split(',').map(Number);
+        im.setAttribute('data-pv-parallax', JSON.stringify({ a: +fx.intensity || 0, r: +fx.rotation || 0, z0: +fx.zoomStart || 0, z1: +fx.zoomEnd || 0, fx: Number.isFinite(f[0]) ? f[0] : 0.5, fy: Number.isFinite(f[1]) ? f[1] : 0.5 }));
         box.querySelectorAll('canvas').forEach((cv) => cv.remove());
         im.style.visibility = 'visible';
         n++;
