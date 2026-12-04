@@ -43,5 +43,15 @@ try {
     const after = await copy.evaluate(() => document.querySelector('.flickity-viewport').getBoundingClientRect().height); await copy.close();
     assert.ok(Math.abs(got - want) < 2 && Math.abs(after - want) < 2, `${w} wide: the box is as tall as live (${want}): ${got}, after a step ${after}`);
   }
+  // Slides that take their height from the box (Shop Memor's phone pictures, 2026-12-04: absolutely placed, height 100%)
+  // measure nothing while the box is squeezed to measure them; the box keeps its height instead of staying shut.
+  const fill = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await fill.setContent(`<!doctype html><body style="margin:0"><div id="box" data-pv-fith="7" style="position:relative;height:340px"><div id="sl" data-pv-fitp="7">
+<div style="position:absolute;inset:0;background:#c33"></div><div style="position:absolute;inset:0;background:#33c"></div></div></div>
+<div class="g" data-pv-gal='{"id":7}'></div></body>`);
+  const h = await fill.evaluate((src) => { const fp = document.getElementById('sl'), fh = [document.getElementById('box')];
+    const body = src.match(/function fitH\(\)\{if\(!fp[^\n]*?\}\)\}/)[0]; new Function('fp', 'fh', body + ';fitH()')(fp, fh); return fh[0].getBoundingClientRect().height; }, GALLERY_SCRIPT);
+  await fill.close();
+  assert.equal(h, 340, 'a box whose slides fill it keeps its height: ' + h);
   console.log('gallery box height: ok');
 } finally { await browser.close(); }
