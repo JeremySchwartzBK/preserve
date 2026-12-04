@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
-import { serverVariants } from './build.mjs';
+import { serverVariants, HEADER_SCRIPT } from './build.mjs';
 import { PROFILES, launch, sleep } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
@@ -500,13 +500,7 @@ for (const layout of ['desktop', 'mobile']) {
   // widthScript in build.mjs (a phone zoomed out by an over-wide element flipped layouts forever). Never inside a frame:
   // the embed code picks the layout there.
   $('#preserve-width').text(`(function(){if(window.top!==window)return;var m=${layout === 'mobile'},t;function c(){if((Math.min(document.documentElement.clientWidth||innerWidth,screen.width||1e9)<${BREAKPOINT})===m)return;var k='pv-switch',last=0;try{last=+sessionStorage.getItem(k)||0;sessionStorage.setItem(k,String(Date.now()))}catch(e){var n=/pv-switch:(\\d+)/.exec(window.name);last=n?+n[1]:0;window.name='pv-switch:'+Date.now()}if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+location.search+location.hash)}c();addEventListener('resize',function(){clearTimeout(t);t=setTimeout(c,250)})})();`);
-  // Squarespace 7.1 fixed headers turn solid ("shrink") once the page scrolls; its script did that on the live site.
-  // Set to "scroll back", it also slides away while the page scrolls down and comes back on any scroll up
-  // (backbipoc, 2026-11-11); never while the menu is open.
-  $('body').append(`<script id="preserve-header">(function(){var b=document.body;if(!b.classList.contains('tweak-fixed-header'))return;var h=document.querySelector('header.header,#header');if(!h)return;
-var back=b.classList.contains('tweak-fixed-header-style-scroll-back'),y0=scrollY;if(back&&!h.style.transition)h.style.transition='transform .3s ease';
-function f(){var y=scrollY;h.classList.toggle('shrink',y>0);if(back){var hide=y>y0?true:y<y0?false:h.style.transform!=='';if(y<=h.offsetHeight||/menu-open/.test(b.className))hide=false;h.style.transform=hide?'translateY(-100%)':''}y0=y}
-addEventListener('scroll',f,{passive:true});f()})();</script>`);
+  $('body').append(HEADER_SCRIPT);
   if (videosWired) $('body').append(MEDIA_SCRIPT);
   videoCount += videosWired;
   if (licenseFile) $('head').append(`<link rel="license" href="a/${licenseFile}">`);

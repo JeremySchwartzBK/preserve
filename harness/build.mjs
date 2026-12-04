@@ -79,6 +79,19 @@ var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(funct
 });
 })();</script>`;
 
+// Squarespace 7.1 fixed headers turn solid ("shrink") once the page scrolls; its script did that on the live site.
+// Measured live (Dec 4, backbipoc, Mei Wen See, Myrtle Green, Hotel Weekend): the scrolled look starts once the page
+// is more than 10 px down and goes again at 10 px or less. Set to "scroll back", the header also slides away on any
+// downward scroll past that point, and comes back only after more than 200 px of unbroken upward scroll: a downward
+// nudge, or a pause of about 0.4 s between scroll steps, starts the count again. At the top it always shows, and
+// never hides while the menu is open. The slide is the site's own rule (0.14 s); ours is only a stand-in for a page
+// without one.
+const HEADER_SCRIPT = `<script id="preserve-header">(function(){var b=document.body;if(!b.classList.contains('tweak-fixed-header'))return;var h=document.querySelector('header.header,#header');if(!h)return;
+var back=b.classList.contains('tweak-fixed-header-style-scroll-back'),y0=scrollY,run=0,t0=0;if(back&&!h.style.transition&&!/transform|all/.test(getComputedStyle(h).transitionProperty))h.style.transition='transform .14s ease-in-out';
+function f(){var y=scrollY,top=y<=10,now=Date.now();h.classList.toggle('shrink',!top);if(back){var hide=h.style.transform!=='';if(now-t0>400)run=0;t0=now;
+if(y>y0){run=0;hide=true}else if(y<y0){run+=y0-y;if(run>200)hide=false}if(top||/menu-open/.test(b.className))hide=false;h.style.transform=hide?'translateY(-100%)':''}y0=y}
+addEventListener('scroll',f,{passive:true});f()})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -1317,7 +1330,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
