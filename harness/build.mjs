@@ -119,7 +119,10 @@ if(H0>0)svg.style.height=(H0*s)+'px';if(T0)svg.style.transform='translateY('+(pa
 var sp=parseFloat(m.getAttribute('data-animation-speed')||'1')||1;var dir=m.getAttribute('data-animation-direction')==='right'?-1:1;
 var p=-parseFloat(tp.getAttribute('startOffset')||'0')||0;var last=0;
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(fit,80)});if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);fit();
-function tick(t){var dt=last?Math.min(50,t-last):16.7;last=t;p+=dir*sp*dt/16.7;var i=((p%w)+w)%w;tp.setAttribute('startOffset',String(-i));if(path)path.setAttribute('stroke-dashoffset',String(i));requestAnimationFrame(tick)}
+// "Pause on hover": the live block stops dead while the pointer is over it and carries on from there when it leaves
+// (measured on Sunnie, Dec 3). The setting rides on the block as data-paused-on-hover.
+var hold=false;if(m.getAttribute('data-paused-on-hover')==='true'){m.addEventListener('pointerenter',function(e){if(e.pointerType==='mouse')hold=true});m.addEventListener('pointerleave',function(){hold=false})}
+function tick(t){var dt=last?Math.min(50,t-last):16.7;last=t;if(!hold)p+=dir*sp*dt/16.7;var i=((p%w)+w)%w;tp.setAttribute('startOffset',String(-i));if(path)path.setAttribute('stroke-dashoffset',String(i));requestAnimationFrame(tick)}
 requestAnimationFrame(tick)});
 })();
 // Accordion blocks (FAQ dropdowns): same attributes and classes Squarespace's own script sets, with its height slide.
