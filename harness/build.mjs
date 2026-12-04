@@ -1318,6 +1318,9 @@ function filesCaptured(t, captured = CAPTURED) {
   return urls.length > 0 && urls.every((u) => captured.has(u));
 }
 
+// A script that does nothing but add classes to the page root: document.documentElement / document.body
+// .classList.add('a'[, 'b']), one or more times.
+const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.add\(\s*['"][\w-]+['"](?:\s*,\s*['"][\w-]+['"])*\s*\)\s*;?\s*)+)$/;
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
@@ -1343,6 +1346,16 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   // Squarespace's own start-up code, which some pages carry in the body (One Mag, 58-site run m7 2026-11-30): it lists
   // Squarespace's script files for its loader, and a copy that kept it pointed at them although it never loads them.
   if (/SQUARESPACE_ROLLUPS|SQUARESPACE_CONTEXT|__templateVersion|Squarespace\s*\[/.test(t)) return null;
+  // Code that only puts the whole page into a state (a class on <html> or <body>) the live page had already left when
+  // it was captured. The other half, the code that took the class off, was another script the copy drops (Adobe's font
+  // loader removes "wf-loading" once the fonts are in), so a copy that kept this half stayed in that state for good:
+  // Marine Federal's text came in 3 seconds late on every load, and again each time a slide came round (2026-12-04).
+  const roots = t.match(ROOT_ADD_ONLY);
+  if (roots) {
+    const now = new Set([...($('html').attr('class') || '').split(/\s+/), ...($('body').attr('class') || '').split(/\s+/)]);
+    const added = [...t.matchAll(/['"]([\w-]+)['"]/g)].map((m) => m[1]);
+    if (added.length && added.every((c) => !now.has(c))) return null;
+  }
   // Prototype Shopify adapter: theme and app code (anything naming Shopify, its apps' settings) is the platform's, not the owner's.
   if (process.env.PRESERVE_PLATFORM === 'shopify' && /shopify|appstle|_ABConfig|klaviyo|judgeme|yotpo|rebuy|bold_|loox|okendo|stamped|theme\.|window\.theme/i.test(t)) return null;
   return JQUERY_USE.test(t) ? 'jquery' : 'plain';
