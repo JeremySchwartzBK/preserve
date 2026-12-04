@@ -38,7 +38,7 @@ const WORDING = {
   removed: ['Preserve removed', 'This Preserve has been removed.'],
   paused: ['Preserve paused', 'This Preserve is paused for now.'],
   notFound: ['Not found', 'There’s no Preserve at this address.'],
-  reviewExpired: ['Review link expired', 'This review link has expired. Open the Preserve from your dashboard to review it.'],
+  reviewExpired: ['Review link expired', 'This review link has expired. Go back to your dashboard and choose Manage on this Preserve to review it.'],
 };
 // Our type (Plum style, 2026-11-20): our own copies of Inter and Newsreader, under names no site uses, served from
 // /_p/fonts/ on the Preserve's own address (the page's rules allow fonts only from there). Browsers fetch a font only
