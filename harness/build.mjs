@@ -92,6 +92,28 @@ function f(){var y=scrollY,top=y<=10,now=Date.now();h.classList.toggle('shrink',
 if(y>y0){run=0;hide=true}else if(y<y0){run+=y0-y;if(run>200)hide=false}if(top||/menu-open/.test(b.className))hide=false;h.style.transform=hide?'translateY(-100%)':''}y0=y}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;
 
+// "Open in lightbox" on an image block (Myrtle Green's 18 garden pictures, Dec 4): a click shows the picture large over a
+// dark screen. Measured live: a black backdrop at 95%, the picture fitted inside 18 px top and bottom and 29 px each side,
+// a 24 px pale X 18 px from the top and 29 px from the right; it fades in and out over 0.2 s, evenly. A click on the
+// picture leaves it open; the X, Escape or a click beside the picture closes it; the page doesn't scroll behind it.
+// One picture at a time, as live (the arrow keys do nothing). Our own small viewer, not the site's.
+const LIGHTBOX_SCRIPT = `<script id="preserve-lightbox">(function(){
+var box=null,ov0='';function close(){if(!box)return;var b=box;box=null;b.style.opacity='0';document.body.style.overflow=ov0;setTimeout(function(){b.remove()},200)}
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-pv-lightbox-btn]');if(!t||box)return;var im=t.querySelector('img');if(!im)return;e.preventDefault();e.stopPropagation();
+var light=t.getAttribute('data-pv-lightbox-btn')==='light';box=document.createElement('div');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Image');box.setAttribute('data-pv-lightbox','');
+box.style.cssText='position:fixed;inset:0;z-index:2147483646;opacity:0;transition:opacity .2s linear';
+var bg=document.createElement('div');bg.style.cssText='position:absolute;inset:0;background:'+(light?'#fff':'#000')+';opacity:.95';
+var pic=document.createElement('img');pic.alt=im.alt||'';pic.src=im.currentSrc||im.src;pic.style.cssText='position:absolute;left:29px;top:18px;width:calc(100% - 58px);height:calc(100% - 36px);object-fit:contain;max-width:none;max-height:none;margin:0';
+var x=document.createElement('button');x.setAttribute('aria-label','Close');x.style.cssText='position:absolute;right:29px;top:18px;width:24px;height:24px;padding:0;border:0;background:none;cursor:pointer;color:'+(light?'#333':'#ccc');
+x.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+box.appendChild(bg);box.appendChild(pic);box.appendChild(x);document.body.appendChild(box);ov0=document.body.style.overflow;document.body.style.overflow='hidden';
+box.addEventListener('click',function(ev){ev.stopPropagation();if(ev.target===x||x.contains(ev.target))return close();
+var r=pic.getBoundingClientRect(),w=pic.naturalWidth||r.width,h=pic.naturalHeight||r.height,k=Math.min(r.width/w,r.height/h),dw=w*k,dh=h*k,l=r.left+(r.width-dw)/2,tp=r.top+(r.height-dh)/2;
+if(ev.clientX<l||ev.clientX>l+dw||ev.clientY<tp||ev.clientY>tp+dh)close()});
+box.offsetHeight;box.style.opacity='1';x.focus({preventScroll:true})},true);
+document.addEventListener('keydown',function(e){if(box&&e.key==='Escape')close()});
+})();</script>`;
+
 // Squarespace look-and-feel motion, replayed without Squarespace's scripts (~2 KB instead of ~1.5 MB):
 //  - entrance animations: elements carry preFade/preSlide/preScale/preClip/preFlex (hidden start state); Squarespace adds
 //    fadeIn/slideIn/... when they enter the screen. The capture saw them all revealed, so the build strips the "In"
@@ -1335,7 +1357,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, PARALLAX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1480,6 +1502,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
       if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
       if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
+      // Image blocks set to open in a lightbox: marked with our own name (the site's own names don't survive the clean-up).
+      const lbs = $('[data-sqsp-image-block-lightbox-button]');
+      if (lbs.length) { lbs.each((_, el) => $(el).attr('data-pv-lightbox-btn', $(el).attr('data-lightbox-theme') === 'light' ? 'light' : 'dark')); $('body').append(LIGHTBOX_SCRIPT); }
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
