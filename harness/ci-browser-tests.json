@@ -79,5 +79,6 @@
   {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25},
   {"name": "A gallery whose picture only repaints faintly has not moved", "file": "test-gallery-moved.mjs", "secs": 2},
   {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
-  {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5}
+  {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
+  {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 12}
 ]
