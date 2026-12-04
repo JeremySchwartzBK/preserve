@@ -902,6 +902,15 @@ if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEvent
 });
 })();</script>`;
 
+// Captures from before interact.mjs kept an added element's own display only once: one that several states add carries
+// our own "none" as its display and would never show (Field Theory's mega menu page dimmer, gap 103).
+function fixSharedAdds($) {
+  try {
+    const n = {}; for (const d of JSON.parse($('#preserve-acts-data').html() || '[]')) for (const id of d.add || []) n[id] = (n[id] || 0) + 1;
+    for (const id in n) if (n[id] > 1) $(`[data-pv-at="${id}"][data-pv-hide="none!"]`).attr('data-pv-hide', '');
+  } catch {}
+}
+
 // Clicks and hovers that plugins drive (capture.mjs via interact.mjs: script#preserve-acts-data, elements numbered
 // data-pv-at, ones a plugin added kept hidden by an inline display:none, their own display in data-pv-hide). Each state is the plugin's own changes (class names,
 // attributes, inline style properties, added elements shown), made on the same gesture and undone the way live undid
@@ -915,13 +924,24 @@ const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
 var on=[];
-function set(i,v){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;
+// One state closing undoes its changes; states still open then make theirs again (a mega menu's links each have a
+// state with the same open menu and page dimmer: leaving one link for the next must not close what the next opened).
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+function put(i,v,fade){var d=D[i];
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var a=v?c.c[0]:c.c[1],r=v?c.c[1]:c.c[0];a.forEach(function(x){e.classList.add(x)});r.forEach(function(x){e.classList.remove(x)})}
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0];if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}}
-(d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';if(!v)e.style.setProperty('display','none','important');else if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display')})}
-window.__pvAct=set;window.__pvActN=D.length;
+// An added element stays while another open state also adds it (a mega menu's page dimmer, shared by every link's
+// state). Closed by a gesture, it first plays out the goodbye the page's own styles give it (the dimmer fades out
+// over .3s, then live removes it): hidden once its animations that end have ended, at most a second later.
+(d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';clearTimeout(e.__pvBye);
+if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');return}
+if(D.some(function(o,j){return j!==i&&on[j]&&(o.add||[]).indexOf(id)>=0}))return;
+function hide(){clearTimeout(e.__pvBye);if(!D.some(function(o,j){return on[j]&&(o.add||[]).indexOf(id)>=0}))e.style.setProperty('display','none','important')}
+var an=fade&&e.getAnimations?e.getAnimations().filter(function(a){var t=a.effect&&a.effect.getComputedTiming&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)}):[];
+if(!an.length)return hide();e.__pvBye=setTimeout(hide,1000);Promise.all(an.map(function(a){return a.finished})).then(hide,hide)})}
+window.__pvAct=function(i,v){set(i,v)};window.__pvActN=D.length;
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
@@ -929,13 +949,13 @@ function inside(d,n){return parts(d).some(function(e){return e!==document.body&&
 D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
 t.addEventListener('mouseenter',function(){clearTimeout(tm);set(i,1)});
-if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
+if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
-t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0)});set(i,1)}else if(u.again)set(i,0)})}})});
-document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0)})});
-D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0)})});
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0)})},true);
+t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
+D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
+document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
 })();</script>`;
 
 // Pieces that show once the visitor scrolls down, such as "back to top" buttons (capture.mjs scrollShown,
@@ -1294,7 +1314,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1451,7 +1471,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
-      if ($('#preserve-acts-data').length) $('body').append(ACT_SCRIPT);
+      if ($('#preserve-acts-data').length) {
+        fixSharedAdds($);
+        $('body').append(ACT_SCRIPT);
+      }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
