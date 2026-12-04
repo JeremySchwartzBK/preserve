@@ -568,6 +568,101 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
   }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
+// Caylon Hackwith's project pictures fade in over 1 s once their top is about a tenth of the window up the screen; La
+// Playa's gallery tiles play the template's fade-up as they enter, a little apart). The capture saw them all shown and
+// the copy drops the script, so they sat in place from the start. Before anything else scrolls the page: note each
+// hidden element below the first screen, scroll down in small steps and catch each one's own animation as it starts
+// (the browser hands over its keyframes and timing, so nothing is guessed), with where on the screen its top was and how
+// long after the first of the same step it started (a template that sets tiles going one after another). The step size
+// bounds where the start point lies; all the ones alike narrow it down together. Kept only when it stays shown back at
+// the top (a one-time reveal; ones that come and go are scrollShown's). Pieces other stand-ins play (entrance classes,
+// block animations, galleries, scrolling text) are left to them. build.mjs REVEAL_SCRIPT plays the same animation at the
+// same point.
+export async function scrollReveals(page) {
+  const y0 = await page.evaluate(() => scrollY);
+  const c = await page.evaluate(() => {
+    const vh = innerHeight, own = 'header, [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
+    const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
+    let k = 0, last = 0;
+    for (const e of document.querySelectorAll('body *')) {
+      if (k >= 300) break;
+      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh || r.width < 8 || r.height < 8) continue;
+      const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
+      e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
+    }
+    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
+  });
+  if (!c.k) return 0;
+  const step = Math.max(40, Math.round(c.vh / 8));
+  const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
+    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter'];
+    const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
+    const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    let vh = innerHeight, tS = 0, fresh = 0;
+    const take = (e) => {
+      if (e.__pvRv) return;
+      const as = e.getAnimations().filter((a) => a.effect && a.effect.target === e && (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
+      const a = [];
+      for (const x of as) {
+        const tm = x.effect.getTiming();
+        const k = x.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; });
+        const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
+        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction });
+      }
+      if (!a.length) return;
+      const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
+      // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
+      // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
+      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
+      fresh++;
+    };
+    const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
+    document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
+    for (let y = step; y <= Math.min(H, last) + step; y += step) {
+      scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
+      for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
+      await frame(); for (const e of els) take(e);
+      // Wait at this step while something on screen may still start, or while things are starting (a template that
+      // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
+      // to 1.5 s. What starts while the page stands still started from this step.
+      const waiting = els.filter((e) => !e.__pvRv && e.__pvTop < vh && (e.__pvWait = (e.__pvWait || 0) + 1) <= 3);
+      if (!waiting.length && !fresh) continue;
+      let end = performance.now() + 250; const stop = performance.now() + 1500;
+      while (performance.now() < Math.min(end, stop)) { fresh = 0; await frame(); for (const e of els) take(e); if (fresh) end = performance.now() + 150; }
+    }
+    document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
+    return els.filter((e) => e.__pvRv).length;
+  }, { step, last: c.last, H: c.H, t0: c.t0 });
+  if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
+  // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
+  // reveals.
+  await sleep(1500);
+  const look = () => page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; const cs = getComputedStyle(e); e.__pvRvLook = [cs.opacity, cs.transform, cs.translate, cs.scale, cs.rotate, cs.clipPath].join('|'); } });
+  await look();
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
+  await sleep(600);
+  await look();
+  const n = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
+    // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
+    // seen says it lies between its top before this step and its top after it.
+    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    const G = new Map();
+    for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
+    for (const e of keep) {
+      const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
+      e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
+    }
+    for (const e of els) { e.removeAttribute('data-preserve-rv'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; }
+    return keep.length;
+  });
+  await page.evaluate((y) => scrollTo(0, y), y0);
+  return n;
+}
+
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   const vh = await page.evaluate(() => innerHeight);
@@ -1896,6 +1991,7 @@ export async function capture(url, outDir) {
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     // Reference shot of the first screen exactly as a visitor sees it (overlays included).
     await page.screenshot({ path: path.join(outDir, `orig-asis-${prof}.png`) });
+    if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
     const pins = loadPins();

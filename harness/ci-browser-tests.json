@@ -55,6 +55,7 @@
   {"name": "An image block set to open in a lightbox does so in the copy", "file": "test-lightbox.mjs", "secs": 3},
   {"name": "Block hover animations move on the live curves", "file": "test-hover-curves.mjs", "secs": 2},
   {"name": "Block animations that play into view move on the live curves", "file": "test-appear-curves.mjs", "secs": 2},
+  {"name": "Content a template fades in the first time it comes into view plays the same animation at the same point", "file": "test-reveal.mjs", "secs": 12},
   {"name": "Taps are put back to how the page was when recording began", "file": "test-acts-menu-base.mjs", "secs": 5},
   {"name": "Own stylesheet renames classes in markup kept inside attributes", "file": "test-own-css-attr-markup.mjs", "secs": 28},
   {"name": "Resize check allows what the live page moves by itself", "file": "test-resize-live-varies.mjs", "secs": 78},
