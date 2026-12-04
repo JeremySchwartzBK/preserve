@@ -1286,9 +1286,25 @@ export function markBlockAppears() {
     const o = j.transforms && j.transforms.origin;
     if (o) el.style.setProperty('--pv-aog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
     const rng = (q, m, d) => [(q && q.mode) || m, v(q && q.value, d) / 100];
-    el.setAttribute('data-pv-appear', JSON.stringify({
+    // The curves, the same as a hover's (markBlockHovers has the reasoning; the live appear hands the browser the same
+    // spring and fade, read on Air Skydiving Club's opening picture with bounce 0.2 over 1 s, Dec 4). The two copies
+    // must stay alike: each runs alone in the page, so neither can call the other.
+    const dur = Math.max(0.05, Math.min(4, v(a.duration, 1)));
+    const ce = String(a.customEase || '').split(',').map(Number), bo = Math.max(0, Math.min(1, +a.bounce || 0));
+    const FIXED = { ease: 'cubic-bezier(.4,.2,.2,1)', 'ease-out': 'cubic-bezier(.22,.6,.36,1)', 'ease-in': 'cubic-bezier(.22,0,.74,0)', 'ease-in-out': 'cubic-bezier(.78,0,.22,1)', linear: 'linear' };
+    let tc = FIXED[a.ease] || (a.ease === 'custom' && ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'linear'), fc = tc;
+    if (a.ease === 'spring') {
+      const z = Math.max(0.05, Math.min(1, 1 - bo)), w = (2 * Math.PI) / dur, wd = w * Math.sqrt(Math.max(1e-9, 1 - z * z));
+      const X = (t) => (z >= 1 ? 1 - Math.exp(-w * t) * (1 + w * t) : 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t)));
+      let T = 1 / 6;
+      for (; T < 30; T += 1 / 6) { let ok = true; for (let k = 0; k <= 48 && ok; k++) ok = Math.abs(X(T + (k * 2 * Math.PI) / wd / 24) - 1) < 1e-3; if (ok) break; }
+      tc = `linear(${Array.from({ length: 61 }, (_, i) => `${+X((T * i) / 60).toFixed(5)} ${+((100 * i) / 60).toFixed(3)}%`).join(',')})`;
+      const f = Math.pow(2, -5 * bo);
+      fc = `cubic-bezier(${+(0.1 + 0.2 * f).toFixed(4)},${+(1 - 0.2 * f).toFixed(4)},${+(0.2 + 0.35 * f).toFixed(4)},${+(1 + 0.2 * bo).toFixed(4)})`;
+    }
+    el.setAttribute('data-pv-appear', JSON.stringify({ tc, fc,
       s: a.action === 'scrolls' ? 1 : 0, rs: rng(a.rangeStart, 'entry', 0), re: rng(a.rangeEnd, 'cover', 50),
-      ap: a.appearPoint || 'middle', d: Math.max(0.05, Math.min(4, v(a.duration, 1))), dl: Math.max(0, Math.min(4, v(a.delay, 0))), e: a.ease || 'ease',
+      ap: a.appearPoint || 'middle', d: dur, dl: Math.max(0, Math.min(4, v(a.delay, 0))), e: a.ease || 'ease',
     }));
     n++;
   }

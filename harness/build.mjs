@@ -837,11 +837,15 @@ e.translate='calc('+R.tx+' + '+len(o.tx,p)+') calc('+R.ty+' + '+len(o.ty,p)+')';
 e.rotate=(o.r*(1-p)).toFixed(3)+'deg';e.scale=Math.max(1e-6,mix(o.sx,1,p)).toFixed(5)+' '+Math.max(1e-6,mix(o.sy,1,p)).toFixed(5);
 e.translate=len(o.tx,p)+' '+len(o.ty,p);e.opacity=String(mix(o.op,1,p))}
 function at(q,vh,h){var m=q&&q[0],v=q?q[1]:0;if(m==='cover')return v*(vh+h);if(m==='contain')return Math.min(h,vh)+v*Math.abs(vh-h);if(m==='exit')return Math.max(h,vh)+v*Math.min(h,vh);return v*Math.min(h,vh)}
-function ease(p){return 1-Math.pow(1-p,3)}
+// The owner's curve along the way (capture.mjs markBlockAppears: tc), worked out by the browser itself; copies made
+// before the curve was kept use our old ease-out.
+var EZ=document.createElement('i');function curve(c){if(!c.tc||!EZ.animate)return function(p){return 1-Math.pow(1-p,3)};var a;try{a=EZ.animate([{opacity:0},{opacity:1}],{duration:1000,easing:c.tc,fill:'both'});a.pause()}catch(e){return function(p){return 1-Math.pow(1-p,3)}}
+return function(p){a.currentTime=p*1000;return a.effect.getComputedTiming().progress}}
+L.forEach(function(o){o.ease=curve(o.c)});
 function upd(){var vh=innerHeight;L.forEach(function(o){if(o.done)return;var el=o.el,c=o.c,b=(el.parentElement||el).getBoundingClientRect(),h=el.offsetHeight||b.height;
 var r=el.getBoundingClientRect(),top=r.top+r.height/2-h/2,gone=vh-top;
-if(c.s){var a=at(c.rs,vh,h),z=at(c.re,vh,h),p=z>a?(gone-a)/(z-a):(gone>=a?1:0);p=Math.min(1,Math.max(0,p));if(p>o.p){o.p=p;set(o,ease(p))}if(p>=1)o.done=true;return}
-var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=true;var e=o.el.style;e.transition='rotate '+c.d+'s ease '+c.dl+'s,scale '+c.d+'s cubic-bezier(.34,1.3,.64,1) '+c.dl+'s,translate '+c.d+'s ease '+c.dl+'s,opacity '+c.d+'s ease '+c.dl+'s';requestAnimationFrame(function(){set(o,1)})}})}
+if(c.s){var a=at(c.rs,vh,h),z=at(c.re,vh,h),p=z>a?(gone-a)/(z-a):(gone>=a?1:0);p=Math.min(1,Math.max(0,p));if(p>o.p){o.p=p;set(o,o.ease(p))}if(p>=1)o.done=true;return}
+var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=true;var e=o.el.style;var tc=c.tc||'ease',fc=c.fc||tc,sc=c.tc||'cubic-bezier(.34,1.3,.64,1)';e.transition='rotate '+c.d+'s '+tc+' '+c.dl+'s,scale '+c.d+'s '+sc+' '+c.dl+'s,translate '+c.d+'s '+tc+' '+c.dl+'s,opacity '+c.d+'s '+fc+' '+c.dl+'s';requestAnimationFrame(function(){set(o,1)})}})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
 })();</script>`;
 
