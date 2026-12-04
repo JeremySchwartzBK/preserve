@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "$(id -u)" = 0 ]; then  # Postgres won't run as root
-  T="$(mktemp -d)"; cp "$HERE"/schema*.sql "$HERE"/schema-order.txt "$HERE"/test-db*.sql "$HERE"/test-db.sh "$HERE"/db.mjs "$HERE"/test-db-record.mjs "$T"/; chmod -R a+rX "$T"
+  T="$(mktemp -d)"; cp "$HERE"/schema*.sql "$HERE"/schema-order.txt "$HERE"/test-db*.sql "$HERE"/test-db.sh "$HERE"/db.mjs "$HERE"/test-db-record.mjs "$HERE"/test-runner-sql.mjs "$HERE"/runner.mjs "$T"/; chmod -R a+rX "$T"
   exec runuser -u postgres -- bash "$T/test-db.sh"
 fi
 BIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"; [ -n "$BIN" ] && PATH="$BIN:$PATH"
@@ -26,3 +26,5 @@ done
 "${P[@]}" -f "$HERE/test-db.sql"
 # The record of what is loaded (db.mjs), on the same database.
 PGHOST="$D" PGUSER=postgres PGDATABASE=postgres node "$HERE/test-db-record.mjs"
+# Every statement the runner can send, planned against these tables without being run (test-runner-sql.mjs).
+PGHOST="$D" PGUSER=postgres PGDATABASE=postgres node "$HERE/test-runner-sql.mjs"
