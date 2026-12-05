@@ -97,5 +97,6 @@
   {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10},
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
   {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6},
-  {"name": "Tour & Talent starts open where its owner wants, and closed on phones", "file": "test-tour-start.mjs", "secs": 6}
+  {"name": "Tour & Talent starts open where its owner wants, and closed on phones", "file": "test-tour-start.mjs", "secs": 6},
+  {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25}
 ]
