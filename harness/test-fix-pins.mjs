@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { applyFix, fixPins } from './fix-pins.mjs';
+import { applyFix, fixPins, keepFixes } from './fix-pins.mjs';
 
 const page = (h, extra = '') => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#blk{height:${h}px;background:#c33;color:#fff}</style></head><body><div style="height:200px"></div><div id="blk" data-block-id="b1">Box</div><div style="height:900px"></div>${extra}<script id="preserve-x">window.__h=${h}</script></body></html>`;
 const live = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(260)); }).listen(0, '127.0.0.1');
@@ -127,6 +127,24 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   assert.ok(Array.isArray(client.seen[0][0].content) && client.seen[0][0].content[0].type === 'image', 'click then picture: ' + JSON.stringify(client.seen[0][0]).slice(0, 200));
   assert.match(String(client.seen[0][1].content), /nothing matches #nope/, 'missing selector reported');
   assert.match(client.seen[0][2].content[0].text, /desktop 1440 wide/, 'compare with a click looks at one width: ' + client.seen[0][2].content[0].text);
+}
+
+// Fixes the person confirmed in an earlier round go back into the next round's fresh capture as they were (Marine
+// Federal's dots and popups were fixed in version 2 and gone in version 3, 2026-12-04); one that no longer applies is
+// reported and left out; with fixes off, none are applied.
+{
+  const kd = fs.mkdtempSync(path.join(os.tmpdir(), 'pvkeep-'));
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(kd, f), '<body><div id="d">dots</div><script>function go(i){}</script></body>');
+  const ok = { block_id: 'b1', fix: { edits: [{ file: 'desktop.html', old: 'function go(i){}', new: 'function go(i){mark(i)}' }], adds: [{ file: 'mobile.html', css: '#d{color:red}', js: '' }] } };
+  const gone = { block_id: 'b2', fix: { edits: [{ file: 'desktop.html', old: 'not on this page', new: 'x' }], adds: [] } };
+  assert.deepEqual(keepFixes([ok, gone], { copyDir: kd }), [{ block_id: 'b1', applied: true }, { block_id: 'b2', applied: false, why: 'edit not found once in desktop.html (0 times): not on this page' }]);
+  assert.ok(fs.readFileSync(path.join(kd, 'desktop.html'), 'utf8').includes('function go(i){mark(i)}'), 'the edit is back');
+  assert.ok(fs.readFileSync(path.join(kd, 'mobile.html'), 'utf8').includes('<style data-pv-fix>#d{color:red}</style>'), 'the added code is back');
+  assert.ok(!fs.readFileSync(path.join(kd, 'desktop.html'), 'utf8').includes('>x<'), 'a fix that no longer applies changes nothing');
+  const was = process.env.PRESERVE_FIX; process.env.PRESERVE_FIX = 'off';
+  assert.equal(keepFixes([ok], { copyDir: kd })[0].applied, false, 'off means off');
+  process.env.PRESERVE_FIX = was;
+  fs.rmSync(kd, { recursive: true, force: true });
 }
 
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });

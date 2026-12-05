@@ -200,9 +200,11 @@ async function main() {
     fs.mkdirSync(work, { recursive: true });
     const notesFile = path.join(work, `${j.copy_id}.user-notes.json`);
     fs.rmSync(notesFile, { force: true });
+    const keptFile = path.join(work, `${j.copy_id}.kept-fixes.json`);
+    fs.rmSync(keptFile, { force: true });
     if (j.user_context?.length) {
       // What was already tried on each pin in earlier rounds, so this round tries something else.
-      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
+      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, meta->>'outcome' as outcome, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
         where copy_id = ${lit(j.copy_id)} and kind in ('finding', 'issue')`).catch(() => []);
       const pins = j.user_context.map((p) => {
         const code = codeOf(p);
@@ -217,6 +219,16 @@ async function main() {
         return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why, code: x.code })) } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
+      // Fixes refinement wrote for issues the person has since marked fixed: refine_copy leaves those pins out of the
+      // round, so their fixes went with them and the next round's fresh capture lost what they had confirmed (Marine
+      // Federal's dots and popups, fixed in version 2, were gone in version 3; 2026-12-04). They are re-applied as they are.
+      const used = new Set(pins.map((p) => p.fix && JSON.stringify(p.fix)).filter(Boolean)), kept = [];
+      for (const r of rows) {
+        if (r.outcome !== 'fixed' || !r.fix || !(r.fix.edits || r.fix.adds)) continue;
+        const key = JSON.stringify(r.fix); if (used.has(key)) continue; used.add(key);
+        kept.push({ block_id: r.block_id, fix: r.fix });
+      }
+      if (kept.length) fs.writeFileSync(keptFile, JSON.stringify(kept, null, 1));
     }
     const jobFile = path.join(work, j.copy_id, 'job.json');
     fs.rmSync(jobFile, { force: true });
@@ -243,7 +255,7 @@ async function main() {
     }
     const code = refused ? 1 : await new Promise((res) => {
       // Own process group, so stopping the job also stops the browsers and servers it started.
-      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
+      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : []), ...(fs.existsSync(keptFile) ? ['--kept-fixes', keptFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
       ctl.child = p;
       const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
       p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(d); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(d); });

@@ -265,6 +265,21 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
 }
 async function sizeOf(f) { try { const m = await (await import('sharp')).default(f).metadata(); return `${m.width}x${m.height}`; } catch { return '?'; } }
 
+// Fixes for issues the person has marked fixed in an earlier round: re-applied to the new capture as they are, with no
+// new attempt and no check against the live page (the person already confirmed them). One that no longer applies (the
+// page it was written for changed) is reported and left out. Off means off, as for fixPins.
+export function keepFixes(list, { copyDir, log = () => {} }) {
+  if (!fixEnabled()) return list.map((k) => ({ block_id: k.block_id, applied: false, why: 'fixes are off' }));
+  return list.map((k) => {
+    const res = FILES.map((f) => applyFix(fs.readFileSync(path.join(copyDir, f), 'utf8'), f, k.fix));
+    const bad = res.find((r) => !r.ok);
+    if (bad) { log(`kept fix for ${k.block_id || 'the page'} no longer applies: ${bad.why}`); return { block_id: k.block_id, applied: false, why: bad.why }; }
+    FILES.forEach((f, i) => fs.writeFileSync(path.join(copyDir, f), res[i].html));
+    log(`kept fix for ${k.block_id || 'the page'} re-applied`);
+    return { block_id: k.block_id, applied: true };
+  });
+}
+
 // Applies each pin's fix to the copy in place. Pins with an earlier fix get it re-applied first; when it applies, the
 // pin keeps it (checked by this round's quality check, like any other change). Others get a new one. Never throws.
 export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null }) {

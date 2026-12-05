@@ -23,7 +23,7 @@ import { stripOff } from './rules.mjs';
 import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
-import { fixPins } from './fix-pins.mjs';
+import { fixPins, keepFixes } from './fix-pins.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -38,6 +38,8 @@ const OWN_CSS = !args.includes('--no-own-css') && process.env.PRESERVE_OWN_CSS !
 if (args.includes('--reuse-capture')) process.env.PRESERVE_REUSE_CAPTURE = '1';
 // --notes <file>: a refinement's open pins (written by the runner); capture and quality check use them (pins.mjs).
 if (opt('--notes')) process.env.PRESERVE_PINS = path.resolve(opt('--notes'));
+// --kept-fixes <file>: fixes from earlier rounds for issues the person marked fixed (written by the runner), re-applied.
+const KEPT = opt('--kept-fixes') ? path.resolve(opt('--kept-fixes')) : null;
 const siteDir = path.join(WORK, id);
 const stage = path.join(WORK, '_stage', id); // export goes here first; moved to OUT only if it passes
 fs.mkdirSync(siteDir, { recursive: true });
@@ -115,6 +117,11 @@ async function finish() {
   }
   // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
   // before the check, so this round's check judges the copy with the fix in it.
+  // Fixes the person already confirmed in an earlier round go back in first, as they were (fix-pins.mjs keepFixes).
+  if (KEPT && fs.existsSync(KEPT)) {
+    let kept = []; try { kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')) || []; } catch {}
+    for (const p of pages) job.keptFixes = await step('kept-fixes', () => keepFixes(kept, { copyDir: p.stage, log }));
+  }
   if (loadAllPins().length) {
     for (const p of pages) {
       const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
