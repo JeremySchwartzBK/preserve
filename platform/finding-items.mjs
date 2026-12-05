@@ -8,12 +8,21 @@ export const sameKind = (a, b) => a === b || (!!MOVE_FAMILY[a] && MOVE_FAMILY[a]
 
 // The same issue on the same part on desktop and phone is one item, kept on the first layout listed (desktop), with
 // where it sits on the other layout in spots[layout], so that view shows the same item there.
+// Two tests that find the same issue on the same part of the same layout are one item too (DGA Health, 2026-12-04: the
+// slideshow check and the drag check both found the doctors row not following a drag, and the person saw it twice).
 export function oneItemPerIssue(pins) {
   const out = [];
   for (const p of pins) {
-    const twin = p.blockId && out.find((q) => q.blockId === p.blockId && q.layout && p.layout && q.layout !== p.layout && !q.spots?.[p.layout] && sameKind(q.code, p.code));
+    const twin = p.blockId && out.find((q) => q.blockId === p.blockId && q.layout && p.layout && sameKind(q.code, p.code) && (q.layout === p.layout || !q.spots?.[p.layout]));
     if (!twin) { out.push(p); continue; }
-    if (p.codes || twin.codes) { twin.codes = [...new Set([...(twin.codes || [twin.code]), ...(p.codes || [p.code])])]; twin.text = groupMessage(twin.codes); }
+    if (twin.layout === p.layout) {
+      if (p.code !== twin.code || p.codes || twin.codes) twin.codes = [...new Set([...(twin.codes || [twin.code]), ...(p.codes || [p.code])])];
+      // The more specific words win: a description written for this spot over the general one for its kind.
+      if (p.say && !twin.say) { twin.say = p.say; twin.text = p.say; } else if (!twin.say && twin.codes) twin.text = groupMessage(twin.codes);
+      for (const [l, at] of Object.entries(p.spots || {})) if (!twin.spots?.[l]) (twin.spots ||= {})[l] = at;
+      continue;
+    }
+    if (p.codes || twin.codes) { twin.codes = [...new Set([...(twin.codes || [twin.code]), ...(p.codes || [p.code])])]; if (!twin.say) twin.text = groupMessage(twin.codes); }
     (twin.spots ||= {})[p.layout] = { x: +p.x || 0, y: +p.y || 0, pageY: p.pageY ?? null };
   }
   return out;

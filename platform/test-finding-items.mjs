@@ -20,4 +20,15 @@ carryAnswers(pins, [
   { block_id: 's2', code: 'part-size-differs', verdict: 'not-a-problem', carried: false },
 ]);
 assert.deepEqual(pins.map((p) => p.verdict), ['fix', 'not-a-problem', undefined]);
+
+// Two tests, one issue, one layout (DGA Health's doctors row, 2026-12-04): one item, with the specific words kept.
+const same = oneItemPerIssue([
+  { blockId: 'd', layout: 'desktop', code: 'gallery-drag-broken', x: 0.5, y: 0.5, pageY: 3414, text: 'The slideshow doesn’t move when dragged here, but does on your site.', spots: { mobile: { x: 0.5, y: 0.48, pageY: 5519 } } },
+  { blockId: 'd', layout: 'desktop', code: 'drag-lost', x: 0.5, y: 0.5, pageY: 3435, say: 'The row of team cards can’t be dragged here.', text: 'The row of team cards can’t be dragged here.' },
+  { blockId: 'd', layout: 'desktop', code: 'blank-images', x: 0.5, y: 0.5, pageY: 3435 },   // a different issue on the same part
+]);
+assert.equal(same.length, 2);
+assert.deepEqual(same[0].codes, ['gallery-drag-broken', 'drag-lost']);
+assert.equal(same[0].text, 'The row of team cards can’t be dragged here.');
+assert.deepEqual(same[0].spots, { mobile: { x: 0.5, y: 0.48, pageY: 5519 } });
 console.log('finding items: ok');
