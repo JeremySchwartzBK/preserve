@@ -1110,6 +1110,9 @@ ev.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});try{hist
 // shows it, data-pv-ptrig). Ours moves it with the pointer, shows it only over its block when it has one (over a link
 // it takes the size, colour or classes it took live: c.hov), and hides the
 // arrow where the site did. Hidden until the pointer moves, and never on touch screens, which have no pointer.
+// When the site's own code still runs in the copy and already moves it (Colour Brave's cursor plugin, Dec 5: both moved
+// it, so the dot sat off the pointer), ours steps aside: on the first move it checks whether the follower moved by
+// itself and, if so, leaves it to the site's code.
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -1117,7 +1120,7 @@ var css='';
 var c;try{c=JSON.parse(el.getAttribute('data-pv-pointer'))}catch(e){return}
 var trig=c.on!=null?document.querySelector('[data-pv-ptrig="'+c.on+'"]'):null;if(c.on!=null&&!trig)return;
 if(c.cur==='none'){var t=trig?'[data-pv-ptrig="'+c.on+'"]':'body>:not([id^="preserve"]):not([class*="preserve"])';css+=(trig?'':'html,body,')+t+','+t+' *{cursor:none!important}'}
-var base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
+var tv=el.style.transition,vv=el.style.visibility,base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
 function show(){if(on)return;on=true;if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
 function hide(){on=false;el.style.visibility='hidden'}
 var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null;
@@ -1126,9 +1129,12 @@ function look(o){if(!h||o===over)return;over=o;if(h.w!==h.lw||h.h!==h.lh){el.sty
 function place(e){show();if(!base){el.style.left='0px';el.style.top='0px';el.style.right='auto';el.style.bottom='auto';var r=el.getBoundingClientRect();base={x:r.left+sx(),y:r.top+sy()}}
 look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=(e.clientX+sx()+c.dx-base.x)+'px';el.style.top=(e.clientY+sy()+c.dy-base.y)+'px';
 if(c.cx!=null){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}}
-if(trig){trig.addEventListener('pointermove',place);trig.addEventListener('pointerleave',hide)}
-else{document.addEventListener('pointermove',place);document.documentElement.addEventListener('pointerleave',hide)}
-addEventListener('resize',function(){base=null});
+var tgt=trig||document,out=trig||document.documentElement;
+function first(e){tgt.removeEventListener('pointermove',first);var r0=el.getBoundingClientRect(),x=e.clientX,y=e.clientY,t=e.target;
+setTimeout(function(){var r1=el.getBoundingClientRect();
+if(Math.abs(r1.left-r0.left)>2||Math.abs(r1.top-r0.top)>2){el.style.transition=tv;el.style.visibility=vv;return}
+place({clientX:x,clientY:y,target:t});tgt.addEventListener('pointermove',place);out.addEventListener('pointerleave',hide);addEventListener('resize',function(){base=null})},0)}
+tgt.addEventListener('pointermove',first);
 });
 if(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}
 })();</script>`;
