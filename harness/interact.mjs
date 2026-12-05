@@ -67,7 +67,7 @@ const LAZY_ATTR = /^(src|srcset|sizes|loading|data-src|data-srcset|data-loader|d
 // Already replayed by our own stand-ins, or not this step's job: galleries, plugin carousels (one click is one step of
 // many, a later step's job), video players, sliders, tickers, followers, scroll effects,
 // forms, checkout, and Squarespace's own header menus (MENU_SCRIPT).
-const SKIP_IN = '.accordion-items-container,.flickity-enabled,.slick-slider,.swiper,.splide,.glide,.owl-carousel,.sqs-video-icon,.sqs-video-wrapper,.video-player,[data-pv-gal],[data-pv-swiper],[data-pv-tick],[data-pv-pointer],[data-pv-scroll],[data-pv-scrollshow],form,.sqs-add-to-cart-button,[data-add-to-cart],.header-burger,.header-menu,iframe';
+const SKIP_IN = '.accordion-items-container,.flickity-enabled,.slick-slider,.swiper,.splide,.glide,.owl-carousel,.sqs-video-icon,.sqs-video-wrapper,.video-player,[data-pv-gal],[data-pv-swiper],[data-pv-tick],[data-pv-pointer],[data-pv-scroll],[data-pv-htrack],[data-pv-scrollshow],form,.sqs-add-to-cart-button,[data-add-to-cart],.header-burger,.header-menu,iframe';
 
 // The changes between two attribute records, per element: class names added and removed, inline style properties,
 // other attributes.
