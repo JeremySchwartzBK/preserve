@@ -819,6 +819,43 @@ export async function markViewTimelines() {
   const kind = (vals) => vals.every((v) => /^-?[\d.]+(e-?\d+)?$/.test(v)) ? '<number>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(deg|rad|grad|turn)$/.test(v)) ? '<angle>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(px|%|r?em|v[wh]|vmin|vmax|ch|ex)?$/.test(v)) ? '<length-percentage>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?m?s$/.test(v)) ? '<time>' : '*';
   const inherits = (name, val) => { const a = document.createElement('div'), b = document.createElement('div'); a.appendChild(b); a.style.cssText = 'position:absolute;visibility:hidden'; a.style.setProperty(name, val); document.body.appendChild(a); const r = getComputedStyle(b).getPropertyValue(name).trim() === getComputedStyle(a).getPropertyValue(name).trim(); a.remove(); return r; };
   const by = new Map(), probes = []; let subj = 0, n = 0;
+  // Animations that run on the clock and start over when they end: Squarespace's block animations set to "Loop"
+  // (Kosa, 2026-12-05: stickers that spin, pulse and swing all the time). The page's script plays each one once and
+  // starts it again as it finishes, so the browser holds a single play. Which running ones are loops is seen by moving
+  // each to just before its end and looking a moment later: a loop has started again from the beginning (one ending
+  // for good has stopped). Ones the browser repeats by itself (a repeat count of for ever) are loops already.
+  const plain = (a) => a.effect instanceof KeyframeEffect && a.effect.target && !a.effect.pseudoElement && a.constructor.name === 'Animation' && a.timeline instanceof DocumentTimeline;
+  const loops = new Set();
+  {
+    const cand = document.getAnimations().filter((a) => { if (!plain(a) || a.playState !== 'running') return false; const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; });
+    for (const a of cand) { const t = a.effect.getTiming(); if (!isFinite(t.iterations)) loops.add(a); else try { a.currentTime = t.duration * t.iterations - 40; } catch {} }
+    if (cand.length > loops.size) {
+      await new Promise((r) => setTimeout(r, 300));
+      for (const a of cand) {
+        if (loops.has(a)) continue;
+        const el = a.effect.target, again = el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+        if (again) loops.add(again);
+      }
+    }
+  }
+  for (const a of loops) {
+    const fx = a.effect, el = fx.target, t = fx.getTiming();
+    if (!el.isConnected || el.closest('[data-pv-gal]')) continue;
+    const kf = fx.getKeyframes().map((k) => { const o = {}; for (const p in k) if (p !== 'computedOffset' && p !== 'composite') o[p] = k[p]; if (o.offset == null) o.offset = k.computedOffset; return o; });
+    if (kf.length < 2) continue;
+    const c = { k: kf, t: { it: 0, dir: t.direction, ease: t.easing, fill: 'both', is: t.iterationStart || 0 }, tl: 'time', d: t.duration };
+    const reg = {};
+    for (const p of Object.keys(kf[0])) {
+      if (!p.startsWith('--')) continue;
+      const init = getComputedStyle(document.documentElement).getPropertyValue(p).trim();
+      if (!init) continue;
+      const vals = kf.map((k) => String(k[p] ?? init).trim()), other = vals.find((v) => v !== init);
+      reg[p] = [kind([init, ...vals]), other != null && inherits(p, other) ? 1 : 0, init];
+    }
+    if (Object.keys(reg).length) c.reg = reg;
+    if (!by.has(el)) by.set(el, []);
+    by.get(el).push(c); n++;
+  }
   for (const a of document.getAnimations()) {
     const fx = a.effect, tl = a.timeline;
     if (!fx || !(fx instanceof KeyframeEffect) || !fx.target || fx.pseudoElement || a.constructor.name !== 'Animation') continue;
