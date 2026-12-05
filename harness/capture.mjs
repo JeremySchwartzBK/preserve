@@ -1211,7 +1211,11 @@ export async function timedMotion(page, { hover = true } = {}) {
         const hx = (x0 + x1) / 2, hy = box.y + box.height / 2;
         // A popup or bar over it would take the hover: set aside whatever is on top there for the test.
         await page.evaluate(([s, x, y]) => { const e = document.querySelector(s); let top = document.elementFromPoint(x, y);
+          // Never the page or its body: with nothing over the part but the page (a sticker the mouse passes through), that
+          // set the whole page aside, and a second pass recorded "hidden" as its value to put back, so hello-world-kosa's
+          // desktop Preserve was saved blank (2026-12-05).
           for (let k = 0; k < 5 && top && !e.contains(top); k++) { let c = top; while (c.parentElement && c.parentElement !== document.body && getComputedStyle(c).position !== 'fixed') c = c.parentElement;
+            if (c === document.documentElement || c === document.body || c.contains(e) || c.hasAttribute('data-preserve-tm-aside')) break;
             c.setAttribute('data-preserve-tm-aside', c.style.visibility || ''); c.style.visibility = 'hidden'; top = document.elementFromPoint(x, y); } }, [sel, hx, hy]);
         await page.mouse.move(hx, hy); await sleep(400);
         const a = await read(); await sleep(400); const b = await read();

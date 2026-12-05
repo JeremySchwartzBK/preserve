@@ -478,6 +478,13 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     out.externalRequests = [...external]; out.pageErrors = errors.length; out.errorSamples = [];
     await browser.close(); return out;
   }
+  // A copy whose page itself stays hidden shows nothing at all, and its picture can match the live page's when the
+  // capture's own reference picture was taken hidden too: hello-world-kosa's desktop Preserve was blank and read as 0%
+  // different (2026-12-05).
+  if (isCopy && !out.loadError) {
+    const hidden = await page.evaluate(() => [document.documentElement, document.body].some((e) => { const s = e && getComputedStyle(e); return s && (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05); })).catch(() => false);
+    if (hidden) out.loadError = 'the page stays hidden: nothing on it shows';
+  }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
   out.overlaysVisible = await page.evaluate((sels) => {
