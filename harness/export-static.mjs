@@ -13,6 +13,7 @@ import { serverVariants, HEADER_SCRIPT } from './build.mjs';
 import { PROFILES, launch, sleep } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
+import { PLAYER_SCRIPT } from './player.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
 const VARIANT = 'frozen-opt';
@@ -385,7 +386,7 @@ for (const layout of ['desktop', 'mobile']) {
   // copy's <video> was left empty. Point it at the files video.mjs saved (WebM first, then MP4, poster = first frame)
   // and follow the block's own settings (autoplay, loop, muted, controls). Background videos without a <video> get one.
   const vidW = layout === 'mobile' ? 640 : 1280;
-  let videosWired = 0;
+  let videosWired = 0, players = 0;
   for (const el of $('[data-config-video], [data-config-native-video], [data-config-video-background]').toArray()) {
     const cfg = Object.values(el.attribs).find((v) => v.includes('alexandriaUrl')) || '';
     const m = /"alexandriaUrl"\s*:\s*"([^"]+?)\{variant\}"/.exec(cfg.replace(/&quot;/g, '"'));
@@ -399,11 +400,16 @@ for (const layout of ['desktop', 'mobile']) {
     if (!v.length) { $(el).append('<video></video>'); v = $(el).find('video').last(); v.attr('style', 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'); }
     v.empty().removeAttr('src');
     v.attr('playsinline', '').attr('webkit-playsinline', '').attr('preload', 'metadata').attr('poster', file('jpg'));
-    const auto = background || set.autoPlay !== false, loop = background || set.loop !== false;
+    // Squarespace leaves autoPlay and loop out of a block's settings when they are off. A block that doesn't autoplay
+    // waits on its poster and plays with sound when clicked (video.mjs watchVideos saved its sound track); our player
+    // script (PLAYER_SCRIPT) drives the block's own player markup, so it looks and works as on the live page.
+    const auto = background || set.autoPlay === true, loop = background || set.loop === true;
     if (auto) v.attr('autoplay', ''); else v.removeAttr('autoplay');
     if (loop) v.attr('loop', ''); else v.removeAttr('loop');
-    v.attr('muted', '');   // saved without sound for now (known limitation #3)
-    if (!background && set.controls && set.controls !== 'none') v.attr('controls', '');
+    if (auto || set.muted === true) v.attr('muted', ''); else v.removeAttr('muted');
+    const player = !background && !auto && $(el).find('.plyr').length > 0;
+    if (player) { v.attr('data-pv-player', set.controls === 'none' ? 'bare' : ''); players++; }
+    else if (!background && set.controls && set.controls !== 'none') v.attr('controls', '');
     // First screen goes first: the files are attached only after the page has loaded (preserve-media below), so a
     // video never competes with first-screen images. The poster (first frame) shows until then.
     v.attr('preload', 'none').attr('data-pv-defer', '');
@@ -502,6 +508,7 @@ for (const layout of ['desktop', 'mobile']) {
   $('#preserve-width').text(`(function(){if(window.top!==window)return;var m=${layout === 'mobile'},t;function c(){if((Math.min(document.documentElement.clientWidth||innerWidth,screen.width||1e9)<${BREAKPOINT})===m)return;var k='pv-switch',last=0;try{last=+sessionStorage.getItem(k)||0;sessionStorage.setItem(k,String(Date.now()))}catch(e){var n=/pv-switch:(\\d+)/.exec(window.name);last=n?+n[1]:0;window.name='pv-switch:'+Date.now()}if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+location.search+location.hash)}c();addEventListener('resize',function(){clearTimeout(t);t=setTimeout(c,250)})})();`);
   $('body').append(HEADER_SCRIPT);
   if (videosWired) $('body').append(MEDIA_SCRIPT);
+  if (players) $('body').append(PLAYER_SCRIPT);
   videoCount += videosWired;
   if (licenseFile) $('head').append(`<link rel="license" href="a/${licenseFile}">`);
   // A sealed page (policy.mjs) can't draw an icon from an SVG file, not even its own: each <use> of a sprite file points

@@ -394,6 +394,36 @@ async function layoutCss(base, stage, layout, report) {
       report.states.ownerClasses = { classes: ownerCls, tried, rules };
     }
 
+    // Video blocks a visitor clicks to watch (export-static marks them data-pv-player; player.mjs switches the
+    // player's own classes): the player playing, playing with its controls faded, paused after playing, and muted.
+    // None of these were on screen at capture, so their looks are recorded here (The Girls Who Gather, gap row 15).
+    const nPlayers = await page.evaluate(() => document.querySelectorAll('video[data-pv-player]').length);
+    if (nPlayers) {
+      const PLAY = [['plyr--playing'], ['plyr--stopped', 'plyr--paused'], ['plyr__control--pressed']];
+      // The faded look is recorded on top of the playing one, so its rules key on the fade alone.
+      const looks = { playing: PLAY, hidden: [['plyr--hide-controls'], [], [], null, PLAY], paused: [['plyr--paused'], ['plyr--stopped'], []], muted: [['plyr--muted'], [], [], ['plyr__control--pressed']] };
+      let rules = 0;
+      const set = async (i, [add, remove, play, mute]) => {
+        await startObs();
+        await page.evaluate(([i, add, remove, play, mute]) => {
+          const pl = document.querySelectorAll('video[data-pv-player]')[i].closest('.plyr'); if (!pl) return;
+          add.forEach((c) => pl.classList.add(c)); remove.forEach((c) => pl.classList.remove(c));
+          pl.querySelectorAll('[data-plyr="play"]').forEach((b) => play.forEach((c) => b.classList.add(c)));
+          if (mute) pl.querySelectorAll('[data-plyr="mute"]').forEach((b) => mute.forEach((c) => b.classList.add(c)));
+        }, [i, add, remove, play, mute]);
+        await sleep(400);
+        return endObs();
+      };
+      for (let i = 0; i < nPlayers; i++) for (const [look, l] of Object.entries(looks)) {
+        const under = l[4] ? await set(i, l[4]) : null;
+        const from = under ? await capture() : rest;
+        const ch = await set(i, l);
+        if (Object.keys(ch).length) { const name = `player-${i}-${look}`; addState(name, diffAll(from, await capture()), ch); rules += report.states[name].rules; delete report.states[name]; }
+        await revert(ch); if (under) await revert(under);
+      }
+      report.states.players = { players: nPlayers, rules };
+    }
+
     // Navigation that follows the scroll (build.mjs SPY_SCRIPT switches the class names the live page switched as the
     // page scrolled): the page at each point where something switched, all marked elements together as on the live
     // page, shown once and its look written as rules keyed on the whole set, which the stand-in names on the root
