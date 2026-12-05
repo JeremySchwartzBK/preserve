@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
-import { captureVideos } from './video.mjs';
+import { captureVideos, startVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
@@ -390,6 +390,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
+      // Which of Squarespace's slides each state is (its own count, from 0), where its gallery object says.
+      const at0 = () => { try { const v = inst?.get('currentIndex'); return typeof v === 'number' ? v : null; } catch { return null; } };
+      const idx = [at0()];
       // Words beside the gallery that its own code rewrites as it moves: a counter ("1/4"), the shown slide's title (Ela
       // House's recent work, 2026-11-30). Short text-only elements in its block, outside the gallery, read at every step.
       const labEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.children.length && (e.textContent || '').trim() && e.textContent.length <= 40).slice(0, 400);
@@ -418,11 +421,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
         if (states.some((x) => same(s, x))) { res.stop = 'repeats'; break; }
-        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); idx.push(at0()); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
       if (res.skip || states.length < 2) continue;
+      // Opened on the slide the site opens on. A slideshow that plays by itself has often moved on by the time it is
+      // recorded, so the recording started on a later slide, and the copy, which opens on the recording's first state,
+      // opened there (Marine Federal's hero opened on its second slide, the holiday loan, 2026-12-04). One that comes
+      // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
+      const rec = states.slice();
+      { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
+        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, idx].forEach(turn); res.turned = k; } }
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
@@ -454,6 +464,46 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
       };
+      // Stepped on with its arrows: step back with its own back arrow first, so the site's code is on the first slide
+      // too and not only the page. Put back by hand alone, a carousel still thinks it is on its last slide, and a drag
+      // toward the next one goes nowhere; the swipe test below then read "can't be dragged" (DGA Health's doctors and
+      // reviews, 2026-12-04, live and copy). One that came round to its first slide by itself (an endless one) is there.
+      const prev = prevs.find(shown) || prevs[0];
+      if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
+      // Its slide pickers: a row of buttons beside it, one per slide (dots, numbers, the site's own buttons), that jump
+      // straight to a slide. Each is pressed once on the live page and the slide it brings up is noted, so the copy's
+      // buttons jump there too and the one for the slide on screen is marked. Marine Federal's hero dots, built by the
+      // site's own code over Squarespace's hidden thumbnails, did nothing in the copy (Jeremy, 2026-12-04). Last, the
+      // one for the first slide is pressed, so the site's code is back on the first slide too.
+      let pickAt = null;
+      {
+        const rows = new Map();
+        for (const e of block.querySelectorAll('button,[role="button"],[role="tab"]')) {
+          // Never one that could leave the page or send something: a link to elsewhere, a form's button.
+          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
+        }
+        const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total));
+        if (picks) {
+          const x0 = scrollX, y0 = scrollY, at = [];
+          // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
+          // slides change (a class some element drops again, like "active", in the order they were recorded), when no
+          // other matches as well. Classes that
+          // only ever pile up ("loaded") and the other small marks a jump leaves are not compared (Marine Federal's slides
+          // swap their class order and hide the others outright when a dot is pressed).
+          const toks = (v) => v[0].split(/\s+/).filter(Boolean);
+          const goes = new Set(); for (let k = 1; k < rec.length; k++) rec[k].forEach((v, i) => { const now = toks(v); for (const t of toks(rec[k - 1][i])) if (!now.includes(t)) goes.add(t); });
+          const cset = (x) => x.map((v) => toks(v).filter((t) => goes.has(t)).sort().join(' '));
+          const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
+            const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
+            return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
+          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
+          const hit = at.filter((k) => k >= 0);
+          if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
+          const b0 = picks[at.indexOf(0)]; if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          scrollTo(x0, y0);
+        }
+      }
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
       // copy's own files only where the page uses them, not inside this record.
@@ -559,6 +609,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (res.how !== 'timer' && res.stop === 'no change') timed.fin = 1;
       // The words for each step, one list per element marked data-pv-gal-lab.
       if (labCh.length) timed.lab = labCh.map((k) => labs.map((l) => l[k]));
+      if (pickAt) timed.pick = pickAt;
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
@@ -662,6 +713,18 @@ export async function scrollReveals(page) {
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
+
+// Our own scrolling lands at once. Most Squarespace pages set smooth scrolling on the page (scroll-behavior: smooth,
+// 50 of 53 pool sites checked 2026-12-04), and then a plain scrollTo(x, y) only starts a glide: every recording that
+// scrolled and then looked read the page part way there, and waited on a page busy gliding (State of Sage's capture
+// ran past its 20-minute limit). Calls with a position (x, y), which is how the capture scrolls, jump instead; calls
+// with options, and the page's own links within the page, keep the site's smooth scrolling (scrollSpy checks those).
+export const JUMP_INIT = () => {
+  for (const k of ['scrollTo', 'scroll']) {
+    const f = window[k];
+    window[k] = function (a, b) { return typeof a === 'number' && arguments.length >= 2 ? f.call(this, { left: a, top: b, behavior: 'instant' }) : f.apply(this, arguments); };
+  }
+};
 
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -767,6 +830,43 @@ export async function markViewTimelines() {
   const kind = (vals) => vals.every((v) => /^-?[\d.]+(e-?\d+)?$/.test(v)) ? '<number>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(deg|rad|grad|turn)$/.test(v)) ? '<angle>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(px|%|r?em|v[wh]|vmin|vmax|ch|ex)?$/.test(v)) ? '<length-percentage>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?m?s$/.test(v)) ? '<time>' : '*';
   const inherits = (name, val) => { const a = document.createElement('div'), b = document.createElement('div'); a.appendChild(b); a.style.cssText = 'position:absolute;visibility:hidden'; a.style.setProperty(name, val); document.body.appendChild(a); const r = getComputedStyle(b).getPropertyValue(name).trim() === getComputedStyle(a).getPropertyValue(name).trim(); a.remove(); return r; };
   const by = new Map(), probes = []; let subj = 0, n = 0;
+  // Animations that run on the clock and start over when they end: Squarespace's block animations set to "Loop"
+  // (Kosa, 2026-12-05: stickers that spin, pulse and swing all the time). The page's script plays each one once and
+  // starts it again as it finishes, so the browser holds a single play. Which running ones are loops is seen by moving
+  // each to just before its end and looking a moment later: a loop has started again from the beginning (one ending
+  // for good has stopped). Ones the browser repeats by itself (a repeat count of for ever) are loops already.
+  const plain = (a) => a.effect instanceof KeyframeEffect && a.effect.target && !a.effect.pseudoElement && a.constructor.name === 'Animation' && a.timeline instanceof DocumentTimeline;
+  const loops = new Set();
+  {
+    const cand = document.getAnimations().filter((a) => { if (!plain(a) || a.playState !== 'running') return false; const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; });
+    for (const a of cand) { const t = a.effect.getTiming(); if (!isFinite(t.iterations)) loops.add(a); else try { a.currentTime = t.duration * t.iterations - 40; } catch {} }
+    if (cand.length > loops.size) {
+      await new Promise((r) => setTimeout(r, 300));
+      for (const a of cand) {
+        if (loops.has(a)) continue;
+        const el = a.effect.target, again = el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+        if (again) loops.add(again);
+      }
+    }
+  }
+  for (const a of loops) {
+    const fx = a.effect, el = fx.target, t = fx.getTiming();
+    if (!el.isConnected || el.closest('[data-pv-gal]')) continue;
+    const kf = fx.getKeyframes().map((k) => { const o = {}; for (const p in k) if (p !== 'computedOffset' && p !== 'composite') o[p] = k[p]; if (o.offset == null) o.offset = k.computedOffset; return o; });
+    if (kf.length < 2) continue;
+    const c = { k: kf, t: { it: 0, dir: t.direction, ease: t.easing, fill: 'both', is: t.iterationStart || 0 }, tl: 'time', d: t.duration };
+    const reg = {};
+    for (const p of Object.keys(kf[0])) {
+      if (!p.startsWith('--')) continue;
+      const init = getComputedStyle(document.documentElement).getPropertyValue(p).trim();
+      if (!init) continue;
+      const vals = kf.map((k) => String(k[p] ?? init).trim()), other = vals.find((v) => v !== init);
+      reg[p] = [kind([init, ...vals]), other != null && inherits(p, other) ? 1 : 0, init];
+    }
+    if (Object.keys(reg).length) c.reg = reg;
+    if (!by.has(el)) by.set(el, []);
+    by.get(el).push(c); n++;
+  }
   for (const a of document.getAnimations()) {
     const fx = a.effect, tl = a.timeline;
     if (!fx || !(fx instanceof KeyframeEffect) || !fx.target || fx.pseudoElement || a.constructor.name !== 'Animation') continue;
@@ -1936,6 +2036,9 @@ export async function capture(url, outDir) {
   const manifest = {}; // url -> { status, ct, file, size, type }
   const browser = await launch();
   const info = { url, finalUrl: null, inlineScripts: [], scripts: [], errors: [] };
+  // Fetches made outside the page (original images, videos). Made up front so videos can start converting early.
+  const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
+  const videos = new Map();
 
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
@@ -1971,6 +2074,7 @@ export async function capture(url, outDir) {
     // Which elements plugins listen on for clicks and the pointer (interact.mjs), noted before the page's scripts run.
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
+    await ctx.addInitScript(JUMP_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -1984,7 +2088,7 @@ export async function capture(url, outDir) {
     const home = new URL(page.url()); let left = null;
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
-    if (prof === 'desktop') fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body());
+    if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
     await sleep(2000);
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
@@ -2081,7 +2185,7 @@ export async function capture(url, outDir) {
   }
 
   // Fetch the largest version of every Squarespace CDN image so copies can make their own sizes.
-  const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+  const ctx = fetchCtx;
   const imgBases = new Set(Object.keys(manifest).filter((u) => /images\.squarespace-cdn\.com|static1\.squarespace\.com\/static\/.+\.(jpe?g|png|webp|gif)/i.test(u)).map((u) => u.split('?')[0]));
   // Also images referenced in the HTML but never requested (lazy or responsive variants).
   for (const f of ['server.html', 'rendered-desktop.html', 'rendered-mobile.html']) {
@@ -2102,7 +2206,7 @@ export async function capture(url, outDir) {
     } catch {}
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
-  info.videos = await captureVideos(outDir, manifest, ctx.request);
+  info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
   fs.writeFileSync(path.join(outDir, 'capture-info.json'), JSON.stringify(info, null, 1));
