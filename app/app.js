@@ -428,11 +428,12 @@ function copyPage(id) {
     const frameSrc = `${store.view}/c/${c.id}/${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
     // The desktop frame shrinks a 1440-wide page to fit, which on rare designs makes a hairline appear or vanish
     // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "View full size"
-    // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03).
+    // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03),
+    // drawn as visitors will see it once Live, Tour & Talent included (&visitor; Jeremy, 2026-12-05).
     // Title, link and the preview controls share one row so the preview starts high and gets the height.
     shell(`<div class="head copyhead"><div class="ttlwrap"><div class="ttlrow"><h1 id="ttl"></h1><div class="morewrap"><button class="link more" id="morebtn" aria-label="More actions" aria-haspopup="true">${ic('more', 18)}</button><div class="pop menu" id="more" hidden><button class="link danger" id="del">Delete this Preserve</button></div></div></div><p class="sub"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a></p></div>
           <div class="toolbar"><div class="seg"><button data-l="desktop" class="${view.layout === 'desktop' ? 'on' : ''}">Desktop</button><button data-l="mobile" class="${view.layout === 'mobile' ? 'on' : ''}">Phone</button></div>
-            ${review && view.layout === 'desktop' ? `<a class="btn small secondary" id="full" href="${esc(frameSrc)}" target="_blank" rel="noopener">View full size</a>` : ''}
+            ${review && view.layout === 'desktop' ? `<a class="btn small secondary" id="full" href="${esc(frameSrc)}&amp;visitor" target="_blank" rel="noopener">View full size</a>` : ''}
             <button class="btn small secondary" id="expand"></button></div></div>
       <div class="split ${view.wide ? 'wide' : ''}">
         <div class="stage">

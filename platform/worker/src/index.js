@@ -255,12 +255,17 @@ async function serveCopy(req, env, ctx, id, rest) {
   if (kit && text) text = adobeNames(text, adobeKv.names);
   const fontCss = (fonts?.length ? fontTags(fonts) : '') + (kit ? `<link rel="stylesheet" href="https://use.typekit.net/${kit}.css">` : '');
   if (kit && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
-  if (!asset && url(req).searchParams.has('review')) {
+  // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
+  // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
+  const reviewLink = !asset && url(req).searchParams.has('review');
+  const asVisitor = reviewLink && url(req).searchParams.has('visitor');
+  let reviewFonts = '';
+  if (reviewLink) {
     h.set('cache-control', 'no-store');
     const live = !kit && inReview && file.endsWith('.html') ? adobeLiveTags(adobeKv?.live) : '';
     if (live && h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace("font-src 'self' data:", "font-src 'self' data: https://use.typekit.net"));
-    const html = beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE);
-    return new Response(html, { headers: h });
+    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE), { headers: h });
+    reviewFonts = live;
   }
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so
   // a phone shows the real desktop layout shrunk to fit. Only the viewport tag changes; the page stays as captured.
@@ -275,7 +280,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     if (tour && pageId) tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : ''));
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : ''));
       return new Response(html, { headers: h });
     }
   }
