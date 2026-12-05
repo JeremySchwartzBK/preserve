@@ -15,6 +15,7 @@ import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
+import { rulesRecord } from './rules.mjs';
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
 export const LIMITS = {
@@ -59,7 +60,7 @@ const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolea
 const withBrowser = async (f) => { const b = await launch(); try { return await f(b); } finally { await b.close(); } };
 
 const SUB_MAX_APART = 25;
-async function liveSelfDiff(url, siteDir) {
+async function liveSelfDiff(url, siteDir, lap = () => {}) {
   const out = {};
   const browser = await launch();
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
@@ -85,17 +86,19 @@ async function liveSelfDiff(url, siteDir) {
       const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
       const page = await ctx.newPage();
       try {
-        await settle(page);
+        lap(null); await settle(page); lap(`live ${prof}: open and settle`);
         await page.screenshot({ path: path.join(siteDir, `live2-${prof}.png`) });
         await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
         out[prof] = { firstScreen: await diffPct(path.join(siteDir, `ref-${prof}.png`), path.join(siteDir, `live2-${prof}.png`)), fullPage: await diffPct(path.join(siteDir, `ref-full-${prof}.png`), path.join(siteDir, `live2-full-${prof}.png`)) };
-        out[prof].galleries = await probeGalleries(browser, url, prof); // what the copy's galleries are held to
-        out[prof].motion = await probeMotion(browser, url, prof, { focus: pinIds() }); // and the parts that move by themselves
-        if (BEHAVIOR_CHECK) out[prof].behavior = await probeBehavior(browser, url, prof); // and what reacts to hover, drag, scroll
+        lap(`live ${prof}: pictures`);
+        out[prof].galleries = await probeGalleries(browser, url, prof); lap(`live ${prof}: galleries`); // what the copy's galleries are held to
+        out[prof].motion = await probeMotion(browser, url, prof, { focus: pinIds() }); lap(`live ${prof}: motion`); // and the parts that move by themselves
+        if (BEHAVIOR_CHECK) { out[prof].behavior = await probeBehavior(browser, url, prof); lap(`live ${prof}: behavior`); } // and what reacts to hover, drag, scroll
       } catch (e) { out[prof] = { error: String(e.message).split('\n')[0] }; }
       await ctx.close();
       if (Object.keys(swaps).length && !out[prof].error) {
+        lap(null);
         const sctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
         await routeFontSwaps(sctx, swaps);
         const sp = await sctx.newPage();
@@ -113,7 +116,7 @@ async function liveSelfDiff(url, siteDir) {
             out[prof].substitutesError = `the live page in substitute fonts is ${apart}% unlike the live page, more than fonts make`;
           }
         } catch (e) { out[prof].substitutesError = String(e.message).split('\n')[0]; }
-        await sctx.close();
+        await sctx.close(); lap(`live ${prof}: in substitute fonts`);
       }
     }
   } finally { await browser.close(); }
@@ -197,6 +200,10 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   // Where the check's time goes: each part is marked as it starts, and the seconds per part are kept with the verdict
   // (info.timings) and printed to the job's log, so a slow check can be traced to the part that was slow.
   const marks = [];
+  // Inside the long parts, how the time splits (info.timingParts, seconds): each visit to the live site and each load of
+  // the copy by what it was for, so "fewer visits" can be aimed at the visits that cost the most.
+  const timingParts = {}; let lapAt = Date.now();
+  const lap = (name) => { const now = Date.now(); if (name) timingParts[name] = +((timingParts[name] || 0) + (now - lapAt) / 1000).toFixed(1); lapAt = now; };
   const mark = (name) => { marks.push([name, Date.now()]); console.error(`  check: ${name}`); };
   mark('files');
   // Each finding keeps where it was seen (spots: block + position, per layout) so the app can show it as a pin.
@@ -275,7 +282,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
-  info.liveSelfDiff = await liveSelfDiff(url, siteDir);
+  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
   try {
     for (const prof of ['desktop', 'mobile']) {
       mark(`${prof}-page`);
@@ -430,7 +437,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     const srv2 = await serve(path.dirname(copyDir));
     try {
       const fontSwaps = fontSwapsFor(siteDir);
-      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps });
+      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }
@@ -455,8 +462,9 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const found = {};
       await withBrowser(async (b) => {
         for (const { prof, width, codes } of LAYOUT_WIDTHS) {
-          const live = await probeLayout(b, url, { prof, width, fontSwaps: fontSwapsFor(siteDir) });
-          const copy = await probeLayout(b, `http://127.0.0.1:${srv3.address().port}/${id}/${prof}`, { prof, width, isCopy: true });
+          lap(null);
+          const live = await probeLayout(b, url, { prof, width, fontSwaps: fontSwapsFor(siteDir) }); lap(`parts ${width}: live`);
+          const copy = await probeLayout(b, `http://127.0.0.1:${srv3.address().port}/${id}/${prof}`, { prof, width, isCopy: true }); lap(`parts ${width}: copy`);
           if (live.error) warnings.push(`part check ${width}px, live page: ${live.error}`);
           if (copy.error) warnings.push(`part check ${width}px, copy: ${copy.error}`);
           const diff = compareLayout(live, copy, { codes });
@@ -534,12 +542,19 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   for (let i = 0; i + 1 < marks.length; i++) info.timings[marks[i][0]] = (info.timings[marks[i][0]] || 0) + Math.round((marks[i + 1][1] - marks[i][1]) / 1000);
   console.error(`  check timings (s): ${Object.entries(info.timings).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const result = reasons.length ? 'fail' : notes.length ? 'ship-with-note' : 'pass';
-  const verdict = { result, reasons, notes, warnings, info: { detected: info.detected, timings: info.timings, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
+  // What our rules did on this copy (rules.mjs), kept with the verdict.
+  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
   fs.writeFileSync(path.join(siteDir, 'verdict.json'), JSON.stringify(verdict, null, 1));
   return verdict;
 }
 
 // Re-run the check on an existing job: node gate.mjs <work>/<id> <copyDir> <url>
+// The copy job's own check: node gate.mjs --job <file holding runGate's arguments>. It runs here, on its own, so the job
+// can stop it when it runs out of time (make-copy.mjs, capped.mjs). The verdict is written to the job's folder.
+if (import.meta.url === `file://${process.argv[1]}` && process.argv[2] === '--job') {
+  await runGate(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')));
+  process.exit(0);
+}
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [siteDir, copyDir, url] = process.argv.slice(2);
   const opt = (f) => { try { return fs.readFileSync(path.join(siteDir, f), 'utf8'); } catch { return null; } };

@@ -142,6 +142,12 @@ async function main() {
     }
     return [...rows.values()];
   }
+  // A tour stop moved on one layout keeps its own spot there (app meta.layouts); tour.js reads it as `at`.
+  function layoutSpots(layouts, sel) {
+    const at = Object.fromEntries(Object.entries(layouts || {}).filter(([l, a]) => ['mobile', 'desktop'].includes(l) && a?.blockId)
+      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y }]));
+    return Object.keys(at).length ? { at } : {};
+  }
   // What the viewer draws in place of the fonts on the page (worker: fonts:<id>), from the person's choices: the
   // lookalike for a font they have no rights to, their checked upload for one they licensed (or one an earlier upload
   // in their studio covers). A same-named @font-face added after the page's own wins, so nothing is rebuilt.
@@ -211,7 +217,7 @@ async function main() {
         // Our findings come back as new rows each round, so theirs are gathered from every earlier row of the same kind there.
         const fixTries = fix ? [] : code ? rows.filter((r) => r.kind === 'finding' && r.block_id === p.block_id && sameKind(r.code, code)).flatMap((r) => r.fix_tries || [])
           : rows.find((r) => r.block_id === p.block_id && +new Date(r.created_at) === +new Date(p.at))?.fix_tries || [];
-        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why })) } : {}) };
+        return { ...p, ...(tried.length ? { tried } : {}), ...(fix ? { fix } : {}), ...(fixTries.length ? { fix_tries: fixTries.map((x) => ({ summary: x.summary, why: x.why, code: x.code })) } : {}) };
       });
       fs.writeFileSync(notesFile, JSON.stringify(pins, null, 1));
       // Fixes refinement kept on other Preserves, with their causes, for the fix step to look up before it writes a
@@ -347,6 +353,9 @@ async function main() {
     // In the pin updates below, the list of tried actions is built under the alias t(action): copy_pin has its own column
     // x, so a bare x would name the pin's column and Postgres refuses the update ("aggregate functions are not allowed in
     // UPDATE"). Comments go here, never inside the SQL text: Postgres reads // as an error.
+    // Each pin's fix this round; an attempt that wasn't kept is added to the pin's list of tries (fix_tries), so the next
+    // round is told what not to repeat.
+    const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
       update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
@@ -358,7 +367,7 @@ async function main() {
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
-      ${(job.pinFixes || []).filter((r) => r.at).map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb${r.fix || !r.fixed || r.fixed.reapplied ? '' : ` || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify([{ summary: r.fixed?.summary || r.fixed?.error || '', why: r.fixed?.why || null, version: next }]))}::jsonb)`}
+      ${fixRows.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ fix: r.fix, fix_round: { ...r.fixed, version: next } }))}::jsonb || jsonb_build_object('fix_tries', coalesce(meta->'fix_tries', '[]'::jsonb) || ${lit(JSON.stringify(r.tries))}::jsonb)
         where copy_id = ${lit(j.copy_id)} and kind in ('issue', 'finding') and block_id is not distinct from ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}`);
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');
@@ -437,10 +446,12 @@ async function main() {
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
-        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body) order by p.sort, p.created_at)
+        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
         coalesce((select jsonb_agg(jsonb_build_object('role', coalesce(p.meta->>'role', ''), 'name', p.body, 'url', p.meta->>'url', 'type', p.meta->>'type') order by p.sort, p.created_at)
-          from copy_pin p where p.copy_id = c.id and p.kind = 'credit'), '[]') as credits
+          from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
+        (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
+          from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and p.meta->>'type' = 'cta' order by p.created_at limit 1) as cta
       from copy c join studio s on s.id = c.studio_id ${ids ? `where c.id in (${ids.map(lit).join(',')})` : ''}`);
     let stills = 0;
     for (const r of rows) {
@@ -448,7 +459,7 @@ async function main() {
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })) };
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}) };
       const v = status === 'review' ? r.latest : r.live_version || r.latest;
       // A version in the page layout tells the viewer where its pages are.
       const sv = r.stored?.[v] || {};

@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 export const WIDTHS = { desktop: [1024], mobile: [360] };
@@ -84,7 +84,7 @@ export async function botCheckedBlocks(page) {
   return [...out];
 }
 
-export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {} } = {}) {
+export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {} } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
   const out = {};
@@ -101,7 +101,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     const ctx = await browser.newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
     if (!copy) await routeFontSwaps(ctx, fontSwaps);
     if (copy) {
-      await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^http/.test(u.protocol) ? r.continue() : r.abort(); });
+      await copyOnly(ctx);
       await ctx.addInitScript(() => { window.__pvStill = true; });
     }
     const page = await ctx.newPage();
@@ -136,13 +136,15 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     for (const [prof, ws] of Object.entries(widths)) {
       // Written-in sizes at the capture width, to compare against each extra width.
       let atBase = [];
+      lap(null);
       try { const b = await open(prof, BASE[prof], `${copyBase}/${prof}`, { copy: true }); atBase = await b.page.evaluate(sizedElements); await b.ctx.close(); } catch {}
+      lap(`widths ${prof}: copy at its own width`);
       for (const w of ws) {
         const r = { width: w };
         try {
           // The live page twice: how much it differs from itself (slideshows, animations) is allowed on top.
-          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); const blocked = await botCheckedBlocks(live.page); await live.ctx.close();
-          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`); await live2.ctx.close();
+          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); lap(`widths ${prof} ${w}: live`);
+          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`); await live2.ctx.close(); lap(`widths ${prof} ${w}: live again`);
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
           const atW = await fresh.page.evaluate(sizedElements);
           // Slideshows that play on their own timer are left out of the live-against-copy comparison: the copy holds its
@@ -158,9 +160,9 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
             timed.push(...held); r.botCheckedLeftOut = held.length;
           }
-          await fresh.ctx.close();
+          await fresh.ctx.close(); lap(`widths ${prof} ${w}: copy`);
           const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
-          const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close();
+          const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); lap(`widths ${prof} ${w}: copy resized`);
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
           if (timed.length) r.slideshowsLeftOut = timed.length;
@@ -180,6 +182,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             return r0 > 0.3 && r0 < 1.05 && (e.w > e.pw + 2 || (r0 > 0.9 && e.w < e.pw * 0.9));
           }).slice(0, 8).map((e) => ({ what: e.cls, block: e.label, widthPx: Math.round(e.w), containerPx: Math.round(e.pw) }));
         } catch (e) { r.error = String(e.message).split('\n')[0].slice(0, 200); }
+        lap(`widths ${prof} ${w}: comparing pictures`);
         (out[prof] ||= []).push(r);
       }
     }

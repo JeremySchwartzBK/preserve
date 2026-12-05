@@ -186,6 +186,12 @@
     return v;
   }
 
+  // Lengths a script worked out arrive with a dozen decimals, and the last few differ from one run to the next (asc,
+  // 2026-12-04: a picture box 104.19861042664037px tall in one build of a capture and 104.19862365292951px in the
+  // next). A thousandth of a pixel is far finer than a browser places anything, and two builds of one capture then
+  // come out as the same file.
+  const steadyPx = (v) => v.replace(/(\d+\.\d{4,})px/g, (_, n) => +(+n).toFixed(3) + 'px');
+
   function capture() {
     if (!RULES) collect();
     const els = [...document.querySelectorAll('[data-pz]')];
@@ -202,7 +208,7 @@
       const res = {};
       for (const ps in o) {
         const d = cascade(o[ps].sort(cmpNormal));
-        if (d.length) res[ps] = d.map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v) : v, i]);
+        if (d.length) res[ps] = d.map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
     }
@@ -221,15 +227,21 @@
   }
   function hoverTargets(cap) {
     if (!RULES) collect();
-    const set = new Set();
+    // Past the cap, the commonest hovers go first: each element ranks by the fewest elements any of its hover rules
+    // reaches, so a rule the owner wrote for one block always makes it in and a colour change shared by hundreds of
+    // links is what gets left out (ilovecreatives, manual review 2026-12-03: 890 elements, and the one block whose hover
+    // shows a picture beside it was past the first 400).
+    const reach = new Map();
     for (const r of RULES) {
       if (!r.hover || !active(r.conds)) continue;
       const t = hoverTarget(r.raw); if (!t) continue;
-      try { for (const e of document.querySelectorAll(t)) if (e.hasAttribute('data-pz')) set.add(e); } catch {}
+      let es = []; try { es = [...document.querySelectorAll(t)].filter((e) => e.hasAttribute('data-pz')); } catch {}
+      for (const e of es) reach.set(e, Math.min(reach.get(e) ?? Infinity, es.length));
     }
-    const all = [...set];
+    const all = [...reach.keys()];
     const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
-    const list = all.filter(vis).concat(all.filter((e) => !vis(e))).slice(0, cap).map((e) => +e.getAttribute('data-pz'));
+    const byReach = (a, b) => reach.get(a) - reach.get(b);
+    const list = all.filter(vis).sort(byReach).concat(all.filter((e) => !vis(e)).sort(byReach)).slice(0, cap).map((e) => +e.getAttribute('data-pz'));
     return { list, total: all.length };
   }
   // Declarations of the elements a hover on element t changes, with t (and so its ancestors) hovered.

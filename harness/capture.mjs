@@ -9,6 +9,7 @@ import { captureVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
+import { ruleOff } from './rules.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
@@ -567,6 +568,101 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
   }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
+// Caylon Hackwith's project pictures fade in over 1 s once their top is about a tenth of the window up the screen; La
+// Playa's gallery tiles play the template's fade-up as they enter, a little apart). The capture saw them all shown and
+// the copy drops the script, so they sat in place from the start. Before anything else scrolls the page: note each
+// hidden element below the first screen, scroll down in small steps and catch each one's own animation as it starts
+// (the browser hands over its keyframes and timing, so nothing is guessed), with where on the screen its top was and how
+// long after the first of the same step it started (a template that sets tiles going one after another). The step size
+// bounds where the start point lies; all the ones alike narrow it down together. Kept only when it stays shown back at
+// the top (a one-time reveal; ones that come and go are scrollShown's). Pieces other stand-ins play (entrance classes,
+// block animations, galleries, scrolling text) are left to them. build.mjs REVEAL_SCRIPT plays the same animation at the
+// same point.
+export async function scrollReveals(page) {
+  const y0 = await page.evaluate(() => scrollY);
+  const c = await page.evaluate(() => {
+    const vh = innerHeight, own = 'header, [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
+    const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
+    let k = 0, last = 0;
+    for (const e of document.querySelectorAll('body *')) {
+      if (k >= 300) break;
+      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh || r.width < 8 || r.height < 8) continue;
+      const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
+      e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
+    }
+    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
+  });
+  if (!c.k) return 0;
+  const step = Math.max(40, Math.round(c.vh / 8));
+  const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
+    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter'];
+    const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
+    const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    let vh = innerHeight, tS = 0, fresh = 0;
+    const take = (e) => {
+      if (e.__pvRv) return;
+      const as = e.getAnimations().filter((a) => a.effect && a.effect.target === e && (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
+      const a = [];
+      for (const x of as) {
+        const tm = x.effect.getTiming();
+        const k = x.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; });
+        const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
+        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction });
+      }
+      if (!a.length) return;
+      const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
+      // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
+      // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
+      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
+      fresh++;
+    };
+    const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
+    document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
+    for (let y = step; y <= Math.min(H, last) + step; y += step) {
+      scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
+      for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
+      await frame(); for (const e of els) take(e);
+      // Wait at this step while something on screen may still start, or while things are starting (a template that
+      // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
+      // to 1.5 s. What starts while the page stands still started from this step.
+      const waiting = els.filter((e) => !e.__pvRv && e.__pvTop < vh && (e.__pvWait = (e.__pvWait || 0) + 1) <= 3);
+      if (!waiting.length && !fresh) continue;
+      let end = performance.now() + 250; const stop = performance.now() + 1500;
+      while (performance.now() < Math.min(end, stop)) { fresh = 0; await frame(); for (const e of els) take(e); if (fresh) end = performance.now() + 150; }
+    }
+    document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
+    return els.filter((e) => e.__pvRv).length;
+  }, { step, last: c.last, H: c.H, t0: c.t0 });
+  if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
+  // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
+  // reveals.
+  await sleep(1500);
+  const look = () => page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; const cs = getComputedStyle(e); e.__pvRvLook = [cs.opacity, cs.transform, cs.translate, cs.scale, cs.rotate, cs.clipPath].join('|'); } });
+  await look();
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
+  await sleep(600);
+  await look();
+  const n = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
+    // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
+    // seen says it lies between its top before this step and its top after it.
+    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    const G = new Map();
+    for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
+    for (const e of keep) {
+      const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
+      e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
+    }
+    for (const e of els) { e.removeAttribute('data-preserve-rv'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; }
+    return keep.length;
+  });
+  await page.evaluate((y) => scrollTo(0, y), y0);
+  return n;
+}
+
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   const vh = await page.evaluate(() => innerHeight);
@@ -818,6 +914,148 @@ export async function scrollLinked(page) {
   }, [keep, ys, samples]);
   await sleep(600);
   return keep.length;
+}
+
+// Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
+// review 2026-12-03: the dots down the left side of the page, Squarespace's "index navigation"). On the live page,
+// clicking a dot glides to its section, the dot of the section on screen is the filled one, and the dots turn from
+// white to black once the first, dark section has passed. The copy drops the script that does all three, so a click
+// jumped, and the first dot stayed filled and white for good (white dots on white sections: hard to see at all).
+// Watch, never the site's code: scroll down the page and note which elements change their class names as it goes.
+// Those whose class names come back the same on the way up and stay put while the page sits still are tied to the
+// scroll. Each switch is then tied to the page's own sections (the places its links within the page lead to), so it
+// holds at any window size. Marked for our stand-in (build.mjs SPY_SCRIPT): the sections (data-pv-spyt, in order), and
+// per element the class names that change, those it has at the top, and each switch (data-pv-spy). The page's links
+// within the page are clicked once to see whether they glide (data-pv-glide on the root). Touches nothing else.
+export async function scrollSpy(page) {
+  const out = await page.evaluate(() => {
+    const T = [], seen = new Set();
+    for (const a of document.querySelectorAll('a[href^="#"]')) {
+      const id = a.getAttribute('href').slice(1); if (!id || seen.has(id)) continue; seen.add(id);
+      let t = null; try { t = document.getElementById(decodeURIComponent(id)); } catch (e) {}
+      if (!t || t.closest('header')) continue;
+      const r = t.getBoundingClientRect(); if (r.height < 40) continue;
+      T.push(t);
+    }
+    T.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    T.forEach((t, i) => t.setAttribute('data-preserve-spyt', String(i)));
+    return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
+  });
+  const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
+  if (out.targets < 2) { await clean(); return { targets: out.targets, kept: 0 }; }
+  const { H, vh } = out;
+  const step = Math.max(80, Math.round(vh / 6));
+  const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
+  await page.evaluate(() => {
+    window.__pvSP = new Set();
+    window.__pvSPo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1) window.__pvSP.add(m.target); });
+    window.__pvSPo.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+  });
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
+  const n = await page.evaluate(() => {
+    window.__pvSPo.disconnect();
+    let k = 0;
+    for (const e of window.__pvSP) {
+      if (!e.isConnected || k >= 60) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      e.setAttribute('data-preserve-spy', String(k++));
+    }
+    return k;
+  });
+  const read = () => page.evaluate(() => {
+    const top = (e) => e.getBoundingClientRect().top + scrollY;
+    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => e.getAttribute('class') || ''),
+      tops: [...document.querySelectorAll('[data-preserve-spyt]')].sort((a, b) => a.getAttribute('data-preserve-spyt') - b.getAttribute('data-preserve-spyt')).map(top) };
+  });
+  const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
+  const down = [], unsettled = new Set();
+  if (!n) down.push(await read());
+  else for (const y of ys) {
+    await page.evaluate((y) => scrollTo(0, y), y); await sleep(200);
+    const s = await settle(); if (!s) { const b = await read(); b.cls.forEach((c, i) => unsettled.add(i)); down.push(b); continue; }
+    down.push(s);
+  }
+  // Coming back up: the same class names at the same place, or it isn't tied to the scroll.
+  const once = new Set();
+  for (let j = n ? down.length - 1 : -1; j >= 0; j -= 2) {
+    await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
+    const s = (await settle()) || (await read());
+    s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+  }
+  const tops = down[0].tops;
+  // Each switch is placed between the two samples where it happened and tied to a section: "this many window heights
+  // after section k starts". The dots switch as a section reaches the top of the window, the colour as one reaches the
+  // middle, some kinds of section a third of the way down; the nearest section is not always the one that caused it, so
+  // the elements of one kind side by side (the dots of one navigation) vote on the share of the window they switch at,
+  // and each switch is tied to the section that starts at that share. The sections are measured again in the
+  // visitor's window, so the switches stay with them at any window size.
+  const keep = [];
+  for (let i = 0; i < n; i++) {
+    if (unsettled.has(i) || once.has(i)) continue;
+    const vals = down.map((s) => s.cls[i]);
+    if (vals.every((v) => v === vals[0])) continue;
+    keep.push(i);
+  }
+  const kin = await page.evaluate(() => { const ps = new Map(); return [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => { const p = e.parentElement; if (!ps.has(p)) ps.set(p, ps.size); return ps.get(p) + ':' + e.tagName + ':' + (e.getAttribute('class') || '').split(/\s+/)[0]; }); });
+  const sw = {};
+  for (const i of keep) {
+    sw[i] = [];
+    for (let j = 1; j < down.length; j++) if (down[j].cls[i] !== down[j - 1].cls[i]) sw[i].push({ j, y: (down[j - 1].y + down[j].y) / 2, tops: down[j].tops });
+  }
+  const TOL = Math.max(0.1, step / vh * 0.6);
+  const share = {};
+  for (const g of new Set(keep.map((i) => kin[i]))) {
+    const all = keep.filter((i) => kin[i] === g).flatMap((i) => sw[i]);
+    let best = null;
+    for (let a = -1; a <= 0.25001; a += 0.025) {
+      const hits = all.filter((x) => x.tops.some((t) => Math.abs((x.y - t) / vh - a) <= TOL)).length;
+      if (!best || hits > best.hits || (hits === best.hits && Math.abs(a) < Math.abs(best.a))) best = { a, hits };
+    }
+    share[g] = best.a;
+  }
+  const kept = await page.evaluate(([keep, down, sw, kin, share, vh, TOL]) => {
+    const tok = (c) => new Set(c.split(/\s+/).filter(Boolean));
+    let k = 0;
+    for (const i of keep) {
+      const e = document.querySelector(`[data-preserve-spy="${i}"]`); if (!e) continue;
+      const all = down.map((d) => tok(d.cls[i])), varies = new Set();
+      for (const a of all) for (const b of all) for (const x of a) if (!b.has(x)) varies.add(x);
+      const on = (j) => [...varies].filter((x) => all[j].has(x));
+      const want = share[kin[i]];
+      const b = sw[i].map(({ j, y, tops }) => {
+        let q = 0, d = Infinity;
+        tops.forEach((t, x) => { const dd = Math.abs((y - t) / vh - want); if (dd < d) { d = dd; q = x; } });
+        if (d > TOL) tops.forEach((t, x) => { if (Math.abs(t - y) < Math.abs(tops[q] - y)) q = x; });
+        return [q, +((y - tops[q]) / vh).toFixed(3), on(j), Math.round(y)];
+      });
+      e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(0), b }));
+      k++;
+    }
+    return k;
+  }, [keep, down, sw, kin, share, vh, TOL]);
+  // Do the page's links within the page glide? One that leads a screen or more down, clicked once from the top.
+  let glide = false;
+  {
+    await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
+    glide = await page.evaluate(async () => {
+      const href = location.href;
+      const a = [...document.querySelectorAll('a[href^="#"]')].find((a) => { const t = document.querySelector('[data-preserve-spyt]:not([data-preserve-spyt="0"])'); return t && a.getAttribute('href') === '#' + t.id; });
+      if (!a) return false;
+      const ys = []; let go = true; const f = () => { ys.push(scrollY); if (go) requestAnimationFrame(f); }; requestAnimationFrame(f);
+      a.click();
+      await new Promise((r) => setTimeout(r, 1500)); go = false;
+      const end = scrollY; history.replaceState(history.state, '', href);
+      return end > innerHeight / 2 && ys.filter((y) => y > 2 && y < end - 2).length >= 3;
+    }).catch(() => false);
+    if (glide) await page.evaluate(() => document.documentElement.setAttribute('data-pv-glide', ''));
+  }
+  await page.evaluate((kept) => {
+    if (kept) document.querySelectorAll('[data-preserve-spyt]').forEach((t) => t.setAttribute('data-pv-spyt', t.getAttribute('data-preserve-spyt')));
+    document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); });
+    scrollTo(0, 0);
+  }, kept);
+  await sleep(800);
+  return { targets: tops.length, changing: n, kept, glide };
 }
 
 // Things that move on their own, on a timer (2026-11-17, Chelsey Arce's logo strip: a plugin turns a list into a strip
@@ -1072,13 +1310,33 @@ export function markBlockHovers() {
     if (!a) continue;
     const x = a.transforms[0];
     const dur = Math.max(0.05, Math.min(3, v(a.duration, 0.5)));
-    const ease = a.ease === 'linear' ? 'linear' : a.ease === 'spring' ? `cubic-bezier(.34,${(1 + Math.min(1, v({ value: a.bounce }, 0.5)) * 0.9).toFixed(2)},.64,1)` : 'cubic-bezier(.25,.1,.25,1)';
+    // The curves, as the live page hands them to the browser (read from its running animations with other settings
+    // swapped in, Dec 4; no code of theirs read). A spring moves turn, size and shift: a plain damped spring whose
+    // damping is 1 less the bounce, swinging once per duration, run until it stays within a thousandth of rest
+    // (checked every sixth of a second) and squeezed into the duration. Fade goes on a curve the bounce bends. Other
+    // curves are fixed: ease, ease out, ease in, ease in and out, linear, or the owner's four numbers. A delay holds
+    // the hover back, not the way out of it.
+    const ce = String(a.customEase || '').split(',').map(Number), b = Math.max(0, Math.min(1, +a.bounce || 0));
+    const FIXED = { ease: 'cubic-bezier(.4,.2,.2,1)', 'ease-out': 'cubic-bezier(.22,.6,.36,1)', 'ease-in': 'cubic-bezier(.22,0,.74,0)', 'ease-in-out': 'cubic-bezier(.78,0,.22,1)', linear: 'linear' };
+    let ease = FIXED[a.ease] || (a.ease === 'custom' && ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'linear'), fade = ease;
+    if (a.ease === 'spring') {
+      const z = Math.max(0.05, Math.min(1, 1 - b)), w = (2 * Math.PI) / dur, wd = w * Math.sqrt(Math.max(1e-9, 1 - z * z));
+      const X = (t) => (z >= 1 ? 1 - Math.exp(-w * t) * (1 + w * t) : 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t)));
+      let T = 1 / 6;
+      for (; T < 30; T += 1 / 6) { let ok = true; for (let k = 0; k <= 48 && ok; k++) ok = Math.abs(X(T + (k * 2 * Math.PI) / wd / 24) - 1) < 1e-3; if (ok) break; }
+      ease = `linear(${Array.from({ length: 61 }, (_, i) => `${+X((T * i) / 60).toFixed(5)} ${+((100 * i) / 60).toFixed(3)}%`).join(',')})`;
+      const f = Math.pow(2, -5 * b);
+      fade = `cubic-bezier(${+(0.1 + 0.2 * f).toFixed(4)},${+(1 - 0.2 * f).toFixed(4)},${+(0.2 + 0.35 * f).toFixed(4)},${+(1 + 0.2 * b).toFixed(4)})`;
+    }
+    const delay = Math.max(0, Math.min(5, v(a.delay, 0)));
     const o = j.transforms && j.transforms.origin;
     el.style.setProperty('--pv-hr', `${v(x.rotation && x.rotation.z, 0)}deg`);
     el.style.setProperty('--pv-hs', `${v(x.scale && x.scale.x, 100) / 100} ${v(x.scale && x.scale.y, 100) / 100}`);
     el.style.setProperty('--pv-ht', `${v(x.offset && x.offset.x, 0)}${u(x.offset && x.offset.x, 'px')} ${v(x.offset && x.offset.y, 0)}${u(x.offset && x.offset.y, 'px')}`);
     el.style.setProperty('--pv-ho', `${v(x.opacity, 100) / 100}`);
     el.style.setProperty('--pv-hd', `${dur}s ${ease}`);
+    el.style.setProperty('--pv-hod', `${dur}s ${fade}`);
+    if (delay) el.style.setProperty('--pv-hdl', `${delay}s`);
     if (o) el.style.setProperty('--pv-hog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
     el.setAttribute('data-pv-hover', '');
     n++;
@@ -1123,9 +1381,25 @@ export function markBlockAppears() {
     const o = j.transforms && j.transforms.origin;
     if (o) el.style.setProperty('--pv-aog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
     const rng = (q, m, d) => [(q && q.mode) || m, v(q && q.value, d) / 100];
-    el.setAttribute('data-pv-appear', JSON.stringify({
+    // The curves, the same as a hover's (markBlockHovers has the reasoning; the live appear hands the browser the same
+    // spring and fade, read on Air Skydiving Club's opening picture with bounce 0.2 over 1 s, Dec 4). The two copies
+    // must stay alike: each runs alone in the page, so neither can call the other.
+    const dur = Math.max(0.05, Math.min(4, v(a.duration, 1)));
+    const ce = String(a.customEase || '').split(',').map(Number), bo = Math.max(0, Math.min(1, +a.bounce || 0));
+    const FIXED = { ease: 'cubic-bezier(.4,.2,.2,1)', 'ease-out': 'cubic-bezier(.22,.6,.36,1)', 'ease-in': 'cubic-bezier(.22,0,.74,0)', 'ease-in-out': 'cubic-bezier(.78,0,.22,1)', linear: 'linear' };
+    let tc = FIXED[a.ease] || (a.ease === 'custom' && ce.length === 4 && ce.every((q) => isFinite(q)) ? `cubic-bezier(${ce.join(',')})` : 'linear'), fc = tc;
+    if (a.ease === 'spring') {
+      const z = Math.max(0.05, Math.min(1, 1 - bo)), w = (2 * Math.PI) / dur, wd = w * Math.sqrt(Math.max(1e-9, 1 - z * z));
+      const X = (t) => (z >= 1 ? 1 - Math.exp(-w * t) * (1 + w * t) : 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t)));
+      let T = 1 / 6;
+      for (; T < 30; T += 1 / 6) { let ok = true; for (let k = 0; k <= 48 && ok; k++) ok = Math.abs(X(T + (k * 2 * Math.PI) / wd / 24) - 1) < 1e-3; if (ok) break; }
+      tc = `linear(${Array.from({ length: 61 }, (_, i) => `${+X((T * i) / 60).toFixed(5)} ${+((100 * i) / 60).toFixed(3)}%`).join(',')})`;
+      const f = Math.pow(2, -5 * bo);
+      fc = `cubic-bezier(${+(0.1 + 0.2 * f).toFixed(4)},${+(1 - 0.2 * f).toFixed(4)},${+(0.2 + 0.35 * f).toFixed(4)},${+(1 + 0.2 * bo).toFixed(4)})`;
+    }
+    el.setAttribute('data-pv-appear', JSON.stringify({ tc, fc,
       s: a.action === 'scrolls' ? 1 : 0, rs: rng(a.rangeStart, 'entry', 0), re: rng(a.rangeEnd, 'cover', 50),
-      ap: a.appearPoint || 'middle', d: Math.max(0.05, Math.min(4, v(a.duration, 1))), dl: Math.max(0, Math.min(4, v(a.delay, 0))), e: a.ease || 'ease',
+      ap: a.appearPoint || 'middle', d: dur, dl: Math.max(0, Math.min(4, v(a.delay, 0))), e: a.ease || 'ease',
     }));
     n++;
   }
@@ -1141,6 +1415,42 @@ export function markBlockAppears() {
 //   (2026-11-17): play them through the provider's own player, over a still from the video that stays if the video is
 //   ever taken down. Here we put the still in (so it is saved like any picture) and note the video for
 //   build.mjs BGVIDEO_SCRIPT. Their player is never saved.
+// Pictures the page's style rules show only in some state, such as on hover (ilovecreatives' "slashie" definition card,
+// manual review 2026-12-03: the owner's own rule puts a picture beside a text block while the pointer is over it), are
+// never requested while we capture, so the copy had nothing to show there. Every picture a rule names that we don't
+// have yet is fetched: the site's own files and Squarespace's, at most 40, each under 8 MB.
+export async function stateImages(page, request, outDir, manifest) {
+  const urls = await page.evaluate(() => {
+    const out = new Set();
+    const walk = (rules, base) => {
+      for (const r of rules) {
+        if (r.styleSheet) { try { walk(r.styleSheet.cssRules, r.styleSheet.href || base); } catch (e) {} }
+        if (r.cssRules) { try { walk(r.cssRules, base); } catch (e) {} }
+        const t = r.style && r.style.cssText; if (!t || t.indexOf('url(') < 0) continue;
+        for (const m of t.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) { try { out.add(new URL(m[2], base).href); } catch (e) {} }
+      }
+    };
+    for (const s of document.styleSheets) { try { walk(s.cssRules, s.href || document.baseURI); } catch (e) {} }
+    return [...out];
+  });
+  const site = new URL(page.url()).host;
+  const ours = (u) => { const h = new URL(u).host; return h === site || /(^|\.)(squarespace\.com|squarespace-cdn\.com|sqspcdn\.com)$/.test(h); };
+  const want = urls.filter((u) => /^https?:/.test(u) && /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(u) && !manifest[u] && ours(u)).slice(0, 40);
+  let fetched = 0;
+  for (const u of want) {
+    try {
+      const r = await request.get(u, { timeout: 20000 });
+      if (!r.ok() || !/^image\//.test(r.headers()['content-type'] || '')) continue;
+      const body = await r.body(); if (body.length > 8e6) continue;
+      const file = hash(u);
+      fs.writeFileSync(path.join(outDir, 'raw', file), body);
+      manifest[u] = { status: 200, ct: r.headers()['content-type'], file, size: body.length, type: 'image' };
+      fetched++;
+    } catch (e) {}
+  }
+  return { named: want.length, fetched };
+}
+
 export function bgVideoId(u) {
   let m;
   if ((m = /vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]{6,}))?/i.exec(u))) {
@@ -1173,7 +1483,7 @@ async function grabVideoFrame(page, v) {
     return best && bestS > 12 ? best : null;
   }).catch(() => null);
 }
-async function mediaBackgrounds(page, request, outDir, manifest) {
+export async function mediaBackgrounds(page, request, outDir, manifest) {
   const found = { parallax: 0, liquid: 0, videos: [] };
   found.parallax = await page.evaluate(() => {
     let n = 0;
@@ -1201,6 +1511,17 @@ async function mediaBackgrounds(page, request, outDir, manifest) {
       // drawn parts only (build.mjs GRAIN_SCRIPT, data-pv-grainmask), not over the see-through parts around them.
       if (im && fx && fx.type === 'filmGrain' && box.classList.contains('imageEffectContainer')) {
         im.setAttribute('data-pv-fx', 'film-grain'); im.setAttribute('data-pv-grainmask', '1');
+        box.querySelectorAll('canvas').forEach((cv) => cv.remove());
+        im.style.visibility = 'visible';
+        n++;
+        return;
+      }
+      // Parallax on an image block (Air Skydiving Club's opening picture, Dec 4): the same settings as a section's
+      // (intensity, direction, zoom at start and end), so the section's script moves it (build.mjs PARALLAX_SCRIPT),
+      // measured against the picture's own frame.
+      if (im && fx && fx.type === 'parallax' && box.classList.contains('imageEffectContainer')) {
+        const f = (im.getAttribute('data-image-focal-point') || '0.5,0.5').split(',').map(Number);
+        im.setAttribute('data-pv-parallax', JSON.stringify({ a: +fx.intensity || 0, r: +fx.rotation || 0, z0: +fx.zoomStart || 0, z1: +fx.zoomEnd || 0, fx: Number.isFinite(f[0]) ? f[0] : 0.5, fy: Number.isFinite(f[1]) ? f[1] : 0.5 }));
         box.querySelectorAll('canvas').forEach((cv) => cv.remove());
         im.style.visibility = 'visible';
         n++;
@@ -1670,37 +1991,40 @@ export async function capture(url, outDir) {
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     // Reference shot of the first screen exactly as a visitor sees it (overlays included).
     await page.screenshot({ path: path.join(outDir, `orig-asis-${prof}.png`) });
+    if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
     const pins = loadPins();
-    if (pins.length) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
-    (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
+    if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
+    if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
-    (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : {});
+    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
-    if (pins.length) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
+    if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-    if (pins.length) (info.pinStills ||= {})[prof] = await markPinStills(page, prof, pins);
-    (info.scrollShown ||= {})[prof] = await scrollShown(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (pins.length && !ruleOff('pinStills')) (info.pinStills ||= {})[prof] = await markPinStills(page, prof, pins);
+    if (!ruleOff('scrollShown')) (info.scrollShown ||= {})[prof] = await scrollShown(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
-    (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    if (prof === 'desktop') (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
-    if (process.env.PRESERVE_INTERACT !== '0') (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    (info.mediaBackgrounds ||= {})[prof] = await mediaBackgrounds(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('mediaBackgrounds')) (info.mediaBackgrounds ||= {})[prof] = await mediaBackgrounds(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('stateImages')) (info.stateImages ||= {})[prof] = await stateImages(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await canvasStills(page, outDir, prof, info);
-    (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch(() => 0);
+    if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
-    (info.blockHovers ||= {})[prof] = await page.evaluate(markBlockHovers).catch(() => 0);
-    (info.blockAppears ||= {})[prof] = await page.evaluate(markBlockAppears).catch(() => 0);
+    if (!ruleOff('blockHovers')) (info.blockHovers ||= {})[prof] = await page.evaluate(markBlockHovers).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('blockAppears')) (info.blockAppears ||= {})[prof] = await page.evaluate(markBlockAppears).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Squarespace pads the first section (and the menu overlay) by the header's height, in pixels, for the width it
     // saw. The copy redoes that sum at other widths (build.mjs HEADER_PAD_SCRIPT), so it needs the header's height that
     // the padding was worked out from: measured here as Squarespace saw it, announcement bar included.
@@ -1713,7 +2037,7 @@ export async function capture(url, outDir) {
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
     }
-    (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
+    if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
       const st = document.createElement('style'); st.textContent = sels.join(',') + '{display:none!important}'; document.head.appendChild(st);
       const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
       let n = 0;

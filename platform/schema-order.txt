@@ -12,3 +12,5 @@ schema-guards.sql
 schema-review-links.sql
 schema-adobe.sql
 schema-refined-review.sql
+schema-queue.sql
+schema-unsupported.sql

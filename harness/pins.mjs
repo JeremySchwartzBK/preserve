@@ -121,3 +121,17 @@ export async function comparePins(dir, limitPct, self = {}, pins = loadPins()) {
   }
   return out;
 }
+
+// A pin whose own fix this round was checked and kept (fix-pins.mjs: the model compared the copy with the live page and
+// said they match, and the pictures got no worse) counts as fixed. Still pictures of a part that changes by itself (a
+// slideshow mid-step) differ by chance, so the picture compare alone read every fixed pin on Marine Federal's slideshow
+// "still different" (2026-12-03). A movement test that still found the movement broken has the last word.
+export function trustCheckedFixes(pins, pinFixes = []) {
+  if (!pins?.length || !pinFixes?.length) return pins;
+  return pins.map((p) => {
+    if ((p.from || 'person') !== 'person' || p.result === 'not-found' || p.result === 'looks-fixed') return p;
+    if (p.how === 'tried-movement') return p;
+    const f = pinFixes.find((x) => x.block_id === p.block_id && x.at === p.at)?.fixed;
+    return f?.kept && f.matches ? { ...p, result: 'looks-fixed', how: 'fix-checked' } : p;
+  });
+}
