@@ -1,6 +1,6 @@
 // Our own stylesheet's cascade (own-css-engine.js) on two cases that went wrong in the Nov 16 showcase re-run:
 // container queries (The Dial's book box took its narrow layout on desktop) and transform-origin wiped out by a later
-// transform (Margaret Rajic's turned captions sat on the pictures).
+// transform (Margaret Rajic's turned captions sat on the pictures); and rounded corners wiped out by a later border side.
 // Usage: node test-own-css-cascade.mjs
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -17,13 +17,15 @@ await page.setContent(`<style>
 @container card (max-width: 900px){.body{order:2}}
 .cap{transform-origin:0 0} .cap{transform:rotate(-90deg)}
 .box{height:var(--h);width:12.5px;transform:scale(1.23456789)}
+.card{border-top-left-radius:30px;border-bottom-left-radius:30px} .card{border-top:5px solid red;border-bottom:5px solid red;border-left:5px solid red}
 </style>
 <div class=wide><div class=body data-pz=1>a</div></div>
 <div class=narrow><div class=body data-pz=2>b</div></div>
 <div class=named><div class=wide><div class=body data-pz=3>c</div></div></div>
 <div class=body data-pz=4>d</div>
 <div class=cap data-pz=5>e</div>
-<div class=box data-pz=6 style="--h:104.19861042664037px">f</div>`);
+<div class=box data-pz=6 style="--h:104.19861042664037px">f</div>
+<div class=card data-pz=7>g</div>`);
 await page.addScriptTag({ content: ENGINE });
 const cap = await page.evaluate(() => window.__oc.capture());
 const get = (pz, prop) => (cap[pz][''] || []).find(([k]) => k === prop)?.[1];
@@ -39,5 +41,9 @@ assert.ok(/^0(px)? 0(px)?$/.test(get(5, 'transform-origin') || ''), 'transform m
 assert.equal(get(6, 'height'), '104.199px');
 assert.equal(get(6, 'width'), '12.5px', 'short lengths are left as written');
 assert.ok(/^scale\(1\.2345\d+\)$/.test(get(6, 'transform') || ''), 'only lengths are touched');
+// A border side keeps its rounded corners (Marine Federal's slide-out cards, 2026-12-05).
+assert.equal(get(7, 'border-top-left-radius'), '30px', 'border-top must not wipe out border-top-left-radius');
+assert.equal(get(7, 'border-bottom-left-radius'), '30px', 'border-bottom must not wipe out border-bottom-left-radius');
+assert.ok(/^5px solid/.test(get(7, 'border-top') || ''), 'the side itself still applies');
 await b.close();
 console.log('own-css cascade: ok');
