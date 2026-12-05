@@ -390,6 +390,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
+      // Which of Squarespace's slides each state is (its own count, from 0), where its gallery object says.
+      const at0 = () => { try { const v = inst?.get('currentIndex'); return typeof v === 'number' ? v : null; } catch { return null; } };
+      const idx = [at0()];
       // Words beside the gallery that its own code rewrites as it moves: a counter ("1/4"), the shown slide's title (Ela
       // House's recent work, 2026-11-30). Short text-only elements in its block, outside the gallery, read at every step.
       const labEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.children.length && (e.textContent || '').trim() && e.textContent.length <= 40).slice(0, 400);
@@ -418,11 +421,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
         if (states.some((x) => same(s, x))) { res.stop = 'repeats'; break; }
-        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); idx.push(at0()); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
       if (res.skip || states.length < 2) continue;
+      // Opened on the slide the site opens on. A slideshow that plays by itself has often moved on by the time it is
+      // recorded, so the recording started on a later slide, and the copy, which opens on the recording's first state,
+      // opened there (Marine Federal's hero opened on its second slide, the holiday loan, 2026-12-04). One that comes
+      // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
+      const rec = states.slice();
+      { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
+        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, idx].forEach(turn); res.turned = k; } }
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
@@ -477,11 +487,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
           // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
-          // slides change (a class some element drops again, like "active"), when no other matches as well. Classes that
+          // slides change (a class some element drops again, like "active", in the order they were recorded), when no
+          // other matches as well. Classes that
           // only ever pile up ("loaded") and the other small marks a jump leaves are not compared (Marine Federal's slides
           // swap their class order and hide the others outright when a dot is pressed).
           const toks = (v) => v[0].split(/\s+/).filter(Boolean);
-          const goes = new Set(); for (let k = 1; k < states.length; k++) states[k].forEach((v, i) => { const now = toks(v); for (const t of toks(states[k - 1][i])) if (!now.includes(t)) goes.add(t); });
+          const goes = new Set(); for (let k = 1; k < rec.length; k++) rec[k].forEach((v, i) => { const now = toks(v); for (const t of toks(rec[k - 1][i])) if (!now.includes(t)) goes.add(t); });
           const cset = (x) => x.map((v) => toks(v).filter((t) => goes.has(t)).sort().join(' '));
           const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
             const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
@@ -819,6 +830,43 @@ export async function markViewTimelines() {
   const kind = (vals) => vals.every((v) => /^-?[\d.]+(e-?\d+)?$/.test(v)) ? '<number>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(deg|rad|grad|turn)$/.test(v)) ? '<angle>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?(px|%|r?em|v[wh]|vmin|vmax|ch|ex)?$/.test(v)) ? '<length-percentage>' : vals.every((v) => /^-?[\d.]+(e-?\d+)?m?s$/.test(v)) ? '<time>' : '*';
   const inherits = (name, val) => { const a = document.createElement('div'), b = document.createElement('div'); a.appendChild(b); a.style.cssText = 'position:absolute;visibility:hidden'; a.style.setProperty(name, val); document.body.appendChild(a); const r = getComputedStyle(b).getPropertyValue(name).trim() === getComputedStyle(a).getPropertyValue(name).trim(); a.remove(); return r; };
   const by = new Map(), probes = []; let subj = 0, n = 0;
+  // Animations that run on the clock and start over when they end: Squarespace's block animations set to "Loop"
+  // (Kosa, 2026-12-05: stickers that spin, pulse and swing all the time). The page's script plays each one once and
+  // starts it again as it finishes, so the browser holds a single play. Which running ones are loops is seen by moving
+  // each to just before its end and looking a moment later: a loop has started again from the beginning (one ending
+  // for good has stopped). Ones the browser repeats by itself (a repeat count of for ever) are loops already.
+  const plain = (a) => a.effect instanceof KeyframeEffect && a.effect.target && !a.effect.pseudoElement && a.constructor.name === 'Animation' && a.timeline instanceof DocumentTimeline;
+  const loops = new Set();
+  {
+    const cand = document.getAnimations().filter((a) => { if (!plain(a) || a.playState !== 'running') return false; const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; });
+    for (const a of cand) { const t = a.effect.getTiming(); if (!isFinite(t.iterations)) loops.add(a); else try { a.currentTime = t.duration * t.iterations - 40; } catch {} }
+    if (cand.length > loops.size) {
+      await new Promise((r) => setTimeout(r, 300));
+      for (const a of cand) {
+        if (loops.has(a)) continue;
+        const el = a.effect.target, again = el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+        if (again) loops.add(again);
+      }
+    }
+  }
+  for (const a of loops) {
+    const fx = a.effect, el = fx.target, t = fx.getTiming();
+    if (!el.isConnected || el.closest('[data-pv-gal]')) continue;
+    const kf = fx.getKeyframes().map((k) => { const o = {}; for (const p in k) if (p !== 'computedOffset' && p !== 'composite') o[p] = k[p]; if (o.offset == null) o.offset = k.computedOffset; return o; });
+    if (kf.length < 2) continue;
+    const c = { k: kf, t: { it: 0, dir: t.direction, ease: t.easing, fill: 'both', is: t.iterationStart || 0 }, tl: 'time', d: t.duration };
+    const reg = {};
+    for (const p of Object.keys(kf[0])) {
+      if (!p.startsWith('--')) continue;
+      const init = getComputedStyle(document.documentElement).getPropertyValue(p).trim();
+      if (!init) continue;
+      const vals = kf.map((k) => String(k[p] ?? init).trim()), other = vals.find((v) => v !== init);
+      reg[p] = [kind([init, ...vals]), other != null && inherits(p, other) ? 1 : 0, init];
+    }
+    if (Object.keys(reg).length) c.reg = reg;
+    if (!by.has(el)) by.set(el, []);
+    by.get(el).push(c); n++;
+  }
   for (const a of document.getAnimations()) {
     const fx = a.effect, tl = a.timeline;
     if (!fx || !(fx instanceof KeyframeEffect) || !fx.target || fx.pseudoElement || a.constructor.name !== 'Animation') continue;

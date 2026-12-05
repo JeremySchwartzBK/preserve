@@ -65,6 +65,7 @@
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
   {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},
   {"name": "Slide pickers beside a slideshow jump to their slide in the copy", "file": "test-gallery-pickers.mjs", "secs": 8},
+  {"name": "A slideshow that played on before recording still opens on its first slide", "file": "test-capture-opening-slide.mjs", "secs": 6},
   {"name": "Our film grain never repeats a picture", "file": "test-grain-varies.mjs", "secs": 4},
   {"name": "A ticker's box keeps up with its slides at every width", "file": "test-ticker-box-height.mjs", "secs": 2},
   {"name": "A pointer follower takes the classes it took live over a link", "file": "test-pointer-hover-class.mjs", "secs": 1},
@@ -93,5 +94,6 @@
   {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
   {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 12},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},
-  {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10}
+  {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10},
+  {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6}
 ]

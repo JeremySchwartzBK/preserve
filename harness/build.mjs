@@ -913,6 +913,8 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint()
 // registered first (their values only exist once they are), and the formula that turns them into the element's look
 // (data-pv-view-use: the page's own rule, saved with the element because the copy's rewritten styles hold plain values)
 // is put on the element, also for visitors who ask for less motion, who then see everything at rest.
+// Loops on the clock (c.tl 'time', Squarespace's "Loop" block animations) play the same keyframes for ever with the
+// same length and curve; while our own tools read the copy (__pvStill) they stay at rest.
 const VIEW_FX_SCRIPT = `<script id="preserve-view-fx">(function(){
 var els=[].slice.call(document.querySelectorAll('[data-pv-view]')),all=[];
 els.forEach(function(el){var list;try{list=JSON.parse(el.getAttribute('data-pv-view'))}catch(e){return}
@@ -923,6 +925,7 @@ var nat=!!(window.ViewTimeline&&window.ScrollTimeline)&&!window.__pvNoViewTimeli
 function pt(q){return (q[0]?q[0]+' ':'')+q[1]+q[2]}
 all.forEach(function(o){var c=o.c,el=o.el,sj=c.sj?document.querySelector('[data-pv-view-subj="'+c.sj+'"]'):el;if(!sj||!c.k||c.k.length<2)return;
 var t={fill:c.t.fill||'both',iterations:c.t.it||1,direction:c.t.dir||'normal',easing:c.t.ease||'linear',iterationStart:c.t.is||0};
+if(c.tl==='time'){if(!window.__pvStill)try{t.iterations=Infinity;t.duration=c.d;el.animate(c.k,t)}catch(e){}return}
 try{if(nat){var vo={subject:sj,axis:c.ax||'block'};if(c.ins!=='none')vo.inset=c.ins==='auto'?'auto':c.ins?c.ins[0]+'% '+c.ins[1]+'%':'0px';t.timeline=c.tl==='view'?new ViewTimeline(vo):new ScrollTimeline({source:root,axis:c.ax||'block'});
 t.rangeStart=pt(c.rs);t.rangeEnd=pt(c.re);el.animate(c.k,t)}
 else{t.duration=D;var a=el.animate(c.k,t);a.pause();L.push({a:a,c:c,sj:sj})}}catch(e){}});
