@@ -78,6 +78,7 @@
   {"name": "A strip that slides sideways stays covered both ways", "file": "test-ticker-range.mjs", "secs": 0},
   {"name": "Class names the owner's code switches keep their look", "file": "test-own-css-owner-classes.mjs", "secs": 30},
   {"name": "Floating parts are saved as a visitor finds them on arrival", "file": "test-rest-classes.mjs", "secs": 10},
+  {"name": "Rules on marks the owner's code sets stay (heading words keep swapping)", "file": "test-own-css-owner-marks.mjs", "secs": 30},
   {"name": "A block hidden only at wide windows comes back as a block", "file": "test-own-css-revert.mjs", "secs": 28},
   {"name": "Only the current slide stays marked current", "file": "test-gallery-stale-class.mjs", "secs": 16},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},

@@ -21,6 +21,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS } from './lib.mjs';
 import { mathForm, ownMotions } from './own-forms.mjs';
+import { ruleOff } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -509,6 +510,33 @@ async function layoutCss(base, stage, layout, report) {
     for (const w of widthRules) css += `@media ${w.media}{\n${block(w.d)}}\n`;
     if (Object.keys(rm).length) css += `@media (prefers-reduced-motion:reduce){\n${block(rm)}}\n`;
     css += [...new Set(stateRules)].join('\n') + '\n';
+    // Marks the owner's own code sets on elements it builds afresh (setAttribute("data-…") or dataset.…): the site's
+    // rules keyed on those marks are kept as written, since the new elements never get our classes. Strong Sites'
+    // heading swaps a word each time its fade ends, and without the fade's rule it never ended (gap row 119, Dec 5).
+    if (!ruleOff('ownerMarks')) {
+      const kept = await page.evaluate(() => {
+        const marks = new Set();
+        for (const sc of document.querySelectorAll('script[data-pv-owner]')) {
+          for (const m of sc.textContent.matchAll(/setAttribute\(\s*['"](data-[\w-]+)['"]/g)) marks.add(m[1]);
+          for (const m of sc.textContent.matchAll(/\.dataset\.([a-zA-Z]\w*)\s*=[^=]/g)) marks.add('data-' + m[1].replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+        }
+        marks.delete('data-pz');
+        for (const x of [...marks]) if (/^data-(pv|preserve)/.test(x)) marks.delete(x);
+        if (!marks.size) return [];
+        const re = new RegExp('\\[(' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?=[\\]=~|^$*\\s])');
+        const out = [];
+        const walk = (rs, wrap) => { for (const r of rs) {
+          if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
+          if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
+          if (r.constructor.name !== 'CSSStyleRule' || !re.test(r.selectorText) || /url\(/.test(r.cssText)) continue;
+          out.push(wrap(r.cssText));
+        } };
+        for (const s of document.styleSheets) { let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
+        return out.slice(0, 200);
+      }).catch(() => []);
+      if (kept.length) css += kept.join('\n') + '\n';
+      report.ownerMarkRules = kept.length;
+    }
     // Animations still in use, under our own names. (A name written with !important right after it, as plugins do,
     // counts too: not crispy enough's bobbing "Take the quiz" sign lost its keyframes, 2026-11-13.)
     const used = [...new Set([...css.matchAll(/animation(?:-name)?:([^;}]*)/g)].flatMap((m) => m[1].replace(/!\s*important/g, ' ').split(/[\s,]+/)).filter((x) => /^[a-zA-Z_][\w-]*$/.test(x)))];
