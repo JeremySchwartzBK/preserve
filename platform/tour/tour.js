@@ -462,6 +462,15 @@
   }
 
   order(); render(); fit();
+  // The panel starts open (Jeremy, 2026-12-05) unless the owner switched it off for this view: the full-page link
+  // (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is an embed, and its layout says
+  // which one. On a phone it always starts closed: open, it covers a large part of the screen.
+  var onPhone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 768;
+  if (pill && !onPhone && !layer.classList.contains('pt-small') && (tour.spots.length || (tour.credits || []).length)) {
+    var framed = true; try { framed = window.top !== window; } catch (e) {}
+    var view = framed ? (phone() ? 'phone' : 'desktop') : 'link';
+    if ((tour.start || {})[view] !== false) openPanel(tour.spots.length ? 'tour' : 'credits');
+  }
   addEventListener('load', function () { reorder(); setTimeout(reorder, 1500); });
   if (!editing) return;
 

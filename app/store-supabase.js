@@ -74,6 +74,7 @@ function shape(r) {
   const host = new URL(r.source_url).hostname.replace(/^www\./, '');
   return {
     id: r.id, url: r.source_url, title: r.title || host, status: r.status, created: r.created_at, live: r.live_version,
+    tourStart: r.tour_start || {},
     name: names.find((n) => n.is_current)?.name || r.id, oldNames: names.filter((n) => !n.is_current).map((n) => n.name),
     versions: versions.map((v) => ({ v: v.version, at: v.created_at })),
     findings: r.status === 'review' ? (last?.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f)) : [],
@@ -154,6 +155,7 @@ export const store = {
     return `<style>.fe-block .sqs-block:has(.preserve-embed){position:relative}.fe-block .sqs-block:has(.preserve-embed) :has(.preserve-embed){position:static!important;padding:0!important;height:auto!important}.fe-block .preserve-embed{position:absolute!important;inset:0;height:auto!important;max-height:none!important}.preserve-embed-min{display:none}@media (max-width:767px){.fe-block .preserve-embed-min{display:block;height:70svh}.preserve-embed,.fe-block .preserve-embed{max-height:85svh!important}}</style>\n<div class="preserve-embed-min"></div>\n${shell(frame, layout).open}\n<iframe title="Interactive ${kind}snapshot of ${c.title}" style="position:absolute;top:0;left:0;border:0;transform-origin:0 0" loading="eager" referrerpolicy="no-referrer"></iframe>\n<script>(function(f){var d=f.parentNode,u='${VIEW}/c/${c.id}/',l,s=1;function post(){try{f.contentWindow.postMessage({type:'preserve-scale',scale:s},'*')}catch(e){}}${still}function fit(){var w=d.clientWidth,h=d.clientHeight;if(!w||!h)return;var m=${pick},v=m=='desktop'?1440:390;s=Math.min(1,w/v);if(m!=l){var n=f.cloneNode(false);n.removeAttribute('src');n.style.width=v+'px';n.onload=post;d.replaceChild(n,f);f=n;l=m;f.src=u+m}f.style.width=v+'px';f.style.height=Math.ceil(h/s)+'px';f.style.left=Math.max(0,(w-v*s)/2)+'px';f.style.transform='scale('+s+')';post()}fit();window.ResizeObserver?new ResizeObserver(fit).observe(d):addEventListener('resize',fit)})(document.currentScript.previousElementSibling)</script>\n${shell(frame, layout).close}`;
   },
   rename(id, name) { return rpc('rename_copy', { cid: id, new_name: name }).then(() => null, say); },
+  setTourStart: (id, start) => rpc('set_tour_start', { cid: id, start }).then(() => null, say),
   setStatus: (id, status) => rpc('set_copy_status', { cid: id, new_status: status }).then(() => null, say),
   remove: (id) => act('delete_copy', { cid: id }),
   // Signed review link for the preview frame (schema-review-links.sql); null until private review links are switched on.

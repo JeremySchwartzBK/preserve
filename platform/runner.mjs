@@ -438,7 +438,7 @@ async function main() {
   }
 
   async function syncServing(ids = null) {
-    const rows = ids?.length === 0 ? [] : await sql(`select c.id, c.status, c.live_version, c.served, s.slug,
+    const rows = ids?.length === 0 ? [] : await sql(`select c.id, c.status, c.live_version, c.served, c.tour_start, s.slug,
         (select max(version) from copy_version v where v.copy_id = c.id) as latest,
         (select jsonb_object_agg(version, jsonb_build_object('fmt', storage_format, 'pages', pages, 'fonts', fonts)) from copy_version v where v.copy_id = c.id) as stored,
         coalesce((select jsonb_agg(jsonb_build_object('font_id', f.font_id, 'decision', f.decision, 'studio_font_id', f.studio_font_id)) from copy_font f where f.copy_id = c.id), '[]') as font_choices,
@@ -461,7 +461,9 @@ async function main() {
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}) };
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}),
+        // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
+        ...(r.tour_start && Object.keys(r.tour_start).length ? { start: r.tour_start } : {}) };
       const v = status === 'review' ? r.latest : r.live_version || r.latest;
       // A version in the page layout tells the viewer where its pages are.
       const sv = r.stored?.[v] || {};

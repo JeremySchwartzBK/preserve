@@ -14,3 +14,4 @@ schema-adobe.sql
 schema-refined-review.sql
 schema-queue.sql
 schema-unsupported.sql
+schema-tour-start.sql
