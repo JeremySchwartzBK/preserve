@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { applyFix, fixPins, keepFixes } from './fix-pins.mjs';
+import { applyFix, fixPins, keepFixes, touchedParts, cleanCause, knownFrom, earlierFixes } from './fix-pins.mjs';
 
 const page = (h, extra = '') => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#blk{height:${h}px;background:#c33;color:#fff}</style></head><body><div style="height:200px"></div><div id="blk" data-block-id="b1">Box</div><div style="height:900px"></div>${extra}<script id="preserve-x">window.__h=${h}</script></body></html>`;
 const live = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(260)); }).listen(0, '127.0.0.1');
@@ -24,6 +24,14 @@ for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy
   const r = applyFix(h, 'desktop.html', { edits: [{ file: 'desktop.html', old: 'window.__h=120', new: 'window.__h=1' }], adds: [{ file: 'desktop.html', css: '#blk{outline:0}' }] });
   assert.ok(r.ok && r.html.includes('window.__h=1') && /<style data-pv-fix>#blk\{outline:0\}<\/style><\/body>/.test(r.html));
   assert.equal(applyFix(h, 'mobile.html', { edits: [{ file: 'desktop.html', old: 'nope', new: 'x' }] }).ok, true, 'edits for the other file are ignored');
+}
+
+// Which of our own scripts a fix's edits change is read from the copy, and a cause without a known kind is dropped.
+{
+  const h = { 'desktop.html': page(120), 'mobile.html': page(120) };
+  assert.deepEqual(touchedParts(h, { edits: [{ file: 'desktop.html', old: 'window.__h=120', new: 'window.__h=1' }, { file: 'mobile.html', old: '>Box<', new: '>B<' }] }), ['preserve-x']);
+  assert.equal(cleanCause({ where: 'somewhere', part: 'x', what: 'y' }), null);
+  assert.equal(cleanCause(null), null);
 }
 
 // A scripted "model": each turn is a list of tool calls.
@@ -47,7 +55,7 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
     [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{background:url(https://evil.example/x.png)}' } }],
     [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }, { name: 'add_code', input: { file: 'mobile.html', css: '#blk{height:260px}' } }],
     [{ name: 'compare', input: { layout: 'desktop', widths: [1024] } }],
-    [{ name: 'finish', input: { matches: true, summary: 'The box height was frozen at 120 px; set to 260 px like the live site.' } }],
+    [{ name: 'finish', input: { matches: true, summary: 'The box height was frozen at 120 px; set to 260 px like the live site.', cause: { where: 'capture', part: ' Box  Height ', what: 'The box keeps the height it had at the capture width.', general: true, extra: 'dropped' } } }],
   ]);
   const [r] = await fixPins([pin], { liveUrl, copyDir: copy, dir: path.join(tmp, 'w1'), client, maxTurns: 10 });
   assert.equal(client.seen[0][1].content, '120', 'run_js reads the copy: ' + JSON.stringify(client.seen[0][1]));
@@ -56,6 +64,8 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   assert.match(client.seen[3][0].content[0].text, /1024 wide: 0\.0% differs/, 'compare reports the match: ' + client.seen[3][0].content[0].text);
   assert.ok(r.fixed?.kept && r.fix?.adds?.length === 2, 'the fix is kept: ' + JSON.stringify(r.fixed));
   assert.ok(!JSON.stringify(r.fix).includes('evil.example'), 'the refused change is not part of the fix');
+  // The cause is kept with the fix, tidied, with the parts of our own code its edits changed (none here: only added code).
+  assert.deepEqual(r.fix.cause, { where: 'capture', part: 'box height', what: 'The box keeps the height it had at the capture width.', general: true, touched: [] });
   assert.ok(fs.readFileSync(path.join(copy, 'desktop.html'), 'utf8').includes('#blk{height:260px}'), 'the copy now carries the fix');
 
   // 2. A later refinement re-applies the kept fix to a fresh capture, without asking the model.
@@ -116,6 +126,36 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   await fixPins([{ ...pin, fix_tries: [{ summary: 'Raised the gallery height to 400.', why: 'the check found the spot further from the live page at some width' }] }], { liveUrl, copyDir: copy6, dir: path.join(tmp, 'w6'), client });
   assert.match(client.first || '', /Do not repeat these/, 'told not to repeat: ' + (client.first || '').slice(0, 400));
   assert.match(client.first, /Raised the gallery height to 400\. Not kept because the check found/, 'earlier try and reason passed on');
+}
+// 7. Earlier fixes: with some on hand, the copy can't be changed before the lookup; a match is returned without what it
+// replaced on the other site; the fix adapted from it records which one; a ref that was never shown is dropped.
+{
+  const copy8 = path.join(tmp, 'copy8'); fs.mkdirSync(copy8);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy8, f), page(120));
+  const known = knownFrom([
+    { id: 7, fix: { summary: 'Set the box to its live height.', cause: { where: 'capture', part: 'box height', what: 'The box keeps the height it had at the capture width.', general: true, touched: [] }, edits: [{ file: 'desktop.html', old: 'SECRET-OTHER-SITE-TEXT', new: 'height:300px' }], adds: [{ file: 'desktop.html', css: '.box{height:300px}', js: '' }] } },
+    { id: 8, fix: { summary: 'Ticker loop.', cause: { where: 'our-script', part: 'preserve-ticker', what: 'A strip that slides rightwards starts its loop in the wrong place.', general: true, touched: ['preserve-ticker'] }, edits: [], adds: [] } },
+    { id: 9, fix: { summary: 'none', cause: { where: 'not-found', part: 'x', what: 'y', general: true }, edits: [], adds: [] } },
+  ]);
+  assert.equal(known.length, 2, 'attempts that found nothing are not offered');
+  assert.ok(!JSON.stringify(known).includes('SECRET-OTHER-SITE-TEXT'), 'what a fix replaced on the other page is left out');
+  assert.deepEqual(earlierFixes(known, { where: 'our-script', part: 'preserve-ticker', what: 'loop gap' }).map((k) => k.ref), ['pin:8']);
+  assert.deepEqual(earlierFixes(known, { where: 'no-stand-in', part: 'cursor', what: 'The pointer follower never changes over links.' }), []);
+  const cause = { where: 'capture', part: 'box height', what: 'The box keeps its capture-width height at other widths.', general: true };
+  const client = fake([
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }],
+    [{ name: 'earlier_fixes', input: cause }],
+    [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }],
+    [{ name: 'finish', input: { matches: true, summary: 'Adapted the earlier height fix.', cause: { ...cause, same_as: 'pin:7' } } }],
+  ]);
+  const [r] = await fixPins([pin], { liveUrl, copyDir: copy8, dir: path.join(tmp, 'w8'), client, known, maxTurns: 10 });
+  assert.match(client.seen[0][0].content, /refused: first call earlier_fixes/);
+  assert.ok(client.seen[1][0].content.includes('"pin:7"') && client.seen[1][0].content.includes('.box{height:300px}') && !client.seen[1][0].content.includes('pin:8'), 'the lookup returns the matching fix: ' + client.seen[1][0].content);
+  assert.equal(r.fix?.cause?.same_as, 'pin:7', JSON.stringify(r.fixed));
+  const copy9 = path.join(tmp, 'copy9'); fs.mkdirSync(copy9);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy9, f), page(120));
+  const [r2] = await fixPins([pin], { liveUrl, copyDir: copy9, dir: path.join(tmp, 'w9'), known, maxTurns: 10, client: fake([[{ name: 'earlier_fixes', input: { where: 'no-stand-in', part: 'cursor', what: 'pointer' } }], [{ name: 'add_code', input: { file: 'desktop.html', css: '#blk{height:260px}' } }], [{ name: 'finish', input: { matches: true, summary: 'New.', cause: { ...cause, same_as: 'pin:8' } } }]]) });
+  assert.ok(r2.fix && !('same_as' in r2.fix.cause), 'a ref the lookup never returned is dropped');
 }
 
 // 7. Behaviour can be looked at: a click (real mouse) before the picture; a selector that matches nothing says so.
