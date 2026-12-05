@@ -122,6 +122,7 @@ export const store = {
     if (status === 'ready' && c.status === 'archived' && this.liveCount() >= this.plan().copies) return 'Your plan’s Live Preserves are all in use. Archive a Live Preserve or upgrade your plan first.';
     c.status = status; emit(); return null;
   },
+  setTourStart(id, start) { this.copy(id).tourStart = start; emit(); return Promise.resolve(null); },
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
   markRead() { db.notifications.forEach((n) => (n.read = true)); emit(); },
