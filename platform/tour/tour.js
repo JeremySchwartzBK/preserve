@@ -54,6 +54,9 @@
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
     '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
+    // Option A (Jeremy, 2026-12-05): the button says what it is, a little larger on a computer.
+    '.pt-pill-big{font-size:15px;padding:11px 18px 11px 14px;gap:10px}',
+    '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
     '.pt-pill i{width:10px;height:10px;border-radius:50%;background:#fff;display:inline-block;box-shadow:0 0 0 3px rgba(255,255,255,.3)}',
     '.pt-pill-off{opacity:.75}',
     '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
@@ -396,7 +399,14 @@
       pill.innerHTML = '';
       pill.appendChild(el('i'));
       // One label, so it reads as one button that opens the panel (user testing, 2026-11-12).
-      pill.appendChild(document.createTextNode(hidden ? 'Show tour' : n && c ? 'Tour & Talent' : n ? 'Tour' : 'Talent'));
+      // Option A (Jeremy, 2026-12-05): with a Tour, the button invites the visitor in and says how long it takes; the
+      // Talent tab is still in the panel it opens. On a phone the time is left out to keep it short.
+      if (hidden) pill.appendChild(document.createTextNode('Show tour'));
+      else if (n) {
+        var w = el('span'), b = el('span'); b.style.fontWeight = '600'; b.textContent = 'Take the design tour'; w.appendChild(b); pill.appendChild(w);
+        w.appendChild(el('span', 'pt-meta', ' \u00b7 ' + n + (n === 1 ? ' stop' : ' stops') + (phone() ? '' : ' \u00b7 ' + Math.max(1, Math.round(n / 4)) + ' min')));
+      } else pill.appendChild(document.createTextNode('Talent'));
+      pill.classList.toggle('pt-pill-big', !!n && !hidden && !phone());
       pill.setAttribute('aria-expanded', panel ? 'true' : 'false');
       pill.classList.toggle('pt-pill-off', hidden);
     };
@@ -462,14 +472,14 @@
   }
 
   order(); render(); fit();
-  // The panel starts open (Jeremy, 2026-12-05) unless the owner switched it off for this view: the full-page link
-  // (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is an embed, and its layout says
-  // which one. On a phone it always starts closed: open, it covers a large part of the screen.
+  // The panel starts as the button (Jeremy, 2026-12-05: open felt too prominent) unless the owner switched it on for
+  // this view: the full-page link (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is
+  // an embed, and its layout says which one. On a phone it always starts closed: open, it covers much of the screen.
   var onPhone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 768;
   if (pill && !onPhone && !layer.classList.contains('pt-small') && (tour.spots.length || (tour.credits || []).length)) {
     var framed = true; try { framed = window.top !== window; } catch (e) {}
     var view = framed ? (phone() ? 'phone' : 'desktop') : 'link';
-    if ((tour.start || {})[view] !== false) openPanel(tour.spots.length ? 'tour' : 'credits');
+    if ((tour.start || {})[view] === true) openPanel(tour.spots.length ? 'tour' : 'credits');
   }
   addEventListener('load', function () { reorder(); setTimeout(reorder, 1500); });
   if (!editing) return;
