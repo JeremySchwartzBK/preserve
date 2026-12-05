@@ -835,18 +835,39 @@ export async function markViewTimelines() {
   // starts it again as it finishes, so the browser holds a single play. Which running ones are loops is seen by moving
   // each to just before its end and looking a moment later: a loop has started again from the beginning (one ending
   // for good has stopped). Ones the browser repeats by itself (a repeat count of for ever) are loops already.
+  // The page pauses a loop while its block is out of the window and starts the next round only once the block is back
+  // in it (Kosa's teal star, just below the first screen, stood still in the copy). So each paused one is brought into
+  // the window and looked at the same way there, one at a time, and the page is scrolled back where it was after.
   const plain = (a) => a.effect instanceof KeyframeEffect && a.effect.target && !a.effect.pseudoElement && a.constructor.name === 'Animation' && a.timeline instanceof DocumentTimeline;
   const loops = new Set();
   {
-    const cand = document.getAnimations().filter((a) => { if (!plain(a) || a.playState !== 'running') return false; const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; });
-    for (const a of cand) { const t = a.effect.getTiming(); if (!isFinite(t.iterations)) loops.add(a); else try { a.currentTime = t.duration * t.iterations - 40; } catch {} }
+    const timed = (a) => { const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; };
+    const toEnd = (a) => { const t = a.effect.getTiming(); try { a.currentTime = t.duration * t.iterations - 40; } catch {} };
+    const restarted = (el) => el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+    const all = document.getAnimations().filter((a) => plain(a) && timed(a));
+    const cand = all.filter((a) => a.playState === 'running');
+    for (const a of cand) { if (!isFinite(a.effect.getTiming().iterations)) loops.add(a); else toEnd(a); }
     if (cand.length > loops.size) {
       await new Promise((r) => setTimeout(r, 300));
-      for (const a of cand) {
-        if (loops.has(a)) continue;
-        const el = a.effect.target, again = el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+      for (const a of cand) { if (loops.has(a)) continue; const again = restarted(a.effect.target); if (again) loops.add(again); }
+    }
+    const paused = all.filter((a) => a.playState === 'paused' && isFinite(a.effect.getTiming().iterations) && a.effect.target.isConnected).slice(0, 30);
+    if (paused.length) {
+      const sx = scrollX, sy = scrollY;
+      for (const a of paused) {
+        const el = a.effect.target, ct = a.currentTime;
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        await new Promise((r) => setTimeout(r, 250));
+        const cur = el.getAnimations().find((b) => plain(b) && b.playState === 'running') || null;
+        if (!cur) continue;
+        toEnd(cur);
+        await new Promise((r) => setTimeout(r, 300));
+        const again = restarted(el);
         if (again) loops.add(again);
+        else if (cur === a) try { a.pause(); a.currentTime = ct; } catch {}
       }
+      scrollTo(sx, sy);
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
   for (const a of loops) {

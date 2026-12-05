@@ -11,7 +11,7 @@ import { VIEW_FX_SCRIPT } from './build.mjs';
 // started again from its finish; one with a repeat count of for ever; one entrance that plays once, still running.
 const body = `<style>body{margin:0}div{width:120px;height:120px;margin:40px;background:#c33}
 .m{transform:translate(var(--m-0-x),0) rotate(calc(15deg + var(--m-0-rot))) scale(var(--m-0-s))}</style>
-<div id="spin" class="m"></div><div id="pulse" class="m"></div><div id="ever"></div><div id="once"></div><div id="still"></div>`;
+<div id="spin" class="m"></div><div id="pulse" class="m"></div><div id="ever"></div><div id="once"></div><div id="still"></div><div id="nap" class="m" style="margin-top:3000px"></div><div id="held"></div>`;
 const live = `<!doctype html>${body}<script>
 for (const [n, s, i] of [['--m-0-rot', '<angle>', '0deg'], ['--m-0-x', '<length-percentage>', '0px'], ['--m-0-s', '<number>', '1']]) CSS.registerProperty({ name: n, syntax: s, inherits: false, initialValue: i });
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,11 @@ loop($('spin'), [{ '--m-0-rot': '0deg' }, { '--m-0-rot': '360deg' }], { duration
 loop($('pulse'), [{ '--m-0-s': '1' }, { '--m-0-s': '1.3', offset: 0.5 }, { '--m-0-s': '1' }], { duration: 1500, easing: 'cubic-bezier(0.78, 0, 0.22, 1)' });
 $('ever').animate([{ opacity: 1 }, { opacity: 0.2 }], { duration: 2000, iterations: Infinity, direction: 'alternate' });
 $('once').animate([{ transform: 'translateX(-200px)' }, { transform: 'none' }], { duration: 2500, fill: 'forwards' });
+// Out of the window: the page pauses a loop there and plays it again once it is back in view (Kosa's teal star), and
+// an entrance waits paused.
+loop($('nap'), [{ '--m-0-rot': '0deg' }, { '--m-0-rot': '360deg' }], { duration: 15000, easing: 'linear' });
+new IntersectionObserver((es) => { for (const e of es) for (const a of e.target.getAnimations()) e.isIntersecting ? a.play() : a.pause(); }).observe($('nap'));
+{ const h = $('held').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 3000 }); h.pause(); h.currentTime = 500; }
 </script>`;
 
 const browser = await chromium.launch({ executablePath: process.env.PRESERVE_CHROMIUM || undefined });
@@ -27,9 +32,12 @@ const cap = await browser.newPage({ viewport: { width: 1200, height: 900 } });
 await cap.addInitScript(VIEW_INIT); await cap.goto('about:blank');
 await cap.setContent(live); await cap.waitForTimeout(700);
 const n = await cap.evaluate(markViewTimelines);
-assert.equal(n, 3, 'the three loops are read; the entrance that plays once is not');
+assert.equal(n, 4, 'the four loops are read, the paused one too; the entrances that play once are not');
 const marks = await cap.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-pv-view]')].map((e) => [e.id, JSON.parse(e.getAttribute('data-pv-view'))])));
-assert.deepEqual(Object.keys(marks).sort(), ['ever', 'pulse', 'spin']);
+assert.deepEqual(Object.keys(marks).sort(), ['ever', 'nap', 'pulse', 'spin']);
+assert.equal(marks.nap[0].d, 15000);
+assert.deepEqual(await cap.evaluate(() => { const a = document.getElementById('held').getAnimations()[0]; return [a.playState, Math.round(a.currentTime)]; }), ['paused', 500], 'a paused entrance is put back as it was');
+assert.equal(await cap.evaluate(() => scrollY), 0, 'the page is scrolled back where it was');
 assert.equal(marks.spin[0].tl, 'time'); assert.equal(marks.spin[0].d, 4000); assert.equal(marks.spin[0].t.ease, 'linear');
 assert.equal(marks.pulse[0].d, 1500); assert.equal(marks.pulse[0].t.ease, 'cubic-bezier(0.78, 0, 0.22, 1)'); assert.equal(marks.pulse[0].k.length, 3);
 assert.equal(marks.ever[0].t.dir, 'alternate');
