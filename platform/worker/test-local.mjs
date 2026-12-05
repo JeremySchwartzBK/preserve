@@ -99,6 +99,14 @@ r = await get(`/c/${id2}/v1/p/ab12/desktop.html`); ok('page layout: storage path
 r = await get(`/c/${id2}/../../captures/x/index.json`); ok('captures never served', r.status === 404 || r.status === 301);
 await store.kvPut(`tour:${id2}`, { site: id2, spots: [{ id: 's1', sel: 'body', x: 0.5, y: 0.5, title: 'Home stop', body: '', page: 'home' }, { id: 's2', sel: 'body', x: 0.5, y: 0.5, title: 'Kosa stop', body: '', page: 'ab12' }], credits: [{ role: 'Design', name: 'Studio' }] });
 r = await get(`/c/${id2}/work/kosa/desktop`); const tt = await r.text(); ok('page layout: tour shows this page\'s stops only', tt.includes('Kosa stop') && !tt.includes('Home stop') && tt.includes('Studio'));
+// In review, the review frame draws its own pins (no visitor Tour); "View full size" (&visitor) shows the page as
+// visitors will see it once Live, Tour & Talent included, still only on the owner's link and never cached.
+await setCopy(store, { id: id2, version: 2, status: 'review', studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
+r = await get(`/c/${id2}/work/kosa/desktop?review=1`); let rv = await r.text(); ok('review frame: pin bridge, no visitor Tour', rv.includes('preserve-review') && !rv.includes('preserve-tour-data'));
+r = await get(`/c/${id2}/work/kosa/desktop?review=1&visitor`); rv = await r.text();
+ok('review full size: visitor Tour, no pin bridge, not cached', r.status === 200 && rv.includes('preserve-tour-data') && rv.includes('Kosa stop') && !rv.includes('Home stop') && !rv.includes('id="preserve-review"') && r.headers.get('cache-control') === 'no-store');
+r = await get(`/c/${id2}/work/kosa/desktop?visitor`); ok('review full size needs the review link', (await r.text()).includes('paused'));
+await setCopy(store, { id: id2, version: 2, studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
 await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', import.meta.url)), 'text/javascript');
 for (const f of ['inter', 'newsreader']) await store.put(`platform/fonts/${f}.woff2`, fs.readFileSync(new URL(`../fonts/${f}.woff2`, import.meta.url)), 'font/woff2');
 r = await get('/_p/fonts/inter.woff2'); ok('our fonts are served', r.status === 200 && r.headers.get('content-type') === 'font/woff2');
