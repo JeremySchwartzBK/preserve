@@ -959,6 +959,17 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',function()
 // another number) before its section's top reaches the top of the window, so the colour behind the page changes as you
 // scroll. The plugin is paid and scrambled, and it runs on GSAP from another site, so a copy never ships it: the layers
 // were saved at whatever opacity they had when captured, and the colour never changed. Ours does the same sums.
+// Newsletter blocks switch to a tighter look (smaller title gaps, plain line spacing) when the form is narrower than
+// 320 pixels: Squarespace's block script sets a class on the block as its width changes, and the copy has no such
+// script, so at in-between widths the form kept the wide look and came out taller than live (The Sorry Girls). Ours
+// applies the same rule, so the width-by-width look (own-css.mjs, which looks for where it switches) and the visitor's
+// window both follow it.
+const NEWSLETTER_FIT_SCRIPT = `<script id="preserve-newsletter-fit">(function(){
+var f=[].slice.call(document.querySelectorAll('.sqs-block .newsletter-form'));if(!f.length)return;
+f.forEach(function(e){var b=e.closest('.sqs-block');if(b)b.setAttribute('data-pv-wfit','')});\nfunction fit(){f.forEach(function(e){var b=e.closest('.sqs-block');if(b)b.classList.toggle('newsletter-form-has-small-container',e.offsetWidth<320)})}
+fit();addEventListener('resize',fit);if(window.ResizeObserver){var o=new ResizeObserver(fit);f.forEach(function(e){o.observe(e.closest('.sqs-block')||e)})}
+})();</script>`;
+
 const ADAPTIVE_BG_SCRIPT = (d) => `<script id="preserve-adaptive-bg">(function(D){
 var secs=[].slice.call(document.querySelectorAll('.container .page-section')),L=[];
 var f=document.querySelector('footer');if(f)f.style.zIndex='999';
@@ -1408,7 +1419,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1546,6 +1557,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
+      if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
       // Added here, after the page's scripts were sorted: added before, these two were taken for the owner's code, which
       // the own-stylesheet step leaves out of its before and after photos, so a block hidden at rest showed in one
