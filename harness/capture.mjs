@@ -738,6 +738,34 @@ async function scrollThrough(page) {
   await sleep(1500);
 }
 
+// Floating parts (fixed in the window, outside the site header) as a visitor finds them on arrival (gap row 120). Our
+// recordings scroll the page through, and a plugin's own code can leave such a part in its scrolled look: Sander
+// Martens' floating menu hides while a back-to-top button shows, and the copy, saved back at the top, kept it hidden
+// (Dec 5). noteRest runs in the page before any scrolling; putRest, once the page is back at the top, gives those parts
+// their classes on arrival again, and takes our "shows only further down" mark (scrollShown) off any that showed on
+// arrival, since the scroll-down check ran after the site's code had hidden it. -> how many parts it put back.
+export function noteRest() {
+  const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.closest('header, [id^="preserve"]')) continue;
+    const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && +cs.opacity > 0.5) shown.add(e);
+    m.set(e, e.getAttribute('class')); for (const c of e.querySelectorAll('*')) if (!m.has(c)) m.set(c, c.getAttribute('class'));
+  }
+}
+export function putRest() {
+  const m = window.__pvRest; if (!m || scrollY > 5) return 0; let n = 0;
+  for (const [e, c] of m) {
+    if (!e.isConnected || e.getAttribute('class') === c) continue;
+    const now = new Set((e.getAttribute('class') || '').split(/\s+/).filter(Boolean)), was = new Set((c || '').split(/\s+/).filter(Boolean));
+    // Our own looks (entrance animations at their start, our markers) are not the site's.
+    if ([...now, ...was].some((k) => /^(preserve|pv-)|^pre(Fade|Slide|Scale|Clip|Flex)$/.test(k))) continue;
+    if (c === null) e.removeAttribute('class'); else e.setAttribute('class', c); n++;
+  }
+  for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
+  return n;
+}
+
 // Buttons that only show once the visitor scrolls down, such as "back to top" (not crispy enough's yellow arrow,
 // 2026-11-13): an owner script shows them, so the copy, saved at the top of the page, kept them hidden for good. Find
 // fixed pieces hidden at the top that show further down, note how far down they show and whether clicking one takes
@@ -2140,6 +2168,7 @@ export async function capture(url, outDir) {
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     // Reference shot of the first screen exactly as a visitor sees it (overlays included).
     await page.screenshot({ path: path.join(outDir, `orig-asis-${prof}.png`) });
+    if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
@@ -2208,6 +2237,7 @@ export async function capture(url, outDir) {
     await page.evaluate(fitShapes).catch(() => 0);
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
+    if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
