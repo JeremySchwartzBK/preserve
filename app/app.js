@@ -797,8 +797,8 @@ function panel(c, review) {
         <div class="linkedit"><span>${esc(base.replace(/^https?:\/\//, ''))}</span><input id="nm" value="${esc(c.name)}" spellcheck="false" aria-label="Name in the link"><span>/</span></div></label>
       <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <p class="fine">Old links keep working after a name change. Embed codes never change.</p>
-      <h3>Start with Tour &amp; Talent open</h3><p class="fine">Visitors on a computer see your tour stops and Talent right away. On phones it always starts as a button.</p>
-      <div class="stack tstart">${START_VIEWS.map(([k, t]) => `<label class="switch"><input type="checkbox" data-start="${k}" ${c.tourStart?.[k] === false ? '' : 'checked'}><span class="knob"></span><span>${t}</span></label>`).join('')}</div>
+      <h3>Start with Tour &amp; Talent open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Talent right away instead. On phones it always starts as the button.</p>
+      <div class="stack tstart">${START_VIEWS.map(([k, t]) => `<label class="switch"><input type="checkbox" data-start="${k}" ${c.tourStart?.[k] === true ? 'checked' : ''}><span class="knob"></span><span>${t}</span></label>`).join('')}</div>
 `;
   }
   const on = (sel, f) => { const el = P.querySelector(sel); if (el) el.onclick = f; };
@@ -867,7 +867,7 @@ function panel(c, review) {
   on('#cl', () => copyText(store.link(c), 'Link'));
   on('#ce', () => embedCard(c));
   P.querySelectorAll('[data-start]').forEach((b) => (b.onchange = async () => {
-    const start = Object.fromEntries([...P.querySelectorAll('[data-start]')].filter((x) => !x.checked).map((x) => [x.dataset.start, false]));
+    const start = Object.fromEntries([...P.querySelectorAll('[data-start]')].filter((x) => x.checked).map((x) => [x.dataset.start, true]));
     const err = await store.setTourStart(id, start);
     toast(err || 'Saved. Visitors see the change in a minute or two.');
   }));
@@ -993,8 +993,8 @@ async function accept(id) {
   copyPage(id);
 }
 
-// Where the visitors' Tour & Talent panel starts open (Jeremy, 2026-12-05; platform/schema-tour-start.sql). On by default;
-// changes reach links and embeds already shared, since the panel is added when the Preserve is viewed. Always closed
+// Where the visitors' Tour & Talent panel starts open (Jeremy, 2026-12-05; platform/schema-tour-start.sql). Off by default
+// (Jeremy, 2026-12-05: open felt too prominent); changes reach links and embeds already shared, since the panel is added when the Preserve is viewed. Always closed
 // on phones (Jeremy, 2026-12-05), so the switches are for visitors on computers.
 const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', 'Phone embed']];
 const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
