@@ -93,5 +93,6 @@
   {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
   {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
   {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 12},
-  {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5}
+  {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
+  {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6}
 ]
