@@ -999,10 +999,30 @@ export async function scrollLinked(page) {
     keep.push(i);
   }
   await page.evaluate(([keep, ys, samples]) => {
-    const anchor = (e) => { const p = e.parentElement || e; return p.getBoundingClientRect().top + scrollY; };
+    // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
+    // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
+    const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
+    const anchorEl = (e) => { const s = sticky(e); return s ? s.parentElement || s : e.parentElement || e; };
+    const anchor = (e) => anchorEl(e).getBoundingClientRect().top + scrollY;
+    // A sideways track (State of Sage's gallery that scrolls sideways as you scroll down): a row wider than the sticky
+    // section around it, moved left exactly as far as the page has scrolled past the section's top, until its far end
+    // is in view. Kept as that rule rather than as distances, so it fits the row's width in any window.
+    const track = (e, i, top) => {
+      const s = sticky(e); if (!s) return null;
+      const max = e.scrollWidth - s.clientWidth; if (max < 100) return null;
+      const tx = [];
+      for (const [j, y] of ys.entries()) { const m = samples[j][i][0]; const v = m === 'none' ? [1, 0, 0, 1, 0, 0] : (m.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
+        if (v.length !== 6 || v[0] !== 1 || v[1] !== 0 || v[2] !== 0 || v[3] !== 1 || Math.abs(v[5]) > 0.5) return null; tx.push([y - top, v[4]]); }
+      const lo = Math.min(...tx.map((t) => t[1])); if (Math.abs(lo + max) > Math.max(4, max * 0.03)) return null;
+      const mid = tx.filter((t) => t[1] < -2 && t[1] > lo + 2).map((t) => t[1] + t[0]); if (mid.length < 3) return null;
+      const o = mid.slice().sort((a, b) => a - b)[mid.length >> 1]; if (mid.some((c) => Math.abs(c - o) > 6)) return null;
+      return { o: Math.round(o) };
+    };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;
       const top = anchor(e), pts = [];
+      const tr = track(e, i, top);
+      if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && next && next[0] === v[0] && next[1] === v[1]) return;
@@ -1057,7 +1077,7 @@ export async function scrollSpy(page) {
     let k = 0;
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
@@ -1186,7 +1206,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     for (const e of window.__pvTM) {
       if (!e.isConnected || k >= 20) continue;
       if (e.hasAttribute('data-pv-view')) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-tm', String(k++));
     }

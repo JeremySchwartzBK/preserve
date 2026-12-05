@@ -880,8 +880,21 @@ var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=tr
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
 })();</script>`;
 
+// A row that scrolls sideways as you scroll down (capture.mjs scrollLinked, data-pv-htrack: State of Sage's gallery).
+// The section around it sticks while the row moves left as far as the page has scrolled past the box around that
+// section, until the row's far end is in view; the box is made tall enough for the whole row at this window's width.
+// The row is the content, so it follows the scroll for visitors who ask for less motion too.
+const HTRACK_SCRIPT = `<script id="preserve-htrack">(function(){
+var items=[];[].forEach.call(document.querySelectorAll('[data-pv-htrack]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-htrack'))}catch(x){return}
+var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;if(!st)return;items.push({e:e,s:st,b:st.parentElement||st,o:+c.o||0})});
+if(!items.length)return;
+function size(){items.forEach(function(it){it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);it.b.style.setProperty('height',(it.max?it.max+innerHeight:it.s.offsetHeight)+'px','important')});paint()}
+function paint(){raf=0;items.forEach(function(it){var s=scrollY-(it.b.getBoundingClientRect().top+scrollY),x=Math.max(-it.max,Math.min(0,it.o-s));it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')})}
+var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
+})();</script>`;
+
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform and opacity at
-// scroll positions measured from the top of its box). Ours sets the in-between look as the page scrolls: a 2D transform
+// scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
 // is taken apart into move, turn and size so a half turn passes through the angles between, as live, rather than
 // shrinking through the middle. Still for visitors who ask for less motion.
 const SCROLL_FX_SCRIPT = `<script id="preserve-scroll-fx">(function(){
@@ -891,7 +904,8 @@ var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c
 var items=[];
 [].forEach.call(document.querySelectorAll('[data-pv-scroll]'),function(e){var pts;try{pts=JSON.parse(e.getAttribute('data-pv-scroll'))}catch(x){return}if(!pts||pts.length<2)return;
 var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev.raw==null){while(t.r-prev.r>Math.PI)t.r-=2*Math.PI;while(t.r-prev.r<-Math.PI)t.r+=2*Math.PI}prev=t;return{y:p[0],t:t,o:p[2]}});
-items.push({e:e,p:pts,base:e.parentElement||e})});
+var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;
+items.push({e:e,p:pts,base:st?st.parentElement||st:e.parentElement||e})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function look(it){var top=it.base.getBoundingClientRect().top+scrollY,s=scrollY-top,p=it.p,i=0;
@@ -1419,7 +1433,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1558,6 +1572,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
+      if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
       if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
       // Added here, after the page's scripts were sorted: added before, these two were taken for the owner's code, which
       // the own-stylesheet step leaves out of its before and after photos, so a block hidden at rest showed in one
