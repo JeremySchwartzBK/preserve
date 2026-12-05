@@ -163,7 +163,7 @@ function embedCard(c) {
     <p class="fgroup">Frame</p>
     <div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
     ${embedFrame.kind === 'line' ? `<div class="framecolors">${LINE_COLORS.map(([n, h]) => `<button type="button" aria-label="${n}" data-fc="${h}" style="background:${h}" class="${h === embedFrame.color ? 'on' : ''}"></button>`).join('')}</div>` : ''}
-    ${embedFrame.kind === 'device' ? '' : `<p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`}
+    ${`<p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`}
     <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
