@@ -1012,7 +1012,23 @@ export async function scrollLinked(page) {
     return k;
   });
   if (!n) return 0;
-  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => { const cs = getComputedStyle(e); return [cs.transform, Math.round(+cs.opacity * 1000) / 1000]; }));
+  // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
+  // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
+  // (.pin-spacer), where it sits against that box is read instead, as the move a transform would make: the copy's
+  // stand-in then holds it the same way.
+  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => {
+    const cs = getComputedStyle(e); let t = cs.transform;
+    const sp = e.parentElement;
+    if (sp && sp.classList.contains('pin-spacer') && sp.firstElementChild === e) {
+      const m = t === 'none' ? [1, 0, 0, 1, 0, 0] : (t.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
+      if (m.length === 6 && m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1) {
+        const r = e.getBoundingClientRect(), q = sp.getBoundingClientRect();
+        t = `matrix(1, 0, 0, 1, ${Math.round(r.left - q.left)}, ${Math.round(r.top - q.top)})`;
+        if (t === 'matrix(1, 0, 0, 1, 0, 0)' && cs.transform === 'none') t = 'none';
+      }
+    }
+    return [t, Math.round(+cs.opacity * 1000) / 1000];
+  }));
   const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
