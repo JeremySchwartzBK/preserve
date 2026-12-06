@@ -83,6 +83,7 @@
   {"name": "Libraries the owner's code calls come along", "file": "test-owner-libs.mjs", "secs": 3},
   {"name": "A section held while the page scrolls past it stays held", "file": "test-pin-spacer.mjs", "secs": 20},
   {"name": "A picture sequence played as you scroll through a held section plays", "file": "test-picture-sequence.mjs", "secs": 40},
+  {"name": "A heading still waiting for its word-by-word entrance shows", "file": "test-segment-heading.mjs", "secs": 3},
   {"name": "A block hidden only at wide windows comes back as a block", "file": "test-own-css-revert.mjs", "secs": 28},
   {"name": "Only the current slide stays marked current", "file": "test-gallery-stale-class.mjs", "secs": 16},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
