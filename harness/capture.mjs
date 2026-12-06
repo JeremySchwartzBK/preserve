@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
-import { captureVideos, startVideos } from './video.mjs';
+import { captureVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
@@ -713,18 +713,6 @@ export async function scrollReveals(page) {
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
-
-// Our own scrolling lands at once. Most Squarespace pages set smooth scrolling on the page (scroll-behavior: smooth,
-// 50 of 53 pool sites checked 2026-12-04), and then a plain scrollTo(x, y) only starts a glide: every recording that
-// scrolled and then looked read the page part way there, and waited on a page busy gliding (State of Sage's capture
-// ran past its 20-minute limit). Calls with a position (x, y), which is how the capture scrolls, jump instead; calls
-// with options, and the page's own links within the page, keep the site's smooth scrolling (scrollSpy checks those).
-export const JUMP_INIT = () => {
-  for (const k of ['scrollTo', 'scroll']) {
-    const f = window[k];
-    window[k] = function (a, b) { return typeof a === 'number' && arguments.length >= 2 ? f.call(this, { left: a, top: b, behavior: 'instant' }) : f.apply(this, arguments); };
-  }
-};
 
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -2125,9 +2113,6 @@ export async function capture(url, outDir) {
   const manifest = {}; // url -> { status, ct, file, size, type }
   const browser = await launch();
   const info = { url, finalUrl: null, inlineScripts: [], scripts: [], errors: [] };
-  // Fetches made outside the page (original images, videos). Made up front so videos can start converting early.
-  const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
-  const videos = new Map();
 
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
@@ -2163,7 +2148,6 @@ export async function capture(url, outDir) {
     // Which elements plugins listen on for clicks and the pointer (interact.mjs), noted before the page's scripts run.
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
-    await ctx.addInitScript(JUMP_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -2177,7 +2161,7 @@ export async function capture(url, outDir) {
     const home = new URL(page.url()); let left = null;
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
-    if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
+    if (prof === 'desktop') fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body());
     await sleep(2000);
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
@@ -2276,7 +2260,7 @@ export async function capture(url, outDir) {
   }
 
   // Fetch the largest version of every Squarespace CDN image so copies can make their own sizes.
-  const ctx = fetchCtx;
+  const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
   const imgBases = new Set(Object.keys(manifest).filter((u) => /images\.squarespace-cdn\.com|static1\.squarespace\.com\/static\/.+\.(jpe?g|png|webp|gif)/i.test(u)).map((u) => u.split('?')[0]));
   // Also images referenced in the HTML but never requested (lazy or responsive variants).
   for (const f of ['server.html', 'rendered-desktop.html', 'rendered-mobile.html']) {
@@ -2297,7 +2281,7 @@ export async function capture(url, outDir) {
     } catch {}
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
-  info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
+  info.videos = await captureVideos(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
   fs.writeFileSync(path.join(outDir, 'capture-info.json'), JSON.stringify(info, null, 1));
