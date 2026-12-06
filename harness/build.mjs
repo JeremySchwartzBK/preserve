@@ -1591,6 +1591,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
       $('.preFade,.preSlide,.preScale,.preClip,.preFlex').removeClass('fadeIn slideIn scaleIn clipIn flexIn');
+      // A heading Squarespace's word-by-word entrance hides until it splits it into moving words: the capture met it still
+      // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
+      // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
+      $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
