@@ -129,12 +129,8 @@ var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').mat
 var els=document.querySelectorAll('.preFade,.preSlide,.preScale,.preClip,.preFlex');
 function show(el){for(var k in M)if(el.classList.contains(k))el.classList.add(M[k])}
 if(reduce||!('IntersectionObserver' in window)){els.forEach(show)}else{
-// Watched by its box as laid out, not as its start pose moves it: Gucha Gucha's arch picture starts 30% of its height
-// lower, which put it below the first screen at 1440 wide, so it never came in; live, it fades up at load (58-site run,
-// Dec 4). The wrapper it sits in is that box when it is the same size; otherwise the element itself.
-var by=new Map();function box(el){var p=el.parentElement;if(p&&p!==document.body&&Math.abs(p.offsetHeight-el.offsetHeight)<=2&&Math.abs(p.offsetWidth-el.offsetWidth)<=2)return p;return el}
-var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;(by.get(e.target)||[]).forEach(show);io.unobserve(e.target)})},{rootMargin:'0px'});
-els.forEach(function(el){var b=box(el);if(!by.has(b))by.set(b,[]);by.get(b).push(el);io.observe(b)})}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){show(e.target);io.unobserve(e.target)}})},{rootMargin:'0px'});
+els.forEach(function(el){io.observe(el)})}
 if(reduce)return;
 document.querySelectorAll('.Marquee').forEach(function(m){
 var tp=m.querySelector('textPath.Marquee-svg-text'),path=m.querySelector('path.Marquee-path'),svg=m.querySelector('svg.Marquee-svg');if(!tp)return;
