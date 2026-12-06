@@ -17,7 +17,8 @@ const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application
 
 // What the page shows, without what changes on its own by design (classes and styles, which our slideshows and
 // entrance animations set) or what is ours (preserve-* scripts and pins).
-function snapshot(withText = true) {
+function snapshot(o = true) {
+  const withText = typeof o === 'object' ? o.text : o, drawings = typeof o === 'object' ? o.drawings : true;
   const out = [];
   const walk = (n) => {
     for (const c of n.childNodes) {
@@ -25,7 +26,8 @@ function snapshot(withText = true) {
       if (c.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(c.tagName) || /^preserve-/.test(c.id || '')) continue;
       // A drawing kept as a picture of itself (capture.mjs canvasStills) is the drawing: owner code that draws it again
       // (Fils de Graphiste's bird, steady's restart below) puts a canvas where the copy has its picture.
-      if (c.tagName === 'IMG' && c.hasAttribute('data-pv-canvas')) { out.push('<CANVAS'); walk(c); out.push('>'); continue; }
+      if (c.tagName === 'IMG' && c.hasAttribute('data-pv-canvas')) { if (drawings) { out.push('<CANVAS'); walk(c); out.push('>'); } continue; }
+      if (c.tagName === 'CANVAS' && !drawings) continue;
       out.push('<' + c.tagName + ['src', 'href', 'alt', 'aria-label'].map((a) => (c.getAttribute(a) ? ` ${a}=${c.getAttribute(a)}` : '')).join(''));
       walk(c);
       out.push('>');
@@ -117,14 +119,14 @@ export async function steady(stage, siteDir = null) {
   });
   const base = `http://127.0.0.1:${srv.address().port}`;
   const browser = await launch();
-  const load = async (layout, without = [], withText = true, { trial = false, look = snapshot } = {}) => {
+  const load = async (layout, without = [], withText = true, { trial = false, look = snapshot, arg } = {}) => {
     const ctx = await browser.newContext({ ...PROFILES[layout].context });
     await ctx.addInitScript(() => { window.__pvStill = true; });
     const page = await ctx.newPage();
     try {
       await page.goto(`${base}/${layout}.html?without=${without.join(',')}${trial ? '&trial=1' : ''}`, { waitUntil: 'load', timeout: 60000 });
       await page.waitForTimeout(SETTLE_MS);
-      return await page.evaluate(look, withText);
+      return await page.evaluate(look, arg ?? withText);
     } finally { await ctx.close(); }
   };
   const agree = async (layout, without) => (await load(layout, without)) === (await load(layout, without));
@@ -193,7 +195,9 @@ export async function steady(stage, siteDir = null) {
           if (css) $('head').append(`<style id="preserve-owner-css-${i}">${css.replace(/</g, '\\3c ')}</style>`);
         }
         trialOf[file] = $.html();
-        if (await load(layout, [], true, { trial: true }) !== await load(layout, [i], true)) { delete trialOf[file]; continue; }
+        // Drawings aside: code started afresh draws in every box it builds, where the capture may have kept a still of
+        // only some (Sander Martens' water ripple over each section picture, gap row 118: one box was saved empty).
+        if (await load(layout, [], true, { trial: true, arg: { text: true, drawings: false } }) !== await load(layout, [i], true, { arg: { text: true, drawings: false } })) { delete trialOf[file]; continue; }
         if (!sameBoxes(await load(layout, [i], built, { look: boxes }), await load(layout, [], built, { trial: true, look: boxes }))) { delete trialOf[file]; continue; }
         htmlOf[file] = trialOf[file]; delete trialOf[file];
         restarted.push(i);
