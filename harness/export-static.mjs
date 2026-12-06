@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
-import { serverVariants, HEADER_SCRIPT } from './build.mjs';
+import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
 import { PROFILES, launch, sleep } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
@@ -140,6 +140,25 @@ async function ownerFiles(code) {
     if (name) to[local] = pre + name;
   }
   return code.replace(OWNER_REF, (m, q, local) => (to[local] ? q + to[local] + q : m));
+}
+
+// Pictures owner code names by putting a folder's address together with a file's (Strong Sites' picture sequence: the
+// image host's folder, then "1792…/f020.webp", then "?format=1000w", gap row 123). No single address is in the code,
+// so ownerFiles can't swap them; every saved picture under such a folder is exported instead, and IMG_MAP points a
+// picture the code asks for at its exported file (a file the copy already swapped is found by its name).
+let manifestUrls = null;
+async function ownerPictures(code) {
+  const dirs = [...new Set([...code.matchAll(new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s?#]+/)\\1`, 'g'))].map((m) => m[2]))];
+  if (!dirs.length) return {};
+  if (!manifestUrls) { try { manifestUrls = Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([u, e]) => /^https?:/.test(u) && e && e.status === 200 && /^image\//.test(e.ct || '')).map(([u]) => u); } catch { manifestUrls = []; } }
+  const out = {};
+  for (const u of manifestUrls) {
+    const local = localOf(u);
+    if (!dirs.some((d) => local.startsWith(d)) || Object.keys(out).length >= 400) continue;
+    const name = await asset(base + local);
+    if (name) out[local] = 'a/' + name;
+  }
+  return out;
 }
 
 async function localizeCss(css, from, pfx = 'a/') {
@@ -526,6 +545,8 @@ for (const layout of ['desktop', 'mobile']) {
   }
   for (const el of $('script[data-pv-owner]').toArray()) { const t = $(el).html() || ''; if (OWNER_REF.test(t)) { OWNER_REF.lastIndex = 0; $(el).html(await ownerFiles(t)); } OWNER_REF.lastIndex = 0; }
   if (Object.keys(ownerFetched).length) $('#preserve-fetch').before(`<script id="preserve-files">window.__pvFiles=${JSON.stringify(ownerFetched)}</script>`);
+  const pics = await ownerPictures($('script[data-pv-owner]').toArray().map((el) => $(el).html() || '').join('\n'));
+  if (Object.keys(pics).length) $('head').prepend(IMG_MAP(pics));
   fs.writeFileSync(path.join(outRoot, site, `${layout}.html`), $.html());
 }
 
