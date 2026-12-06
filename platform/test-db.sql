@@ -165,16 +165,16 @@ update copy set manual_review_at = null where source_url like '%second%';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select approve_copy((select id from copy where source_url like '%second%'), 9);
 reset role;
--- Tour & Talent start switches (schema-tour-start.sql): only views switched off are kept; others can't change them.
+-- Tour & Talent start switches (schema-tour-start.sql): only views switched on are kept; others can't change them.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
-select set_tour_start((select id from copy where source_url like '%second%'), '{"link":true,"phone":false,"desktop":false,"bogus":false}');
+select set_tour_start((select id from copy where source_url like '%second%'), '{"link":false,"phone":true,"desktop":true,"bogus":true}');
 reset role;
-select t.is((select tour_start from copy where source_url like '%second%'), '{"phone":false,"desktop":false}'::jsonb, 'start switches: only views switched off');
+select t.is((select tour_start from copy where source_url like '%second%'), '{"phone":true,"desktop":true}'::jsonb, 'start switches: only views switched on');
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select set_tour_start((select id from copy where source_url like '%second%'), '{}');
 reset role;
-select t.is((select tour_start from copy where source_url like '%second%'), null::jsonb, 'start switches: all on is stored as nothing');
+select t.is((select tour_start from copy where source_url like '%second%'), null::jsonb, 'start switches: all off is stored as nothing');
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
-select t.fails(format('select set_tour_start(%L, %L)', (select id from copy where source_url like '%second%'), '{"link":false}'), 'not-found');
+select t.fails(format('select set_tour_start(%L, %L)', (select id from copy where source_url like '%second%'), '{"link":true}'), 'not-found');
 reset role;
 \echo database rules: all checks pass
