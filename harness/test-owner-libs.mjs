@@ -1,0 +1,47 @@
+// Owner code that calls a library the page loaded from a public code host (Sander Martens' cards tilt toward the
+// pointer with VanillaTilt from cdnjs, gap row 121) keeps the capture's copy of that library, so the call finds it.
+// Libraries no kept owner code uses, plugin builds, jQuery and files the capture didn't save stay out.
+// Usage: node test-owner-libs.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import * as cheerio from 'cheerio';
+import { ownerLibs, buildVariant } from './build.mjs';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-ol-'));
+fs.mkdirSync(path.join(dir, 'raw'));
+const files = {
+  'https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.js': ['tilt', 'var VanillaTilt=(function(){class VanillaTilt{static init(els){for(const e of els)e.dataset.tilted="1"}}if(typeof document!=="undefined"){window.VanillaTilt=VanillaTilt}return VanillaTilt}());'],
+  'https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js': ['swiper', 'var Swiper=function(){var t={};t.scale=function(){};t.blur=function(){};return function(){}}();'],
+  'https://cdn.jsdelivr.net/gh/someone/plugin@1/plugin.min.js': ['plug', 'window.Tilter={go(){}};'],
+  'https://unpkg.com/jquery@3.7.1/dist/jquery.min.js': ['jq', 'window.jQuery=window.$=function(){};'],
+};
+const manifest = {};
+for (const [u, [f, t]] of Object.entries(files)) { fs.writeFileSync(path.join(dir, 'raw', f), t); manifest[u] = { status: 200, ct: 'application/javascript', file: f, type: 'script' }; }
+fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+const OWNER = `window.SKTilt=(s,o)=>{document.addEventListener('DOMContentLoaded',()=>VanillaTilt.init(document.querySelectorAll(s),o))};SKTilt('#card',{max:10});Tilter.go();`;
+const page = (owner) => `<html><head>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/someone/plugin@1/plugin.min.js"></script>
+<script src="https://unpkg.com/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+</head><body><div id="card">Card</div><script>${owner}</script></body></html>`;
+const libs = (html) => { const $ = cheerio.load(html); return [...ownerLibs($, dir)].map((el) => $(el).attr('src')); };
+assert.deepEqual(libs(page(OWNER)), ['https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.js'], 'only the library the owner code calls');
+assert.deepEqual(libs(page(OWNER + 'new Swiper(".s",{});gsap.to("#card",{x:1});')).sort(), ['https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.js'], 'a library the capture didn\'t save (gsap here) stays out');
+assert.deepEqual(libs(page(`var VanillaTilt={init(){}};VanillaTilt.init([]);`)), [], 'code that defines the name itself needs no library');
+assert.deepEqual(libs(page(`document.querySelectorAll('#card').forEach((e)=>e.remove());`)), [], 'code that calls no library keeps none');
+assert.deepEqual(libs(page(`document.getElementById('card').style.transform='scale(1.1) blur(2px)'; // VanillaTilt.init() later`)), [], 'names in strings and comments are not calls');
+
+// Built: the library stays in place (the copy serves the capture's file), the owner code after it is kept.
+for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `rendered-${l}.html`), page(OWNER));
+fs.writeFileSync(path.join(dir, 'capture-info.json'), JSON.stringify({ url: 'https://www.site.com/', finalUrl: 'https://www.site.com/' }));
+buildVariant(dir, 'frozen-opt', { hosts: [], siteHost: 'www.site.com' });
+const out = fs.readFileSync(path.join(dir, 'variants', 'frozen-opt', 'desktop.html'), 'utf8');
+assert.ok(/<script[^>]*src="https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/vanilla-tilt\/1\.8\.1\/vanilla-tilt\.js"[^>]*data-pv-ownlib/.test(out), 'the tilt library is kept');
+assert.ok(!/swiper-bundle|plugin\.min|jquery\.min\.js|gsap\.min/.test(out), 'the others are dropped');
+assert.ok(out.indexOf('vanilla-tilt.js') < out.indexOf('data-pv-owner'), 'the library comes before the code that calls it');
+console.log('owner libraries: ok');
+process.exit(0);

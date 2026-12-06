@@ -2,6 +2,7 @@
 // the browser drew it, the site's scripts removed (ours stand in), right-sized images, critical CSS, font
 // preload/swap and image priority hints. (Three other experimental kinds were removed 2026-12-03; none was in use.)
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
@@ -1403,6 +1404,54 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   return JQUERY_USE.test(t) ? 'jquery' : 'plain';
 }
 
+// Libraries the kept owner code calls (gap row 121). Owner code that ran on a library the page loaded from a public
+// code host (Sander Martens' and Strong Sites' card tilt calls VanillaTilt from cdnjs; Naughty Nancy's typed words call
+// Typed from unpkg) threw on the copy, which drops
+// every script loaded by address: the call found no library. A library is kept, served from the capture's own copy of
+// its file, when the capture saved it and it puts on the page a name the kept owner code uses without defining it.
+// Plugin code (jsdelivr's /gh/ builds of Squarespace plugins), jQuery (build.mjs brings its own) and plugins we stand
+// in for are never kept.
+const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net)$/;
+const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
+const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
+// The names a library puts on the page, found by running it against a stand-in page that answers every question
+// with nothing (no network, no real page): "var VanillaTilt=", gsap's "(t=t||self).gsap=", a UMD wrapper's "e.Typed=".
+function libNames(text) {
+  const deep = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === Symbol.iterator ? function* () {} : deep()), apply: () => deep(), construct: () => deep(), has: () => true });
+  const noop = () => {};
+  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: noop, Element: noop, Node: noop, Event: noop, CustomEvent: noop });
+  vm.runInContext('var window=this,self=this,globalThis=this;', ctx);
+  const before = new Set(Object.getOwnPropertyNames(ctx));
+  try { vm.runInContext(text, ctx, { timeout: 2000 }); } catch {}
+  return Object.getOwnPropertyNames(ctx).filter((n) => !before.has(n));
+}
+export function ownerLibs($, siteDir) {
+  const keep = new Set();
+  let manifest; try { manifest = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')); } catch { return keep; }
+  // Names in strings and comments ('scale(1.1)' in a style) are not calls. Each script's own names count only for it
+  // (Strong Sites' "var gsap=window.gsap" in one script, bare gsap calls in the next).
+  const used = new Set();
+  for (const el of $('script').toArray()) {
+    if (/json|x-preserve-acts/.test($(el).attr('type') || '') || !ownerScriptKind($, el)) continue;
+    const code = ($(el).html() || '').replace(/\/\*[\s\S]*?\*\/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\/[^\n]*/g, (m) => (m[0] === '/' ? ' ' : '""'));
+    const declared = new Set([...code.matchAll(/\b(?:var|let|const|function|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
+    for (const m of code.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_][\w$]{2,})\s*[.(]/g)) if (!declared.has(m[1])) used.add(m[1]);
+    for (const m of code.matchAll(/(?<![\w$.])window\.([A-Za-z_][\w$]{2,})(?!\s*=[^=])/g)) used.add(m[1]);
+  }
+  for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
+  if (!used.size) return keep;
+  for (const el of $('script[src]').toArray()) {
+    let abs; try { abs = new URL($(el).attr('src'), 'https://x/').href; } catch { continue; }
+    const u = new URL(abs);
+    if (!LIB_HOSTS.test(u.host) || LIB_SKIP.test(abs) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/'))) continue;
+    const e = manifest[abs];
+    if (!e || e.status !== 200 || !e.file) continue;
+    let text; try { text = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); } catch { continue; }
+    if (libNames(text).some((n) => used.has(n))) keep.add(el);
+  }
+  return keep;
+}
+
 // Kept owner code runs the same on every load (custom code stage one, Jeremy 2026-10-29): it sees a clock that reads
 // the moment of capture (moving on with the page's own timer, so its animations still run) and randomness seeded from
 // the page, so a "quote of the day" or a shuffled grid shows what the person reviewed. Only owner code sees these: each
@@ -1462,8 +1511,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     const adaptiveBg = $('script[src*="adaptive-background"]').length ? (($('script:not([src])').map((_, el) => $(el).html()).get().join('\n').match(/adaptiveBackground\s*=\s*(\d+|true)/) || [])[1] || null) : null;
     // Scripts.
     let owners = 0, jq = 0;
+    const libs = ownerLibs($, siteDir);
     $('script').each((_, el) => {
       const ok = !/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? ownerScriptKind($, el) : null;
+      if (libs.has(el)) { if (outName !== 'mobile.html') report.scripts.push({ keep: true, kind: 'library the owner code uses', what: ($(el).attr('src') || '').slice(0, 140) }); $(el).attr('data-pv-ownlib', ''); return; }
       const c = (/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? { keep: true, kind: 'data' } : ok === 'plain' ? { keep: true, kind: 'site owner code (self-contained)', what: ($(el).html() || '').trim().slice(0, 100) } : ok === 'jquery' ? { keep: true, kind: 'site owner code (uses jQuery)', what: ($(el).html() || '').trim().slice(0, 100) } : { keep: false, kind: 'all scripts dropped' });
       if (c.kind === 'site owner code (self-contained)') { $(el).html(ownerWrap($(el).html())).attr('data-pv-owner', String(owners++)); }
       // jQuery comes in after the page is read (deferred, so it never holds up the first screen), so code written for it
