@@ -537,6 +537,21 @@ async function layoutCss(base, stage, layout, report) {
       if (kept.length) css += kept.join('\n') + '\n';
       report.ownerMarkRules = kept.length;
     }
+    // Page-wide custom properties the owner's code names (Strong Sites' picture sequence
+    // sizes its drawing with var(--seq-scale), set on :root by the site's stylesheet, gap row 123): our classes never
+    // carry them, so they're kept on :root with the values the page had.
+    if (!ruleOff('ownerVars')) {
+      const vars = await page.evaluate(() => {
+        const names = new Set();
+        const scan = (t) => { for (const m of (t || '').matchAll(/var\(\s*(--[\w-]+)/g)) names.add(m[1]); };
+        for (const sc of document.querySelectorAll('script[data-pv-owner]')) scan(sc.textContent);
+        const cs = getComputedStyle(document.documentElement), out = [];
+        for (const n of names) { const v = cs.getPropertyValue(n).trim(); if (v && !/url\(/.test(v)) out.push(`${n}:${v}`); }
+        return out.slice(0, 200);
+      }).catch(() => []);
+      if (vars.length) css += `:root{${vars.join(';')}}\n`;
+      report.ownerVars = vars.length;
+    }
     // Animations still in use, under our own names. (A name written with !important right after it, as plugins do,
     // counts too: not crispy enough's bobbing "Take the quiz" sign lost its keyframes, 2026-11-13.)
     const used = [...new Set([...css.matchAll(/animation(?:-name)?:([^;}]*)/g)].flatMap((m) => m[1].replace(/!\s*important/g, ' ').split(/[\s,]+/)).filter((x) => /^[a-zA-Z_][\w-]*$/.test(x)))];

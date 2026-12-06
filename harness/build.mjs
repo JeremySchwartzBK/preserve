@@ -1404,6 +1404,10 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   return JQUERY_USE.test(t) ? 'jquery' : 'plain';
 }
 
+// Pictures owner code asks for by an address it puts together (export-static.mjs ownerPictures, gap row 123) are
+// pointed at the copy's files; one the copy already swapped is found by its file name.
+export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-imgmap">(function(){var M=${JSON.stringify(m).replace(/</g, '\\u003c')};var d=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(!d||!d.set)return;Object.defineProperty(HTMLImageElement.prototype,'src',{get:d.get,set:function(v){var k=String(v),a;try{var x=new URL(k,location.href);k=x.pathname+x.search}catch(e){}a=M[k]||(k.indexOf('/${VARIANT}/x/')>=0&&(a=/\\/(a\\/[^/?]+)(\\?.*)?$/.exec(k))?a[1]:null);d.set.call(this,a||v)},configurable:true})})();</script>`);
+
 // Libraries the kept owner code calls (gap row 121). Owner code that ran on a library the page loaded from a public
 // code host (Sander Martens' and Strong Sites' card tilt calls VanillaTilt from cdnjs; Naughty Nancy's typed words call
 // Typed from unpkg) threw on the copy, which drops
