@@ -21,6 +21,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS } from './lib.mjs';
 import { mathForm, ownMotions } from './own-forms.mjs';
+import { ruleOff } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,8 +126,11 @@ async function layoutCss(base, stage, layout, report) {
     // @container rules switch where a box crosses a width, which is some other window width than the number in the
     // rule (The Dial, Nov 19: the newsletter form stacks under a 340px box, about a 380px window, but the copy kept
     // the side-by-side form from 390px all the way down to 321px). Find those window widths by trying them.
-    if (await page.evaluate(() => window.__oc.hasContainerRules())) {
-      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate(() => window.__oc.containerSig()); };
+    // Our own scripts can switch a class as a box crosses a width too (build.mjs NEWSLETTER_FIT_SCRIPT, marked
+    // data-pv-wfit): the same search finds where.
+    const hasC = await page.evaluate(() => window.__oc.hasContainerRules()), hasFit = await page.evaluate(() => !!document.querySelector('[data-pv-wfit]'));
+    if (hasC || hasFit) {
+      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate((hasC) => (hasC ? window.__oc.containerSig() : '') + '|' + [...document.querySelectorAll('[data-pv-wfit]')].map((e) => e.className).join('|'), hasC); };
       let pw = lo, ps = await sigAt(lo);
       for (let w = lo + 16; ; w = Math.min(hi, w + 16)) {
         const s = await sigAt(w);
@@ -391,6 +395,36 @@ async function layoutCss(base, stage, layout, report) {
       report.states.ownerClasses = { classes: ownerCls, tried, rules };
     }
 
+    // Video blocks a visitor clicks to watch (export-static marks them data-pv-player; player.mjs switches the
+    // player's own classes): the player playing, playing with its controls faded, paused after playing, and muted.
+    // None of these were on screen at capture, so their looks are recorded here (The Girls Who Gather, gap row 15).
+    const nPlayers = await page.evaluate(() => document.querySelectorAll('video[data-pv-player]').length);
+    if (nPlayers) {
+      const PLAY = [['plyr--playing'], ['plyr--stopped', 'plyr--paused'], ['plyr__control--pressed']];
+      // The faded look is recorded on top of the playing one, so its rules key on the fade alone.
+      const looks = { playing: PLAY, hidden: [['plyr--hide-controls'], [], [], null, PLAY], paused: [['plyr--paused'], ['plyr--stopped'], []], muted: [['plyr--muted'], [], [], ['plyr__control--pressed']] };
+      let rules = 0;
+      const set = async (i, [add, remove, play, mute]) => {
+        await startObs();
+        await page.evaluate(([i, add, remove, play, mute]) => {
+          const pl = document.querySelectorAll('video[data-pv-player]')[i].closest('.plyr'); if (!pl) return;
+          add.forEach((c) => pl.classList.add(c)); remove.forEach((c) => pl.classList.remove(c));
+          pl.querySelectorAll('[data-plyr="play"]').forEach((b) => play.forEach((c) => b.classList.add(c)));
+          if (mute) pl.querySelectorAll('[data-plyr="mute"]').forEach((b) => mute.forEach((c) => b.classList.add(c)));
+        }, [i, add, remove, play, mute]);
+        await sleep(400);
+        return endObs();
+      };
+      for (let i = 0; i < nPlayers; i++) for (const [look, l] of Object.entries(looks)) {
+        const under = l[4] ? await set(i, l[4]) : null;
+        const from = under ? await capture() : rest;
+        const ch = await set(i, l);
+        if (Object.keys(ch).length) { const name = `player-${i}-${look}`; addState(name, diffAll(from, await capture()), ch); rules += report.states[name].rules; delete report.states[name]; }
+        await revert(ch); if (under) await revert(under);
+      }
+      report.states.players = { players: nPlayers, rules };
+    }
+
     // Navigation that follows the scroll (build.mjs SPY_SCRIPT switches the class names the live page switched as the
     // page scrolled): the page at each point where something switched, all marked elements together as on the live
     // page, shown once and its look written as rules keyed on the whole set, which the stand-in names on the root
@@ -476,6 +510,48 @@ async function layoutCss(base, stage, layout, report) {
     for (const w of widthRules) css += `@media ${w.media}{\n${block(w.d)}}\n`;
     if (Object.keys(rm).length) css += `@media (prefers-reduced-motion:reduce){\n${block(rm)}}\n`;
     css += [...new Set(stateRules)].join('\n') + '\n';
+    // Marks the owner's own code sets on elements it builds afresh (setAttribute("data-…") or dataset.…): the site's
+    // rules keyed on those marks are kept as written, since the new elements never get our classes. Strong Sites'
+    // heading swaps a word each time its fade ends, and without the fade's rule it never ended (gap row 119, Dec 5).
+    if (!ruleOff('ownerMarks')) {
+      const kept = await page.evaluate(() => {
+        const marks = new Set();
+        for (const sc of document.querySelectorAll('script[data-pv-owner]')) {
+          for (const m of sc.textContent.matchAll(/setAttribute\(\s*['"](data-[\w-]+)['"]/g)) marks.add(m[1]);
+          for (const m of sc.textContent.matchAll(/\.dataset\.([a-zA-Z]\w*)\s*=[^=]/g)) marks.add('data-' + m[1].replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
+        }
+        marks.delete('data-pz');
+        for (const x of [...marks]) if (/^data-(pv|preserve)/.test(x)) marks.delete(x);
+        if (!marks.size) return [];
+        const re = new RegExp('\\[(' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?=[\\]=~|^$*\\s])');
+        const out = [];
+        const walk = (rs, wrap) => { for (const r of rs) {
+          if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
+          if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
+          if (r.constructor.name !== 'CSSStyleRule' || !re.test(r.selectorText) || /url\(/.test(r.cssText)) continue;
+          out.push(wrap(r.cssText));
+        } };
+        for (const s of document.styleSheets) { let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
+        return out.slice(0, 200);
+      }).catch(() => []);
+      if (kept.length) css += kept.join('\n') + '\n';
+      report.ownerMarkRules = kept.length;
+    }
+    // Page-wide custom properties the owner's code names (Strong Sites' picture sequence
+    // sizes its drawing with var(--seq-scale), set on :root by the site's stylesheet, gap row 123): our classes never
+    // carry them, so they're kept on :root with the values the page had.
+    if (!ruleOff('ownerVars')) {
+      const vars = await page.evaluate(() => {
+        const names = new Set();
+        const scan = (t) => { for (const m of (t || '').matchAll(/var\(\s*(--[\w-]+)/g)) names.add(m[1]); };
+        for (const sc of document.querySelectorAll('script[data-pv-owner]')) scan(sc.textContent);
+        const cs = getComputedStyle(document.documentElement), out = [];
+        for (const n of names) { const v = cs.getPropertyValue(n).trim(); if (v && !/url\(/.test(v)) out.push(`${n}:${v}`); }
+        return out.slice(0, 200);
+      }).catch(() => []);
+      if (vars.length) css += `:root{${vars.join(';')}}\n`;
+      report.ownerVars = vars.length;
+    }
     // Animations still in use, under our own names. (A name written with !important right after it, as plugins do,
     // counts too: not crispy enough's bobbing "Take the quiz" sign lost its keyframes, 2026-11-13.)
     const used = [...new Set([...css.matchAll(/animation(?:-name)?:([^;}]*)/g)].flatMap((m) => m[1].replace(/!\s*important/g, ' ').split(/[\s,]+/)).filter((x) => /^[a-zA-Z_][\w-]*$/.test(x)))];

@@ -77,6 +77,13 @@
   {"name": "Text set to fill its box fills it in a substitute font", "file": "test-fit-capture-width.mjs", "secs": 1},
   {"name": "A strip that slides sideways stays covered both ways", "file": "test-ticker-range.mjs", "secs": 0},
   {"name": "Class names the owner's code switches keep their look", "file": "test-own-css-owner-classes.mjs", "secs": 30},
+  {"name": "Floating parts are saved as a visitor finds them on arrival", "file": "test-rest-classes.mjs", "secs": 10},
+  {"name": "Rules on marks the owner's code sets stay (heading words keep swapping)", "file": "test-own-css-owner-marks.mjs", "secs": 30},
+  {"name": "Owner code that draws in boxes it builds starts afresh", "file": "test-steady-drawings.mjs", "secs": 40},
+  {"name": "Libraries the owner's code calls come along", "file": "test-owner-libs.mjs", "secs": 3},
+  {"name": "A section held while the page scrolls past it stays held", "file": "test-pin-spacer.mjs", "secs": 20},
+  {"name": "A picture sequence played as you scroll through a held section plays", "file": "test-picture-sequence.mjs", "secs": 40},
+  {"name": "A heading still waiting for its word-by-word entrance shows", "file": "test-segment-heading.mjs", "secs": 3},
   {"name": "A block hidden only at wide windows comes back as a block", "file": "test-own-css-revert.mjs", "secs": 28},
   {"name": "Only the current slide stays marked current", "file": "test-gallery-stale-class.mjs", "secs": 16},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
@@ -98,5 +105,9 @@
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
   {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6},
   {"name": "Tour & Talent starts as a \"Take the design tour\" button, open only where its owner wants, never on phones", "file": "test-tour-start.mjs", "secs": 6},
-  {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25}
+  {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25},
+  {"name": "A newsletter form switches to its tighter look at the same width as live", "file": "test-newsletter-fit.mjs", "secs": 40},
+  {"name": "A row that slides sideways inside a sticky section follows the scroll as live", "file": "test-htrack.mjs", "secs": 35},
+  {"name": "A video block meant to be watched keeps its sound and plays from its poster on a click", "file": "test-video-watch.mjs", "secs": 30},
+  {"name": "A cursor follower the site's own code moves is left to that code", "file": "test-pointer-owner.mjs", "secs": 5}
 ]

@@ -162,11 +162,16 @@
     'text-decoration': ['text-decoration-skip'],
     transform: ['transform-origin', 'transform-style', 'transform-box'],
   };
+  // A border side (border-top, border-bottom) sets that side's width, style and colour, never its rounded corners:
+  // border-top wiped out an earlier border-top-left-radius, so Marine Federal's slide-out cards lost their rounded
+  // corners on desktop (2026-12-05). It showed only in the copying service's browser, which writes that rule's
+  // border-top after its corners where a newer one writes border-width.
+  const cornerKept = (name, k) => /^border-/.test(name) && !/radius/.test(name) && /-radius$/.test(k);
   function cascade(list) {
     const m = new Map(), imp = new Map();
     for (const r of list) for (const [name, v, important] of r.ds) {
       const tgt = important ? imp : m;
-      for (const k of [...tgt.keys()]) if (k.startsWith(name + '-') && !(SH_KEEP[name] || []).some((x) => k.startsWith(x))) tgt.delete(k);
+      for (const k of [...tgt.keys()]) if (k.startsWith(name + '-') && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
       tgt.delete(name); tgt.set(name, v);
     }
     for (const k of imp.keys()) m.delete(k);

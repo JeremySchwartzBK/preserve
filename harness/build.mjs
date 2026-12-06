@@ -2,6 +2,7 @@
 // the browser drew it, the site's scripts removed (ours stand in), right-sized images, critical CSS, font
 // preload/swap and image priority hints. (Three other experimental kinds were removed 2026-12-03; none was in use.)
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
@@ -880,8 +881,21 @@ var line=c.ap==='top'?0:c.ap==='bottom'?vh:vh/2;if(top<line||top+h<vh){o.done=tr
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
 })();</script>`;
 
+// A row that scrolls sideways as you scroll down (capture.mjs scrollLinked, data-pv-htrack: State of Sage's gallery).
+// The section around it sticks while the row moves left as far as the page has scrolled past the box around that
+// section, until the row's far end is in view; the box is made tall enough for the whole row at this window's width.
+// The row is the content, so it follows the scroll for visitors who ask for less motion too.
+const HTRACK_SCRIPT = `<script id="preserve-htrack">(function(){
+var items=[];[].forEach.call(document.querySelectorAll('[data-pv-htrack]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-htrack'))}catch(x){return}
+var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;if(!st)return;items.push({e:e,s:st,b:st.parentElement||st,o:+c.o||0})});
+if(!items.length)return;
+function size(){items.forEach(function(it){it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);it.b.style.setProperty('height',(it.max?it.max+innerHeight:it.s.offsetHeight)+'px','important')});paint()}
+function paint(){raf=0;items.forEach(function(it){var s=scrollY-(it.b.getBoundingClientRect().top+scrollY),x=Math.max(-it.max,Math.min(0,it.o-s));it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')})}
+var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
+})();</script>`;
+
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform and opacity at
-// scroll positions measured from the top of its box). Ours sets the in-between look as the page scrolls: a 2D transform
+// scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
 // is taken apart into move, turn and size so a half turn passes through the angles between, as live, rather than
 // shrinking through the middle. Still for visitors who ask for less motion.
 const SCROLL_FX_SCRIPT = `<script id="preserve-scroll-fx">(function(){
@@ -891,7 +905,8 @@ var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c
 var items=[];
 [].forEach.call(document.querySelectorAll('[data-pv-scroll]'),function(e){var pts;try{pts=JSON.parse(e.getAttribute('data-pv-scroll'))}catch(x){return}if(!pts||pts.length<2)return;
 var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev.raw==null){while(t.r-prev.r>Math.PI)t.r-=2*Math.PI;while(t.r-prev.r<-Math.PI)t.r+=2*Math.PI}prev=t;return{y:p[0],t:t,o:p[2]}});
-items.push({e:e,p:pts,base:e.parentElement||e})});
+var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;
+items.push({e:e,p:pts,base:st?st.parentElement||st:e.parentElement||e})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function look(it){var top=it.base.getBoundingClientRect().top+scrollY,s=scrollY-top,p=it.p,i=0;
@@ -959,6 +974,17 @@ addEventListener('scroll',q,{passive:true});addEventListener('resize',function()
 // another number) before its section's top reaches the top of the window, so the colour behind the page changes as you
 // scroll. The plugin is paid and scrambled, and it runs on GSAP from another site, so a copy never ships it: the layers
 // were saved at whatever opacity they had when captured, and the colour never changed. Ours does the same sums.
+// Newsletter blocks switch to a tighter look (smaller title gaps, plain line spacing) when the form is narrower than
+// 320 pixels: Squarespace's block script sets a class on the block as its width changes, and the copy has no such
+// script, so at in-between widths the form kept the wide look and came out taller than live (The Sorry Girls). Ours
+// applies the same rule, so the width-by-width look (own-css.mjs, which looks for where it switches) and the visitor's
+// window both follow it.
+const NEWSLETTER_FIT_SCRIPT = `<script id="preserve-newsletter-fit">(function(){
+var f=[].slice.call(document.querySelectorAll('.sqs-block .newsletter-form'));if(!f.length)return;
+f.forEach(function(e){var b=e.closest('.sqs-block');if(b)b.setAttribute('data-pv-wfit','')});\nfunction fit(){f.forEach(function(e){var b=e.closest('.sqs-block');if(b)b.classList.toggle('newsletter-form-has-small-container',e.offsetWidth<320)})}
+fit();addEventListener('resize',fit);if(window.ResizeObserver){var o=new ResizeObserver(fit);f.forEach(function(e){o.observe(e.closest('.sqs-block')||e)})}
+})();</script>`;
+
 const ADAPTIVE_BG_SCRIPT = (d) => `<script id="preserve-adaptive-bg">(function(D){
 var secs=[].slice.call(document.querySelectorAll('.container .page-section')),L=[];
 var f=document.querySelector('footer');if(f)f.style.zIndex='999';
@@ -1085,6 +1111,9 @@ ev.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});try{hist
 // shows it, data-pv-ptrig). Ours moves it with the pointer, shows it only over its block when it has one (over a link
 // it takes the size, colour or classes it took live: c.hov), and hides the
 // arrow where the site did. Hidden until the pointer moves, and never on touch screens, which have no pointer.
+// When the site's own code still runs in the copy and already moves it (Colour Brave's cursor plugin, Dec 5: both moved
+// it, so the dot sat off the pointer), ours steps aside: on the first move it checks whether the follower moved by
+// itself and, if so, leaves it to the site's code.
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -1092,7 +1121,7 @@ var css='';
 var c;try{c=JSON.parse(el.getAttribute('data-pv-pointer'))}catch(e){return}
 var trig=c.on!=null?document.querySelector('[data-pv-ptrig="'+c.on+'"]'):null;if(c.on!=null&&!trig)return;
 if(c.cur==='none'){var t=trig?'[data-pv-ptrig="'+c.on+'"]':'body>:not([id^="preserve"]):not([class*="preserve"])';css+=(trig?'':'html,body,')+t+','+t+' *{cursor:none!important}'}
-var base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
+var tv=el.style.transition,vv=el.style.visibility,base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
 function show(){if(on)return;on=true;if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
 function hide(){on=false;el.style.visibility='hidden'}
 var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null;
@@ -1101,9 +1130,12 @@ function look(o){if(!h||o===over)return;over=o;if(h.w!==h.lw||h.h!==h.lh){el.sty
 function place(e){show();if(!base){el.style.left='0px';el.style.top='0px';el.style.right='auto';el.style.bottom='auto';var r=el.getBoundingClientRect();base={x:r.left+sx(),y:r.top+sy()}}
 look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=(e.clientX+sx()+c.dx-base.x)+'px';el.style.top=(e.clientY+sy()+c.dy-base.y)+'px';
 if(c.cx!=null){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}}
-if(trig){trig.addEventListener('pointermove',place);trig.addEventListener('pointerleave',hide)}
-else{document.addEventListener('pointermove',place);document.documentElement.addEventListener('pointerleave',hide)}
-addEventListener('resize',function(){base=null});
+var tgt=trig||document,out=trig||document.documentElement;
+function first(e){tgt.removeEventListener('pointermove',first);var r0=el.getBoundingClientRect(),x=e.clientX,y=e.clientY,t=e.target;
+setTimeout(function(){var r1=el.getBoundingClientRect();
+if(Math.abs(r1.left-r0.left)>2||Math.abs(r1.top-r0.top)>2){el.style.transition=tv;el.style.visibility=vv;return}
+place({clientX:x,clientY:y,target:t});tgt.addEventListener('pointermove',place);out.addEventListener('pointerleave',hide);addEventListener('resize',function(){base=null})},0)}
+tgt.addEventListener('pointermove',first);
 });
 if(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}
 })();</script>`;
@@ -1372,6 +1404,58 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   return JQUERY_USE.test(t) ? 'jquery' : 'plain';
 }
 
+// Pictures owner code asks for by an address it puts together (export-static.mjs ownerPictures, gap row 123) are
+// pointed at the copy's files; one the copy already swapped is found by its file name.
+export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-imgmap">(function(){var M=${JSON.stringify(m).replace(/</g, '\\u003c')};var d=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');if(!d||!d.set)return;Object.defineProperty(HTMLImageElement.prototype,'src',{get:d.get,set:function(v){var k=String(v),a;try{var x=new URL(k,location.href);k=x.pathname+x.search}catch(e){}a=M[k]||(k.indexOf('/${VARIANT}/x/')>=0&&(a=/\\/(a\\/[^/?]+)(\\?.*)?$/.exec(k))?a[1]:null);d.set.call(this,a||v)},configurable:true})})();</script>`);
+
+// Libraries the kept owner code calls (gap row 121). Owner code that ran on a library the page loaded from a public
+// code host (Sander Martens' and Strong Sites' card tilt calls VanillaTilt from cdnjs; Naughty Nancy's typed words call
+// Typed from unpkg) threw on the copy, which drops
+// every script loaded by address: the call found no library. A library is kept, served from the capture's own copy of
+// its file, when the capture saved it and it puts on the page a name the kept owner code uses without defining it.
+// Plugin code (jsdelivr's /gh/ builds of Squarespace plugins), jQuery (build.mjs brings its own) and plugins we stand
+// in for are never kept.
+const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net)$/;
+const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
+const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
+// The names a library puts on the page, found by running it against a stand-in page that answers every question
+// with nothing (no network, no real page): "var VanillaTilt=", gsap's "(t=t||self).gsap=", a UMD wrapper's "e.Typed=".
+function libNames(text) {
+  const deep = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === Symbol.iterator ? function* () {} : deep()), apply: () => deep(), construct: () => deep(), has: () => true });
+  const noop = () => {};
+  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: noop, Element: noop, Node: noop, Event: noop, CustomEvent: noop });
+  vm.runInContext('var window=this,self=this,globalThis=this;', ctx);
+  const before = new Set(Object.getOwnPropertyNames(ctx));
+  try { vm.runInContext(text, ctx, { timeout: 2000 }); } catch {}
+  return Object.getOwnPropertyNames(ctx).filter((n) => !before.has(n));
+}
+export function ownerLibs($, siteDir) {
+  const keep = new Set();
+  let manifest; try { manifest = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')); } catch { return keep; }
+  // Names in strings and comments ('scale(1.1)' in a style) are not calls. Each script's own names count only for it
+  // (Strong Sites' "var gsap=window.gsap" in one script, bare gsap calls in the next).
+  const used = new Set();
+  for (const el of $('script').toArray()) {
+    if (/json|x-preserve-acts/.test($(el).attr('type') || '') || !ownerScriptKind($, el)) continue;
+    const code = ($(el).html() || '').replace(/\/\*[\s\S]*?\*\/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\/[^\n]*/g, (m) => (m[0] === '/' ? ' ' : '""'));
+    const declared = new Set([...code.matchAll(/\b(?:var|let|const|function|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
+    for (const m of code.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_][\w$]{2,})\s*[.(]/g)) if (!declared.has(m[1])) used.add(m[1]);
+    for (const m of code.matchAll(/(?<![\w$.])window\.([A-Za-z_][\w$]{2,})(?!\s*=[^=])/g)) used.add(m[1]);
+  }
+  for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
+  if (!used.size) return keep;
+  for (const el of $('script[src]').toArray()) {
+    let abs; try { abs = new URL($(el).attr('src'), 'https://x/').href; } catch { continue; }
+    const u = new URL(abs);
+    if (!LIB_HOSTS.test(u.host) || LIB_SKIP.test(abs) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/'))) continue;
+    const e = manifest[abs];
+    if (!e || e.status !== 200 || !e.file) continue;
+    let text; try { text = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); } catch { continue; }
+    if (libNames(text).some((n) => used.has(n))) keep.add(el);
+  }
+  return keep;
+}
+
 // Kept owner code runs the same on every load (custom code stage one, Jeremy 2026-10-29): it sees a clock that reads
 // the moment of capture (moving on with the page's own timer, so its animations still run) and randomness seeded from
 // the page, so a "quote of the day" or a shuffled grid shows what the person reviewed. Only owner code sees these: each
@@ -1408,7 +1492,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, VIEW_FX_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1431,8 +1515,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     const adaptiveBg = $('script[src*="adaptive-background"]').length ? (($('script:not([src])').map((_, el) => $(el).html()).get().join('\n').match(/adaptiveBackground\s*=\s*(\d+|true)/) || [])[1] || null) : null;
     // Scripts.
     let owners = 0, jq = 0;
+    const libs = ownerLibs($, siteDir);
     $('script').each((_, el) => {
       const ok = !/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? ownerScriptKind($, el) : null;
+      if (libs.has(el)) { if (outName !== 'mobile.html') report.scripts.push({ keep: true, kind: 'library the owner code uses', what: ($(el).attr('src') || '').slice(0, 140) }); $(el).attr('data-pv-ownlib', ''); return; }
       const c = (/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? { keep: true, kind: 'data' } : ok === 'plain' ? { keep: true, kind: 'site owner code (self-contained)', what: ($(el).html() || '').trim().slice(0, 100) } : ok === 'jquery' ? { keep: true, kind: 'site owner code (uses jQuery)', what: ($(el).html() || '').trim().slice(0, 100) } : { keep: false, kind: 'all scripts dropped' });
       if (c.kind === 'site owner code (self-contained)') { $(el).html(ownerWrap($(el).html())).attr('data-pv-owner', String(owners++)); }
       // jQuery comes in after the page is read (deferred, so it never holds up the first screen), so code written for it
@@ -1505,6 +1591,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
       $('.preFade,.preSlide,.preScale,.preClip,.preFlex').removeClass('fadeIn slideIn scaleIn clipIn flexIn');
+      // A heading Squarespace's word-by-word entrance hides until it splits it into moving words: the capture met it still
+      // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
+      // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
+      $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
@@ -1546,6 +1636,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
+      if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
+      if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
       if ($('[data-pv-view]').length) $('body').append(VIEW_FX_SCRIPT);
       // Added here, after the page's scripts were sorted: added before, these two were taken for the owner's code, which
       // the own-stylesheet step leaves out of its before and after photos, so a block hidden at rest showed in one

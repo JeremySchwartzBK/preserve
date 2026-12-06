@@ -11,6 +11,8 @@ import sharp from 'sharp';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 export const MAX_SECONDS = 60; // longer clips are cut; background loops are normally 10-30 s
+// A video block a visitor clicks to watch (gap row 15) keeps its sound and its whole length, up to ten minutes.
+export const WATCH_MAX_SECONDS = 600;
 export const SIZES = { desktop: 1280, mobile: 640 };
 
 // Every Squarespace video base URL (".../{variant}" with {variant} removed) referenced in the captured HTML.
@@ -19,6 +21,23 @@ export function findVideos(html) {
   const t = html.replace(/&quot;/g, '"').replace(/\\\//g, '/');
   for (const m of t.matchAll(/"alexandriaUrl"\s*:\s*"(https:\/\/video\.squarespace-cdn\.com\/[^"]+?\/)\{variant\}"/g)) out.add(m[1]);
   return [...out];
+}
+
+// Video blocks meant to be clicked and watched: a video block (not a section background) whose own settings don't
+// autoplay it. Squarespace leaves autoPlay out of the settings when it is off (The Girls Who Gather), and its player
+// then waits on the poster and plays with sound. These keep their sound track; every other video is saved silent.
+export function watchVideos(html) {
+  const out = new Set();
+  const t = html.replace(/&quot;/g, '"').replace(/\\\//g, '/');
+  for (const m of t.matchAll(/<div\b[^>]*\bdata-config-video="(\{[^>]*?\})"[^>]*>/g)) {
+    const tag = m[0];
+    if (/data-config-video-background/.test(tag) || /class="[^"]*background/i.test(tag)) continue;
+    const u = /"alexandriaUrl"\s*:\s*"(https:\/\/video\.squarespace-cdn\.com\/[^"]+?\/)\{variant\}"/.exec(tag); if (!u) continue;
+    const st = /data-config-settings="(\{[^>]*?\})"/.exec(tag);
+    let set = {}; try { set = JSON.parse(st ? st[1] : '{}'); } catch { continue; }
+    if (set.autoPlay !== true) out.add(u[1]);
+  }
+  return out;
 }
 
 // Address of each saved file, under the video's own CDN path so the usual URL rewriting serves it from the copy.
@@ -48,8 +67,8 @@ export async function poster(src, scale, jpg) {
 
 // One video: its stream joined into one file, then the four web versions and two posters. Returns the files made
 // (address, path on disk, type) and a report line; nothing is written to the copy yet.
-async function convertVideo(base, request, tmp) {
-  const r = { base, ok: false };
+async function convertVideo(base, request, tmp, watch = false) {
+  const r = { base, ok: false, ...(watch ? { sound: true } : {}) };
   const files = [];
   try {
     const t0 = Date.now();
@@ -59,7 +78,11 @@ async function convertVideo(base, request, tmp) {
     if (!variants.length) throw new Error('no variants in playlist');
     fs.mkdirSync(tmp, { recursive: true });
     const src = path.join(tmp, hash(base) + '.mp4');
-    await ff(['-i', variants[0].url, '-t', String(MAX_SECONDS), '-c', 'copy', src]);
+    // A video to watch takes its sound along: Squarespace serves it as its own stream beside the pictures.
+    const audio = watch && (/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="([^"]+)"/.exec(master) || [])[1];
+    if (audio) await ff(['-i', variants[0].url, '-i', new URL(audio, base + 'playlist.m3u8').href, '-map', '0:v:0', '-map', '1:a:0', '-t', String(WATCH_MAX_SECONDS), '-c', 'copy', src]);
+    else await ff(['-i', variants[0].url, '-t', String(watch ? WATCH_MAX_SECONDS : MAX_SECONDS), '-c', 'copy', src]);
+    if (watch) r.sound = !!audio;
     r.source = `${variants[0].w}x${variants[0].h}`;
     await Promise.all(Object.values(SIZES).map(async (w) => {
       const scale = `scale='min(${w},iw)':-2`;
@@ -68,9 +91,10 @@ async function convertVideo(base, request, tmp) {
       const jpg = path.join(tmp, `${hash(base)}-${w}.jpg`);
       // Background video is muted on the site, so audio is dropped. Bitrates are capped (~1 Mbps desktop, ~0.5 Mbps
       // phone): a background loop is texture, and the files stream in after the first screen anyway.
+      const sound = (codec, rate) => (watch && r.sound ? ['-c:a', codec, '-b:a', rate] : ['-an']);
       await Promise.all([
-        ff(['-i', src, '-an', '-vf', scale, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '28', '-maxrate', w > 700 ? '1000k' : '500k', '-bufsize', w > 700 ? '2000k' : '1000k', '-preset', 'medium', '-movflags', '+faststart', mp4]),
-        ff(['-i', src, '-an', '-vf', scale, '-c:v', 'libvpx-vp9', '-b:v', w > 700 ? '800k' : '400k', '-crf', '40', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '5', webm]),
+        ff(['-i', src, ...sound('aac', '128k'), '-vf', scale, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '28', '-maxrate', w > 700 ? '1000k' : '500k', '-bufsize', w > 700 ? '2000k' : '1000k', '-preset', 'medium', '-movflags', '+faststart', mp4]),
+        ff(['-i', src, ...sound('libopus', '96k'), '-vf', scale, '-c:v', 'libvpx-vp9', '-b:v', w > 700 ? '800k' : '400k', '-crf', '40', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '5', webm]),
         poster(src, scale, jpg),
       ]);
     }));
@@ -88,7 +112,8 @@ const tmpDir = (outDir) => path.join(outDir, 'video-tmp');
 // Start converting the videos a page's HTML names, without waiting. Called as soon as the first page HTML is in, so the
 // work overlaps the browser's recordings; captureVideos picks the results up (and starts any video found later).
 export function startVideos(outDir, html, request, started = new Map()) {
-  for (const base of findVideos(html)) if (!started.has(base)) started.set(base, convertVideo(base, request, tmpDir(outDir)));
+  const watch = watchVideos(html);
+  for (const base of findVideos(html)) if (!started.has(base)) started.set(base, convertVideo(base, request, tmpDir(outDir), watch.has(base)));
   return started;
 }
 

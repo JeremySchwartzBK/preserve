@@ -738,6 +738,34 @@ async function scrollThrough(page) {
   await sleep(1500);
 }
 
+// Floating parts (fixed in the window, outside the site header) as a visitor finds them on arrival (gap row 120). Our
+// recordings scroll the page through, and a plugin's own code can leave such a part in its scrolled look: Sander
+// Martens' floating menu hides while a back-to-top button shows, and the copy, saved back at the top, kept it hidden
+// (Dec 5). noteRest runs in the page before any scrolling; putRest, once the page is back at the top, gives those parts
+// their classes on arrival again, and takes our "shows only further down" mark (scrollShown) off any that showed on
+// arrival, since the scroll-down check ran after the site's code had hidden it. -> how many parts it put back.
+export function noteRest() {
+  const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.closest('header, [id^="preserve"]')) continue;
+    const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && +cs.opacity > 0.5) shown.add(e);
+    m.set(e, e.getAttribute('class')); for (const c of e.querySelectorAll('*')) if (!m.has(c)) m.set(c, c.getAttribute('class'));
+  }
+}
+export function putRest() {
+  const m = window.__pvRest; if (!m || scrollY > 5) return 0; let n = 0;
+  for (const [e, c] of m) {
+    if (!e.isConnected || e.getAttribute('class') === c) continue;
+    const now = new Set((e.getAttribute('class') || '').split(/\s+/).filter(Boolean)), was = new Set((c || '').split(/\s+/).filter(Boolean));
+    // Our own looks (entrance animations at their start, our markers) are not the site's.
+    if ([...now, ...was].some((k) => /^(preserve|pv-)|^pre(Fade|Slide|Scale|Clip|Flex)$/.test(k))) continue;
+    if (c === null) e.removeAttribute('class'); else e.setAttribute('class', c); n++;
+  }
+  for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
+  return n;
+}
+
 // Buttons that only show once the visitor scrolls down, such as "back to top" (not crispy enough's yellow arrow,
 // 2026-11-13): an owner script shows them, so the copy, saved at the top of the page, kept them hidden for good. Find
 // fixed pieces hidden at the top that show further down, note how far down they show and whether clicking one takes
@@ -835,18 +863,39 @@ export async function markViewTimelines() {
   // starts it again as it finishes, so the browser holds a single play. Which running ones are loops is seen by moving
   // each to just before its end and looking a moment later: a loop has started again from the beginning (one ending
   // for good has stopped). Ones the browser repeats by itself (a repeat count of for ever) are loops already.
+  // The page pauses a loop while its block is out of the window and starts the next round only once the block is back
+  // in it (Kosa's teal star, just below the first screen, stood still in the copy). So each paused one is brought into
+  // the window and looked at the same way there, one at a time, and the page is scrolled back where it was after.
   const plain = (a) => a.effect instanceof KeyframeEffect && a.effect.target && !a.effect.pseudoElement && a.constructor.name === 'Animation' && a.timeline instanceof DocumentTimeline;
   const loops = new Set();
   {
-    const cand = document.getAnimations().filter((a) => { if (!plain(a) || a.playState !== 'running') return false; const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; });
-    for (const a of cand) { const t = a.effect.getTiming(); if (!isFinite(t.iterations)) loops.add(a); else try { a.currentTime = t.duration * t.iterations - 40; } catch {} }
+    const timed = (a) => { const t = a.effect.getTiming(); return typeof t.duration === 'number' && t.duration >= 200 && t.duration <= 60000 && !t.delay && !t.endDelay; };
+    const toEnd = (a) => { const t = a.effect.getTiming(); try { a.currentTime = t.duration * t.iterations - 40; } catch {} };
+    const restarted = (el) => el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+    const all = document.getAnimations().filter((a) => plain(a) && timed(a));
+    const cand = all.filter((a) => a.playState === 'running');
+    for (const a of cand) { if (!isFinite(a.effect.getTiming().iterations)) loops.add(a); else toEnd(a); }
     if (cand.length > loops.size) {
       await new Promise((r) => setTimeout(r, 300));
-      for (const a of cand) {
-        if (loops.has(a)) continue;
-        const el = a.effect.target, again = el.getAnimations().find((b) => plain(b) && b.playState === 'running' && b.currentTime != null && b.currentTime < 280);
+      for (const a of cand) { if (loops.has(a)) continue; const again = restarted(a.effect.target); if (again) loops.add(again); }
+    }
+    const paused = all.filter((a) => a.playState === 'paused' && isFinite(a.effect.getTiming().iterations) && a.effect.target.isConnected).slice(0, 30);
+    if (paused.length) {
+      const sx = scrollX, sy = scrollY;
+      for (const a of paused) {
+        const el = a.effect.target, ct = a.currentTime;
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        await new Promise((r) => setTimeout(r, 250));
+        const cur = el.getAnimations().find((b) => plain(b) && b.playState === 'running') || null;
+        if (!cur) continue;
+        toEnd(cur);
+        await new Promise((r) => setTimeout(r, 300));
+        const again = restarted(el);
         if (again) loops.add(again);
+        else if (cur === a) try { a.pause(); a.currentTime = ct; } catch {}
       }
+      scrollTo(sx, sy);
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
   for (const a of loops) {
@@ -963,7 +1012,23 @@ export async function scrollLinked(page) {
     return k;
   });
   if (!n) return 0;
-  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => { const cs = getComputedStyle(e); return [cs.transform, Math.round(+cs.opacity * 1000) / 1000]; }));
+  // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
+  // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
+  // (.pin-spacer), where it sits against that box is read instead, as the move a transform would make: the copy's
+  // stand-in then holds it the same way.
+  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => {
+    const cs = getComputedStyle(e); let t = cs.transform;
+    const sp = e.parentElement;
+    if (sp && sp.classList.contains('pin-spacer') && sp.firstElementChild === e) {
+      const m = t === 'none' ? [1, 0, 0, 1, 0, 0] : (t.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
+      if (m.length === 6 && m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1) {
+        const r = e.getBoundingClientRect(), q = sp.getBoundingClientRect();
+        t = `matrix(1, 0, 0, 1, ${Math.round(r.left - q.left)}, ${Math.round(r.top - q.top)})`;
+        if (t === 'matrix(1, 0, 0, 1, 0, 0)' && cs.transform === 'none') t = 'none';
+      }
+    }
+    return [t, Math.round(+cs.opacity * 1000) / 1000];
+  }));
   const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
@@ -999,10 +1064,30 @@ export async function scrollLinked(page) {
     keep.push(i);
   }
   await page.evaluate(([keep, ys, samples]) => {
-    const anchor = (e) => { const p = e.parentElement || e; return p.getBoundingClientRect().top + scrollY; };
+    // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
+    // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
+    const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
+    const anchorEl = (e) => { const s = sticky(e); return s ? s.parentElement || s : e.parentElement || e; };
+    const anchor = (e) => anchorEl(e).getBoundingClientRect().top + scrollY;
+    // A sideways track (State of Sage's gallery that scrolls sideways as you scroll down): a row wider than the sticky
+    // section around it, moved left exactly as far as the page has scrolled past the section's top, until its far end
+    // is in view. Kept as that rule rather than as distances, so it fits the row's width in any window.
+    const track = (e, i, top) => {
+      const s = sticky(e); if (!s) return null;
+      const max = e.scrollWidth - s.clientWidth; if (max < 100) return null;
+      const tx = [];
+      for (const [j, y] of ys.entries()) { const m = samples[j][i][0]; const v = m === 'none' ? [1, 0, 0, 1, 0, 0] : (m.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
+        if (v.length !== 6 || v[0] !== 1 || v[1] !== 0 || v[2] !== 0 || v[3] !== 1 || Math.abs(v[5]) > 0.5) return null; tx.push([y - top, v[4]]); }
+      const lo = Math.min(...tx.map((t) => t[1])); if (Math.abs(lo + max) > Math.max(4, max * 0.03)) return null;
+      const mid = tx.filter((t) => t[1] < -2 && t[1] > lo + 2).map((t) => t[1] + t[0]); if (mid.length < 3) return null;
+      const o = mid.slice().sort((a, b) => a - b)[mid.length >> 1]; if (mid.some((c) => Math.abs(c - o) > 6)) return null;
+      return { o: Math.round(o) };
+    };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;
       const top = anchor(e), pts = [];
+      const tr = track(e, i, top);
+      if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && next && next[0] === v[0] && next[1] === v[1]) return;
@@ -1057,7 +1142,7 @@ export async function scrollSpy(page) {
     let k = 0;
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
@@ -1186,7 +1271,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     for (const e of window.__pvTM) {
       if (!e.isConnected || k >= 20) continue;
       if (e.hasAttribute('data-pv-view')) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
+      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-tm', String(k++));
     }
@@ -2099,6 +2184,7 @@ export async function capture(url, outDir) {
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     // Reference shot of the first screen exactly as a visitor sees it (overlays included).
     await page.screenshot({ path: path.join(outDir, `orig-asis-${prof}.png`) });
+    if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
@@ -2167,6 +2253,7 @@ export async function capture(url, outDir) {
     await page.evaluate(fitShapes).catch(() => 0);
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
+    if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
