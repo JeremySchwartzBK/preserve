@@ -80,6 +80,7 @@
   {"name": "Floating parts are saved as a visitor finds them on arrival", "file": "test-rest-classes.mjs", "secs": 10},
   {"name": "Rules on marks the owner's code sets stay (heading words keep swapping)", "file": "test-own-css-owner-marks.mjs", "secs": 30},
   {"name": "Owner code that draws in boxes it builds starts afresh", "file": "test-steady-drawings.mjs", "secs": 40},
+  {"name": "Libraries the owner's code calls come along", "file": "test-owner-libs.mjs", "secs": 3},
   {"name": "A block hidden only at wide windows comes back as a block", "file": "test-own-css-revert.mjs", "secs": 28},
   {"name": "Only the current slide stays marked current", "file": "test-gallery-stale-class.mjs", "secs": 16},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
