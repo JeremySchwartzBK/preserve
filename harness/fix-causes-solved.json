@@ -1,11 +1,13 @@
 [
- { "key": "our-script:preserve-ticker", "pr": 195, "what": "Sideways strips stay covered when they slide rightwards", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t1"] },
- { "key": "our-script:preserve-pointer", "pr": 198, "what": "Pointer follower takes the classes it took live over a link", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t3"] },
- { "key": "our-script:preserve-liquid", "pr": 199, "what": "Liquid image effect follows its own settings", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t5"] },
- { "key": "our-script:preserve-gallery", "pr": 201, "what": "Words beside a gallery count along with its steps", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t7"] },
- { "key": "our-script:preserve-gallery", "pr": 215, "what": "Strip gallery marks pictures visible as they slide in", "since": null, "covers": ["trial:t17"] },
- { "key": "capture:carousel-box-height", "pr": 212, "what": "Carousel box follows its tallest slide at every width", "since": null, "covers": ["trial:t4", "trial:t8"] },
- { "key": "our-styles:rules-undone-at-other-widths", "pr": 211, "what": "Undo wide-window rules with revert, not unset", "since": null, "covers": ["trial:t11"] },
- { "key": "capture:first-section-header-space", "pr": 218, "what": "Header space follows the first section outside the header", "since": null, "covers": ["trial:t13"] },
- { "key": "capture:image-block-caption-slide-up", "pr": 216, "what": "Image block captions set to slide up reveal when half the picture is on screen", "since": null, "covers": ["trial:t15"] }
+ {"key": "our-script:preserve-ticker", "pr": 195, "what": "Sideways strips stay covered when they slide rightwards", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t1"]},
+ {"key": "our-script:preserve-pointer", "pr": 198, "what": "Pointer follower takes the classes it took live over a link", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t3"]},
+ {"key": "our-script:preserve-liquid", "pr": 199, "what": "Liquid image effect follows its own settings", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t5"]},
+ {"key": "our-script:preserve-gallery", "pr": 201, "what": "Words beside a gallery count along with its steps", "since": "2026-12-02T15:59:00Z", "covers": ["trial:t7"]},
+ {"key": "our-script:preserve-gallery", "pr": 215, "what": "Strip gallery marks pictures visible as they slide in", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t17"]},
+ {"key": "capture:carousel-box-height", "pr": 212, "what": "Carousel box follows its tallest slide at every width", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t4", "trial:t8"]},
+ {"key": "our-styles:rules-undone-at-other-widths", "pr": 211, "what": "Undo wide-window rules with revert, not unset", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t11"]},
+ {"key": "capture:first-section-header-space", "pr": 218, "what": "Header space follows the first section outside the header", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t13"]},
+ {"key": "capture:image-block-caption-slide-up", "pr": 216, "what": "Image block captions set to slide up reveal when half the picture is on screen", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t15"]},
+ {"key": "our-script:preserve-scroll-fx", "pr": 224, "what": "Fixed parallax pictures move with the scroll instead of replaying samples", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t10"]},
+ {"key": "our-script:preserve-grain", "pr": 228, "what": "Section film grain drawn on the picture the way the live effect draws it", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t12"]}
 ]
