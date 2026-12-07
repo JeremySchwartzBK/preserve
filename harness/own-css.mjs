@@ -303,6 +303,13 @@ async function layoutCss(base, stage, layout, report) {
       await page.evaluate(() => document.querySelector('header.header,#header').classList.add('shrink'));
       const ch = await endObs(); addState('header-scrolled', diffAll(rest, await capture()), ch); await revert(ch);
     }
+    // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
+    // marked class on.
+    if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
+      await startObs();
+      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) e.classList.add(c); } catch {} }));
+      const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
+    }
 
     // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
     // changing classes and attributes, so what each step looks like has to be in our stylesheet, for the slide and for
@@ -644,6 +651,7 @@ async function layoutCss(base, stage, layout, report) {
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
+    $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
