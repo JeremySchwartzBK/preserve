@@ -108,7 +108,7 @@ async function main() {
     'password-protected': 'This page is password protected, so we couldn’t copy it.',
   };
   const GENERIC = 'This site contains elements our system can’t process yet. We’ve logged the gap and will be in touch when we can handle this site.';
-  const STEP = { 'check-url': 'check-url', 'capture-and-build': 'capture-and-build', export: 'export', 'own-stylesheet': 'export', 'subset-fonts': 'fonts', scrub: 'scrub', steady: 'scrub', 'quality-check': 'quality-check', 'vet-findings': 'quality-check', 'auto-fix': 'quality-check' };
+  const STEP = { 'check-url': 'check-url', 'capture-and-build': 'capture-and-build', export: 'export', 'own-stylesheet': 'export', 'subset-fonts': 'fonts', scrub: 'scrub', steady: 'scrub', 'quality-check': 'quality-check', 'vet-findings': 'quality-check', 'auto-fix': 'quality-check', 'link-pages': 'quality-check', 'shared-files': 'quality-check' };
 
   // The review's Fonts step (schema-fonts.sql): one row per font family that needs the person's look, from the quality
   // check's font record (google-fonts.py, gate.mjs). Open fonts never do, nor fonts no layout shows.
