@@ -484,14 +484,19 @@ restart();
 // Shapes are placed where the text sits once its entrance animation is over: an animation partway through (myrtle-green's headings rise
 // 18px into place) moves the text but not the shapes, which then sat a line-third low on every heading (2026-11-11).
 // Strokes may run past their box, as live (not crispy enough's scribbled underline lost its loops, 2026-11-13); only a
-// repeated wave is cut to length.
+// repeated wave is cut to length. A shape saved mid-redraw keeps a box far narrower than its stroke (Her Healing Hub's
+// underline: a 97 px box round a 564 px stroke, which then ran to the window's edge): its drawn size is the stroke's own.
+// A marker sits a quarter of its stroke's width in from the ends of its words, as Squarespace places it (Her Healing
+// Hub, Dec 7 audit: 3 to 4 px at a 13.5 px stroke), measured from the words themselves, not the spaces where lines wrap.
 const SHAPES_SCRIPT = `<script id="preserve-shapes">(function(){
 var RING=/circle|oval|ellipse|box|rect|bracket|bubble|cloud/i;
-function lines(el,hr){var out=[];[].forEach.call(el.getClientRects(),function(q){if(q.width<1)return;var l=out[out.length-1];
+function rects(el){var out=[],w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),t,r=document.createRange(),re=/\\S+/g,m;while(t=w.nextNode()){re.lastIndex=0;while(m=re.exec(t.nodeValue)){r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);[].push.apply(out,[].slice.call(r.getClientRects()))}}return out.length?out:[].slice.call(el.getClientRects())}
+function lines(el,hr){var out=[];rects(el).forEach(function(q){if(q.width<1)return;var l=out[out.length-1];
 if(l&&Math.abs(l.top-(q.top-hr.top))<2){l.right=Math.max(l.right,q.right-hr.left);l.left=Math.min(l.left,q.left-hr.left)}
 else out.push({left:q.left-hr.left,right:q.right-hr.left,top:q.top-hr.top,height:q.height})});return out}
 function moved(el,host){var x=0,y=0;for(var e=el;e&&e!==host;e=e.parentElement){var t=getComputedStyle(e).transform;if(t&&t!=='none'&&window.DOMMatrix){var m=new DOMMatrix(t);x+=m.e;y+=m.f}}return{x:x,y:y}}
-function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=parseFloat(n.style.width)||n.offsetWidth;d.pvH=parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p)d.pvD=p.getAttribute('d')||''}return{w:+d.pvW,h:+d.pvH,d:d.pvD||''}}
+function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=parseFloat(n.style.width)||n.offsetWidth;d.pvH=parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p){d.pvD=p.getAttribute('d')||'';
+var ds=n.style.display;n.style.display='';try{var bb=p.getBBox(),r=bb.x+bb.width;if(r>1.5*d.pvW)d.pvW=r}catch(e){}n.style.display=ds}}return{w:+d.pvW,h:+d.pvH,d:d.pvD||''}}
 function draw(n,shape,fs,w,h){var p=n.querySelector('path'),svg=n.querySelector('svg');if(!p||!svg)return;
 if(shape==='marker'){var y=h*0.55;p.setAttribute('d','M 0,'+y+' c '+w/8+',0 '+w/4+',0 '+w/2+',0 c '+w/4+',0 '+3*w/8+',0 '+w/2+',0');p.setAttribute('stroke-dasharray',String(w));p.setAttribute('stroke-dashoffset',String(2*w));return}
 var o=orig(n);svg.style.width=w+'px';svg.style.height=h+'px';svg.style.overflow=/wave|zigzag/i.test(shape)?'hidden':'visible';
@@ -509,7 +514,7 @@ if(RING.test(shape)){var o=orig(grp[0]),L=Math.min.apply(null,ls.map(function(l)
 var px=Math.max(0,(o.w-(R-L))/2),py=Math.max(0,(o.h-(B-T))/2);if(ls.length>1||o.w<R-L){px=fs*0.3;py=fs*0.2}
 ls=[{left:L-px,right:R+px,top:T-py,height:B-T+2*py,ring:1}]}
 while(grp.length<ls.length){var c=grp[grp.length-1].cloneNode(true);c.setAttribute('data-index',String(grp.length));grp[grp.length-1].after(c);grp.push(c)}
-var k=shape==='marker'?fs*0.369:-fs*0.08;
+var sw=0;if(shape==='marker'){var pp=grp[0].querySelector('path');sw=pp?parseFloat(getComputedStyle(pp).strokeWidth)||0:0}var k=shape==='marker'?(sw>0?sw/4:fs*0.369):-fs*0.08;
 grp.forEach(function(n,i){var l=ls[i];if(!l){n.style.display='none';return}n.style.display='';var o=orig(n);
 var w=l.ring?l.right-l.left:Math.max(0,l.right-l.left-2*k),h=l.height,top=l.top;
 n.style.fontSize=fs+'px';n.style.left=(l.ring?l.left:l.left+k)+'px';n.style.top=top+'px';n.style.width=w+'px';n.style.height=h+'px';draw(n,shape,fs,w,h)})})})}
