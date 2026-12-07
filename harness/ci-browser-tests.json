@@ -112,5 +112,6 @@
   {"name": "A cursor follower the site's own code moves is left to that code", "file": "test-pointer-owner.mjs", "secs": 5},
   {"name": "A shorthand changed at another width keeps the longhands that stay the same", "file": "test-own-css-shorthand.mjs", "secs": 40},
   {"name": "A ticker strip keeps drifting by itself", "file": "test-ticker-drift.mjs", "secs": 3},
-  {"name": "Live fit text a hair too big for its line is held on one line before parts are measured", "file": "test-fit-text-settle.mjs", "secs": 5}
+  {"name": "Live fit text a hair too big for its line is held on one line before parts are measured", "file": "test-fit-text-settle.mjs", "secs": 5},
+  {"name": "A parallax hero starts its effect at the top of the page, as live", "file": "test-parallax-hero.mjs", "secs": 5}
 ]
