@@ -15,6 +15,8 @@ export function oneItemPerIssue(pins) {
   for (const p of pins) {
     const twin = p.blockId && out.find((q) => q.blockId === p.blockId && q.layout && p.layout && sameKind(q.code, p.code) && (q.layout === p.layout || !q.spots?.[p.layout]));
     if (!twin) { out.push(p); continue; }
+    // What the first copy's own fix tried on this issue (autofix.mjs) rides on the one item, whichever layout it came from.
+    if (p.autoTry && !twin.autoTry) twin.autoTry = p.autoTry;
     if (twin.layout === p.layout) {
       if (p.code !== twin.code || p.codes || twin.codes) twin.codes = [...new Set([...(twin.codes || [twin.code]), ...(p.codes || [p.code])])];
       // The more specific words win: a description written for this spot over the general one for its kind.

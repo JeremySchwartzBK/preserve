@@ -23,6 +23,7 @@ import { stripOff } from './rules.mjs';
 import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
+import { autoFix, autoFixOn } from './autofix.mjs';
 import { fixPins, keepFixes } from './fix-pins.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -175,6 +176,12 @@ try {
       try { verdict = await step('vet-findings', () => vetFindings(verdict, { liveUrl: pages[0].url, copyBase: `http://127.0.0.1:${srv.address().port}/${path.basename(pages[0].stage)}`, dir: path.join(pages[0].siteDir, 'vet-evidence') })); }
       catch (e) { log('vetting skipped', String(e.message).slice(0, 200)); }
       finally { srv.close(); }
+    }
+    // Before the person's first look, findings the check is almost always right about get refinement's own fix
+    // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
+    if (pages.length === 1 && !loadAllPins().length && autoFixOn() && verdict.reasons?.some((r) => r.spots?.length)) {
+      try { verdict = await step('auto-fix', () => autoFix(verdict, { liveUrl: pages[0].url, copyDir: pages[0].stage, dir: path.join(pages[0].siteDir, 'auto-fix'), log })); }
+      catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
     }
   }
 } catch (e) {

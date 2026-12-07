@@ -68,6 +68,9 @@ jobs:
       - name: Fixes written for single Preserves are grouped by cause
         working-directory: harness
         run: node test-fix-causes.mjs
+      - name: The first copy fixes only findings the check is sure of, within its limits
+        working-directory: harness
+        run: node test-autofix.mjs
       - name: A step that runs out of time is stopped with everything it started
         working-directory: harness
         run: node test-capped.mjs

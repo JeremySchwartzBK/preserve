@@ -185,7 +185,7 @@ async function shot(pages, side, layout, width, target = 'pin', scrollY = 0, wai
 }
 
 // The model's turn loop for one pin. Returns { fix, matches, summary, turns, tokens, ms } or { error }.
-async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, known = [], log = () => {} }) {
+async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, known = [], log = () => {}, deadline = Infinity }) {
   const t0 = Date.now();
   // The lookup is offered only when there is something to look up; then the copy can't be changed before it is used.
   const tools = known.length ? [...TOOLS.slice(0, -1), EARLIER_TOOL, TOOLS.at(-1)] : TOOLS, system = known.length ? SYSTEM.replace('\n- When it matches, or when', EARLIER_RULE + '\n- When it matches, or when') : SYSTEM;
@@ -233,7 +233,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     const user = `Layout the pin was placed on: ${layout}. ${pin.block_id ? 'Block: ' + pin.block_id + '.' : 'It is about the page as a whole, not one block: `pin` is null in run_js, and "the pinned block" in screenshot and compare means the first screen; look further down with target viewport and scroll_y.'}\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}${pin.fix_tries?.length ? 'Earlier rounds already tried to fix this and the attempt was not kept. Do not repeat these; look for a different cause or take a different approach (a new stand-in, different code, another element):\n' + pin.fix_tries.slice(-3).map((x, i) => `${i + 1}. ${x.summary || '(no summary)'}${x.why ? ' Not kept because ' + x.why + '.' : ''}${x.code ? '\n   Its code: ' + String(x.code).slice(0, 1500) : ''}`).join('\n') + '\n' : ''}Live page: ${liveUrl}`;
     const messages = [{ role: 'user', content: user }];
     let tokens = { in: 0, out: 0 }, turns = 0, done = null;
-    while (turns < maxTurns && Date.now() - t0 < MAX_MS && !done) {
+    while (turns < maxTurns && Date.now() - t0 < MAX_MS && Date.now() < deadline && !done) {
       turns++;
       const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }).catch((e) => { e.tokens = tokens; e.turns = turns; throw e; });
       tokens.in += res.usage?.input_tokens || 0; tokens.out += res.usage?.output_tokens || 0;
@@ -288,7 +288,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
       // History stays exactly as sent (the model's reasoning is tied to it); old pictures are cheap cache reads.
       log(`turn ${turns}: ${uses.map((u) => u.name).join(', ')}`);
     }
-    if (!done) done = { matches: false, summary: 'Ran out of turns before a match.' };
+    if (!done) done = { matches: false, summary: Date.now() >= deadline ? 'Ran out of time before a match.' : 'Ran out of turns before a match.' };
     const changed = fix.edits.length + fix.adds.length > 0;
     let after = {}; const boxAfter = {};
     if (changed) { const c = await cmp(layout); for (const i of c.imgs) { after[i.w] = i.pct; boxAfter[i.w] = i.boxErr; } }
@@ -328,7 +328,8 @@ export function keepFixes(list, { copyDir, log = () => {} }) {
 
 // Applies each pin's fix to the copy in place. Pins with an earlier fix get it re-applied first; when it applies, the
 // pin keeps it (checked by this round's quality check, like any other change). Others get a new one. Never throws.
-export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown() }) {
+// deadline: a clock time after which no attempt takes another turn (the first copy's own fixes have a time limit, autofix.mjs).
+export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown(), deadline = Infinity }) {
   const out = [];
   // Every issue with a spot gets a genuine attempt, the person's pins and our own findings alike (Jeremy, 2026-12-03).
   const person = pins.filter((p) => p.block_id || p.body);
@@ -348,7 +349,7 @@ export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () 
         if (!client) client = new (await import('@anthropic-ai/sdk')).default({ timeout: 180_000, maxRetries: 2 });
         if (!browser) browser = await launch();
         const work = path.join(dir, `pin${n}`);
-        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, known, log: (m) => log(`pin ${n}: ${m}`) });
+        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, known, deadline, log: (m) => log(`pin ${n}: ${m}`) });
         if (r.fix) { for (const f of FILES) fs.writeFileSync(path.join(copyDir, f), fs.readFileSync(path.join(work, f), 'utf8')); }
         const { fix, ...rest } = r;
         out.push({ ...p, ...(fix ? { fix: { ...fix, summary: r.summary, ...(r.cause ? { cause: r.cause } : {}) } } : {}), fixed: rest });
