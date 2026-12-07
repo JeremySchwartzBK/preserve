@@ -460,6 +460,8 @@ async function main() {
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
+        (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
+          from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is null and p.meta->>'intro' = 'true' order by p.created_at limit 1) as intro,
         coalesce((select jsonb_agg(jsonb_build_object('role', coalesce(p.meta->>'role', ''), 'name', p.body, 'url', p.meta->>'url', 'type', p.meta->>'type') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
         (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
@@ -472,6 +474,8 @@ async function main() {
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
       const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}),
+        // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
+        ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
         ...(r.tour_start && Object.keys(r.tour_start).length ? { start: r.tour_start } : {}) };
       const v = status === 'review' ? r.latest : r.live_version || r.latest;

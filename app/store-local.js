@@ -122,6 +122,19 @@ export const store = {
     if (status === 'ready' && c.status === 'archived' && this.liveCount() >= this.plan().copies) return 'Your plan’s Live Preserves are all in use. Archive a Live Preserve or upgrade your plan first.';
     c.status = status; emit(); return null;
   },
+  draftsOn: () => true,
+  // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
+  requestTourDraft(id) {
+    const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();
+    setTimeout(() => {
+      c.tourDraft = { state: 'done', at: c.tourDraft.at };
+      c.pins.push({ id: 'd0', kind: 'tour-draft', body: 'The studio needed a site that felt as considered as its work, for clients deciding in a few seconds whether to get in touch.', meta: { intro: true, title: 'A site that earns the first call' }, at: now() });
+      emit();
+    }, 2500);
+    return Promise.resolve(null);
+  },
+  keepPin(id, pid, f) { const p = this.copy(id).pins.find((x) => x.id === pid); if (p) Object.assign(p, { kind: 'tour' }, f ? { body: f.body, meta: f.meta } : {}); emit(); return Promise.resolve(true); },
+  keepAllPins(id) { this.copy(id).pins.forEach((p) => { if (p.kind === 'tour-draft') p.kind = 'tour'; }); emit(); return Promise.resolve(true); },
   setTourStart(id, start) { this.copy(id).tourStart = start; emit(); return Promise.resolve(null); },
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
