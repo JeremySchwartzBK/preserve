@@ -59,6 +59,13 @@
     '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
     '.pt-pill i{width:10px;height:10px;border-radius:50%;background:#fff;display:inline-block;box-shadow:0 0 0 3px rgba(255,255,255,.3)}',
     '.pt-pill-off{opacity:.75}',
+    // User test (Jeremy, 2026-12-07): the dark button vanished on a black picture. A thin light outline keeps it visible
+    // on any background, and a soft glow ripples out from it a few times on every load, then stops.
+    '.pt-pill{box-shadow:0 0 0 1.5px rgba(255,255,255,.6),0 6px 24px rgba(0,0,0,.25)}',
+    '.pt-pill::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0}',
+    '.pt-pill-glow::after{animation:pt-glow 1.8s ease-out .8s 3}',
+    '@keyframes pt-glow{0%{opacity:1;box-shadow:0 0 0 0 rgba(255,255,255,.75),0 0 0 0 rgba(29,26,36,.35)}100%{opacity:1;box-shadow:0 0 0 14px rgba(255,255,255,0),0 0 0 22px rgba(29,26,36,0)}}',
+    '@media (prefers-reduced-motion:reduce){.pt-pill-glow::after{animation:none}}',
     '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
@@ -393,7 +400,7 @@
   // Launcher pill for viewers.
   var pill = null;
   if (!editing) {
-    pill = el('button', 'pt-pill'); pill.type = 'button';
+    pill = el('button', 'pt-pill pt-pill-glow'); pill.type = 'button';
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
       pill.style.display = n || c ? '' : 'none';
