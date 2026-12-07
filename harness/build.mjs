@@ -1274,6 +1274,8 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A picture set to fit inside its box is sized by its own shape: its box is as tall as the picture at that width, up to
 // the cell's height, as Squarespace does. Filling the whole cell put State of Sage's press logos 11 px higher at 1024 px,
 // into the picture above them (58-site run m8, 2026-11-30).
+// A picture cut to a shape keeps the shape's proportions at every width, as Squarespace does (data-pv-mask-r, the
+// shape's height for its width, from capture.mjs snapshotDom): a circle stays a circle (Developt, Dec 7 audit).
 const FLUID_IMAGE_SCRIPT = (captureWidth) => `<script id="preserve-image-boxes">(function(){
 var V='--image-component-container-height';
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
@@ -1281,13 +1283,14 @@ var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e)
 var box=els.map(function(e){return e.querySelector('.fluid-image-container')||e});
 els.forEach(function(e){e.dataset.pvIh0=parseFloat(e.style.getPropertyValue(V))});
 var fitR=els.map(function(e){return /image-component-container-fit/.test(e.className)?parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio')):0});
+var maskR=els.map(function(e){return parseFloat(e.getAttribute('data-pv-mask-r'))||0});
 function set(i,h){els[i].style.setProperty(V,h+'px');box[i].style.height=h+'px'}
 function fit(){var cw=document.documentElement.clientWidth;
 if(Math.abs(cw-${captureWidth})<2){els.forEach(function(e,i){e.style.setProperty(V,e.dataset.pvIh0+'px');box[i].style.height=''});return}
 els.forEach(function(e,i){set(i,0)});
 var hs=els.map(function(e){return e.closest('.fe-block').getBoundingClientRect().height});
 var ws=box.map(function(b){return b.getBoundingClientRect().width});
-els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);set(i,h)})}
+els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);if(maskR[i]>0&&ws[i]>0)h=ws[i]*maskR[i];set(i,h)})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});addEventListener('load',fit);fit();
 })();</script>`;
 

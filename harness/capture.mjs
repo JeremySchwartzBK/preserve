@@ -29,6 +29,14 @@ function snapshotDom() {
     const p = w.params, a = p.autoplay, ap = a && (a === true || a.enabled !== false) && (a.delay || a === true) ? a.delay || 3000 : 0;
     el.setAttribute('data-pv-swiper', JSON.stringify({ effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null }));
   }
+  // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
+  // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
+  // width only, so at another width our image script filled the cell and a circle became an oval (Developt, Fred's,
+  // Orestis, Dec 7 audit). Marked here with the shape's height for its width.
+  for (const root of document.querySelectorAll('.fluid-image-component-root[data-is-mask-applied="true"]')) {
+    const box = root.querySelector('.fluid-image-container'), r = box?.getBoundingClientRect();
+    if (r && r.width > 4 && r.height > 4) root.setAttribute('data-pv-mask-r', (r.height / r.width).toFixed(4));
+  }
   // Record live form/input state and the current src chosen from srcset.
   // Pictures Squarespace's loader fitted to their box in pixels (gallery grids and slideshows, video thumbnails, summary
   // thumbnails: style="left: 0px; top: -112px; width: 288px; height: 512px"). Those pixels are for the box as the
