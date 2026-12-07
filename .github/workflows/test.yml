@@ -77,6 +77,9 @@ jobs:
       - name: Each copy records what our rules did, and rules can be switched off
         working-directory: harness
         run: node test-rules.mjs
+      - name: A stand-in email never outgrows the owner's address
+        working-directory: harness
+        run: python3 test-pii-email.py
       - name: Every test file is run by these tests
         working-directory: harness
         run: node ci-run.mjs --listed

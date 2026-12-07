@@ -47,6 +47,6 @@ execFileSync('python3', ['scrub.py', site, 'https://acme-studio.com/'], { stdio:
 const page = fs.readFileSync(path.join(site, 'desktop.html'), 'utf8');
 assert.equal(page.match(/<\/body>/g).length, 1, 'the only raw </body> is the page\'s own');
 assert.ok(/srcdoc="[^"<>]*"/.test(page), 'the frame document is fully escaped');
-assert.ok(!page.includes('jane@acme-studio.com') && page.includes('name@yourcompany.com'), 'contact details inside the frame are replaced');
+assert.ok(!page.includes('jane@acme-studio.com') && /name@(yourcompany|example)\.com/.test(page), 'contact details inside the frame are replaced');
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('frames: ok');

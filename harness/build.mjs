@@ -1274,20 +1274,32 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A picture set to fit inside its box is sized by its own shape: its box is as tall as the picture at that width, up to
 // the cell's height, as Squarespace does. Filling the whole cell put State of Sage's press logos 11 px higher at 1024 px,
 // into the picture above them (58-site run m8, 2026-11-30).
+// A picture cut to a shape keeps the shape's proportions at every width, as Squarespace does (data-pv-mask-r, the
+// shape's height for its width, from capture.mjs snapshotDom): a circle stays a circle (Developt, Dec 7 audit).
 const FLUID_IMAGE_SCRIPT = (captureWidth) => `<script id="preserve-image-boxes">(function(){
-var V='--image-component-container-height';
+var V='--image-component-container-height',WV='--image-component-container-width';
+// A picture fitted inside a cell wider than itself: Squarespace writes the height as 100% and the width in pixels
+// (the picture's width at the cell's height). At another width the width is worked out again from the cell.
+// A picture cut to a shape works the same way, from the shape's proportions (Fred's Eatery's burger at 1920 px).
+var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[style*="'+WV+'"]'),function(e){return (/image-component-container-fit/.test(e.className)||e.hasAttribute('data-pv-mask-r'))&&/px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
+wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
+function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
+if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';b.style.height='';return}
+b.style.height='';var q=e.getBoundingClientRect();if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
+if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
 var box=els.map(function(e){return e.querySelector('.fluid-image-container')||e});
 els.forEach(function(e){e.dataset.pvIh0=parseFloat(e.style.getPropertyValue(V))});
 var fitR=els.map(function(e){return /image-component-container-fit/.test(e.className)?parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio')):0});
+var maskR=els.map(function(e){return parseFloat(e.getAttribute('data-pv-mask-r'))||0});
 function set(i,h){els[i].style.setProperty(V,h+'px');box[i].style.height=h+'px'}
 function fit(){var cw=document.documentElement.clientWidth;
 if(Math.abs(cw-${captureWidth})<2){els.forEach(function(e,i){e.style.setProperty(V,e.dataset.pvIh0+'px');box[i].style.height=''});return}
 els.forEach(function(e,i){set(i,0)});
 var hs=els.map(function(e){return e.closest('.fe-block').getBoundingClientRect().height});
 var ws=box.map(function(b){return b.getBoundingClientRect().width});
-els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);set(i,h)})}
+els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);if(maskR[i]>0&&ws[i]>0)h=ws[i]*maskR[i];set(i,h)})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});addEventListener('load',fit);fit();
 })();</script>`;
 
@@ -1632,7 +1644,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       const firstSec = $('section.page-section').filter((_, el) => !$(el).closest('header').length).first();
       const padded = [$('.header-menu').filter(pxPad).first(), firstSec.filter(pxPad)].filter((x) => x.length);
       if (outName !== 'index.html' && padded.length) { padded.forEach((x) => x.attr('data-pv-hpad', '')); $('body').append(HEADER_PAD_SCRIPT(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width)); }
-      if (outName !== 'index.html' && $('[style*="--image-component-container-height"]').length) $('body').append(FLUID_IMAGE_SCRIPT(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
+      if (outName !== 'index.html' && $('[style*="--image-component-container-height"],[style*="--image-component-container-width"]').length) $('body').append(FLUID_IMAGE_SCRIPT(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
