@@ -15,3 +15,4 @@ schema-refined-review.sql
 schema-queue.sql
 schema-unsupported.sql
 schema-tour-start.sql
+schema-tour-draft.sql
