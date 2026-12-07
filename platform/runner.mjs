@@ -240,6 +240,12 @@ async function main() {
         order by p.created_at desc limit 300`).catch(() => []);
       fs.writeFileSync(knownFile, JSON.stringify(knownFrom(earlier)));
     }
+    // More pages of the same site the person chose (copy_page rows besides the entry page), captured after it
+    // (inner-pages plan, step 1). Copies without any run exactly as before.
+    const pagesFile = path.join(work, `${j.copy_id}.inner-pages.json`);
+    fs.rmSync(pagesFile, { force: true });
+    const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' order by sort, created_at`);
+    if (inner.length) fs.writeFileSync(pagesFile, JSON.stringify(inner.map((p) => ({ path: p.path, url: p.source_url }))));
     const jobFile = path.join(work, j.copy_id, 'job.json');
     fs.rmSync(jobFile, { force: true });
     let lastStep = null;
@@ -265,7 +271,7 @@ async function main() {
     }
     const code = refused ? 1 : await new Promise((res) => {
       // Own process group, so stopping the job also stops the browsers and servers it started.
-      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : []), ...(fs.existsSync(keptFile) ? ['--kept-fixes', keptFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(fs.existsSync(knownFile) ? { PRESERVE_KNOWN_FIXES: knownFile } : {}), ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
+      const p = spawn('node', ['make-copy.mjs', j.url, '--id', j.copy_id, '--work', work, '--out', out, ...(fs.existsSync(notesFile) ? ['--notes', notesFile] : []), ...(fs.existsSync(keptFile) ? ['--kept-fixes', keptFile] : []), ...(inner.length ? ['--pages', pagesFile] : [])], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}`, ...(fs.existsSync(knownFile) ? { PRESERVE_KNOWN_FIXES: knownFile } : {}), ...(process.env.REVIEW_SECRET ? { PRESERVE_REVIEW_TOKEN: mintReviewToken(process.env.REVIEW_SECRET, j.copy_id, 6 * 3600) } : {}) } });  // the job gets none of the runner's keys
       ctl.child = p;
       const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
       p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(d); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(d); });
@@ -312,8 +318,13 @@ async function main() {
     // The version number was reserved when the job was queued (schema-pages-captures.sql).
     const next = j.version ?? (await sql(`select coalesce(max(version), 0) + 1 as next from copy_version where copy_id = ${lit(j.copy_id)}`))[0].next;
     // Page layout (storage format 2): shared files are uploaded once per copy, so a refinement only adds what changed.
-    const up = await uploadPages(store, { id: j.copy_id, version: next, pages: [{ page_id: j.page_id, path: '', dir }] });
-    const title = (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(dir, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*Preview copy$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
+    // Each page the job finished, with its page id: the entry page, then any inner pages it didn't leave out.
+    const idOf = Object.fromEntries([['', j.page_id], ...inner.map((p) => [p.path, p.page_id])]);
+    const done = (job.pages?.length ? job.pages : [{ path: '', dir }]).filter((p) => idOf[p.path] && p.dir && fs.existsSync(path.join(p.dir, 'desktop.html'))).map((p) => ({ page_id: idOf[p.path], path: p.path, dir: p.dir }));
+    if (!done.some((p) => p.path === '')) done.unshift({ page_id: j.page_id, path: '', dir });
+    const up = await uploadPages(store, { id: j.copy_id, version: next, pages: done });
+    const titleOf = (d) => (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(d, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*Preview copy$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
+    const title = titleOf(dir);
     // What the person can't see or judge in review (other window sizes, our own leftovers) stays in the verdict for our
     // triage and is left out here (Jeremy, 2026-11-20).
     const shown = (v.reasons || []).filter((r) => !HIDDEN.has(r.code) && !r.quiet);
@@ -322,32 +333,35 @@ async function main() {
     // Findings become pins the person can mark (schema-findings.sql), placed on the page where the check could tell.
     // They replace the previous version's findings.
     // Lettered top to bottom within each layout (the app lists one layout at a time).
-    const pageHtml = Object.fromEntries(['desktop', 'mobile'].map((l) => { try { return [l, fs.readFileSync(path.join(dir, `${l}.html`), 'utf8')]; } catch { return [l, '']; } }));
-    let findingPins = shown.flatMap((r) => (r.spots || []).map((p) => { const noun = nounOf(pageHtml[p.layout] || pageHtml.desktop, p.blockId); return { ...p, code: r.code, noun, text: p.vet?.say || spotMessage(r.code, noun), ...(p.vet?.say ? { say: p.vet.say } : {}) }; }));
+    // A finding on an inner page says which (r.page, make-copy.mjs mergeVerdicts) and goes on that page.
+    const htmlOf = Object.fromEntries(done.map((pg) => [pg.path, Object.fromEntries(['desktop', 'mobile'].map((l) => { try { return [l, fs.readFileSync(path.join(pg.dir, `${l}.html`), 'utf8')]; } catch { return [l, '']; } }))]));
+    const pageOf = (r) => (r.page && htmlOf[r.page] ? r.page : '');
+    let findingPins = shown.flatMap((r) => (r.spots || []).map((p) => { const pageHtml = htmlOf[pageOf(r)]; const noun = nounOf(pageHtml[p.layout] || pageHtml.desktop, p.blockId); return { ...p, page: pageOf(r), code: r.code, noun, text: p.vet?.say || spotMessage(r.code, noun), ...(p.vet?.say ? { say: p.vet.say } : {}) }; }));
     // Everything about how one slideshow moves is one issue with one marker, placed on the part of it that shows
     // (Jeremy, 2026-11-23). Other kinds of finding on it (sizes, images) stay their own.
     { const groups = new Map(), rest = [];
-      for (const p of findingPins) { const k = p.comp?.key && MOVES[p.code] ? p.layout + '|' + p.comp.key : null; if (!k) { rest.push(p); continue; } if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+      for (const p of findingPins) { const k = p.comp?.key && MOVES[p.code] ? p.page + '|' + p.layout + '|' + p.comp.key : null; if (!k) { rest.push(p); continue; } if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
       for (const list of groups.values()) {
         const codes = [...new Set(list.map((p) => p.code))], at = list.find((p) => p.comp.at)?.comp.at || list[0];
         rest.push({ ...list[0], blockId: at.blockId, x: at.x, y: at.y, pageY: at.pageY ?? list[0].pageY, code: codes[0], codes, noun: 'slideshow', text: groupMessage(codes) });
       }
       findingPins = rest.sort((a, b) => (a.layout || '').localeCompare(b.layout || '') || (a.pageY ?? 0) - (b.pageY ?? 0)); }
     // One issue is one item on both layouts (finding-items.mjs).
-    findingPins = oneItemPerIssue(findingPins);
+    // (on each page separately: the same block id on two pages is two parts).
+    findingPins = done.flatMap((pg) => oneItemPerIssue(findingPins.filter((p) => p.page === pg.path)));
     // What the check couldn't place on the page is answered like any other suspected issue (Jeremy, 2026-11-21: all
     // issues under Suspected issues): a pin with no block and no layout, which the app lists in both views, unlettered.
-    for (const r of shown) if (!r.spots?.length) findingPins.push({ blockId: null, layout: null, code: r.code, text: pageMessage(r.code) });
+    for (const r of shown) if (!r.spots?.length) findingPins.push({ page: pageOf(r), blockId: null, layout: null, code: r.code, text: pageMessage(r.code) });
     // The person's answers to last round's findings carry over to the same finding at the same spot, so a refinement
     // never asks again about something already answered (Jeremy, 2026-10-27). "Not an issue" is remembered from any
     // earlier round, and on phone and desktop alike: the same kind of finding on the same block (block ids are the same
     // in both layouts) stays dismissed (Jeremy, 2026-11-20). The app tucks those into a collapsed list.
     // Newest first. A carried pin whose answer was cleared means the person asked to see it again, so it ends the search.
-    const answered = await sql(`select meta->>'code' as code, block_id, layout, coalesce(meta->>'verdict', '') as verdict, resolved_at is null as current,
+    const answered = await sql(`select page_id, meta->>'code' as code, block_id, layout, coalesce(meta->>'verdict', '') as verdict, resolved_at is null as current,
         coalesce((meta->>'carried')::boolean, false) as carried from copy_pin
-      where copy_id = ${lit(j.copy_id)} and page_id = ${lit(j.page_id)} and kind = 'finding' order by created_at desc, id desc`);
-    // Answers carry to the same issue in later rounds (finding-items.mjs).
-    carryAnswers(findingPins, answered);
+      where copy_id = ${lit(j.copy_id)} and page_id in (${done.map((pg) => lit(pg.page_id)).join(', ')}) and kind = 'finding' order by created_at desc, id desc`);
+    // Answers carry to the same issue in later rounds (finding-items.mjs), on the same page.
+    for (const pg of done) carryAnswers(findingPins.filter((p) => p.page === pg.path), answered.filter((a) => a.page_id === pg.page_id));
     // No "Your site" / "Preserve" pictures any more: the review relies on the markers and a short description
     // (Jeremy, 2026-11-23). finding-crops.mjs stays in the harness, unused.
     // How each of the person's pins came out this round (pins.mjs): shown on the pin in review. With AI on, also the fix
@@ -360,7 +374,9 @@ async function main() {
       const now = (v.info?.pins || []).filter((r) => codeOf(r) && r.ai?.action && r.ai.action !== 'none').map((r) => ({ block_id: r.block_id, code: codeOf(r), tried: [r.ai.action] }));
       for (const p of findingPins) { const t = triedFor([...rows, ...now], p.code, p.blockId); if (t.length) p.tried = t; } }
     const notes = (v.notes || []).map((n) => ({ limitation: n.limitation, text: n.text }));
-    const pages = [{ page_id: j.page_id, path: '', verdict: v.result, findings: findings.length, files: up.files }];
+    const resultOf = Object.fromEntries((job.pages || []).map((p) => [p.path, p.result]));
+    const pages = done.map((pg) => pg.path === '' ? { page_id: pg.page_id, path: '', verdict: done.length > 1 ? resultOf[''] || v.result : v.result, findings: done.length > 1 ? findingPins.filter((p) => p.page === '').length : findings.length, files: up.files }
+      : { page_id: pg.page_id, path: pg.path, verdict: resultOf[pg.path] || null, findings: findingPins.filter((p) => p.page === pg.path).length });
     const fonts = fontRows(v.info?.fonts || v.pages?.[0]?.info?.fonts);
     // In the pin updates below, the list of tried actions is built under the alias t(action): copy_pin has its own column
     // x, so a bare x would name the pin's column and Postgres refuses the update ("aggregate functions are not allowed in
@@ -372,10 +388,10 @@ async function main() {
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
       update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
       update copy set status = 'review', title = coalesce(title, ${lit(title)}), updated_at = now() where id = ${lit(j.copy_id)};
-      update copy_page set title = coalesce(title, ${lit(title)}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(j.page_id)};
+      ${done.map((pg) => `update copy_page set title = coalesce(title, ${lit(pg.path === '' ? title : titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       update copy_pin set resolved_at = now() where copy_id = ${lit(j.copy_id)} and kind = 'finding' and resolved_at is null;
       ${findingPins.map((p, i) => `insert into copy_pin (copy_id, page_id, kind, block_id, x, y, layout, body, meta, version, sort)
-        values (${lit(j.copy_id)}, ${lit(j.page_id)}, 'finding', ${lit(p.blockId)}, ${+p.x || 0}, ${+p.y || 0}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.verdict ? { verdict: p.verdict, carried: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}), ...(p.autoTry ? { fix_tries: [{ ...p.autoTry, version: next, by: 'first-copy' }] } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}
+        values (${lit(j.copy_id)}, ${lit(idOf[p.page || ''])}, 'finding', ${lit(p.blockId)}, ${+p.x || 0}, ${+p.y || 0}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.verdict ? { verdict: p.verdict, carried: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}), ...(p.autoTry ? { fix_tries: [{ ...p.autoTry, version: next, by: 'first-copy' }] } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
@@ -384,14 +400,19 @@ async function main() {
     await notify(j.copy_id, 'copy-needs-review', j.attempt >= 2 ? `Refinement ${j.attempt - 1} of ${title || 'your copy'} is ready to review.` : `Your copy of ${title || new URL(j.url).hostname} is ready to review.`);
     log('ready for review', j.copy_id, 'v' + next, v.result, up.files, 'files');
     // Keep the original capture for refinements. Losing it doesn't stop the copy, so a failure here is only logged.
-    const prefix = capturePrefix({ copyId: j.copy_id, pageId: j.page_id, attempt: j.attempt });
-    try {
-      const k = await storeCapture(store, { dir: path.join(work, j.copy_id), prefix });
-      await sql(`insert into copy_capture (copy_id, page_id, job_id, attempt, prefix, parts, bytes, files)
-        values (${lit(j.copy_id)}, ${lit(j.page_id)}, ${lit(j.id)}, ${j.attempt}, ${lit(prefix)}, ${k.parts}, ${k.bytes}, ${k.files})
-        on conflict (prefix) do update set parts = excluded.parts, bytes = excluded.bytes, files = excluded.files, job_id = excluded.job_id, created_at = now(), deleted_at = null, deleted_why = null`);
-      log('capture stored', prefix, (k.bytes / 1e6).toFixed(1) + ' MB', k.parts, 'parts');
-    } catch (e) { log('capture not stored', prefix, e.message); }
+    // Each page's capture is its own work folder: make-copy.mjs names an inner page's <copy>--p<n>, n counting the
+    // inner pages it was given, in order.
+    for (const pg of done) {
+      const n = inner.findIndex((p) => p.path === pg.path) + 1;
+      const prefix = capturePrefix({ copyId: j.copy_id, pageId: pg.page_id, attempt: j.attempt });
+      try {
+        const k = await storeCapture(store, { dir: path.join(work, pg.path === '' ? j.copy_id : `${j.copy_id}--p${n}`), prefix });
+        await sql(`insert into copy_capture (copy_id, page_id, job_id, attempt, prefix, parts, bytes, files)
+          values (${lit(j.copy_id)}, ${lit(pg.page_id)}, ${lit(j.id)}, ${j.attempt}, ${lit(prefix)}, ${k.parts}, ${k.bytes}, ${k.files})
+          on conflict (prefix) do update set parts = excluded.parts, bytes = excluded.bytes, files = excluded.files, job_id = excluded.job_id, created_at = now(), deleted_at = null, deleted_why = null`);
+        log('capture stored', prefix, (k.bytes / 1e6).toFixed(1) + ' MB', k.parts, 'parts');
+      } catch (e) { log('capture not stored', prefix, e.message); }
+    }
   }
 
   // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after 30 days

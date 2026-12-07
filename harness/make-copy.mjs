@@ -10,6 +10,9 @@
 //   --notes    a refinement's open pins (JSON from the runner): the capture takes care there, the check compares them
 //              (with PRESERVE_AI=on, ANTHROPIC_API_KEY and PRESERVE_VIEW_BASE set, a model first picks a fix for each: ai-pins.mjs)
 //   --reuse-capture  build from the capture already in --work (same input, new code; for the test corpus)
+//   --pages    more pages of the same site to put in the copy (JSON file: [{path, url}], path being the page's address
+//              inside the copy, e.g. 'info'). Captured one after another after the submitted page (Jeremy, 2026-12-07).
+//              An inner page that can't be copied is left out (job.dropped) rather than failing the copy.
 //   --no-own-css  (or PRESERVE_OWN_CSS=0) keep Squarespace's stylesheets instead of our own (own-css.mjs). Our own is
 //              the default for new copies since Jeremy's go-ahead 2026-10-19; turning it off is the rollback.
 // Exit code: 0 copy ready (pass or ship-with-note), 2 ready but the check found problems (needs-review), 1 couldn't copy.
@@ -25,6 +28,7 @@ import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
 import { fixPins, keepFixes } from './fix-pins.mjs';
+import { shareFiles } from './share-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -59,18 +63,38 @@ function run(cmd, argv, timeoutMs) {
     p.on('close', (code) => { clearTimeout(t); code === 0 ? resolve(out) : reject(new Error(`${path.basename(argv[0])} exited ${code}: ${(err || out).trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`)); });
   });
 }
+// Steps that run for an inner page say which page (job.steps[].page); the submitted page's steps look as before.
+let onPage = '';
 async function step(name, fn) {
-  job.step = name; save(); log(name);
-  const t0 = Date.now();
-  try { const r = await fn(); job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000) }); return r; }
-  catch (e) { job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), error: String(e.message).slice(0, 500) }); throw e; }
+  job.step = name; save(); log(name, onPage ? `(${onPage})` : '');
+  const t0 = Date.now(), page = onPage ? { page: onPage } : {};
+  try { const r = await fn(); job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page }); return r; }
+  catch (e) { job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page, error: String(e.message).slice(0, 500) }); throw e; }
 }
+async function forPage(p, fn) { onPage = p.path; try { return await fn(); } finally { onPage = ''; } }
 
-// The copy is a set of pages (design A5). Each page is captured, built and exported on its own (pageTask, which could
-// run in parallel); the finishing steps then run once over all of them (finish). Today a copy is one page, the
-// submitted one, so this is the same steps in the same order as before.
+// The copy is a set of pages (design A5). Each page is captured, built and exported on its own (pageTask); the
+// finishing steps then run once over all of them (finish). Pages run one after another, the submitted page first
+// (Jeremy, 2026-12-07: the owner waits for every page, and is told so up front). With one page, the submitted one,
+// these are the same steps in the same order as before.
+const PAGE_PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
+const extra = opt('--pages') ? JSON.parse(fs.readFileSync(path.resolve(opt('--pages')), 'utf8')) : [];
 const pages = [{ path: '', url, siteDir, stage }];
+for (const [i, p] of extra.entries()) {
+  if (!PAGE_PATH.test(p.path || '') || !/^https?:\/\//.test(p.url || '') || pages.some((q) => q.path === p.path)) throw new Error(`bad page in --pages: ${JSON.stringify(p)}`);
+  const name = `${id}--p${i + 1}`;
+  pages.push({ path: p.path, url: p.url, siteDir: path.join(WORK, name), stage: path.join(WORK, '_stage', name) });
+  fs.mkdirSync(pages.at(-1).siteDir, { recursive: true });
+}
 job.pages = pages.map((p) => ({ path: p.path, url: p.url }));
+// An inner page that can't be copied is left out, with why; the rest of the copy goes ahead (Jeremy, 2026-12-07: a
+// page that won't come out right can be left out). The submitted page has no such way out.
+job.dropped = [];
+function drop(p, why) {
+  pages.splice(pages.indexOf(p), 1);
+  job.dropped.push({ path: p.path, url: p.url, why: String(why).slice(0, 300) });
+  log('left out', p.path, why);
+}
 
 // 1. Is this a page we can copy at all? A reason not to is returned as a failed verdict. Which platforms we cover is a
 // list (Jeremy, 2026-11-24: the check and its wording name no platform, so more can be added): Squarespace today.
@@ -105,34 +129,34 @@ async function pageTask(p) {
   if (OWN_CSS) p.ownCssReport = await step('own-stylesheet', async () => { const o = await run('node', ['own-css.mjs', p.stage], 20 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'own-css-report.json'), JSON.stringify(r, null, 1)); return r; });
 }
 
-// 5-6. Once per copy: links between pages, shrink fonts to the characters any page uses, strip Squarespace leftovers,
+// 5-6. Once per copy: shrink fonts to the characters any page uses, strip Squarespace leftovers,
 // hide from search, replace contact details; then the quality check of each page (pass, ship with a note, or fail).
 async function finish() {
-  if (pages.length > 1) await step('link-pages', () => run('node', ['link-pages.mjs', writePagesFile()], 5 * 60e3));
-  for (const p of pages) {
-    await step('subset-fonts', () => run('python3', ['subset-fonts.py', p.stage], 10 * 60e3));
+  // Fonts are shared by every page (one copy of each file, by name), so they keep every character any page uses.
+  if (pages.length > 1) await step('subset-fonts', () => run('python3', ['subset-fonts.py', ...pages.map((p) => p.stage)], 10 * 60e3));
+  for (const p of pages) await forPage(p, async () => {
+    if (pages.length === 1) await step('subset-fonts', () => run('python3', ['subset-fonts.py', p.stage], 10 * 60e3));
     p.scrub = await step('scrub', () => run('python3', ['scrub.py', p.stage, p.url], 5 * 60e3));
     fs.writeFileSync(path.join(p.siteDir, 'scrub-output.txt'), p.scrub);
     // Same on every load: owner code that isn't gets frozen (steady.mjs).
     p.steadyReport = await step('steady', async () => { const o = await run('node', ['steady.mjs', p.stage, p.siteDir], 10 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'steady-report.json'), JSON.stringify(r, null, 1)); return r; });
-  }
+  });
   // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
   // before the check, so this round's check judges the copy with the fix in it.
   // Fixes the person already confirmed in an earlier round go back in first, as they were (fix-pins.mjs keepFixes).
+  // Pins are on the submitted page for now: review and refinement of inner pages come later (inner-pages plan, step 4).
   if (KEPT && fs.existsSync(KEPT)) {
     let kept = []; try { kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')) || []; } catch {}
-    for (const p of pages) job.keptFixes = await step('kept-fixes', () => keepFixes(kept, { copyDir: p.stage, log }));
+    job.keptFixes = await step('kept-fixes', () => keepFixes(kept, { copyDir: pages[0].stage, log }));
   }
   if (loadAllPins().length) {
-    for (const p of pages) {
-      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
-      job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
-    }
+    const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: pages[0].url, copyDir: pages[0].stage, dir: path.join(pages[0].siteDir, 'pin-fix'), log }));
+    job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
   }
-  const verdicts = [];
+  if (pages.length > 1) job.sharedFiles = await step('shared-files', () => shareFiles(pages));
   // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
   // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
-  for (const p of pages) verdicts.push(p.verdict = await step('quality-check', async () => {
+  for (const p of [...pages]) await forPage(p, async () => { try { p.verdict = await step('quality-check', async () => {
     // Scripts of ours switched off for this job (PRESERVE_OFF, rules.mjs) leave the copy before it is checked.
     if (process.env.PRESERVE_OFF) for (const f of ['desktop.html', 'mobile.html']) { const file = path.join(p.stage, f); if (fs.existsSync(file)) fs.writeFileSync(file, stripOff(fs.readFileSync(file, 'utf8'))); }
     const args = path.join(p.siteDir, 'check-job.json');
@@ -140,21 +164,29 @@ async function finish() {
     fs.rmSync(path.join(p.siteDir, 'verdict.json'), { force: true });
     await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check' });
     return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
-  }));
-  return mergeVerdicts(verdicts);
+  }); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } });
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };
-// The copy's verdict is its worst page's; findings keep which page they're on once there is more than one.
+// The copy's verdict is its worst page's; findings keep which page they're on once there is more than one. Fonts are
+// listed from every page (the Fonts step asks once per font); the rest of info is the submitted page's.
 function mergeVerdicts(vs) {
   if (vs.length === 1) return vs[0];
   const order = ['pass', 'ship-with-note', 'fail'];
   const tag = (list, i) => (list || []).map((x) => ({ ...x, page: pages[i].path }));
-  return { result: vs.map((v) => v.result).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0], reasons: vs.flatMap((v, i) => tag(v.reasons, i)), notes: vs.flatMap((v, i) => tag(v.notes, i)), warnings: vs.flatMap((v, i) => tag(v.warnings, i)), pages: vs.map((v, i) => ({ path: pages[i].path, result: v.result, info: v.info })) };
+  const fonts = vs.flatMap((v) => v.info?.fonts || []);
+  return { result: vs.map((v) => v.result).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0], reasons: vs.flatMap((v, i) => tag(v.reasons, i)), notes: vs.flatMap((v, i) => tag(v.notes, i)).filter((n, i, a) => a.findIndex((m) => m.text === n.text) === i), warnings: vs.flatMap((v, i) => tag(v.warnings, i)),
+    info: { ...(vs[0].info || {}), ...(fonts.length ? { fonts } : {}) }, pages: vs.map((v, i) => ({ path: pages[i].path, result: v.result, info: v.info })) };
 }
 
+// Jeremy (2026-10-15): a copy that fails the check still goes to the user for review, with the check's findings shown
+// as "we noticed" items, and they may keep it. Only a page we couldn't copy at all ends the job (an inner page like
+// that is left out instead).
+const HARD = ['not-supported', 'not-squarespace', 'page-unreachable', 'password-protected', 'job-error', 'copy-did-not-load'];
+const isHard = (v) => v.result === 'fail' && (v.reasons || []).some((r) => HARD.includes(r.code));
 let verdict;
 try {
-  for (const p of pages) { verdict = await checkUrl(p); if (verdict) break; }
+  verdict = await checkUrl(pages[0]);
+  if (!verdict) for (const p of pages.slice(1)) { const v = await forPage(p, () => checkUrl(p)); if (v) drop(p, v.reasons[0].code + ': ' + (v.reasons[0].detail || '')); }
   // A refinement: each confirmed issue gets a targeted, untried fix first (fix-menu.mjs, ai-pins.mjs; with AI on, a model
   // picks among several and reads the person's own pins); capture and the quality check then read the picks from the
   // same pins file.
@@ -166,23 +198,36 @@ try {
     job.pinPicks = picked.filter((p) => p.ai).map((p) => ({ block_id: p.block_id, ...p.ai }));
   }
   if (!verdict) {
-    for (const p of pages) await pageTask(p);
-    verdict = await finish();
+    for (const p of [...pages]) {
+      try { await forPage(p, () => pageTask(p)); }
+      catch (e) { if (p.path === '') throw e; drop(p, e.message); }
+    }
+    await finish();
     // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
-    if (verdict.info?.pins && job.pinFixes?.length) verdict.info.pins = trustCheckedFixes(verdict.info.pins, job.pinFixes);
-    // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
-    if (pages.length === 1 && verdict.reasons?.some((r) => r.spots?.length)) {
-      const srv = await serve(path.dirname(pages[0].stage));
-      try { verdict = await step('vet-findings', () => vetFindings(verdict, { liveUrl: pages[0].url, copyBase: `http://127.0.0.1:${srv.address().port}/${path.basename(pages[0].stage)}`, dir: path.join(pages[0].siteDir, 'vet-evidence') })); }
-      catch (e) { log('vetting skipped', String(e.message).slice(0, 200)); }
-      finally { srv.close(); }
-    }
-    // Before the person's first look, findings the check is almost always right about get refinement's own fix
-    // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
-    if (pages.length === 1 && !loadAllPins().length && autoFixOn() && verdict.reasons?.some((r) => r.spots?.length)) {
-      try { verdict = await step('auto-fix', () => autoFix(verdict, { liveUrl: pages[0].url, copyDir: pages[0].stage, dir: path.join(pages[0].siteDir, 'auto-fix'), log })); }
-      catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
-    }
+    const first = pages[0];
+    if (first.verdict.info?.pins && job.pinFixes?.length) first.verdict.info.pins = trustCheckedFixes(first.verdict.info.pins, job.pinFixes);
+    for (const p of pages) await forPage(p, async () => {
+      // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
+      if (p.verdict.reasons?.some((r) => r.spots?.length)) {
+        const srv = await serve(path.dirname(p.stage));
+        try { p.verdict = await step('vet-findings', () => vetFindings(p.verdict, { liveUrl: p.url, copyBase: `http://127.0.0.1:${srv.address().port}/${path.basename(p.stage)}`, dir: path.join(p.siteDir, 'vet-evidence') })); }
+        catch (e) { log('vetting skipped', String(e.message).slice(0, 200)); }
+        finally { srv.close(); }
+      }
+      // Before the person's first look, findings the check is almost always right about get refinement's own fix
+      // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
+      if (!loadAllPins().length && autoFixOn() && p.verdict.reasons?.some((r) => r.spots?.length)) {
+        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
+        catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
+      }
+    });
+    for (const p of pages.slice(1)) if (isHard(p.verdict)) drop(p, p.verdict.reasons.filter((r) => HARD.includes(r.code)).map((r) => r.code).join(', '));
+    // Links between the pages that made it into the copy, last, so none points at a page that was left out. They only
+    // change where a link goes, never how the page looks, so the check's verdict stands.
+    if (pages.length > 1) await step('link-pages', () => run('node', ['link-pages.mjs', writePagesFile()], 5 * 60e3));
+    // A fix just made on one page may have rewritten a file another page shares.
+    if (pages.length > 1) job.sharedFiles = shareFiles(pages);
+    verdict = mergeVerdicts(pages.map((p) => p.verdict));
   }
 } catch (e) {
   verdict = { result: 'fail', reasons: [{ code: 'job-error', detail: String(e.message).slice(0, 500) }], notes: [], warnings: [] };
@@ -191,9 +236,6 @@ try {
 job.verdict = verdict;
 job.finishedAt = new Date().toISOString();
 job.minutes = +((Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 60e3).toFixed(1);
-// Jeremy (2026-10-15): a copy that fails the check still goes to the user for review, with the check's findings shown
-// as "we noticed" items, and they may keep it. Only a page we couldn't copy at all ends the job.
-const HARD = ['not-supported', 'not-squarespace', 'page-unreachable', 'password-protected', 'job-error', 'copy-did-not-load'];
 const hard = verdict.result === 'fail' && verdict.reasons.some((r) => HARD.includes(r.code));
 if (verdict.result === 'fail') fs.appendFileSync(path.join(WORK, 'gaps.jsonl'), JSON.stringify({ at: new Date().toISOString(), id, url, reasons: verdict.reasons }) + '\n');
 if (hard) {
@@ -203,6 +245,13 @@ if (hard) {
   fs.rmSync(path.join(OUT, id), { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
   fs.cpSync(stage, path.join(OUT, id), { recursive: true });
+  // Inner pages go beside it, one folder each; job.pages says which folder is which page (the runner uploads them).
+  fs.rmSync(path.join(OUT, `${id}.pages`), { recursive: true, force: true });
+  job.pages = pages.map((p, i) => {
+    const dir = i === 0 ? path.join(OUT, id) : path.join(OUT, `${id}.pages`, String(i));
+    if (i > 0) fs.cpSync(p.stage, dir, { recursive: true });
+    return { path: p.path, url: p.url, dir, result: p.verdict?.result ?? null };
+  });
   // Ready for the user's review; "needs-review" carries the check's findings for the review screen.
   job.state = verdict.result === 'fail' ? 'needs-review' : 'ready';
   job.findings = verdict.reasons;
