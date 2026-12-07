@@ -139,10 +139,10 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-function confirmCard({ title, body, ok, cancel = 'Cancel', danger }) {
+function confirmCard({ title, body, points, ok, cancel = 'Cancel', danger }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
-    dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p class="sub">${esc(body)}</p>
+    dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
     dlg.returnValue = '';
     dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
@@ -734,6 +734,11 @@ function panel(c, review) {
     return;
   }
   P.dataset.k = view.tab === 'talent' ? key : '';
+  // Refine Preserve (user test, Jeremy 2026-12-07): no issue count, and it says the refinement can wait until the Tour
+  // and Talent are done. The same button waits on the Talent tab, above Accept Preserve.
+  const refineButton = `<button class="btn wide secondary" id="refine">Refine Preserve</button>
+        <p class="fine">You can also refine later, after you create your Tour and Talent.</p>`;
+  const canRefine = fix && (c.rounds || 0) < store.MAX_ROUNDS && !c.manualReviewAt && !refinedOf(c, null)?.all.some((p) => outcomeOf(p) === 'not-fixed');
   if (view.tab === 'check') {
     const capped = (c.rounds || 0) >= store.MAX_ROUNDS;
     // After a refinement: what it worked on, in two groups, then anything new (refinedOf).
@@ -767,8 +772,7 @@ function panel(c, review) {
       ${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>`
         : manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
         <p class="fine">Our team will work on this Preserve, and will email you with an update within 72 hours.</p>`
-        : fix && !capped ? `<button class="btn wide secondary" id="refine">Refine Preserve (${plural(fix, 'issue')} to fix)</button>
-        <p class="fine">We’ll re-attempt to capture your Preserve with a focus on the issues you’ve identified. You’ll be notified when your refined Preserve is ready.</p>` : ''}
+        : fix && !capped ? refineButton : ''}
 </div>`;
   } else if (view.tab === 'fonts') {
     loadSubstitutes(c);
@@ -779,7 +783,6 @@ function panel(c, review) {
     const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
-      ${fix ? `<p class="note">${cap(count(fix, 'issue'))} ${fix === 1 ? 'is' : 'are'} waiting for refinement, but tour stops dropped on the current Preserve will carry over to refined Preserves.</p>` : ''}
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       ${draftBox(c)}
       ${introBox(c)}
@@ -801,7 +804,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
-      ${review ? `<div class="stack">${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
@@ -869,6 +872,13 @@ function panel(c, review) {
     toast('Sent to our team');
   });
   on('#refine', async () => {
+    // A refinement takes a while, so it never starts on one click (user test, Jeremy 2026-12-07).
+    const go = await confirmCard({ title: 'Start the refinement now?',
+      points: ['Your refined Preserve will take between 20 minutes and an hour.',
+        'We’ll email you when it’s ready.',
+        'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.'],
+      ok: 'Start refinement', cancel: 'Not yet' });
+    if (!go) return;
     await store.refine(id);
     const c2 = store.copy(id);
     if (c2?.status !== 'processing') return;   // the database said no (the reason was shown)
