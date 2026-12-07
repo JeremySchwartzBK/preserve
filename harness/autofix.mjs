@@ -43,13 +43,15 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
   if (!verdict?.reasons?.length) return verdict;
   const todo = pickSpots(verdict, limits.findings);
   if (!todo.length) return verdict;
-  const t0 = Date.now(), deadline = t0 + limits.ms, record = { tried: 0, fixed: 0, notFixed: 0, skipped: 0, ms: 0, usd: 0, attempts: [] };
+  // The fixer's own deadline leaves room for its closing comparison of a fix the model says matches (about 30 s), so
+  // the whole step stays within the time limit.
+  const t0 = Date.now(), deadline = t0 + limits.ms, fixBy = deadline - Math.min(30e3, limits.ms / 4), record = { tried: 0, fixed: 0, notFixed: 0, skipped: 0, ms: 0, usd: 0, attempts: [] };
   for (const [r, s] of todo) {
-    if (Date.now() >= deadline || record.usd >= limits.usd) { record.skipped++; continue; }
+    if (Date.now() >= fixBy || record.usd >= limits.usd) { record.skipped++; continue; }
     record.tried++;
     const pin = { block_id: s.blockId, layout: s.layout || 'desktop', body: s.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
     let res;
-    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline, client }); }
+    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: fixBy, client }); }
     catch (e) { res = { fixed: { error: String(e.message || e).split('\n')[0].slice(0, 200) } }; }
     const f = res?.fixed || {}, usd = usdOf(f.tokens);
     record.usd += usd;
