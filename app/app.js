@@ -882,7 +882,7 @@ function panel(c, review) {
     const err = await store.setTourStart(id, start);
     toast(err || 'Saved. Visitors see the change in a minute or two.');
   }));
-  P.querySelectorAll('[data-tk]').forEach((b) => (b.onclick = () => { view.talentKind = b.dataset.tk; panel(c, review); }));
+  P.querySelectorAll('[data-tk]').forEach((b) => (b.onclick = () => { view.talentKind = b.dataset.tk; panel(store.copy(id) || c, review); }));  // the current Preserve, not the one drawn with: saved Talent isn't in that one  // the current Preserve, not the one drawn with: saved Talent isn't in that one
   on('#addcr', () => { $('#crl > p.fine')?.remove(); const row = document.createElement('div'); row.innerHTML = credRow(null, view.talentKind || 'person'); $('#crl').appendChild(row.firstElementChild); wireCred(id); row.remove(); $('#crl').lastElementChild.querySelector('input').focus(); });
   wireCred(id);
   const nm = $('#nm');

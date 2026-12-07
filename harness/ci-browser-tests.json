@@ -100,6 +100,7 @@
   {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
   {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
   {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 12},
+  {"name": "Talent saved on the app's Talent tab is still listed after switching to Tools and back", "file": "test-app-talent.mjs", "secs": 10},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},
   {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10},
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
