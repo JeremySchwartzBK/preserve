@@ -195,6 +195,40 @@ async function framesDrawn(page) {
   return out;
 }
 
+// Squarespace's "fit text" (.sqsrte-scaled-text) sizes a heading to fill exactly one line, and its script settles on
+// a size a hair too big on some loads, so the last letter drops to a second line: Back Bipoc's footer name flips
+// between 237.1 px (one line) and 237.3 px (two lines) from load to load and even within one load (Dec 7). One line
+// is what the owner set up, and what the Preserve keeps. On the live page, a fitted heading that wraps is shrunk by
+// the smallest step (at most 2%) that puts it back on one line, before it is measured. The copy is never touched, so
+// a fitted heading that really wraps in the Preserve still shows.
+export function settleScaledText() {
+  let n = 0, css = '';
+  document.querySelectorAll('.sqsrte-scaled-text').forEach((el, i) => {
+    // Lines its words sit on (the text's own boxes: a heading's box starts higher or lower than its letters).
+    const lines = () => {
+      const tops = new Set(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) {
+        if (!t.data.trim()) continue;
+        const r = document.createRange(); r.selectNodeContents(t);
+        for (const q of r.getClientRects()) if (q.width > 0.5 && q.height > 0) tops.add(Math.round(q.top));
+      }
+      return tops.size;
+    };
+    const fs = parseFloat(getComputedStyle(el).fontSize); if (!fs) return;
+    // Held at one size with a rule the page's script can't override (it keeps resizing while it runs).
+    let size = fs;
+    if (lines() >= 2) {
+      const was = el.style.fontSize;
+      for (let k = 1; k <= 20; k++) { el.style.fontSize = `${(fs * (1 - k / 1000)).toFixed(2)}px`; if (lines() < 2) { size = parseFloat(el.style.fontSize); n++; break; } }
+      el.style.fontSize = was;
+    }
+    el.setAttribute('data-pv-fit', i);
+    css += `.sqsrte-scaled-text[data-pv-fit="${i}"]{font-size:${size}px!important}`;
+  });
+  if (css) { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
+  return n;
+}
+
 export async function probeLayout(browser, url, { prof = 'desktop', width, isCopy = false, fontSwaps = {} } = {}) {
   const base = PROFILES[prof].context;
   const ctx = await browser.newContext({ ...base, viewport: { width: width || base.viewport.width, height: base.viewport.height }, ignoreHTTPSErrors: true });
@@ -217,6 +251,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
       await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
+      await page.evaluate(settleScaledText).catch(() => 0);
       await sleep(300);
     }
     const m = await page.evaluate(measure);
