@@ -565,13 +565,18 @@ addEventListener('resize',function(){if(on)paint()})});
 // Every picture is placed on each update, on screen or not, so where one sits depends only on where the page is
 // scrolled to, not on which scroll positions were passed on the way (Xanadu's party section differed between two
 // photos of the same copy, 58-site re-run 2026-11-28).
+// The effect runs from the first scroll position where the section shows to the one where it leaves: from the top of
+// the page for a section already on screen when the page opens (a hero). Measured from its entry at the window's
+// bottom instead, a hero started half way through and moved at about half the live speed (Ballroom at the Reserve,
+// Dec 7: refinement's own fix, folded into the first copy).
 const PARALLAX_SCRIPT = `<script id="preserve-parallax">(function(){
 var L=[].slice.call(document.querySelectorAll('img[data-pv-parallax]')).map(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-parallax'))}catch(e){}
 var fx=c.fx==null?0.5:c.fx,fy=c.fy==null?0.5:c.fy;im.style.transformOrigin=(fx*100)+'% '+(fy*100)+'%';im.style.willChange='transform';
 var box=im.parentElement;if(box)box.style.overflow='hidden';return{im:im,c:c,fx:fx,fy:fy,box:box||im}});
 if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var r=o.box.getBoundingClientRect();
-var p=Math.min(1,Math.max(0,(vh-r.top)/(vh+r.height))),c=o.c,a=(c.a||0)*0.005,z0=(c.z0||0)*0.01,z1=(c.z1||0)*0.01;
+var sy=scrollY||pageYOffset||0,s0=Math.max(0,r.top+sy-vh),s1=r.top+sy+r.height;
+var p=Math.min(1,Math.max(0,s1>s0?(sy-s0)/(s1-s0):0)),c=o.c,a=(c.a||0)*0.005,z0=(c.z0||0)*0.01,z1=(c.z1||0)*0.01;
 var k=Math.max(0.05,1-a-(z0+(z1-z0)*p)),t=(c.r||0)*Math.PI/180,ox=o.fx,oy=1-o.fy;
 var dx=Math.cos(t)*((1-ox)*-a+(ox*a-(1-ox)*-a)*p),dy=Math.sin(t)*((1-oy)*-a+(oy*a-(1-oy)*-a)*p);
 o.im.style.transform='translate('+(dx/k*r.width).toFixed(2)+'px,'+(-dy/k*r.height).toFixed(2)+'px) scale('+(1/k).toFixed(4)+')'})}
