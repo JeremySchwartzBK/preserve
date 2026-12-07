@@ -1280,9 +1280,10 @@ const FLUID_IMAGE_SCRIPT = (captureWidth) => `<script id="preserve-image-boxes">
 var V='--image-component-container-height',WV='--image-component-container-width';
 // A picture fitted inside a cell wider than itself: Squarespace writes the height as 100% and the width in pixels
 // (the picture's width at the cell's height). At another width the width is worked out again from the cell.
-var wel=[].filter.call(document.querySelectorAll('.image-component-container-fit[style*="'+WV+'"]'),function(e){return /px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
+// A picture cut to a shape works the same way, from the shape's proportions (Fred's Eatery's burger at 1920 px).
+var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[style*="'+WV+'"]'),function(e){return (/image-component-container-fit/.test(e.className)||e.hasAttribute('data-pv-mask-r'))&&/px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
 wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
-function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),r=parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
+function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
 if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';return}
 var q=e.getBoundingClientRect();if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px'})}
 if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}

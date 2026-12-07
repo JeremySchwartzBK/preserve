@@ -22,5 +22,10 @@ try {
   p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   await p.setContent(page(564) + FLUID_IMAGE_SCRIPT(1440)); await p.waitForTimeout(200);
   assert.equal((await size(p))[0], 715, 'capture width kept');
+  await p.close();
+  // A picture cut to a shape (cover, shape 1.5 times as tall as wide): width from the cell's height and the shape.
+  p = await b.newPage({ viewport: { width: 1920, height: 900 } });
+  await p.setContent(page(935).replace('image-component-container-fit"', '" data-pv-mask-r="1.5003"').replace('714.688px;height:100%', '510.667px;height:100%').replace('714.688px"', '510.667px"') + FLUID_IMAGE_SCRIPT(1440)); await p.waitForTimeout(200);
+  assert.deepEqual(await size(p), [623, 935], 'a shaped picture keeps its shape at a wider window (Fred\'s burger)');
   console.log('fit-width-box: ok');
 } finally { await b.close(); }
