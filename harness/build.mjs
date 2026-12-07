@@ -437,8 +437,8 @@ g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos
 function lay(){measure();paint()}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(lay,60)});
 addEventListener('load',lay);lay();auto();
-if(S.drift&&!reduce){var seen=true,lt=0;if(window.IntersectionObserver)new IntersectionObserver(function(en){seen=en[en.length-1].isIntersecting}).observe(g);
-(function tick(now){if(lt&&seen&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
+if(S.drift&&!reduce){var inView=true,lt=0;if(window.IntersectionObserver)new IntersectionObserver(function(en){inView=en[en.length-1].isIntersecting}).observe(g);
+(function tick(now){if(lt&&inView&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
 return true}
 if(cfg.strip&&strip())return;
 var pk=function(){};function go(i,dir){cur=((i%n)+n)%n;draw(cur,true,dir);pk(cur)}
