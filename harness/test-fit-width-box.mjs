@@ -27,5 +27,10 @@ try {
   p = await b.newPage({ viewport: { width: 1920, height: 900 } });
   await p.setContent(page(935).replace('image-component-container-fit"', '" data-pv-mask-r="1.5003"').replace('714.688px;height:100%', '510.667px;height:100%').replace('714.688px"', '510.667px"') + FLUID_IMAGE_SCRIPT(1440)); await p.waitForTimeout(200);
   assert.deepEqual(await size(p), [623, 935], 'a shaped picture keeps its shape at a wider window (Fred\'s burger)');
+  await p.close();
+  // A narrow cell: as wide as the cell, as tall as the shape makes it (Fred's at 1100: 424 x 636 in a 714 px cell).
+  p = await b.newPage({ viewport: { width: 1100, height: 900 } });
+  await p.setContent(page(714).replace('width:1596px', 'width:424px').replace('image-component-container-fit"', '" data-pv-mask-r="1.5003"') + FLUID_IMAGE_SCRIPT(1440)); await p.waitForTimeout(200);
+  assert.deepEqual(await size(p), [424, 636], 'as wide as the cell, shape kept');
   console.log('fit-width-box: ok');
 } finally { await b.close(); }

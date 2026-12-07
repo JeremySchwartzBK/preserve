@@ -1284,8 +1284,8 @@ var V='--image-component-container-height',WV='--image-component-container-width
 var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[style*="'+WV+'"]'),function(e){return (/image-component-container-fit/.test(e.className)||e.hasAttribute('data-pv-mask-r'))&&/px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
 wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
 function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
-if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';return}
-var q=e.getBoundingClientRect();if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px'})}
+if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';b.style.height='';return}
+b.style.height='';var q=e.getBoundingClientRect();if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
 if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
