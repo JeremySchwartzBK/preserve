@@ -139,10 +139,10 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-function confirmCard({ title, body, points, ok, cancel = 'Cancel', danger }) {
+function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
-    dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${warn ? `<p class="note">${esc(warn)}</p>` : ''}${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
     dlg.returnValue = '';
     dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
@@ -1000,9 +1000,11 @@ async function accept(id) {
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
   }
   const fix = toFix(store.copy(id));
-  const yes = await confirmCard({ title: 'Accept this Preserve?',
-    body: `After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.${fix ? ` This Preserve has ${count(fix, 'issue')} that ${fix === 1 ? 'has' : 'have'} not been refined.` : ''}`,
-    ok: 'Accept Preserve', cancel: 'Review Preserve' });
+  // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
+  const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
+    warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',
+    body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.',
+    ok: fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
   if (!yes) { view.tab = 'check'; copyPage(id); return; }
   await store.approve(id, null);
   const c = store.copy(id);
