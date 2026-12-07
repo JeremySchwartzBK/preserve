@@ -115,7 +115,7 @@ for f in htmls:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pii
 dom = pii.site_domain(orig_url, os.path.basename(site.rstrip('/')))
-PLACEHOLDER = re.compile(r'^(name@yourcompany\.com|\(?555|\+1[\s.-]?\(?555|123 Main Street|Anytown|AB1 2CD|A1A 1A1|1234 AB Anytown|12345 Anytown|\+\d+[0\s.()-]+$)')
+PLACEHOLDER = re.compile(r'^(name@yourcompany\.com|name@example\.com|hi@example\.com|\(?555|\+1[\s.-]?\(?555|123 Main Street|Anytown|AB1 2CD|A1A 1A1|1234 AB Anytown|12345 Anytown|\+\d+[0\s.()-]+$)')
 counts, unhandled = {}, set()
 for f in htmls:
     h = read(f); h2, found = pii.strip(h, dom)

@@ -39,6 +39,15 @@ FOREIGN = re.compile(r'\b(?:[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}|[A-Z]\d[A-Z]\s\d[A-
 COORD = re.compile(r'(&quot;|")(mapLat|mapLng|markerLat|markerLng|lat|lng|latitude|longitude)\1\s*:\s*(?:\1)?-?\d+\.\d+(?:\1)?')
 
 EMAIL_TO = 'name@yourcompany.com'
+# Shorter stand-ins, for an address the long one would outgrow: a longer address than the owner's can wrap onto a
+# second line and push the rest of its row down (Fred's Eatery, Dec 7 audit: "name@yourcompany.com" wrapped in a
+# 273 px box where "info@fredseatery.com" fit, and the shaped picture beside it grew 29 px). The longest one shorter
+# than the owner's address is used; the reserved example.com domain belongs to no one.
+EMAIL_SHORT = ['name@example.com', 'hi@example.com']
+def email_for(orig):
+    for e in [EMAIL_TO] + EMAIL_SHORT:
+        if len(e) < len(orig): return e
+    return EMAIL_SHORT[-1]
 
 def site_domain(url, site=''):
     host = (urlparse(url).hostname or '') if url else ''
@@ -54,7 +63,8 @@ def make(domain):
         if IMG_EXT.match(m.group(4)) or re.match(r'^\d+x$', m.group(3).split('.')[0]): return m.group(0)
         found.append(('email', m.group(0)))
         # Keep the owner's capitals: an address typed in capitals stays in capitals.
-        return EMAIL_TO.upper() if m.group(0).isupper() else EMAIL_TO
+        e = email_for(m.group(0))
+        return e.upper() if m.group(0).isupper() else e
     def phone(m):
         found.append(('phone', m.group(0)))
         # Keep the original punctuation; swap the digits for the reserved fictional 555-0100 number.
