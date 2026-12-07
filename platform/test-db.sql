@@ -177,4 +177,25 @@ select t.is((select tour_start from copy where source_url like '%second%'), null
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
 select t.fails(format('select set_tour_start(%L, %L)', (select id from copy where source_url like '%second%'), '{"link":true}'), 'not-found');
 reset role;
+-- AI-written Tour drafts (schema-tour-draft.sql): one ask per Preserve; members only; the runner claims it.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select request_tour_draft(%L, %L)', (select id from copy where source_url like '%second%'), 'notes'), 'not-found');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select request_tour_draft((select id from copy where source_url like '%second%'), '  https://example.com/case-study  ');
+select t.fails(format('select request_tour_draft(%L, %L)', (select id from copy where source_url like '%second%'), ''), 'already-drafted');
+select t.fails(format('insert into tour_draft (copy_id) values (%L)', (select id from copy where source_url like '%first%')), 'permission denied');
+select t.is((select count(*) from tour_draft), 1::bigint, 'tour draft: the owner can see their ask');
+reset role;
+select t.is((select source from tour_draft), 'https://example.com/case-study', 'tour draft: the box is kept, trimmed');
+select t.is((select count(*) from serving_outbox where copy_id = (select id from copy where source_url like '%second%')), 1::bigint, 'tour draft: the ask wakes the runner');
+select t.is((select copy_id from claim_tour_draft('w1', 600)), (select id from copy where source_url like '%second%'), 'tour draft: the runner claims it');
+select t.is((select count(*) from claim_tour_draft('w2', 600)), 0::bigint, 'tour draft: not claimed twice');
+update tour_draft set lease_until = now() - interval '1 second';
+select t.is((select tries from claim_tour_draft('w2', 600)), 2, 'tour draft: a lapsed lease is claimed again');
+update tour_draft set lease_until = now() - interval '1 second', tries = 3;
+select t.is((select count(*) from claim_tour_draft('w3', 600)), 0::bigint, 'tour draft: not after three tries');
+select t.is((select state from tour_draft), 'failed', 'tour draft: three lapsed tries fail it');
+insert into copy_pin (copy_id, kind, body, meta) values ((select id from copy where source_url like '%second%'), 'tour-draft', 'intro', '{"intro":true}');
+select t.is((select count(*) from copy_pin where kind = 'tour-draft'), 1::bigint, 'tour draft: suggestions are a pin kind');
 \echo database rules: all checks pass

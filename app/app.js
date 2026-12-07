@@ -512,6 +512,8 @@ function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
   const list = kind ? pinsFor(c, view.tab) : [];
   const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, ...(p.kind === 'tour' ? stopAt(p) : {}), body: p.body, n: list.indexOf(p) + 1 }));
+  // On the Tour tab, suggested stops show too, marked S1, S2… in grey.
+  if (view.tab === 'tour') suggestedOf(c).filter((p) => !p.meta?.intro).forEach((p) => { const at = stopAt(p); pins.push({ id: p.id, kind: 'tour-draft', blockId: at.blockId, x: at.x, y: at.y, body: p.body, n: sLabel(c, p) }); });
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
   // Every suspected issue has its own letter (Jeremy, 2026-11-21); the page nudges markers on the same spot apart so
   // none hides another. One about the whole page (the first screen, or no one block) shows as a band, not a dot.
@@ -610,7 +612,13 @@ function refinedItem(c, p) {
 }
 // The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
 const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
-const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
+// AI-written Tour (Jeremy, 2026-12-07; schema-tour-draft.sql). The draft arrives as suggestions (kind 'tour-draft') that
+// visitors never see: an intro card (meta.intro, no spot on the page) and stops. The designer keeps, edits or discards
+// each. A kept intro is a 'tour' row with no spot, shown to visitors as the Tour's first card.
+const introOf = (c) => c.pins.find((p) => p.kind === 'tour' && p.meta?.intro);
+const suggestedOf = (c) => c.pins.filter((p) => p.kind === 'tour-draft').sort((a, b) => !a.meta?.intro - !b.meta?.intro);
+const sLabel = (c, p) => 'S' + (suggestedOf(c).filter((x) => !x.meta?.intro).indexOf(p) + 1);
+const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' && !p.meta?.intro : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
   : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
 // Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
 // stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
@@ -667,7 +675,7 @@ function noteDialog(kind, current, save) {
   const dlg = $('#dlg'), f = $('#dlgf');
   const tour = kind === 'tour';
   const fnote = kind === 'finding';
-  f.innerHTML = `<h2>${tour ? (current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
+  f.innerHTML = `<h2>${tour ? (current?.meta?.intro ? 'Intro card' : current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
     ${tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
     <label>${tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="4" required placeholder="${tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
     <div class="row end"><button class="btn secondary" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Save</button></div>`;
@@ -768,11 +776,13 @@ function panel(c, review) {
       <div class="stack"><button class="btn wide" data-t2="check">Next: Look and Feel</button></div>`;
   } else if (view.tab === 'tour') {
     // Saving the button redraws this panel; keep what is being typed in the other box.
-    const ae = document.activeElement, keepCta = ae && /^cta[lu]$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
+    const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${fix ? `<p class="note">${cap(count(fix, 'issue'))} ${fix === 1 ? 'is' : 'are'} waiting for refinement, but tour stops dropped on the current Preserve will carry over to refined Preserves.</p>` : ''}
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
+      ${draftBox(c)}
+      ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
       <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to go to your link in a new tab.</p>
@@ -781,6 +791,7 @@ function panel(c, review) {
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireCta(c);
+    wireDraft(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
@@ -1002,6 +1013,52 @@ const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
 // The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
 let ctaQ = Promise.resolve();
+// The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
+// the box gives way to how the draft is going, and to the suggestions once they arrive.
+function draftBox(c) {
+  if (!store.draftsOn?.()) return '';
+  const d = c.tourDraft, sug = suggestedOf(c);
+  if (!d) return `<div class="draftbox"><h3>Draft my Tour <span class="opt">optional</span></h3>
+    <p class="fine">We’ll study your Preserve and suggest an intro card and tour stops for you to keep, change or discard. Add a link to your case study, paste it, or jot down notes on the project to help us. You can draft a Tour once for each Preserve.</p>
+    <textarea id="tdsrc" rows="3" maxlength="20000" placeholder="Case study link, or notes on the client, the goals and your choices" aria-label="Case study or notes">${esc(view.draftSrc || '')}</textarea>
+    <button class="btn small" id="tdgo">Draft my Tour</button></div>`;
+  if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Drafting your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
+  if (d.state === 'failed') return `<div class="draftbox"><p class="note">${esc(d.error || 'We couldn’t draft this Tour.')}</p></div>`;
+  if (!sug.length) return '';
+  const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
+  return `<div class="draftbox"><h3>Suggested for your Tour</h3>
+    <p class="fine">Keep the ones you like. Visitors only see what you keep.</p>
+    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
+    ${sug.length > 1 ? '<p><button class="btn small secondary" id="tdall">Keep all</button></p>' : ''}</div>`;
+}
+const sugItem = (p, mark, intro) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button><button class="link" data-rm="${p.id}">Discard</button></span></li>`;
+// The kept intro card: first card of the Tour for visitors.
+function introBox(c) {
+  const p = introOf(c);
+  if (!p) return '';
+  return `<div class="introbox"><h3>Intro card</h3><p class="fine">Visitors see this first.</p>
+    <ol class="pins tour"><li class="nopin">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-rm="${p.id}">Remove</button></span></li></ol></div>`;
+}
+function wireDraft(c) {
+  const P = $('#panel'), src = $('#tdsrc');
+  if (src) src.oninput = () => { view.draftSrc = src.value; };
+  const go = $('#tdgo');
+  if (go) go.onclick = async () => {
+    go.disabled = true;
+    const err = await store.requestTourDraft(c.id, ($('#tdsrc')?.value || '').trim());
+    if (err) { go.disabled = false; toast(err); } else view.draftSrc = '';
+  };
+  const all = $('#tdall');
+  if (all) all.onclick = () => store.keepAllPins(c.id).then(() => toast('Suggestions kept'));
+  P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = () => { markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
+  P.querySelectorAll('[data-skeep]').forEach((b) => (b.onclick = () => {
+    const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
+    noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });
+  }));
+}
+
 function wireCta(c) {
   const save = () => (ctaQ = ctaQ.then(async () => {
     const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();

@@ -460,6 +460,8 @@ async function main() {
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
+        (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
+          from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is null and p.meta->>'intro' = 'true' order by p.created_at limit 1) as intro,
         coalesce((select jsonb_agg(jsonb_build_object('role', coalesce(p.meta->>'role', ''), 'name', p.body, 'url', p.meta->>'url', 'type', p.meta->>'type') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
         (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
@@ -472,6 +474,8 @@ async function main() {
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
       const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}),
+        // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
+        ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
         ...(r.tour_start && Object.keys(r.tour_start).length ? { start: r.tour_start } : {}) };
       const v = status === 'review' ? r.latest : r.live_version || r.latest;
@@ -586,6 +590,64 @@ async function main() {
     }
   }
 
+  // AI-written Tour drafts (schema-tour-draft.sql, harness/tour-draft.mjs): one at a time, beside the copy jobs. The
+  // draft is saved as suggestions (copy_pin kind 'tour-draft') that visitors never see; the designer keeps or discards
+  // each in the app. The draft step gets the AI key but none of the runner's own keys (jobEnv).
+  let draftsMissing = false;
+  async function runDraft(d) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `draft-${d.copy_id}-`));
+    try {
+      const existing = await sql(`select coalesce(meta->>'title', '') as title, body from copy_pin where copy_id = ${lit(d.copy_id)} and kind = 'tour' and block_id is not null order by sort, created_at`);
+      fs.writeFileSync(path.join(dir, 'source.txt'), d.source || '');
+      fs.writeFileSync(path.join(dir, 'existing.json'), JSON.stringify(existing));
+      const review = process.env.REVIEW_SECRET ? mintReviewToken(process.env.REVIEW_SECRET, d.copy_id, 1800) : '1';
+      const ctl = running.get(`draft:${d.copy_id}`);
+      const beat = setInterval(() => sql(`update tour_draft set lease_until = now() + interval '600 seconds' where copy_id = ${lit(d.copy_id)} and worker_id = ${lit(WORKER)}`).catch(() => {}), 60e3);
+      let stdout = '';
+      const code = await new Promise((res) => {
+        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review],
+          { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: jobEnv() });
+        ctl.child = p;
+        const kill = setTimeout(() => stopChild(ctl), 15 * 60e3);
+        p.stdout.on('data', (b) => { stdout += b; }); p.stderr.on('data', (b) => process.stderr.write(b));
+        p.on('exit', (c) => { clearTimeout(kill); res(c); });
+      });
+      clearInterval(beat);
+      const lines = stdout.trim().split('\n');
+      let draft = null; try { draft = JSON.parse(lines[lines.length - 1]); } catch {}
+      if (code !== 0 || !draft || draft.error || !draft.stops?.length) throw Object.assign(new Error(draft?.error || `draft step exited ${code}`), { final: !!draft?.error });
+      const page = d.page_id ? lit(d.page_id) : 'null';
+      const [who] = await sql(`select c.created_by, (select max(v.version) from copy_version v where v.copy_id = c.id) as version from copy c where c.id = ${lit(d.copy_id)}`);
+      const tail = `${lit(who?.created_by ?? null)}, ${who?.version == null ? 'null' : +who.version}`;
+      const intro = draft.intro;
+      const rows = [
+        `(${lit(d.copy_id)}, ${page}, 'tour-draft', null, null, null, ${lit(intro.body)}, ${lit(JSON.stringify({ intro: true, title: intro.title, goals: intro.goals, basis: intro.basis }))}::jsonb, 0, ${tail})`,
+        ...draft.stops.map((s, i) => `(${lit(d.copy_id)}, ${page}, 'tour-draft', ${lit(s.blockId)}, ${+s.x}, ${+s.y}, ${lit(s.body)}, ${lit(JSON.stringify({ title: s.title, goal: s.goal, layouts: { desktop: { blockId: s.blockId, x: +s.x, y: +s.y }, mobile: s.mobile } }))}::jsonb, ${i + 1}, ${tail})`),
+      ];
+      await sql(`insert into copy_pin (copy_id, page_id, kind, block_id, x, y, body, meta, sort, created_by, version) values ${rows.join(',\n')};
+        update tour_draft set state = 'done', finished_at = now(), worker_id = null, lease_until = null, error = null, meta = ${lit(JSON.stringify(draft.meta || {}))}::jsonb where copy_id = ${lit(d.copy_id)};`);
+      log('tour draft', d.copy_id, draft.stops.length, 'stops', `$${draft.meta?.cost ?? '?'}`);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  async function drafts() {
+    while (!stopping) {
+      let d = null;
+      try { [d] = await sql(`select * from claim_tour_draft(${lit(WORKER)}, 600)`); draftsMissing = false; }
+      catch (e) { if (!draftsMissing) log('tour drafts unavailable', String(e.message).slice(0, 120)); draftsMissing = true; }
+      if (!d) { if (once) return; await new Promise((s) => setTimeout(s, draftsMissing ? 60e3 : 5000)); continue; }
+      const key = `draft:${d.copy_id}`;
+      running.set(key, {}); lastBusy = Date.now();
+      try { await runDraft(d); } catch (e) {
+        log('tour draft failed', d.copy_id, e.message);
+        const final = e.final || d.tries >= 3;
+        const why = lit(JSON.stringify({ internal_error: String(e.message).slice(0, 500) }));
+        if (final) await sql(`update tour_draft set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = ${lit('We couldn’t draft this Tour. We’ve logged it and will look into it.')}, meta = meta || ${why}::jsonb where copy_id = ${lit(d.copy_id)}`).catch(() => {});
+        else await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null, meta = meta || ${why}::jsonb where copy_id = ${lit(d.copy_id)}`).catch(() => {});
+      } finally { running.delete(key); lastBusy = Date.now(); }
+      if (once) return;
+    }
+  }
+
   // Visitors' view: copies whose records changed (serving_outbox, filled by triggers) every few seconds, plus a full
   // pass every hour as a safety net. Capture retention every 15 minutes.
   // With several hosted runners, only the first does the upkeep; the host tells the others (lead=0 on /health, right
@@ -622,7 +684,11 @@ async function main() {
     if (stopping) return;
     stopping = true;
     log('stopping;', running.size, 'job(s) back to the queue');
-    for (const [id, ctl] of running) { if (ctl.child) stopChild(ctl); await sql(`select release_copy_job(${lit(id)}, ${lit(WORKER)})`).catch((e) => log('release failed', e.message)); }
+    for (const [id, ctl] of running) {
+      if (ctl.child) stopChild(ctl);
+      if (id.startsWith?.('draft:')) await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null where copy_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
+      else await sql(`select release_copy_job(${lit(id)}, ${lit(WORKER)})`).catch((e) => log('release failed', e.message));
+    }
     process.exit(0);
   });
 
@@ -638,6 +704,6 @@ async function main() {
   }
 
   log('runner', WORKER, 'slots', SLOTS, 'pipeline', PIPELINE);
-  await Promise.all([upkeep(), ...Array.from({ length: SLOTS }, slot)]);
+  await Promise.all([upkeep(), drafts(), ...Array.from({ length: SLOTS }, slot)]);
   if (once) await syncServing();
 }

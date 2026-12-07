@@ -10,8 +10,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been drafted for this Preserve.', 'not-ready': 'This Preserve isn’t ready for that yet.' };
 
+let drafts = new Map(), draftsOn = false;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
 // 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
@@ -32,7 +33,7 @@ async function refresh() {
   if (run !== latest) return;
   if (!session) { me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
-  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }] = await Promise.all([
+  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
     sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*)').order('created_at', { ascending: false }),
@@ -40,6 +41,9 @@ async function refresh() {
     sb.from('studio_font').select('id,font_key,name,file_name,asset,state,problem,created_at').order('created_at', { ascending: false }),
     // The Adobe Fonts connection (schema-adobe.sql): whether it works, never the key.
     sb.from('studio_adobe').select('state,accepted_too,families,connected_at,checked_at').maybeSingle(),
+    // AI-written Tour drafts (schema-tour-draft.sql). Asked for on its own, so the app works before that table exists:
+    // until then the Tour tab doesn't offer a draft.
+    sb.from('tour_draft').select('copy_id,state,error,requested_at'),
   ]);
   if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
@@ -47,6 +51,8 @@ async function refresh() {
   me = person ? { email: person.email, name: person.name } : { email: session.user.email };
   studio = st;
   notes = (nt || []).map((n) => ({ at: n.created_at, copy: n.copy_id, text: n.body, read: !!n.read_at, id: n.id }));
+  draftsOn = !td.error;
+  drafts = new Map((td.data || []).map((d) => [d.copy_id, { state: d.state, error: d.error, at: d.requested_at }]));
   const next = (cs || []).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
   // is in the database the estimate leaves the line out.
@@ -62,7 +68,7 @@ async function refresh() {
   emit();
   clearTimeout(timer);
   // Keep looking while a Preserve is being made or an uploaded font is being checked.
-  if (copies.some((c) => c.status === 'processing') || studioFonts.some((f) => f.state === 'checking') || adobeConn?.state === 'checking') timer = setTimeout(refresh, 5000);
+  if (copies.some((c) => c.status === 'processing' || ['queued', 'working'].includes(c.tourDraft?.state)) || studioFonts.some((f) => f.state === 'checking') || adobeConn?.state === 'checking') timer = setTimeout(refresh, 5000);
 }
 
 function shape(r) {
@@ -75,6 +81,7 @@ function shape(r) {
   return {
     id: r.id, url: r.source_url, title: r.title || host, status: r.status, created: r.created_at, live: r.live_version,
     tourStart: r.tour_start || {},
+    tourDraft: drafts.get(r.id) || null,
     name: names.find((n) => n.is_current)?.name || r.id, oldNames: names.filter((n) => !n.is_current).map((n) => n.name),
     versions: versions.map((v) => ({ v: v.version, at: v.created_at })),
     findings: r.status === 'review' ? (last?.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f)) : [],
@@ -155,6 +162,18 @@ export const store = {
     return `<style>.fe-block .sqs-block:has(.preserve-embed){position:relative}.fe-block .sqs-block:has(.preserve-embed) :has(.preserve-embed){position:static!important;padding:0!important;height:auto!important}.fe-block .preserve-embed{position:absolute!important;inset:0;height:auto!important;max-height:none!important}.preserve-embed-min{display:none}@media (max-width:767px){.fe-block .preserve-embed-min{display:block;height:70svh}.preserve-embed,.fe-block .preserve-embed{max-height:85svh!important}}</style>\n<div class="preserve-embed-min"></div>\n${shell(frame, layout).open}\n<iframe title="Interactive ${kind}snapshot of ${c.title}" style="position:absolute;top:0;left:0;border:0;transform-origin:0 0" loading="eager" referrerpolicy="no-referrer"></iframe>\n<script>(function(f){var d=f.parentNode,u='${VIEW}/c/${c.id}/',l,s=1;function post(){try{f.contentWindow.postMessage({type:'preserve-scale',scale:s},'*')}catch(e){}}${still}function fit(){var w=d.clientWidth,h=d.clientHeight;if(!w||!h)return;var m=${pick},v=m=='desktop'?1440:390;s=Math.min(1,w/v);if(m!=l){var n=f.cloneNode(false);n.removeAttribute('src');n.style.width=v+'px';n.onload=post;d.replaceChild(n,f);f=n;l=m;f.src=u+m}f.style.width=v+'px';f.style.height=Math.ceil(h/s)+'px';f.style.left=Math.max(0,(w-v*s)/2)+'px';f.style.transform='scale('+s+')';post()}fit();window.ResizeObserver?new ResizeObserver(fit).observe(d):addEventListener('resize',fit)})(document.currentScript.previousElementSibling)</script>\n${shell(frame, layout).close}`;
   },
   rename(id, name) { return rpc('rename_copy', { cid: id, new_name: name }).then(() => null, say); },
+  // AI-written Tour (schema-tour-draft.sql): once per Preserve. The box holds a case-study link or notes, or nothing.
+  draftsOn: () => draftsOn,
+  requestTourDraft: (id, source) => rpc('request_tour_draft', { cid: id, src: source || '' }).then(() => null, say),
+  // Keeping a suggestion makes it a Tour stop (or the intro card); its words can be changed on the way.
+  async keepPin(id, pid, f) {
+    const { error } = await sb.from('copy_pin').update({ kind: 'tour', ...(f ? { body: f.body, meta: f.meta } : {}) }).eq('id', pid).eq('kind', 'tour-draft');
+    if (error) alert(say(error)); await refresh(); return !error;
+  },
+  async keepAllPins(id) {
+    const { error } = await sb.from('copy_pin').update({ kind: 'tour' }).eq('copy_id', id).eq('kind', 'tour-draft');
+    if (error) alert(say(error)); await refresh(); return !error;
+  },
   setTourStart: (id, start) => rpc('set_tour_start', { cid: id, start }).then(() => null, say),
   setStatus: (id, status) => rpc('set_copy_status', { cid: id, new_status: status }).then(() => null, say),
   remove: (id) => act('delete_copy', { cid: id }),

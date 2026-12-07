@@ -66,6 +66,7 @@
     '.pt-tabs{display:flex;gap:4px;border-bottom:1px solid #e7e5ec;margin:0 -16px 10px;padding:0 44px 0 12px}',
     '.pt-tab{flex:0 0 auto;border:0;background:none;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;color:#6c6878;padding:12px 8px 10px;border-bottom:2px solid transparent;cursor:pointer;margin-bottom:-1px}',
     '.pt-tab[aria-selected=true]{color:#1d1a24;border-bottom-color:#1d1a24}',
+    '.pt-intro{margin:0 0 10px;padding:0 4px 12px;border-bottom:1px solid #ecebf0}.pt-intro .pt-title{margin-right:0}.pt-intro .pt-body{margin:0;max-height:40vh;overflow:auto}',
     '.pt-stops{list-style:none;margin:0 0 12px;padding:0}',
     '.pt-stops button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;font:inherit;color:#1d1a24;padding:8px 4px;border-radius:8px;cursor:pointer}',
     '.pt-stops button:hover{background:#f2f1f5}',
@@ -435,6 +436,13 @@
         [].forEach.call(tabs.children, function (b) { b.setAttribute('aria-selected', b.dataset.tab === which ? 'true' : 'false'); });
         body.innerHTML = '';
         if (which === 'tour') {
+          // The intro card (AI-written Tour, 2026-12-07): the project's challenge and goals, read before the stops.
+          if (tour.intro && (tour.intro.title || tour.intro.body)) {
+            var intro = el('div', 'pt-intro');
+            if (tour.intro.title) intro.appendChild(el('p', 'pt-title', tour.intro.title));
+            if (tour.intro.body) intro.appendChild(el('p', 'pt-body', tour.intro.body));
+            body.appendChild(intro);
+          }
           var ol = el('ol', 'pt-stops');
           tour.spots.forEach(function (s, i) {
             var li = el('li'), b = btn('', '', function () { open(i); });
