@@ -50,11 +50,9 @@
     '.pt-row .pt-grow{flex:1}',
     '.pt-btn{font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;border:1px solid #d9d6e0;background:#fff;color:#1d1a24;border-radius:999px;padding:6px 14px;cursor:pointer}',
     '.pt-btn.pt-primary{background:#1d1a24;border-color:#1d1a24;color:#fff}',
-    // The designer's link reads as a link out, not as another step button or a heading (Jeremy, 2026-12-07): a light
-    // tinted row under a thin rule, text on the left and an arrow on the right.
-    '.pt-cta{display:flex;align-items:center;justify-content:space-between;gap:10px;text-decoration:none;box-sizing:border-box;margin:12px 0 12px;padding:10px 12px;border-radius:10px;background:#f3f1f7;border:1px solid #e4e0ec;color:#1d1a24;font:600 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;transition:background .15s,border-color .15s}',
-    '.pt-cta:hover{background:#ebe7f2;border-color:#d6d0e2}',
-    '.pt-cta svg{flex:none;width:16px;height:16px}',
+    // The designer's link keeps its dark pill, with an arrow that says it opens their site (Jeremy, 2026-12-07).
+    '.pt-cta{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;box-sizing:border-box;margin:0 0 10px;padding:9px 14px;border-radius:999px;background:#1d1a24;color:#fff;font:600 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.pt-cta svg{flex:none;width:14px;height:14px}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
     '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
