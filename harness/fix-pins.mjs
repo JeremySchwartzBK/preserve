@@ -235,7 +235,10 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     let tokens = { in: 0, out: 0 }, turns = 0, done = null;
     while (turns < maxTurns && Date.now() - t0 < MAX_MS && Date.now() < deadline && !done) {
       turns++;
-      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }).catch((e) => { e.tokens = tokens; e.turns = turns; throw e; });
+      // A deadline is a hard stop: the model's answer and each tool are cut off when it passes, not only checked between
+      // turns (the first copy's 3-minute limit ran 28 s over on SuperCLEAN, Dec 7, a turn that started just before it).
+      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }, Number.isFinite(deadline) ? { timeout: Math.max(1000, deadline - Date.now()) } : undefined).catch((e) => { if (Number.isFinite(deadline) && Date.now() >= deadline - 500) return null; e.tokens = tokens; e.turns = turns; throw e; });
+      if (!res) break;
       tokens.in += res.usage?.input_tokens || 0; tokens.out += res.usage?.output_tokens || 0;
       tokens.cacheRead = (tokens.cacheRead || 0) + (res.usage?.cache_read_input_tokens || 0); tokens.cacheWrite = (tokens.cacheWrite || 0) + (res.usage?.cache_creation_input_tokens || 0);
       if (res.stop_reason === 'refusal') throw new Error('declined');
@@ -279,7 +282,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
             const c = await cmp(x.layout || layout, x.widths, x.wait_ms, x.action?.kind ? x.action : null);
             content = [{ type: 'text', text: c.out.join('\n') + '\n(pictures: live then copy, per width)' }, ...c.imgs.slice(0, 2).flatMap((i) => [i.a, i.b]).map((b) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: b.toString('base64') } }))];
           } else content = 'unknown tool';
-          })(), TOOL_MS);
+          })(), Number.isFinite(deadline) ? Math.max(1000, Math.min(TOOL_MS, deadline - Date.now())) : TOOL_MS);
         } catch (e) { content = 'error: ' + String(e.message || e).split('\n')[0].slice(0, 300); }
         results.push({ type: 'tool_result', tool_use_id: u.id, content });
       }
@@ -291,7 +294,8 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     if (!done) done = { matches: false, summary: Date.now() >= deadline ? 'Ran out of time before a match.' : 'Ran out of turns before a match.' };
     const changed = fix.edits.length + fix.adds.length > 0;
     let after = {}; const boxAfter = {};
-    if (changed) { const c = await cmp(layout); for (const i of c.imgs) { after[i.w] = i.pct; boxAfter[i.w] = i.boxErr; } }
+    // Out of time with no match, nothing would be kept: the closing comparison is skipped.
+    if (changed && (done.matches || Date.now() < deadline)) { const c = await cmp(layout); for (const i of c.imgs) { after[i.w] = i.pct; boxAfter[i.w] = i.boxErr; } }
     // Kept only when the model says it matches and the spot is at least as close to the live page at every width:
     // the picture no further off than before and the pinned block's size no further from the live block's.
     // Where the live spot keeps moving (it differs from itself by 3% or more), pictures can't judge it, so only the block's

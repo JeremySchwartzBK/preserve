@@ -187,6 +187,21 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   fs.rmSync(kd, { recursive: true, force: true });
 }
 
+// 10. A deadline is a hard stop: a model answer still running when it passes is cut off, and the attempt ends there
+// (the first copy's 3-minute limit ran 28 s over on SuperCLEAN, Dec 7).
+{
+  const copy10 = path.join(tmp, 'copy10'); fs.mkdirSync(copy10);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy10, f), page(200));
+  let asked = null;
+  const slow = { beta: { messages: { create: (req, opts) => new Promise((ok, no) => { asked = opts?.timeout ?? null; setTimeout(() => no(new Error('Request timed out.')), Math.min(180e3, opts?.timeout ?? 180e3)); }) } } };
+  const deadline = Date.now() + 60e3;
+  const [r] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy10, dir: path.join(tmp, 'w10'), client: slow, deadline });
+  assert.ok(asked != null && asked <= 60e3, `the model call is given the time left: ${asked}`);
+  assert.ok(Date.now() <= deadline + 3e3, `stops at the deadline (${Date.now() - deadline} ms after)`);
+  assert.match(r.fixed.summary, /Ran out of time/, r.fixed.summary);
+  assert.ok(!r.fix, "nothing kept");
+}
+
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log('fix pins: ok');
 process.exit(0);
