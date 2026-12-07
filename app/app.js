@@ -1018,12 +1018,12 @@ let ctaQ = Promise.resolve();
 function draftBox(c) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
-  if (!d) return `<div class="draftbox"><h3>Draft my Tour <span class="opt">optional</span></h3>
-    <p class="fine">We’ll study your Preserve and suggest an intro card and tour stops for you to keep, change or discard. Add a link to your case study, paste it, or jot down notes on the project to help us. You can draft a Tour once for each Preserve.</p>
-    <textarea id="tdsrc" rows="3" maxlength="20000" placeholder="Case study link, or notes on the client, the goals and your choices" aria-label="Case study or notes">${esc(view.draftSrc || '')}</textarea>
-    <button class="btn small" id="tdgo">Draft my Tour</button></div>`;
-  if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Drafting your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
-  if (d.state === 'failed') return `<div class="draftbox"><p class="note">${esc(d.error || 'We couldn’t draft this Tour.')}</p></div>`;
+  if (!d) return `<div class="draftbox"><h3>Generate Tour with AI</h3><p class="opt">optional</p>
+    <p class="fine">Provide context about the project’s goals and the strategic and creative decisions that help achieve those goals.</p>
+    <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study you’ve already created or a project brief, or just type in context you’d want a viewer of this Preserve to have." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
+    <button class="btn small" id="tdgo">Generate Tour with AI</button></div>`;
+  if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
+  if (d.state === 'failed') return `<div class="draftbox"><p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p></div>`;
   if (!sug.length) return '';
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
