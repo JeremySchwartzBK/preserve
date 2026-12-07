@@ -109,5 +109,6 @@
   {"name": "A newsletter form switches to its tighter look at the same width as live", "file": "test-newsletter-fit.mjs", "secs": 40},
   {"name": "A row that slides sideways inside a sticky section follows the scroll as live", "file": "test-htrack.mjs", "secs": 35},
   {"name": "A video block meant to be watched keeps its sound and plays from its poster on a click", "file": "test-video-watch.mjs", "secs": 30},
-  {"name": "A cursor follower the site's own code moves is left to that code", "file": "test-pointer-owner.mjs", "secs": 5}
+  {"name": "A cursor follower the site's own code moves is left to that code", "file": "test-pointer-owner.mjs", "secs": 5},
+  {"name": "A shorthand changed at another width keeps the longhands that stay the same", "file": "test-own-css-shorthand.mjs", "secs": 40}
 ]

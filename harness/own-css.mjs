@@ -70,12 +70,26 @@ function elements($) {
 // the capture width into an inline box at other widths (One Mag, Jeremy's review 2026-11-30).
 // will-change is only a hint to the browser (nothing on screen depends on it), so a state that only flips it is no change.
 const NO_LOOK = new Set(['will-change']);
+// A shorthand written into a width or state rule resets every longhand under it, so a longhand the new state keeps
+// unchanged is written again after it, and reverted declarations go first: Sisu Bar's sign-up note kept margin-bottom:0
+// at rest, but the width rule's margin:14px 0 alone gave it a 14px bottom margin under 364 wide (58-site run, Dec 7).
+const SIDES = /^(top|right|bottom|left)$/;
+function covers(a, b) {
+  if (b.startsWith(a + '-')) return true;
+  const m = /^border-(width|style|color)$/.exec(a); if (m) return new RegExp(`^border-(top|right|bottom|left|block|inline)(-start|-end)?-${m[1]}$`).test(b);
+  if (a === 'border-radius') return /^border-.+-radius$/.test(b);
+  if (a === 'inset') return SIDES.test(b);
+  return false;
+}
 function diffDecls(a = [], z = []) {
   a = a.filter((x) => !NO_LOOK.has(x[0])); z = z.filter((x) => !NO_LOOK.has(x[0]));
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
-  const out = [];
-  for (const [k, x] of zm) { const y = am.get(k); if (!y || y[1] !== x[1] || y[2] !== x[2]) out.push([k, x[1], x[2] || !!(y && y[2])]); }
-  for (const [k, y] of am) if (!zm.has(k)) out.push([k, 'revert', y[2]]);
+  const out = [], put = [];
+  for (const [k, y] of am) if (!zm.has(k)) out.push([k, 'revert', y[2]]), put.push(k);
+  for (const [k, x] of zm) {
+    const y = am.get(k);
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2])]), put.push(k);
+  }
   return out;
 }
 function diffAll(rest, now, only) {
