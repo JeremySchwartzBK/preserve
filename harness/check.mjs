@@ -498,8 +498,10 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
   await page.screenshot({ path: `${shotPrefix}-${profileName}.png` });
   // Squarespace video can't play in the capture browser (no H.264), so the live reference shows a blank or an error
-  // where the copy plays its saved video. Those areas are left out of the picture comparison.
-  const videoRects = () => page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20));
+  // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
+  // block given the provider's still (build.mjs EMBED_SCRIPT, gap 130): the live block often draws nothing in the
+  // capture browser while the copy shows the still (caoa.ca, 2026-12-08 check).
+  const videoRects = () => page.evaluate(() => [...document.querySelectorAll('video, [data-pv-embed]')].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20));
   out.videoMask = await videoRects().catch(() => []);
   // Scroll through, then look for broken images and elements stuck invisible (scroll animations that never ran).
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
