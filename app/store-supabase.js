@@ -93,7 +93,7 @@ function shape(r) {
     // on show are listed: one the capture couldn't copy, or one left out before a refinement, isn't in it.
     pages: (r.copy_page || []).filter((p) => inShown(p.page_id) && !(r.status !== 'review' && p.left_out_at)).sort((a, b) => !!a.path - !!b.path || a.sort - b.sort || a.created_at.localeCompare(b.created_at))
       .map((p) => ({ id: p.page_id, path: p.path, title: p.title || '', url: p.source_url, leftOut: !!p.left_out_at })),
-    pins: (r.copy_pin || []).filter((p) => !p.resolved_at && (p.kind !== 'finding' || r.status === 'review')).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, label: p.meta?.label, meta: p.meta || {}, at: p.created_at, pageId: p.page_id })),
+    pins: (r.copy_pin || []).filter((p) => !p.resolved_at && (p.kind !== 'finding' || r.status === 'review')).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, label: p.meta?.label, meta: p.meta || {}, at: p.created_at, pageId: p.page_id, sort: p.sort })),
     // Last round's suspected issues, closed when the refinement finished. Review after a refinement (app.js refinedOf)
     // lists the ones marked "Fix issue" that the check no longer finds, under Appear fixed.
     pastFindings: r.status === 'review' ? (r.copy_pin || []).filter((p) => p.resolved_at && p.kind === 'finding').map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, meta: p.meta || {}, at: p.created_at, version: p.version, pageId: p.page_id })) : [],
@@ -197,7 +197,7 @@ export const store = {
   async markRead() { await sb.from('notification').update({ read_at: new Date().toISOString() }).is('read_at', null); refresh(); },
   async addPin(id, p) {
     const c = copies.find((x) => x.id === id);
-    const { data, error } = await sb.from('copy_pin').insert({ copy_id: id, page_id: p.kind === 'credit' ? null : p.pageId ?? null, kind: p.kind, body: p.body, block_id: p.blockId ?? null, x: p.x ?? null, y: p.y ?? null, layout: p.kind === 'issue' ? p.layout : null, version: c?.versions.at(-1)?.v, meta: { ...(p.meta || {}), label: p.label }, created_by: (await sb.auth.getUser()).data.user?.id }).select('id').maybeSingle();
+    const { data, error } = await sb.from('copy_pin').insert({ copy_id: id, page_id: p.kind === 'credit' ? null : p.pageId ?? null, ...(Number.isInteger(p.sort) ? { sort: p.sort } : {}), kind: p.kind, body: p.body, block_id: p.blockId ?? null, x: p.x ?? null, y: p.y ?? null, layout: p.kind === 'issue' ? p.layout : null, version: c?.versions.at(-1)?.v, meta: { ...(p.meta || {}), label: p.label }, created_by: (await sb.auth.getUser()).data.user?.id }).select('id').maybeSingle();
     if (error) alert(say(error)); await refresh();
     return error ? null : (data?.id ?? null);
   },
@@ -206,6 +206,11 @@ export const store = {
     const row = { body: f.body, meta: f.meta, ...(f.blockId ? { block_id: f.blockId, x: f.x, y: f.y } : {}) };
     const { error } = await sb.from('copy_pin').update(row).eq('id', pid); if (error) alert(say(error)); await refresh();
     return !error;
+  },
+  // A Tour across pages in a new order: each stop's place in the list (pids, first to last).
+  async setPinOrder(id, pids) {
+    const res = await Promise.all(pids.map((pid, i) => sb.from('copy_pin').update({ sort: i }).eq('id', pid).eq('copy_id', id)));
+    const error = res.find((r) => r.error)?.error; if (error) alert(say(error)); await refresh(); return !error;
   },
   async removePin(id, pid) { await sb.from('copy_pin').delete().eq('id', pid); await refresh(); },
   // Fonts during review: each choice is recorded with who and when, and the viewer swaps the font in (no refinement).

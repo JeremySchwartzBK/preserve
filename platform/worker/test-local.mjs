@@ -98,13 +98,13 @@ r = await get(`/c/${id2}/work/kosa/a/${shared}`); ok('page layout: shared file f
 r = await get(`/c/${id2}/v1/p/ab12/desktop.html`); ok('page layout: storage paths not reachable', r.status === 404);
 r = await get(`/c/${id2}/../../captures/x/index.json`); ok('captures never served', r.status === 404 || r.status === 301);
 await store.kvPut(`tour:${id2}`, { site: id2, spots: [{ id: 's1', sel: 'body', x: 0.5, y: 0.5, title: 'Home stop', body: '', page: 'home' }, { id: 's2', sel: 'body', x: 0.5, y: 0.5, title: 'Kosa stop', body: '', page: 'ab12' }], credits: [{ role: 'Design', name: 'Studio' }] });
-r = await get(`/c/${id2}/work/kosa/desktop`); const tt = await r.text(); ok('page layout: tour shows this page\'s stops only', tt.includes('Kosa stop') && !tt.includes('Home stop') && tt.includes('Studio'));
+r = await get(`/c/${id2}/work/kosa/desktop`); const tt = await r.text(); ok('page layout: one Tour across the pages, knowing which page this is', tt.includes('Kosa stop') && tt.includes('Home stop') && tt.includes('"here":"ab12"') && tt.includes('Studio'));
 // In review, the review frame draws its own pins (no visitor Tour); "View full size" (&visitor) shows the page as
 // visitors will see it once Live, Tour & Talent included, still only on the owner's link and never cached.
 await setCopy(store, { id: id2, version: 2, status: 'review', studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
 r = await get(`/c/${id2}/work/kosa/desktop?review=1`); let rv = await r.text(); ok('review frame: pin bridge, no visitor Tour', rv.includes('preserve-review') && !rv.includes('preserve-tour-data'));
 r = await get(`/c/${id2}/work/kosa/desktop?review=1&visitor`); rv = await r.text();
-ok('review full size: visitor Tour, no pin bridge, not cached', r.status === 200 && rv.includes('preserve-tour-data') && rv.includes('Kosa stop') && !rv.includes('Home stop') && !rv.includes('id="preserve-review"') && r.headers.get('cache-control') === 'no-store');
+ok('review full size: visitor Tour, no pin bridge, not cached', r.status === 200 && rv.includes('preserve-tour-data') && rv.includes('Kosa stop') && !rv.includes('id="preserve-review"') && r.headers.get('cache-control') === 'no-store');
 r = await get(`/c/${id2}/work/kosa/desktop?visitor`); ok('review full size needs the review link', (await r.text()).includes('paused'));
 await setCopy(store, { id: id2, version: 2, studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
 await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', import.meta.url)), 'text/javascript');
@@ -179,6 +179,19 @@ for (const prof of ['desktop', 'mobile']) {
     await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(800);
     await page.click('#pv-gone', { force: true }); await sleep(1200);
     ok('page links: a left-out page\'s link stays put', page.url() === `${base}/acme/paged/`, page.url());
+    await ctx.close(); }
+  // One Tour across pages: Next names the next page and goes there, opening its stop; the last stop leads back home.
+  { const ctx = await browser2.newContext({ ...PROFILES.desktop.context }); const page = await ctx.newPage();
+    await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(1000);
+    await page.click('.pt-pill'); await sleep(400);
+    await page.getByText('Start tour').click(); await sleep(900);
+    const next = await page.locator('.pt-card .pt-primary').textContent();
+    ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page', next);
+    await page.locator('.pt-card .pt-primary').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
+    const card = await page.locator('.pt-card').textContent().catch(() => '');
+    ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && card.includes('2 of 2'), page.url() + ' ' + card);
+    await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);
+    ok('tour across pages: it ends back home, on the Talent', page.url() === `${base}/acme/paged/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
     await ctx.close(); }
   fs.rmSync(home, { recursive: true, force: true });
 }

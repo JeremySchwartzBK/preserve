@@ -536,7 +536,7 @@ const stopAt = (p, layout = view.layout) => ({ blockId: p.blockId, x: p.x, y: p.
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
   const list = kind ? pinsFor(c, view.tab) : [];
-  const pins = list.filter((p) => kind === 'tour' || p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, ...(p.kind === 'tour' ? stopAt(p) : {}), body: p.body, n: list.indexOf(p) + 1 }));
+  const pins = list.filter((p) => kind === 'tour' ? onScreen(c, p) : p.layout === view.layout || !p.layout).map((p) => ({ id: p.id, kind: p.kind, blockId: p.blockId, x: p.x, y: p.y, ...(p.kind === 'tour' ? stopAt(p) : {}), body: p.body, n: list.indexOf(p) + 1 }));
   // On the Tour tab, suggested stops show too, marked S1, S2… in grey.
   if (view.tab === 'tour') suggestedOf(c).filter((p) => !p.meta?.intro).forEach((p) => { const at = stopAt(p); pins.push({ id: p.id, kind: 'tour-draft', blockId: at.blockId, x: at.x, y: at.y, body: p.body, n: sLabel(c, p) }); });
   // While checking, the quality check's findings show too, lettered A, B, C… (grey once marked).
@@ -643,7 +643,12 @@ const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 
 const introOf = (c) => c.pins.find((p) => p.kind === 'tour' && p.meta?.intro);
 const suggestedOf = (c) => c.pins.filter((p) => p.kind === 'tour-draft').sort((a, b) => !a.meta?.intro - !b.meta?.intro);
 const sLabel = (c, p) => 'S' + (suggestedOf(c).filter((x) => !x.meta?.intro).indexOf(p) + 1);
-const pinsFor = (c, tab) => { const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' && !p.meta?.intro : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
+// With inner pages the Tour is one list across every page, in the owner's order (copy_pin.sort), numbered that way
+// (Jeremy, 2026-12-08); each page's preview shows its own stops with their Tour numbers.
+const tourWide = (c) => !!pagesOf(c.whole || c);
+const onScreen = (c, p) => !tourWide(c) || pinPage(c.whole || c, p) === pageNow(c.whole || c).id;
+const pinsFor = (c, tab) => { if (tab === 'tour' && tourWide(c)) return (c.whole || c).pins.filter((p) => p.kind === 'tour' && !p.meta?.intro);
+  const l = c.pins.filter((p) => tab === 'tour' ? p.kind === 'tour' && !p.meta?.intro : tab === 'talent' ? p.kind === 'credit' && p.meta?.type !== 'cta'
   : p.kind === 'issue' && !p.meta?.report); return tab === 'tour' ? byPlace(l) : l; };
 // Tour stops are numbered by where they sit on the page in the layout on screen: top to bottom, and left to right for
 // stops level with each other (Jeremy, 2026-11-30). The frame reports where each stop landed (view.places, by layout);
@@ -682,7 +687,7 @@ function onFrameMessage(m, id) {
     noteDialog(forWhat, null, async (vals) => {
       const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
-      if (forWhat === 'tour') await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title } });
+      if (forWhat === 'tour') await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title }, ...(tourWide(c) ? { sort: Math.max(-1, ...pinsFor(c, 'tour').map((p) => p.sort ?? 0)) + 1 } : {}) });
       else await store.addPin(id, { ...pin, kind: 'issue', body: vals.body, meta: {} });
       toast(forWhat === 'tour' ? 'Tour stop saved' : 'Issue saved');
     });
@@ -718,8 +723,9 @@ const pinList = (c, tab, opts = {}) => {
   return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
     <small>${esc([tab === 'tour' ? '' : p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
-    ${tab === 'tour' && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}">Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
+    ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
+    ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
 };
 
 
@@ -816,7 +822,7 @@ function panel(c, review) {
   } else if (view.tab === 'tour') {
     // Saving the button redraws this panel; keep what is being typed in the other box.
     const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
-    const lost = pinsFor(c, 'tour').filter((p) => view.missing.includes(stopAt(p).blockId)).length;
+    const lost = pinsFor(c, 'tour').filter((p) => onScreen(c, p) && view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       ${draftBox(c)}
@@ -865,6 +871,8 @@ function panel(c, review) {
     // first screen sits on the whole page, whose middle is far from the marker (Jeremy, 2026-11-23).
     const go = { blockId: b.dataset.goto, n: b.dataset.n };
     if (b.dataset.layout && b.dataset.layout !== view.layout) { view.layout = b.dataset.layout; view.gotoAfter = go; copyPage(id); return; }
+    // A Tour stop on another page: open that page, then scroll to it.
+    if (b.dataset.page && b.dataset.page !== pageNow(c)?.id) { view.page = b.dataset.page; view.missing = []; view.gotoAfter = go; copyPage(id); return; }
     frameWin()?.postMessage({ type: 'preserve-scroll-to', ...go }, '*');
   }));
   P.querySelectorAll('[data-l2]').forEach((b) => (b.onclick = () => { view.layout = b.dataset.l2; view.pinFor = null; copyPage(id); }));
@@ -890,7 +898,12 @@ function panel(c, review) {
   // A note on one of our findings (Jeremy, 2026-11-24): what the person sees, in their words. The refinement reads it
   // with our description when it picks a fix.
   P.querySelectorAll('[data-fnote]').forEach((b) => (b.onclick = () => { const p = c.pins.find((x) => String(x.id) === b.dataset.fnote); noteDialog('finding', { body: p.meta?.note || '' }, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, note: v.body } }); }); }));
-  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = c.pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Tour stop saved'); }); }));
+  // Moving a stop earlier or later in a Tour across pages: the whole order is saved (copy_pin.sort).
+  const reorder = (pid, by) => { const l = pinsFor(c, 'tour').map((p) => p.id), i = l.indexOf(pid), j = i + by;
+    if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; markSaved({ id: pid }); store.setPinOrder(id, l); };
+  P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => reorder(b.dataset.up, -1)));
+  P.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => reorder(b.dataset.down, 1)));
+  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
   on('#acc', () => accept(id));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));

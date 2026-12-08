@@ -285,8 +285,17 @@ async function serveCopy(req, env, ctx, id, rest) {
   }
   if (!asset) {
     const tour = await lookup(env, `tour:${id}`);
-    // Tour stops belong to a page (credits are for the whole copy): show only this page's stops.
-    if (tour && pageId) tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
+    // Tour stops belong to a page (credits are for the whole copy). With one page, only its stops. With inner pages it
+    // is one Tour across them (Jeremy, 2026-12-07): every served page's stops, in the owner's order, and the page this
+    // is (here), so tour.js draws this page's dots and leads to the others.
+    if (tour && pageId) {
+      const served = Object.entries(rec.pages || {});
+      if (served.length > 1) {
+        const ids = new Set(served.map(([, pid]) => pid));
+        tour.spots = (tour.spots || []).filter((p) => !p.page || ids.has(p.page));
+        tour.here = pageId; tour.pages = served.map(([pth, pid]) => ({ id: pid, path: pth }));
+      } else tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
+    }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
       const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);

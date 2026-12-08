@@ -15,6 +15,28 @@
   function loadDraft() { try { var d = store && store.getItem(KEY); return d ? JSON.parse(d) : null; } catch (e) { return null; } }
   var tour = base;
   var phone = function () { return innerWidth < 768; };
+  // One Tour across the pages of a Preserve with inner pages (Jeremy, 2026-12-07): stops are in the owner's order, in
+  // any order across pages, and numbered that way. tour.here is this page's id; tour.pages lists [{id, path}] ('' is
+  // home). Only this page's stops have dots; going to a stop on another page is a choice the visitor makes ("Next:
+  // About page"), and the Tour ends back on the home page (Jeremy, 2026-12-08).
+  var pagesById = {}, homeId = null;
+  (base.pages || []).forEach(function (g) { pagesById[g.id] = g; if (!g.path) homeId = g.id; });
+  var multi = !!base.here && (base.pages || []).length > 1;
+  function pageOf(s) { return s.page || homeId; }
+  function onHere(s) { return !multi || pageOf(s) === base.here; }
+  function pageName(id) {
+    var g = pagesById[id]; if (!g || !g.path) return 'Home';
+    var w = g.path.split('/').pop().replace(/-/g, ' '); return w.charAt(0).toUpperCase() + w.slice(1);
+  }
+  // The address of another page of this Preserve, in the same layout and with the same ?… (an owner's review link).
+  function pageUrl(id, mark) {
+    var p = location.pathname, m = /\/(desktop|mobile)$/.exec(p), g = pagesById[id], h = pagesById[base.here];
+    if (m) p = p.slice(0, -m[0].length);
+    p = p.replace(/\/$/, '');
+    if (h && h.path && p.slice(-h.path.length - 1) === '/' + h.path) p = p.slice(0, -h.path.length - 1);
+    return p + '/' + (g && g.path ? g.path + '/' : '') + (m ? m[1] : '') + location.search + (mark ? '#' + mark : '');
+  }
+  function goTo(id, mark) { location.href = pageUrl(id, mark); }
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   var css = document.createElement('style');
@@ -38,6 +60,7 @@
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
     '.pt-card{position:absolute;left:0;top:0;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
+    '.pt-page{margin-left:auto;padding-left:8px;font-size:12px;color:#6c6878;white-space:nowrap}',
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
     '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
     '.pt-end .pt-group:first-child{margin-top:4px}',
@@ -132,7 +155,7 @@
   // under the visitor.
   var ROW = 24;
   function order() {
-    if (card || panel) return false;
+    if (card || panel || multi) return false;
     var before = tour.spots.map(function (s) { return s.id; }).join('|');
     tour.spots = tour.spots.map(function (s, i) { var p = point(s); return { s: s, i: i, a: p && [p.y + scrollY, p.x + scrollX] }; })
       .sort(function (m, n) {
@@ -146,11 +169,12 @@
   function render() {
     dots.forEach(function (d) { d.remove(); }); dots = [];
     tour.spots.forEach(function (s, i) {
+      if (!onHere(s)) return;
       var d = el('button', 'pt-dot', String(i + 1)); d.type = 'button';
       d.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ': ' + s.title);
       d.onclick = function (e) { e.stopPropagation(); if (d._dragged) return; editing ? editSpot(i) : open(i, true); };
       if (editing) dragable(d, i);
-      layer.appendChild(d); dots.push(d);
+      layer.appendChild(d); dots[i] = d;
     });
     if (pill) pill.update();
     place();
@@ -370,6 +394,7 @@
     atEnd = true;
   }
   function open(i, tapped) {
+    if (!onHere(tour.spots[i])) return goTo(pageOf(tour.spots[i]), 'pt-stop=' + encodeURIComponent(tour.spots[i].id));
     layer.classList.add('pt-quiet'); // stop pulsing once someone has found the notes
     bringIntoView(i, function () {
       var s = tour.spots[i], n = tour.spots.length;
@@ -388,7 +413,10 @@
         row.appendChild(el('span', 'pt-grow'));
         if (i > 0) row.appendChild(btn('Back', '', function () { open(i - 1); }));
         // The last stop leads on to the Talent and Tools card when there is any Talent; otherwise it closes.
-        row.appendChild(i < n - 1 || (tour.credits || []).length ? btn('Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : toTalent(); }) : btn('Done', 'pt-primary', close));
+        // Across pages: Next names the page it goes to, and the last stop away from home leads back home.
+        var away = multi && i < n - 1 && !onHere(tour.spots[i + 1]), last = multi && i === n - 1 && base.here !== homeId;
+        if (last) row.appendChild(btn('Back to home', 'pt-primary', function () { goTo(homeId, 'pt-end'); }));
+        else row.appendChild(i < n - 1 || (tour.credits || []).length ? btn(away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : 'Next', 'pt-primary', function () { i < n - 1 ? open(i + 1) : toTalent(); }) : btn('Done', 'pt-primary', close));
         c.appendChild(row);
       });
     }, tapped);
@@ -457,6 +485,7 @@
           tour.spots.forEach(function (s, i) {
             var li = el('li'), b = btn('', '', function () { open(i); });
             b.className = ''; b.appendChild(el('span', 'pt-num', String(i + 1))); b.appendChild(el('span', '', s.title));
+            if (!onHere(s)) b.appendChild(el('span', 'pt-page', pageName(pageOf(s))));
             li.appendChild(b); ol.appendChild(li);
           });
           body.appendChild(ol);
@@ -500,6 +529,19 @@
     if ((tour.start || {})[view] === true) openPanel(tour.spots.length ? 'tour' : 'credits');
   }
   addEventListener('load', function () { reorder(); setTimeout(reorder, 1500); });
+  // Arriving from another page of the Tour: open the stop it was going to, or (#pt-end) finish where it began.
+  if (multi) {
+    var arrived = /^#pt-(stop=(.+)|end)$/.exec(location.hash);
+    if (arrived) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      var goOn = function () {
+        if (arrived[1] === 'end') { scrollTo(0, 0); if ((tour.credits || []).length) toTalent(); return; }
+        var at = -1; tour.spots.forEach(function (s, i) { if (s.id === decodeURIComponent(arrived[2])) at = i; });
+        if (at >= 0 && onHere(tour.spots[at])) open(at);
+      };
+      if (document.readyState === 'complete') setTimeout(goOn, 600); else addEventListener('load', function () { setTimeout(goOn, 600); });
+    }
+  }
   if (!editing) return;
 
   // ---------- Editor ----------
