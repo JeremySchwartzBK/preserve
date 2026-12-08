@@ -14,7 +14,7 @@ import { ruleOff } from './rules.mjs';
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
 // Serialize CSSOM-only rules (insertRule) back into <style> text so the DOM snapshot keeps them.
-function snapshotDom() {
+export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
       const rules = [...st.sheet.cssRules].map((r) => r.cssText).join('\n');
@@ -93,6 +93,14 @@ function snapshotDom() {
     const d = /^(\d+)x(\d+)$/.exec(img.getAttribute('data-image-dimensions') || '');
     const [w, h] = img.naturalWidth ? [img.naturalWidth, img.naturalHeight] : d ? [+d[1], +d[2]] : [];
     if (w && h) { img.setAttribute('width', w); img.setAttribute('height', h); img.setAttribute('data-pv-dims', ''); }
+  }
+  // A link inside a link: a script can build one, but HTML read back from text can't hold it, so the outer link is
+  // closed early and what follows spills out of its box (Lantern, 2026-12-08: a case card's rich text began with an
+  // empty link, and the first card lost its white card and its two-line cut). The inner one becomes a plain span.
+  for (const a of [...document.querySelectorAll('a a')]) {
+    const s = document.createElement('span');
+    for (const at of a.attributes) if (at.name !== 'href') s.setAttribute(at.name, at.value);
+    s.append(...a.childNodes); a.replaceWith(s);
   }
   const dt = document.doctype ? `<!DOCTYPE ${document.doctype.name}>` : '<!DOCTYPE html>';
   return dt + '\n' + document.documentElement.outerHTML;
@@ -812,7 +820,7 @@ export function putRest() {
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
-  const h = (document.getElementById('header') || document.querySelector('header'));
+  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
   // Squarespace's fixed header "shrink": our header script puts it on as the page scrolls, so the copy is saved without
   // it, as the live page shows it at the top. (On Takamo's phone page the site's code had it on before the scroll pass
@@ -1161,9 +1169,11 @@ export async function scrollLinked(page) {
 // shows its links). Squarespace's own fixed header is HEADER_SCRIPT's; this is any other. Watch, never the code:
 // scroll down in steps and note each class name that comes on in the header at one depth, stays on below it and goes
 // at the top. The depth is narrowed to a pixel. Marked for our stand-in (build.mjs HEADER_SCROLL_SCRIPT) as
-// data-pv-hscroll: [[class, depth], ...] (on from that depth down).
+// data-pv-hscroll: [[class, depth], ...] (on from that depth down). When a box called "header" sits inside the page's
+// <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
+// inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
-  const read = () => page.evaluate(() => { const h = (document.getElementById('header') || document.querySelector('header')); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
+  const read = () => page.evaluate(() => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
   const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -1197,7 +1207,7 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (document.getElementById('header') || document.querySelector('header')), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))), all = [h, ...h.querySelectorAll('*')], by = new Map();
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);

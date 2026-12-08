@@ -98,7 +98,14 @@ function changedPixels(a, b, c) {
   return n / ((c.width / 2) * (c.height / 2));
 }
 
-export async function recordInteractions(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
+// Consent banners and pop-ups (the copy drops them) out of the way while we press: OneTrust's dimmed layer covers the
+// whole phone page until it's answered, so every button was "covered" and Lantern's phone menu was never recorded
+// (2026-12-08). As for the swipe tests (capture.mjs recordGalleries).
+export async function recordInteractions(page, prof, opts = {}) {
+  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-act-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  try { return await recordInteractionsUncovered(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-act-pass')?.remove()).catch(() => {}); }
+}
+async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
   const { PNG } = await import('pngjs');
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
@@ -299,17 +306,22 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.
         if (!undo.again && !undo.esc) {
-          const btn = await page.evaluate(() => {
+          // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
+          // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
+          const btn = await page.evaluate((i) => {
             const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
+            const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
             for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
-              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab)) continue;
+              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss|(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
               if (top && (top === e || e.contains(top))) { e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
             return null;
-          });
+          }, c.i);
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
         }
