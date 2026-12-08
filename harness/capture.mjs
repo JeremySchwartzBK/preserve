@@ -1139,6 +1139,47 @@ export async function scrollLinked(page) {
   return keep.length;
 }
 
+// A header whose look switches once the page scrolls a little way, by a class name some code puts on it (Jon Keen,
+// Dec 7 audit: code the owner pasted into the page's head adds "scrollNav" past 100 px, and the header turns navy and
+// shows its links). Squarespace's own fixed header is HEADER_SCRIPT's; this is any other. Watch, never the code:
+// scroll down in steps and note each class name that comes on in the header at one depth, stays on below it and goes
+// at the top. The depth is narrowed to a pixel. Marked for our stand-in (build.mjs HEADER_SCROLL_SCRIPT) as
+// data-pv-hscroll: [[class, depth], ...] (on from that depth down).
+export async function headerScroll(page) {
+  const read = () => page.evaluate(() => { const h = document.querySelector('header'); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
+  const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
+  const top = await at(0); if (!top) return { header: false };
+  const H = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  const ys = [10, 30, 60, 100, 150, 220, 320, 480, 700, 1000].filter((y) => y <= H);
+  const steps = []; for (const y of ys) steps.push([y, await at(y)]);
+  const back = await at(0);
+  const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
+  const found = [];
+  top.forEach((c0, i) => {
+    if (!back[i] || back[i].join(' ') !== c0.join(' ')) return;
+    const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c)) added.add(c);
+    for (const c of added) {
+      const k = steps.findIndex(([, s]) => (s[i] || []).includes(c));
+      if (k < 0 || !steps.slice(k).every(([, s]) => (s[i] || []).includes(c))) continue;
+      found.push([i, c, k ? steps[k - 1][0] : 0, steps[k][0]]);
+    }
+  });
+  const marks = [];
+  for (const [i, c, lo0, hi0] of found.slice(0, 12)) {
+    let lo = lo0, hi = hi0;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; const s = await at(m); if ((s[i] || []).includes(c)) hi = m; else lo = m; }
+    marks.push([i, c, hi]);
+  }
+  await at(0);
+  await page.evaluate((marks) => {
+    const h = document.querySelector('header'), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
+    for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
+  }, marks);
+  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`) };
+}
+
 // Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
 // review 2026-12-03: the dots down the left side of the page, Squarespace's "index navigation"). On the live page,
 // clicking a dot glides to its section, the dot of the section on screen is the filled one, and the dots turn from
@@ -2241,6 +2282,7 @@ export async function capture(url, outDir) {
     // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
     if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
