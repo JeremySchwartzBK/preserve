@@ -50,7 +50,9 @@
     '.pt-row .pt-grow{flex:1}',
     '.pt-btn{font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;border:1px solid #d9d6e0;background:#fff;color:#1d1a24;border-radius:999px;padding:6px 14px;cursor:pointer}',
     '.pt-btn.pt-primary{background:#1d1a24;border-color:#1d1a24;color:#fff}',
-    '.pt-cta{display:block;text-align:center;text-decoration:none;box-sizing:border-box;margin:0 0 10px;padding:9px 14px;border-radius:999px;background:#1d1a24;color:#fff;font:600 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
+    // The designer's link keeps its dark pill, with an arrow that says it opens their site (Jeremy, 2026-12-07).
+    '.pt-cta{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;box-sizing:border-box;margin:0 0 10px;padding:9px 14px;border-radius:999px;background:#1d1a24;color:#fff;font:600 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.pt-cta svg{flex:none;width:14px;height:14px}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
     '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
@@ -59,6 +61,13 @@
     '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
     '.pt-pill i{width:10px;height:10px;border-radius:50%;background:#fff;display:inline-block;box-shadow:0 0 0 3px rgba(255,255,255,.3)}',
     '.pt-pill-off{opacity:.75}',
+    // User test (Jeremy, 2026-12-07): the dark button vanished on a black picture. A thin light outline keeps it visible
+    // on any background, and a soft glow ripples out from it a few times on every load, then stops.
+    '.pt-pill{box-shadow:0 0 0 1.5px rgba(255,255,255,.6),0 6px 24px rgba(0,0,0,.25)}',
+    '.pt-pill::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0}',
+    '.pt-pill-glow::after{animation:pt-glow 1.8s ease-out .8s 3}',
+    '@keyframes pt-glow{0%{opacity:1;box-shadow:0 0 0 0 rgba(255,255,255,.75),0 0 0 0 rgba(29,26,36,.35)}100%{opacity:1;box-shadow:0 0 0 14px rgba(255,255,255,0),0 0 0 22px rgba(29,26,36,0)}}',
+    '@media (prefers-reduced-motion:reduce){.pt-pill-glow::after{animation:none}}',
     '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
@@ -370,7 +379,8 @@
         if (s.body) c.appendChild(el('p', 'pt-body', s.body));
         // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
         if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
-          var cta = el('a', 'pt-cta', tour.cta.label || 'Get in touch');
+          var cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
+          cta.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>');
           cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
           c.appendChild(cta);
         }
@@ -393,7 +403,7 @@
   // Launcher pill for viewers.
   var pill = null;
   if (!editing) {
-    pill = el('button', 'pt-pill'); pill.type = 'button';
+    pill = el('button', 'pt-pill pt-pill-glow'); pill.type = 'button';
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
       pill.style.display = n || c ? '' : 'none';
