@@ -66,8 +66,9 @@ const LAZY_ATTR = /^(src|srcset|sizes|loading|data-src|data-srcset|data-loader|d
 
 // Already replayed by our own stand-ins, or not this step's job: galleries, plugin carousels (one click is one step of
 // many, a later step's job), video players, sliders, tickers, followers, scroll effects,
-// forms, checkout, and Squarespace's own header menus (MENU_SCRIPT).
-const SKIP_IN = '.accordion-items-container,.flickity-enabled,.slick-slider,.swiper,.splide,.glide,.owl-carousel,.sqs-video-icon,.sqs-video-wrapper,.video-player,[data-pv-gal],[data-pv-swiper],[data-pv-tick],[data-pv-pointer],[data-pv-scroll],[data-pv-htrack],[data-pv-scrollshow],form,.sqs-add-to-cart-button,[data-add-to-cart],.header-burger,.header-menu,iframe';
+// forms, checkout, and Squarespace's own header menus (MENU_SCRIPT). A map stays as it was saved: clicking one opens
+// Google's place cards, whose links and cursors point at Google (Developt, 2026-12-08 check).
+const SKIP_IN = '.gm-style,.sqs-block-map,.accordion-items-container,.flickity-enabled,.slick-slider,.swiper,.splide,.glide,.owl-carousel,.sqs-video-icon,.sqs-video-wrapper,.video-player,[data-pv-gal],[data-pv-swiper],[data-pv-tick],[data-pv-pointer],[data-pv-scroll],[data-pv-htrack],[data-pv-scrollshow],form,.sqs-add-to-cart-button,[data-add-to-cart],.header-burger,.header-menu,iframe';
 
 // The changes between two attribute records, per element: class names added and removed, inline style properties,
 // other attributes.
@@ -350,8 +351,10 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
       // A picture the state brought in (a lazy image in a menu that opens) loads with the page instead: its address
       // must be one the copy saves, and the state's data never reaches the step that swaps addresses for saved ones.
       if (LAZY_ATTR.test(attr) && /^(img|source|video|picture)$/.test(s.tags[id] || '')) { (permanent[id] ||= {})[attr] = nv; continue; }
-      // Any other change that points at an address (a background picture swapped on hover): left out for now.
-      if (/https?:|url\(/i.test(nv || '')) { out.skipped['change with an address'] = (out.skipped['change with an address'] || 0) + 1; continue; }
+      // Any other change that points at an address, before or after (a background picture swapped on hover, product
+      // data a quick view clears): left out for now, since the state's data never reaches the step that swaps addresses
+      // for saved ones (Takamo, 2026-12-08 check).
+      if (/https?:|url\(/i.test(nv || '') || /https?:|url\(/i.test(ov || '')) { out.skipped['change with an address'] = (out.skipped['change with an address'] || 0) + 1; continue; }
       const x = splitChange(attr, ov, nv); if (!x) continue;
       const o = (ch[id] ||= {});
       if (x.c) o.c = x.c; if (x.s) o.s = { ...(o.s || {}), ...x.s }; if (x.a) o.a = { ...(o.a || {}), ...x.a };

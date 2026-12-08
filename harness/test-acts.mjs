@@ -13,12 +13,13 @@ body{margin:0;font:16px sans-serif} nav{height:60px;background:#eee} .menu{displ
 .tip{background:#3c3;height:80px} .quiet{height:900px}
 </style></head><body>
 <nav><a id="shop" href="/shop">Shop</a></nav><div class="menu" id="menu">Mega menu</div>
-<button id="toggle" type="button">More</button><div class="panel" id="panel">Panel</div>
+<button id="toggle" type="button">More</button><div class="panel" id="panel" data-context="https://cdn.test/bag.png">Panel</div>
 <button id="tipper" type="button">Tip</button><div id="tipbox"></div>
 <button id="dead" type="button">Does nothing</button>
 <button id="away" type="button">Goes to another page</button>
 <a id="book" href="/book" style="display:inline-block;padding:20px;background:#ccc">Book</a>
 <button id="grow" type="button">Grow</button><div id="big"></div><div id="track" style="height:40px;width:400px;background:#963"></div>
+<div class="gm-style" style="height:120px;background:#9c9"><div id="poi" style="width:60px;height:40px;background:#696"></div></div><div id="card"></div>
 <div class="quiet"></div>
 <script src="https://plugin.test/p.js"></script></body></html>`;
 const PLUGIN = `
@@ -26,13 +27,15 @@ const shop = document.getElementById('shop'), menu = document.getElementById('me
 shop.addEventListener('mouseenter', () => menu.classList.add('open'));
 shop.addEventListener('mouseleave', () => setTimeout(() => { if (!menu.matches(':hover')) menu.classList.remove('open'); }, 50));
 menu.addEventListener('mouseleave', () => menu.classList.remove('open'));
-document.getElementById('toggle').addEventListener('click', () => document.getElementById('panel').classList.toggle('is-open'));
+document.getElementById('toggle').addEventListener('click', () => { const p = document.getElementById('panel'); p.classList.toggle('is-open'); p.setAttribute('data-context', ''); });
 document.getElementById('tipper').addEventListener('click', () => { const b = document.getElementById('tipbox'); if (b.firstChild) b.firstChild.remove(); else { const t = document.createElement('div'); t.className = 'tip'; t.textContent = 'Hello'; b.appendChild(t); } });
 document.getElementById('dead').addEventListener('click', () => {});
 document.getElementById('away').addEventListener('click', () => { location.href = '/elsewhere'; });
 document.getElementById('book').addEventListener('click', (e) => { e.currentTarget.style.background = '#000'; });
 // Opens a large area that nothing closes; the Escape key (one of the recorder's tries at closing it) moves a strip on.
 document.getElementById('grow').addEventListener('click', () => { const b = document.getElementById('big'); b.style.height = '500px'; b.style.background = '#c93'; });
+// A map's place: clicking it opens a place card (Google Maps' own code in a real page).
+document.getElementById('poi').addEventListener('click', () => { const c = document.getElementById('card'); c.style.height = '90px'; c.style.background = '#363'; });
 let n = 0; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('track').style.transform = 'translateX(-' + (++n * 100) + 'px)'; });
 `;
 
@@ -49,6 +52,7 @@ try {
   assert.ok(await page.evaluate(() => !!document.getElementById('toggle')), 'a script sending the page elsewhere leaves it in place');
   assert.equal(rec.skipped['goes to another page'], 1, 'a click a script sends elsewhere is left to the snapshot note: ' + JSON.stringify(rec.skipped));
   assert.equal(await page.evaluate(() => document.getElementById('book').hasAttribute('data-pv-at')), false, 'clicking a link is never recorded');
+  assert.equal(await page.evaluate(() => document.getElementById('poi').hasAttribute('data-pv-at')), false, 'a place on a map is never clicked');
   assert.equal(rec.skipped['opens over the page and does not close'], 1, JSON.stringify(rec.skipped));
   // What the tries at closing it changed is put back too (Breathpod's reviews carousel was left on its second card).
   assert.equal(await page.evaluate(() => document.getElementById('track').style.transform), '', 'the strip is back where it started');
@@ -59,6 +63,7 @@ try {
   assert.ok(rec.states.find((s) => s.k === 'h').u.leave, 'the menu closes when the pointer leaves');
   assert.ok(rec.states.filter((s) => s.k === 'c').every((s) => s.u.again), 'clicking again closes');
   assert.equal(rec.states.reduce((n, s) => n + s.added, 0), 1, 'the tooltip the plugin added is kept');
+  assert.ok(!(await page.evaluate(() => document.getElementById('preserve-acts-data').textContent)).includes('cdn.test'), 'a change from an address is left out of the recorded data');
   // The copy: the page as recorded, the plugin's script gone, our stand-in instead.
   let html = await page.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML);
   html = html.replace(/<script src="https:\/\/plugin\.test\/p\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
