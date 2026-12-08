@@ -256,3 +256,6 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .pins.suggested li.intro{padding-left:0}.pins.suggested .kicker{display:block;color:var(--sub);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
 ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .draftbox h3+.opt{display:block;margin:0 0 6px}
+.draftbox .slots{display:grid;gap:10px;margin:0 0 10px}.draftbox .slot{padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.draftbox .slot>b{display:block;font-size:.85rem;margin-bottom:2px}.draftbox .slot .fine{margin:2px 0 6px}.draftbox .check{display:flex;gap:6px;align-items:baseline;font-size:.85rem;margin:4px 0}
+.draftbox .check input{width:auto;margin:3px 0 0;flex:none}.draftbox .check{font-weight:400;align-items:flex-start}.draftbox .slot .link{font-size:.82rem}

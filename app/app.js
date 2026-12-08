@@ -405,7 +405,7 @@ const toFix = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at > c.
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
+  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -1031,8 +1031,8 @@ function draftBox(c) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
   if (!d) return `<div class="draftbox"><h3>Generate Tour with AI</h3><p class="opt">optional</p>
-    <p class="fine">Provide context about the project’s goals and the strategic and creative decisions that help achieve those goals.</p>
     <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study you’ve already created or a project brief, or just type in context you’d want a viewer of this Preserve to have." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
+    ${uploadSlots()}
     <button class="btn small" id="tdgo">Generate Tour with AI</button></div>`;
   if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
   if (d.state === 'failed') return `<div class="draftbox"><p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p></div>`;
@@ -1053,15 +1053,57 @@ function introBox(c) {
     <ol class="pins tour"><li class="nopin">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
     <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-edit="${p.id}">Edit</button><button class="link" data-rm="${p.id}">Remove</button></span></li></ol></div>`;
 }
+// Two upload slots under the box (Jeremy, 2026-12-08). The writing voice is saved for the studio and used on later
+// Preserves too; on this Preserve it can be left out, or replaced (which also applies from then on). The project brief
+// is for this Preserve only: text, Markdown or PDF.
+function uploadSlots() {
+  const v = store.voice?.(), b = view.draftBrief;
+  return `<div class="slots">
+    <div class="slot"><b>Writing voice</b>${v ? `<label class="check"><input type="checkbox" id="tdvoice" ${view.draftVoiceOff ? '' : 'checked'}><span>Write in my voice from ${esc(v.name || 'my file')}, saved ${day(v.at)}</span></label>
+      <button class="link" data-up="voice">Upload a new one</button><p class="fine">A new one is used here and on your later Preserves.</p>`
+      : `<p class="fine">Upload a file that describes or shows how you write, such as voice.md. We’ll keep it for your later Preserves too.</p><button class="btn small secondary" data-up="voice">Upload writing voice</button>`}</div>
+    <div class="slot"><b>Project brief</b>${b ? `<p class="fine">${esc(b.name)} <button class="link" id="tdbriefrm">Remove</button></p>`
+      : `<p class="fine">A brief for this project, as a text, Markdown or PDF file.</p><button class="btn small secondary" data-up="brief">Upload project brief</button>`}</div>
+    <input type="file" id="tdfile" style="display:none"></div>`;
+}
+const readAs = (f, how) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); how === 'text' ? r.readAsText(f) : r.readAsDataURL(f); });
+async function pickFile(kind, c) {
+  const inp = $('#tdfile'); if (!inp) return;
+  inp.accept = kind === 'voice' ? '.md,.txt,.markdown,text/plain,text/markdown' : '.md,.txt,.markdown,.pdf,text/plain,text/markdown,application/pdf';
+  inp.value = '';
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    const pdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+    if (kind === 'voice' && pdf) return toast('Upload your writing voice as a text or Markdown file.');
+    if (pdf && f.size > 5 * 1024 * 1024) return toast('That file is too big. Upload one under 5 MB.');
+    if (!pdf && f.size > 200 * 1024) return toast('That file is too long. Keep it under 30,000 characters.');
+    const data = await readAs(f, pdf ? 'url' : 'text').catch(() => null);
+    if (data == null) return toast('We couldn’t read that file.');
+    if (kind === 'voice') {
+      const err = await store.setVoice(f.name, data);
+      if (err) return toast(err);
+      view.draftVoiceOff = false; toast('Writing voice saved'); copyPage(c.id);
+    } else {
+      view.draftBrief = pdf ? { name: f.name, pdf: String(data).split(',')[1] || '' } : { name: f.name, text: data };
+      copyPage(c.id);
+    }
+  };
+  inp.click();
+}
+
 function wireDraft(c) {
   const P = $('#panel'), src = $('#tdsrc');
   if (src) src.oninput = () => { view.draftSrc = src.value; };
   const go = $('#tdgo');
   if (go) go.onclick = async () => {
     go.disabled = true;
-    const err = await store.requestTourDraft(c.id, ($('#tdsrc')?.value || '').trim());
-    if (err) { go.disabled = false; toast(err); } else view.draftSrc = '';
+    const b = view.draftBrief;
+    const err = await store.requestTourDraft(c.id, ($('#tdsrc')?.value || '').trim(), { useVoice: !view.draftVoiceOff, brief: b?.text || '', briefPdf: b?.pdf || '', briefName: b?.name || '' });
+    if (err) { go.disabled = false; toast(err); } else { view.draftSrc = ''; view.draftBrief = null; view.draftVoiceOff = false; }
   };
+  P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, c)));
+  const vc = $('#tdvoice'); if (vc) vc.onchange = () => { view.draftVoiceOff = !vc.checked; };
+  const brm = $('#tdbriefrm'); if (brm) brm.onclick = () => { view.draftBrief = null; copyPage(c.id); };
   const all = $('#tdall');
   if (all) all.onclick = () => store.keepAllPins(c.id).then(() => toast('Suggestions kept'));
   P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = () => { markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
