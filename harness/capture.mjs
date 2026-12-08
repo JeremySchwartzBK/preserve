@@ -810,6 +810,9 @@ export function putRest() {
     if (c === null) e.removeAttribute('class'); else e.setAttribute('class', c); n++;
   }
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
+  // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top.
+  const h = document.querySelector('header');
+  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
   return n;
 }
 
@@ -1174,6 +1177,13 @@ export async function headerScroll(page) {
       found.push([i, c, k ? steps[k - 1][0] : 0, steps[k][0]]);
     }
   });
+  // Every class the scroll put on the header and took off again back at the top, ours to switch or not (Squarespace's
+  // "shrink" on a fixed header is our header script's): putRest takes any still on at the end off again, so the copy is
+  // saved with the header as it looks at the top (Takamo's phone copy was saved with "shrink scrollNav", a half-size
+  // logo, gap row 132).
+  const tok = [];
+  top.forEach((c0, i) => { if (!back[i] || back[i].join(' ') !== c0.join(' ')) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c)) { seen.add(c); tok.push([i, c]); } });
+  await page.evaluate((tok) => { window.__pvHdrScrollTok = tok; }, tok);
   const marks = [];
   for (const [i, c, lo0, hi0] of found.slice(0, 12)) {
     let lo = lo0, hi = hi0;
