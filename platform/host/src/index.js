@@ -32,6 +32,10 @@ export class Runner extends Container {
     // Switches for the copy job, set as secrets when needed (harness/rules.mjs): PRESERVE_OFF names rules to leave out
     // while one is under suspicion; PRESERVE_CHECK_CAP_MIN changes the quality check's time cap.
     for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN']) if (env[k]) this.envVars[k] = env[k];
+    // Private review links (platform/README.md): with REVIEW_SECRET set, the runner signs its own looks at a Preserve in
+    // review (ai-pins.mjs, tour-draft.mjs, its serving check); without it here, those looks would be turned away once the
+    // viewer requires signed links.
+    if (env.REVIEW_SECRET) this.envVars.REVIEW_SECRET = env.REVIEW_SECRET;
   }
 
   async onActivityExpired() {
