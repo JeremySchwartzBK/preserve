@@ -32,6 +32,8 @@ await page.evaluate(async () => {
   const { store } = await import('/store.js');
   const c = store.copy('9x2arj4e');
   c.pages = [{ id: 'home', path: '', title: 'Kosa', url: c.url, leftOut: false }, { id: 'ab12', path: 'about-us', title: 'About', url: c.url + 'about-us', leftOut: false }];
+  c.pins.push({ id: 't1', kind: 'tour', body: 'About the residency.', blockId: 'block-1', x: 0.5, y: 0.5, meta: { title: 'About stop' }, at: c.created, pageId: 'ab12', sort: 0 });
+  c.pins.push({ id: 't2', kind: 'tour', body: 'The home page.', blockId: 'block-2', x: 0.5, y: 0.5, meta: { title: 'Home stop' }, at: c.created, pageId: 'home', sort: 1 });
   c.pins.push({ id: 'pf1', kind: 'finding', body: 'The slideshow on this page doesn’t move.', blockId: 'block-1', x: 0.5, y: 0.5, layout: 'desktop', meta: { code: 'carousel-static' }, at: c.created, pageId: 'ab12' });
 });
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
@@ -54,6 +56,16 @@ await page.locator('#putback').click(); await sleep(700);
 assert.deepEqual(await tabs(), ['Home 2', 'About us 1*'], 'put back');
 await page.locator('[data-l="mobile"]').click(); await sleep(900);
 assert.ok((await page.locator('#fr').getAttribute('src')).includes('/c/9x2arj4e/about-us/mobile?review='), 'the phone layout stays on the inner page');
+// The Tour is one list across pages, in the owner's order, each stop tagged with its page; it can be reordered, and
+// Show on another page's stop opens that page.
+await page.locator('#tabs button').filter({ hasText: /Tour/ }).click(); await sleep(600);
+const stops = () => page.locator('ol.pins.tour > li').evaluateAll((a) => a.map((li) => li.querySelector('b').textContent + ' / ' + [...li.querySelectorAll('small')].map((x) => x.textContent.trim()).filter((t) => t && !/Saved/.test(t)).join(',')));
+assert.deepEqual(await stops(), ['About stop / About us page', 'Home stop / Home page'], 'tour: one list across pages, in order, tagged');
+await page.locator('[data-down="t1"]').click(); await sleep(600);
+assert.deepEqual(await stops(), ['Home stop / Home page', 'About stop / About us page'], 'tour: a stop moved later');
+await page.locator('ol.pins.tour > li').filter({ hasText: 'Home stop' }).locator('[data-goto]').click(); await sleep(900);
+assert.ok((await page.locator('#fr').getAttribute('src')).includes('/c/9x2arj4e/mobile?review='), 'tour: Show on another page\'s stop opens that page');
+assert.deepEqual(await tabs(), ['Home 1*', 'About us'], 'tour: its tab is on');
 await page.screenshot({ path: process.env.SHOT || '/tmp/app-pages.png' });
 assert.deepEqual(errors, [], 'no page errors');
 await browser.close(); srv.close();
