@@ -1,0 +1,18 @@
+// Consent banners that consent services add to a page (Rightway's Usercentrics "Privacy Settings" sheet, a shadow-root
+// host div#usercentrics-root): the check's live reference picture kept the sheet the copy rightly drops, and held the copy
+// for a first screen 18.6% different (2026-12-08). The overlay list now covers the common services.
+// Usage: node test-overlay-consent.mjs
+import assert from 'node:assert/strict';
+import { launch, OVERLAY_HIDE_CSS } from './lib.mjs';
+const b = await launch();
+try {
+  const p = await b.newPage({ viewport: { width: 390, height: 664 } });
+  for (const host of ['div#usercentrics-root', 'aside#usercentrics-cmp-ui', 'div#onetrust-consent-sdk', 'div#CybotCookiebotDialog', 'div#iubenda-cs-banner']) {
+    const [tag, id] = host.split('#');
+    await p.setContent(`<!doctype html><body style="margin:0;height:2000px;background:#123"><h1>Site</h1><script>var d=document.createElement('${tag}');d.id='${id}';var r=d.attachShadow({mode:'open'});r.innerHTML='<div style="position:fixed;left:10px;right:10px;bottom:10px;height:300px;background:#fff">Privacy Settings</div>';document.body.appendChild(d)</script></body>`);
+    assert.notEqual(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${host} shows before`);
+    await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
+    assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${host} hidden`);
+  }
+  console.log('overlay consent: ok');
+} finally { await b.close(); }

@@ -66,6 +66,10 @@ export const OVERLAY_SELECTORS = [
   '#sqs-cookie-banner',
   '.sqs-cookie-banner',
   '[class*="cookie-banner"]',
+  // Consent banners from the consent services sites add themselves (Rightway's Usercentrics "Privacy Settings" sheet,
+  // 2026-12-08: over the live phone page in the check's reference picture, the copy rightly without it, so the copy
+  // was held for a first screen that differed by 18%).
+  '#usercentrics-root', '#usercentrics-cmp-ui', '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#iubenda-cs-banner',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
   // as a promo (markPromos below).
