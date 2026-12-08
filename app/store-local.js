@@ -142,6 +142,7 @@ export const store = {
   addPin(id, pin) { const c = this.copy(id); const id2 = Math.random().toString(36).slice(2, 10); c.pins.push({ meta: {}, ...pin, at: now(), id: id2 }); emit(); return id2; },
   updatePin(id, pid, fields) { const c = this.copy(id); const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); return true; },
   removePin(id, pid) { const c = this.copy(id); c.pins = c.pins.filter((x) => x.id !== pid); emit(); },
+  setPageLeftOut(id, pid, out) { const p = (this.copy(id).pages || []).find((x) => x.id === pid && x.path); if (p) p.leftOut = !!out; emit(); return Promise.resolve(null); },
   // Font choices during review. decision: keep | lookalike | upload (null until the person has looked). Each change is
   // recorded with who and when; changing a font rebuilds only the fonts (seconds), not a refinement.
   studioFonts() { return db.studio.fonts || []; },

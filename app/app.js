@@ -399,13 +399,28 @@ const fontsToCheck = (c) => unanswered(c);
 // Pins to fix: new since the last refinement, or still different from the live site after it (a pin is never needed twice).
 // After a refinement only new issues ask for another one: the person's new pins and newly found suspected issues
 // marked "Fix issue". What the refinement worked on is answered under Appear fixed / Do not appear fixed (refinedOf).
-const toFix = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at > c.lastRoundAt).length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix' && !p.meta.carried).length
+// Chosen inner pages (thread "Build capturing chosen inner pages", 2026-12-08). A Preserve with more than one page shows
+// its pages as tabs above the preview, like a spreadsheet's (Jeremy, 2026-12-07). Look and Feel and the Tour work on the
+// page on screen; Talent belongs to the whole Preserve. A pin saved before pages existed is on the home page.
+const pagesOf = (c) => (c?.pages?.length > 1 ? c.pages : null);
+const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page) || ps[0] : null; };
+const pinPage = (c, p) => p.pageId ?? pagesOf(c)?.[0].id;
+const pageName = (g) => (!g.path ? 'Home' : cap(g.path.split('/').at(-1).replace(/-/g, ' ')));
+// The Preserve as one page sees it: that page's pins (and the whole Preserve's Talent), with the whole Preserve kept
+// for what counts across pages (refinement, Accept).
+const onPage = (c, g) => (!g ? c : { ...c, whole: c, pins: c.pins.filter((p) => p.kind === 'credit' || pinPage(c, p) === g.id), pastFindings: (c.pastFindings || []).filter((p) => pinPage(c, p) === g.id) });
+const scoped = (c) => (c ? onPage(c, pageNow(c)) : c);
+// What a refinement or Accept works on: every page still in. A page left out takes its issues with it.
+const keptOf = (c0) => { const c = c0?.whole || c0, out = new Set((c?.pages || []).filter((g) => g.leftOut).map((g) => g.id));
+  return !c || !out.size ? c : { ...c, pins: c.pins.filter((p) => !out.has(pinPage(c, p))), pastFindings: (c.pastFindings || []).filter((p) => !out.has(pinPage(c, p))) }; };
+const toFix = (c0) => { const c = keptOf(c0); return toFixAll(c); };
+const toFixAll = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at > c.lastRoundAt).length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix' && !p.meta.carried).length
   : pinsFor(c, 'check').filter((p) => !c.lastRoundAt || p.at > c.lastRoundAt || p.meta?.round_result === 'still-different').length + c.pins.filter((p) => p.kind === 'finding' && p.meta.verdict === 'fix').length;
 
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
+  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -416,7 +431,8 @@ function copyPage(id) {
     // only the Tour, Talent, link name and Live/Archived stay editable.
     : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Talent']];
   if (!tabs.some((t) => t[0] === view.tab)) view.tab = tabs[0][0];
-  const key = `${id}|${view.layout}`;
+  const pg = pageNow(c);
+  const key = `${id}|${pg?.id || ''}|${view.layout}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
   if (review && store.reviewToken && !(view.reviewToken?.id === id && Date.now() - view.reviewToken.at < 6 * 3600e3)) {
     const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null };
@@ -425,7 +441,7 @@ function copyPage(id) {
   }
   if (view.frameKey !== key || !$('#fr')) {
     view.frameKey = key;
-    const frameSrc = `${store.view}/c/${c.id}/${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
+    const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
     // The desktop frame shrinks a 1440-wide page to fit, which on rare designs makes a hairline appear or vanish
     // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "View full size"
     // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03),
@@ -437,6 +453,7 @@ function copyPage(id) {
             <button class="btn small secondary" id="expand"></button></div></div>
       <div class="split ${view.wide ? 'wide' : ''}">
         <div class="stage">
+          <nav class="ptabs" id="ptabs" hidden></nav>
           <div class="frame ${view.layout}" id="fw"><div class="pinbar" id="hint" hidden></div><iframe id="fr" src="${esc(frameSrc)}" title="Preserve preview"></iframe></div>
         </div>
         <aside class="side"><nav class="tabs" id="tabs"></nav><div id="panel"></div></aside>
@@ -458,7 +475,15 @@ function copyPage(id) {
   const nf = fontsToCheck(c).length;
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
   app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t; view.pinFor = null; sendMode(); copyPage(id); }));
-  panel(c, review);
+  // The page tabs: each with how many suspected issues on it still need an answer (in review), a page left out marked.
+  const pt = $('#ptabs'), ps = pagesOf(c);
+  pt.hidden = !ps;
+  if (ps) {
+    pt.innerHTML = ps.map((g) => { const n = review && !g.leftOut ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
+      return `<button data-pg="${esc(g.id)}" class="${g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('');
+    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) return; view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
+  }
+  panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
   if (review && usesAdobe(c) && store.adobe && !store.adobe() && !adobeLater() && view.adobeAsked !== id && !$('#cdlg').open) { view.adobeAsked = id; adobeCard(c); }
   $('#hint').textContent = !view.pinFor ? '' : view.pinFor === 'check' ? 'Click the spot that looks wrong. Esc to cancel.'
@@ -466,7 +491,7 @@ function copyPage(id) {
   $('#hint').hidden = !view.pinFor;
   // The boxes around a font's words belong to the Fonts step only (Jeremy, 2026-11-16).
   if (view.fontShown && view.tab !== 'fonts') showFont(null);
-  sendPins(c);
+  sendPins(scoped(c));
   sendFonts(c);
 }
 
@@ -634,7 +659,7 @@ function byPlace(list) {
 function onFrameMessage(m, id) {
   if (m.source !== frameWin()) return;
   const d = m.data || {};
-  const c = store.copy(id);
+  const c = scoped(store.copy(id));
   if (d.type === 'preserve-ready') { view.fontShown = null; sendPins(c, true); if (store.fontCss) sendFonts(c, true); sendMode(); if (view.gotoAfter) { frameWin()?.postMessage({ type: 'preserve-scroll-to', ...view.gotoAfter }, '*'); view.gotoAfter = null; } }
   // Pins the page couldn't place (their block isn't there, e.g. after a refinement): tour stops are marked to move.
   if (d.type === 'preserve-missing') {
@@ -655,7 +680,7 @@ function onFrameMessage(m, id) {
     const forWhat = view.pinFor;
     view.pinFor = null; sendMode(); $('#hint').textContent = ''; $('#hint').hidden = true;
     noteDialog(forWhat, null, async (vals) => {
-      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label };
+      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
       if (forWhat === 'tour') await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title } });
       else await store.addPin(id, { ...pin, kind: 'issue', body: vals.body, meta: {} });
@@ -738,7 +763,7 @@ function panel(c, review) {
   // and Talent are done. The same button waits on the Talent tab, above Accept Preserve.
   const refineButton = `<button class="btn wide secondary" id="refine">Refine Preserve</button>
         <p class="fine">You can also refine later, after you create your Tour and Talent.</p>`;
-  const canRefine = fix && (c.rounds || 0) < store.MAX_ROUNDS && !c.manualReviewAt && !refinedOf(c, null)?.all.some((p) => outcomeOf(p) === 'not-fixed');
+  const canRefine = fix && (c.rounds || 0) < store.MAX_ROUNDS && !c.manualReviewAt && !refinedOf(keptOf(c), null)?.all.some((p) => outcomeOf(p) === 'not-fixed');
   if (view.tab === 'check') {
     const capped = (c.rounds || 0) >= store.MAX_ROUNDS;
     // After a refinement: what it worked on, in two groups, then anything new (refinedOf).
@@ -774,6 +799,16 @@ function panel(c, review) {
         <p class="fine">Our team will work on this Preserve, and will email you with an update within 72 hours.</p>`
         : fix && !capped ? refineButton : ''}
 </div>`;
+    // An inner page that didn't come out right can be left out, and the rest accepted (Jeremy, 2026-12-07). The home
+    // page always stays. Until Accept it can be put back.
+    const pg = review && pageNow(c);
+    if (pg?.path && pg.leftOut) {
+      P.innerHTML = `<h2>Look and Feel</h2><p class="note">This page is left out. It won’t be part of your Preserve when you accept it.</p>
+        <p><button class="btn small secondary" id="putback">Put this page back</button></p>
+        <div class="stack"><button class="btn wide" data-t2="tour">Next: Create Tour</button></div>`;
+    } else if (pg?.path) {
+      P.querySelector('h2').insertAdjacentHTML('afterend', '<p class="fine">Can’t get this page right? <button class="link" id="leaveout">Leave this page out</button> and accept the rest.</p>');
+    }
   } else if (view.tab === 'fonts') {
     loadSubstitutes(c);
     P.innerHTML = `<h2>Fonts</h2>${fontGroups(c)}
@@ -816,6 +851,12 @@ function panel(c, review) {
 `;
   }
   const on = (sel, f) => { const el = P.querySelector(sel); if (el) el.onclick = f; };
+  on('#leaveout', async () => {
+    const g = pageNow(c);
+    if (!g || !(await confirmCard({ title: 'Leave this page out?', body: `Visitors won’t see the ${pageName(g)} page. You can put it back any time before you accept.`, ok: 'Leave it out' }))) return;
+    const err = await store.setPageLeftOut(id, g.id, true); if (err) alert(err); else toast('Page left out');
+  });
+  on('#putback', async () => { const g = pageNow(c); const err = g && await store.setPageLeftOut(id, g.id, false); if (err) alert(err); else toast('Page put back'); });
   P.querySelectorAll('[data-pin]').forEach((b) => (b.onclick = () => startPin(b.dataset.pin)));
   P.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => store.removePin(id, b.dataset.rm)));
   P.querySelectorAll('[data-goto]').forEach((b) => (b.onclick = () => {
@@ -892,7 +933,7 @@ function panel(c, review) {
     const err = await store.setTourStart(id, start);
     toast(err || 'Saved. Visitors see the change in a minute or two.');
   }));
-  P.querySelectorAll('[data-tk]').forEach((b) => (b.onclick = () => { view.talentKind = b.dataset.tk; panel(store.copy(id) || c, review); }));  // the current Preserve, not the one drawn with: saved Talent isn't in that one  // the current Preserve, not the one drawn with: saved Talent isn't in that one
+  P.querySelectorAll('[data-tk]').forEach((b) => (b.onclick = () => { view.talentKind = b.dataset.tk; panel(scoped(store.copy(id)) || c, review); }));  // the current Preserve, not the one drawn with: saved Talent isn't in that one  // the current Preserve, not the one drawn with: saved Talent isn't in that one
   on('#addcr', () => { $('#crl > p.fine')?.remove(); const row = document.createElement('div'); row.innerHTML = credRow(null, view.talentKind || 'person'); $('#crl').appendChild(row.firstElementChild); wireCred(id); row.remove(); $('#crl').lastElementChild.querySelector('input').focus(); });
   wireCred(id);
   const nm = $('#nm');
