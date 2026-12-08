@@ -256,3 +256,13 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .pins.suggested li.intro{padding-left:0}.pins.suggested .kicker{display:block;color:var(--sub);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
 ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .draftbox h3+.opt{display:block;margin:0 0 6px}
+/* Page tabs above the preview, like a spreadsheet's (inner pages, Jeremy 2026-12-07). */
+.ptabs{display:flex;gap:2px;overflow-x:auto;padding:0 10px;margin-bottom:-1px;position:relative;z-index:1}
+.ptabs:has(+ .frame.mobile){justify-content:center}
+.ptabs button{background:var(--sunk);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;padding:7px 14px;font:inherit;font-size:.86rem;color:var(--sub);cursor:pointer;white-space:nowrap}
+.ptabs button.on{background:#fff;color:var(--ink);font-weight:600;padding-bottom:8px}
+.ptabs button.out{text-decoration:line-through;text-decoration-color:var(--sub)}
+.ptabs button.out small{text-decoration:none;display:inline-block;margin-left:4px;font-size:.72rem}
+.ptabs .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--attn);color:#fff;font-size:.7rem;font-weight:700;line-height:18px;text-align:center;margin-left:4px}
+.ptabs:not([hidden]) + .frame.desktop{height:calc(100vh - 256px)}
+.ptabs:not([hidden]) + .frame.mobile{height:min(844px,calc(100vh - 256px))}

@@ -198,4 +198,22 @@ select t.is((select count(*) from claim_tour_draft('w3', 600)), 0::bigint, 'tour
 select t.is((select state from tour_draft), 'failed', 'tour draft: three lapsed tries fail it');
 insert into copy_pin (copy_id, kind, body, meta) values ((select id from copy where source_url like '%second%'), 'tour-draft', 'intro', '{"intro":true}');
 select t.is((select count(*) from copy_pin where kind = 'tour-draft'), 1::bigint, 'tour draft: suggestions are a pin kind');
+-- Leaving an inner page out (schema-inner-pages.sql): members only, in review only, never the home page, undoable.
+update copy set status = 'review' where source_url like '%second%';
+insert into copy_page (copy_id, page_id, path, source_url) select id, 'ab12', 'about', 'https://second-site.co.uk/about' from copy where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select set_page_left_out(%L, %L, true)', (select id from copy where source_url like '%second%'), 'ab12'), 'not-found');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_page_left_out((select id from copy where source_url like '%second%'), 'ab12', true);
+select t.is((select left_out_at is not null from copy_page where page_id = 'ab12'), true, 'inner page: left out');
+select t.fails(format('select set_page_left_out(%L, %L, true)', (select id from copy where source_url like '%second%'), (select page_id from copy_page p join copy c on c.id = p.copy_id where c.source_url like '%second%' and p.path = '')), 'not-found');
+select t.fails(format($$update copy_page set left_out_at = null where page_id = 'ab12'$$), 'permission denied');
+select set_page_left_out((select id from copy where source_url like '%second%'), 'ab12', false);
+select t.is((select left_out_at from copy_page where page_id = 'ab12'), null::timestamptz, 'inner page: put back');
+reset role;
+update copy set status = 'ready' where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails(format('select set_page_left_out(%L, %L, true)', (select id from copy where source_url like '%second%'), 'ab12'), 'not-in-review');
+reset role;
 \echo database rules: all checks pass
