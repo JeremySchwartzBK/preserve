@@ -29,11 +29,11 @@ export const PROBLEM_TEXT = {
   'password-protected': 'This page is password protected, so we couldn’t preserve it.',
 };
 
-const ORIGINS = ['https://app.preserve.studio', 'https://preserve-app.pages.dev', 'https://test.preserve-app.pages.dev'];
+export const ORIGINS = ['https://app.preserve.studio', 'https://preserve-app.pages.dev', 'https://test.preserve-app.pages.dev'];
 const MAX_BYTES = 6e6;
 // Same address rules as request_copy (schema-actions.sql): a public web address, no local or test names.
-const OK_URL = /^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]([/?#:]|$)/i;
-const LOCAL = /^https?:\/\/([^/?#]*\.)?(localhost|local|internal|lan|home|corp|test|invalid|example)([/?#:]|$)/i;
+export const OK_URL = /^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]([/?#:]|$)/i;
+export const LOCAL = /^https?:\/\/([^/?#]*\.)?(localhost|local|internal|lan|home|corp|test|invalid|example)([/?#:]|$)/i;
 
 // GET /page-check?url=<address> from the app, signed in (the person's sign-in token, checked with Supabase), so it isn't
 // a way for anyone to have us fetch pages. Answers { problem: code or null, message }.

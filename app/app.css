@@ -266,3 +266,15 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .ptabs .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--attn);color:#fff;font-size:.7rem;font-weight:700;line-height:18px;text-align:center;margin-left:4px}
 .ptabs:not([hidden]) + .frame.desktop{height:calc(100vh - 256px)}
 .ptabs:not([hidden]) + .frame.mobile{height:min(844px,calc(100vh - 256px))}
+/* Page picker on New Preserve (inner pages). */
+.picker{border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin:6px 0 14px;background:var(--card)}
+.picker h2{font-size:1rem;margin:0}
+.picker .row{display:flex;align-items:center;gap:8px}.picker .grow{flex:1}
+.picker input[type=search]{width:100%;box-sizing:border-box;margin:6px 0 8px}
+.picker .fgroup{margin:10px 0 2px}
+#pl{max-height:320px;overflow:auto}
+.pg{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:5px 2px;margin:0;font-weight:400;font-size:.92rem;cursor:pointer}
+.pg span{flex:none}.pg small{flex:1;min-width:0}
+.picker .pg input{display:inline-block;width:auto;margin:0;padding:0;flex:none}.pg small{color:var(--sub);font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg:has(input:disabled){opacity:.5;cursor:default}
+.pgroup summary{cursor:pointer;padding:6px 2px;font-weight:600;font-size:.9rem}

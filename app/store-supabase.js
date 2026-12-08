@@ -10,7 +10,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-ready': 'This Preserve isn’t ready for that yet.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-ready': 'This Preserve isn’t ready for that yet.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.' };
 
 let drafts = new Map(), draftsOn = false;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
@@ -251,9 +251,21 @@ export const store = {
       return r.ok ? (await r.json()).problem || null : null;
     } catch { return null; }
   },
-  async create(url) {
+  // How many more pages of the site a new Preserve may take (studio.page_limit, schema-inner-pages.sql): 0 until a plan
+  // turns the page picker on.
+  pageLimit: () => studio?.page_limit || 0,
+  // The site's other pages, from its sitemap, menu pages first (platform/host/src/site-pages.js); [] when unknown.
+  async sitePages(url) {
+    let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return []; }
+    const { data: { session } } = await sb.auth.getSession();
+    try {
+      const r = await fetch(`${HOST}/site-pages?url=${encodeURIComponent(u.href)}`, { headers: { authorization: `Bearer ${session?.access_token || ''}` }, signal: AbortSignal.timeout(15000) });
+      return r.ok ? (await r.json()).pages || [] : [];
+    } catch { return []; }
+  },
+  async create(url, pages = []) {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return { error: 'That doesn’t look like a web address.' }; }
-    try { return { id: await rpc('request_copy', { page_url: u.href }) }; } catch (e) { return { error: say(e) }; }
+    try { return { id: await (pages.length ? rpc('request_copy_pages', { page_url: u.href, pages }) : rpc('request_copy', { page_url: u.href })) }; } catch (e) { return { error: say(e) }; }
   },
   refine: (id) => act('refine_copy', { cid: id }),
   requestManualReview: (id) => act('request_manual_review', { cid: id }),

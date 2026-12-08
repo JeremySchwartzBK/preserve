@@ -5,6 +5,8 @@
 //     RUNNERS_MAX; each goes back to sleep by itself when the queue is empty;
 //   - GET /adobe-check?copy=<id> (from the app right after "Create Preserve") says whether the page loads Adobe fonts,
 //     so the app can offer the Adobe Fonts connection at once (adobe-sniff.js);
+//   - GET /site-pages?url=<address> (from the app's page picker, signed in) lists the site's other pages from its
+//     sitemap, menu pages first (site-pages.js);
 //   - GET /page-check?url=<address> (from the app on "Create Preserve", signed in) says at once whether the address
 //     will work: the page is there, public and on Squarespace (page-check.js);
 //   - when it has been quiet for sleepAfter, the container is asked whether it's still busy (its /health page) and is
@@ -15,6 +17,7 @@ import { WINDOW_MIN, readState, alertFor, alertsOn, sendAlert } from './alerts.j
 import { runnersMax, runnersNeeded } from './scale.js';
 import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
+import { sitePages } from './site-pages.js';
 
 export class Runner extends Container {
   defaultPort = 8080;
@@ -102,6 +105,8 @@ export default {
         finally { await db.end(); }
       } });
     }
+    // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in.
+    if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: supabaseSignedIn(env) });
     if (url.pathname === '/page-check' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       // A site we don't cover yet goes on the list (schema-unsupported.sql), once per person and site.
       const record = async (personId, page, seen) => {
