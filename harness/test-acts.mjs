@@ -19,6 +19,7 @@ body{margin:0;font:16px sans-serif} nav{height:60px;background:#eee} .menu{displ
 <button id="away" type="button">Goes to another page</button>
 <a id="book" href="/book" style="display:inline-block;padding:20px;background:#ccc">Book</a>
 <button id="grow" type="button">Grow</button><div id="big"></div><div id="track" style="height:40px;width:400px;background:#963"></div>
+<div class="gm-style" style="height:120px;background:#9c9"><div id="poi" style="width:60px;height:40px;background:#696"></div></div><div id="card"></div>
 <div class="quiet"></div>
 <script src="https://plugin.test/p.js"></script></body></html>`;
 const PLUGIN = `
@@ -33,6 +34,8 @@ document.getElementById('away').addEventListener('click', () => { location.href 
 document.getElementById('book').addEventListener('click', (e) => { e.currentTarget.style.background = '#000'; });
 // Opens a large area that nothing closes; the Escape key (one of the recorder's tries at closing it) moves a strip on.
 document.getElementById('grow').addEventListener('click', () => { const b = document.getElementById('big'); b.style.height = '500px'; b.style.background = '#c93'; });
+// A map's place: clicking it opens a place card (Google Maps' own code in a real page).
+document.getElementById('poi').addEventListener('click', () => { const c = document.getElementById('card'); c.style.height = '90px'; c.style.background = '#363'; });
 let n = 0; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('track').style.transform = 'translateX(-' + (++n * 100) + 'px)'; });
 `;
 
@@ -49,6 +52,7 @@ try {
   assert.ok(await page.evaluate(() => !!document.getElementById('toggle')), 'a script sending the page elsewhere leaves it in place');
   assert.equal(rec.skipped['goes to another page'], 1, 'a click a script sends elsewhere is left to the snapshot note: ' + JSON.stringify(rec.skipped));
   assert.equal(await page.evaluate(() => document.getElementById('book').hasAttribute('data-pv-at')), false, 'clicking a link is never recorded');
+  assert.equal(await page.evaluate(() => document.getElementById('poi').hasAttribute('data-pv-at')), false, 'a place on a map is never clicked');
   assert.equal(rec.skipped['opens over the page and does not close'], 1, JSON.stringify(rec.skipped));
   // What the tries at closing it changed is put back too (Breathpod's reviews carousel was left on its second card).
   assert.equal(await page.evaluate(() => document.getElementById('track').style.transform), '', 'the strip is back where it started');
