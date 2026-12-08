@@ -10,6 +10,7 @@
 //   box      { x, y, w, h }      the block itself; ry/rx: its place inside its section
 //   lines    n                   lines of text it shows (font swaps change wrapping first)
 //   pics     [[w, h], ...]       its largest pictures (img, svg, canvas, video, background images), biggest first
+//   picUnknown true             it holds a video with no picture yet, whose size can't be known (not compared)
 //   frames   [{ w, h, drawn }]   embedded frames (live) or the stand-ins the copy keeps for them (picture or empty box)
 //   spill    px                  how far its content runs past the window's left or right edge
 //   paint    [rects]             what it actually draws (text lines, pictures, filled boxes, buttons), for overlaps
@@ -99,6 +100,11 @@ const measure = () => {
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
         let q0 = p.getBoundingClientRect(); if (q0.width < 24 || q0.height < 24 || !shown(p)) continue;
+        // A video with no picture yet (it failed in our browser, or hasn't loaded) fills its whole box, black or with
+        // the player's "not available" message, whatever size its picture draws at once it plays: Helen Keeble's tall
+        // video in a wide box measured 828 px wide on the live page against the copy's 262 px still (audit 2026-12-07,
+        // a false hold). Its size is unknown, so the block's pictures aren't compared.
+        if (p.tagName.toLowerCase() === 'video' && !p.videoWidth) { b.picUnknown = true; continue; }
         // A picture fitted inside its box (object-fit: contain) only paints part of it: Squarespace's own script and
         // the Preserve's stylesheet size that box differently while the picture shows the same (Sam Fresquez, 1024 px).
         const nw = p.naturalWidth || p.videoWidth, nh = p.naturalHeight || p.videoHeight, fit = getComputedStyle(p).objectFit;
@@ -305,7 +311,7 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     if (ls && cs && lb.rx != null && cb.rx != null && (Math.abs(lb.rx - cb.rx) > Math.max(L.movePx, L.move * ls.box.w) || Math.abs(lb.ry - cb.ry) > Math.max(L.movePx, L.move * ls.box.h)))
       out['part-moved'].push({ at: at(k, lb), detail: `${where}${name} sits ${Math.round(cb.rx - lb.rx)} px across, ${Math.round(cb.ry - lb.ry)} px down from where it is on the live page` });
     const lp = lb.pics?.[0], cp = cb.pics?.[0];
-    if (lp && cp && !(lb.frames?.length) && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
+    if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
       out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });

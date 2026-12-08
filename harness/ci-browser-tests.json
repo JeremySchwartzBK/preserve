@@ -31,6 +31,7 @@
   {"name": "A section background that fades in with the scroll is replayed with the scroll, not popped on", "file": "test-capture-backdrop.mjs", "secs": 36},
   {"name": "A shape block stretches with its block at other window widths", "file": "test-capture-shapes.mjs", "secs": 1},
   {"name": "A heading over a slideshow's stacked pictures isn't called moved off them", "file": "test-layout-stacked.mjs", "secs": 11},
+  {"name": "A live video with no picture yet isn't compared for picture size", "file": "test-layout-video-unknown.mjs", "secs": 8},
   {"name": "A widget stopped by a bot check on the live page isn't taken for one the copy lost", "file": "test-layout-botcheck.mjs", "secs": 9},
   {"name": "The size check at other widths leaves out a widget a bot check stopped on the live page", "file": "test-resize-botcheck.mjs", "secs": 28},
   {"name": "On phones, a still section isn't read as changing when the page scrolls", "file": "test-behavior-phone.mjs", "secs": 14},
