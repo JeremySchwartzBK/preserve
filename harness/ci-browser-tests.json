@@ -116,5 +116,6 @@
   {"name": "Live fit text a hair too big for its line is held on one line before parts are measured", "file": "test-fit-text-settle.mjs", "secs": 5},
   {"name": "A parallax hero starts its effect at the top of the page, as live", "file": "test-parallax-hero.mjs", "secs": 5},
   {"name": "A picture cut to a shape keeps the shape at every width", "file": "test-shape-mask-box.mjs", "secs": 3},
-  {"name": "A picture fitted by its height keeps its shape at every width", "file": "test-fit-width-box.mjs", "secs": 3}
+  {"name": "A picture fitted by its height keeps its shape at every width", "file": "test-fit-width-box.mjs", "secs": 3},
+  {"name": "A page that scrolled on arrival is saved able to scroll", "file": "test-root-unlock.mjs", "secs": 4}
 ]

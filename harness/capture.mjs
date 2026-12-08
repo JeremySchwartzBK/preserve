@@ -753,6 +753,11 @@ async function scrollThrough(page) {
 // their classes on arrival again, and takes our "shows only further down" mark (scrollShown) off any that showed on
 // arrival, since the scroll-down check ran after the site's code had hidden it. -> how many parts it put back.
 export function noteRest() {
+  // Whether the page itself can't scroll: a modal (a store's quick view, a lightbox) locks it with a class or style on
+  // <html> or <body> while open.
+  const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
+  // The page as it arrived, before anything was opened (unlockRoot).
+  window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   for (const e of document.body.querySelectorAll('*')) {
     if (e.closest('header, [id^="preserve"]')) continue;
@@ -760,6 +765,31 @@ export function noteRest() {
     const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && +cs.opacity > 0.5) shown.add(e);
     m.set(e, e.getAttribute('class')); for (const c of e.querySelectorAll('*')) if (!m.has(c)) m.set(c, c.getAttribute('class'));
   }
+}
+// A page that scrolled when it arrived but is locked when saved (Takamo, 2026-12-07: a product quick view opened
+// during capture left body.ps-modal-lightbox-open, html and body overflow hidden, and the modal itself was dropped as
+// a popup, so the desktop copy could not scroll). Take off what was added to <html> and <body> since arrival, one
+// class or style at a time, keeping each removal that frees the page, until it scrolls again.
+export function unlockRoot() {
+  // Whether the page itself can't scroll: a modal (a store's quick view, a lightbox) locks it with a class or style on
+  // <html> or <body> while open.
+  const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
+  const r = window.__pvRootRest; if (!r || r.locked || !rootLocked()) return 0;
+  const tok = (v) => (v || '').split(/\s+/).filter(Boolean), undo = [];
+  for (const [e, [c0, s0]] of [[document.documentElement, r.h], [document.body, r.b]]) {
+    const was = new Set(tok(c0));
+    for (const k of tok(e.getAttribute('class'))) if (!was.has(k) && !/^(preserve|pv-)/.test(k)) undo.push([() => e.classList.remove(k), () => e.classList.add(k)]);
+    if ((e.getAttribute('style') || '') !== (s0 || '')) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'top', 'height']) {
+      const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
+      if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
+    }
+  }
+  // All off; if that frees the page, put back each one that doesn't lock it again.
+  for (const [off] of undo) off();
+  if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
+  let n = 0;
+  for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
+  return n;
 }
 export function putRest() {
   const m = window.__pvRest; if (!m || scrollY > 5) return 0; let n = 0;
@@ -2262,6 +2292,7 @@ export async function capture(url, outDir) {
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
+    if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
