@@ -406,7 +406,7 @@ for (const layout of ['desktop', 'mobile']) {
   $('link[rel=preload][as=style]').each((_, el) => { $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'"); });
   $('iframe').each((i, el) => {
     const s = shots[i]; if (!s) return;
-    stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file });
+    stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
     if (!s.file && s.form && s.h) return $(el).replaceWith(formStandIn(s));
     if (!s.file) return $(el).replaceWith(s.h ? `<div class="preserve-embed-blank" style="width:100%;max-width:${s.w}px;height:${s.h}px"></div>` : '');
     $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h};cursor:pointer" data-preserve-replica="1">`);
