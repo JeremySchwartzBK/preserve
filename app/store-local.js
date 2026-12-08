@@ -123,6 +123,8 @@ export const store = {
     c.status = status; emit(); return null;
   },
   draftsOn: () => true,
+  voice() { return db.studio.voice || null; },
+  setVoice(name) { db.studio.voice = { name, at: now() }; emit(); return Promise.resolve(null); },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
   requestTourDraft(id) {
     const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();

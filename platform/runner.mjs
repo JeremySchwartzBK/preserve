@@ -627,12 +627,19 @@ async function main() {
       const existing = await sql(`select coalesce(meta->>'title', '') as title, body from copy_pin where copy_id = ${lit(d.copy_id)} and kind = 'tour' and block_id is not null order by sort, created_at`);
       fs.writeFileSync(path.join(dir, 'source.txt'), d.source || '');
       fs.writeFileSync(path.join(dir, 'existing.json'), JSON.stringify(existing));
+      // The two upload slots (schema-tour-draft.sql): the voice copied into this ask, and the brief as text or PDF.
+      const [up] = await sql(`select voice, brief, brief_name, encode(brief_pdf, 'base64') as brief_pdf from tour_draft where copy_id = ${lit(d.copy_id)}`);
+      const extra = [];
+      if (up?.voice) { fs.writeFileSync(path.join(dir, 'voice.txt'), up.voice); extra.push('--voice', path.join(dir, 'voice.txt')); }
+      if (up?.brief) { fs.writeFileSync(path.join(dir, 'brief.txt'), up.brief); extra.push('--brief', path.join(dir, 'brief.txt')); }
+      else if (up?.brief_pdf) { fs.writeFileSync(path.join(dir, 'brief.pdf'), Buffer.from(up.brief_pdf.replace(/\s+/g, ''), 'base64')); extra.push('--brief-pdf', path.join(dir, 'brief.pdf')); }
+      if (up?.brief_name) extra.push('--brief-name', up.brief_name);
       const review = process.env.REVIEW_SECRET ? mintReviewToken(process.env.REVIEW_SECRET, d.copy_id, 1800) : '1';
       const ctl = running.get(`draft:${d.copy_id}`);
       const beat = setInterval(() => sql(`update tour_draft set lease_until = now() + interval '600 seconds' where copy_id = ${lit(d.copy_id)} and worker_id = ${lit(WORKER)}`).catch(() => {}), 60e3);
       let stdout = '';
       const code = await new Promise((res) => {
-        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review],
+        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review, ...extra],
           { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: jobEnv() });
         ctl.child = p;
         const kill = setTimeout(() => stopChild(ctl), 15 * 60e3);
