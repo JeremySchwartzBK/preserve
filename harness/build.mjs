@@ -594,7 +594,11 @@ const PARALLAX7_SCRIPT = `<script id="preserve-parallax7">(function(){
 var L=[].slice.call(document.querySelectorAll('[data-parallax-item][data-parallax-id]')).map(function(it){
 var s=document.querySelector('[data-parallax-original-element][data-parallax-id="'+it.getAttribute('data-parallax-id')+'"]');return s?{it:it,s:s,f:it.querySelector('[data-parallax-image-wrapper]')}:null}).filter(Boolean);
 if(!L.length)return;
-function upd(){var vh=innerHeight;L.forEach(function(o){var h=o.it.offsetParent||document.body,q=h.getBoundingClientRect(),r=o.s.getBoundingClientRect();
+// A layer whose nearest placed parent is the page's body, when the body itself is not placed, is laid out from the top
+// of the page, not from the body: uCANRise's body starts below its 59 px phone header, and measured from the body the
+// layers sat 59 px too high, leaving a white band under the top picture and its scroll-down arrow (gap row 133).
+function cb(it){var h=it.offsetParent||document.body;return h===document.body&&getComputedStyle(h).position==='static'?document.documentElement:h}
+function upd(){var vh=innerHeight;L.forEach(function(o){var h=cb(o.it),q=h.getBoundingClientRect(),r=o.s.getBoundingClientRect();
 o.it.style.top=(r.top-q.top)+'px';o.it.style.left=(r.left-q.left)+'px';o.it.style.width=r.width+'px';o.it.style.height=r.height+'px';
 if(o.f)o.f.style.bottom=(-(vh-r.height)/2)+'px'})}
 // Fixed items (desktop) follow the page as Squarespace moves them: with its section while the section is on screen

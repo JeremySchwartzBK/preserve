@@ -36,5 +36,19 @@ for (const vp of [{ width: 360, height: 780 }, { width: 430, height: 932 }, { wi
   await check(vp.height + 60);
   await p.close();
 }
+// The body starts below a fixed phone header and nothing above the layers is placed, so they are laid out from the top
+// of the page, not the body (uCANRise, gap row 133: measured from the body they sat 59 px high, a white band under the top picture).
+{
+  const p = await browser.newPage({ viewport: { width: 390, height: 664 } });
+  await p.setContent(`<!doctype html><style>body{margin:59px 0 0}header{position:fixed;top:0;left:0;right:0;height:59px}section{height:605px}.item{position:absolute;overflow:hidden}.item figure{position:absolute;top:0;left:0;width:100%;margin:0}</style>
+<header>Header</header><div class="host"></div><section data-parallax-original-element data-parallax-id="a"></section><section style="height:800px"></section>
+<div class="host"><div class="item" data-parallax-item data-parallax-id="a" style="top: 0px; left: 0px; width: 390px; height: 605px;"><figure data-parallax-image-wrapper></figure></div></div>${PARALLAX7_SCRIPT}`);
+  for (const y of [0, 200]) {
+    await p.evaluate((y) => scrollTo(0, y), y); await p.waitForTimeout(100);
+    const [s, r] = await p.evaluate(() => [document.querySelector('section'), document.querySelector('.item')].map((e) => Math.round(e.getBoundingClientRect().top)));
+    assert.equal(r, s, `layer lies over its section below the header (scrolled ${y})`);
+  }
+  await p.close();
+}
 await browser.close();
 console.log('build-parallax7: ok');
