@@ -83,7 +83,9 @@ const COPY_S = 1360, REFINE_EXTRA_S = 260, LONG_MIN = 55;
 const demoSpeed = () => (store.real ? 1 : 60);   // the demo runs a minute of the real thing in a second
 const etaSeen = {};                              // copy id -> highest progress shown, so the bar never goes backwards
 function eta(c) {
-  const j = c.job || {}, refine = (j.attempt || 1) > 1, total = COPY_S + (refine ? REFINE_EXTRA_S : 0);
+  // With inner pages each page is made in turn (Jeremy, 2026-12-07), so the time is per page, and the steps repeat:
+  // the estimate goes by time spent instead of the step.
+  const j = c.job || {}, refine = (j.attempt || 1) > 1, pages = Math.max(1, c.pages?.length || 1), total = (COPY_S + (refine ? REFINE_EXTRA_S : 0)) * pages;
   const now = Date.now();
   let remS, doneS = 0, long = (j.tries || 0) > 1;   // tried again after a hiccup on our side
   if (j.state !== 'working' || !j.startedAt) {
@@ -93,8 +95,8 @@ function eta(c) {
   } else {
     doneS = Math.max(0, (now - Date.parse(j.startedAt)) / 1000) * (j.speed ?? demoSpeed());
     const end = (STEP_END[j.step] ?? 5) + (refine && j.step === 'quality-check' ? REFINE_EXTRA_S : 0);
-    remS = Math.max(end - doneS, j.step === 'quality-check' ? 180 : 60) + (total - end);
-    if (doneS / 60 > LONG_MIN) long = true;
+    remS = pages > 1 ? Math.max(total - doneS, 180) : Math.max(end - doneS, j.step === 'quality-check' ? 180 : 60) + (total - end);
+    if (doneS / 60 > LONG_MIN * pages) long = true;
   }
   const pct = Math.max(etaSeen[c.id] || 0, j.state === 'working' ? Math.min(95, Math.max(5, (100 * doneS) / (doneS + remS))) : 3);
   etaSeen[c.id] = pct;
