@@ -179,14 +179,17 @@ async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'de
 
   // Attribute changes and added elements under the whole page, from start() to stop().
   const start = () => page.evaluate(() => {
-    window.__pvM = { at: new Map(), added: [] };
+    window.__pvM = { at: new Map(), added: [], removed: [] };
     window.__pvMo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') {
           const a = m.attributeName;
           if (/^data-(preserve|pv)-/.test(a)) continue;
           const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
-        } else for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) window.__pvM.added.push(n);
+        } else {
+          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) window.__pvM.added.push(n);
+          for (const n of m.removedNodes) window.__pvM.removed.push([n, m.target, m.nextSibling]);
+        }
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
@@ -202,15 +205,15 @@ async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'de
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
-    window.__pvLast = { ch, added };
+    window.__pvLast = { ch, added, removed: window.__pvM.removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: added.length };
-    const U = window.__pvU = { at: new Map(), added: [] };
+    const U = window.__pvU = { at: new Map(), added: [], removed: [] };
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
-        else for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) U.added.push(n);
+        else { for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) U.added.push(n); for (const n of m.removedNodes) U.removed.push([n, m.target, m.nextSibling]); }
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
@@ -234,9 +237,14 @@ async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'de
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
       for (const n of U.added) if (n.isConnected) n.remove();
     }
+    // What our presses took out of the page goes back where it was, the last taken out first: a "close" button on an
+    // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
+    const back = (list) => { for (const [n, p, nx] of [...(list || [])].reverse()) if (!n.isConnected && p.isConnected) p.insertBefore(n, nx && nx.parentNode === p ? nx : null); };
+    if (U) back(U.removed);
     const L = window.__pvLast; if (!L) return;
     for (const [e, d] of L.ch) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
     for (const n of L.added) if (n.isConnected) n.remove();
+    back(L.removed);
   });
   const settle = () => page.evaluate(async () => {
     const t = performance.now();
