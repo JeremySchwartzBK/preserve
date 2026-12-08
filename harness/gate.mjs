@@ -131,6 +131,26 @@ const NOTE = {
   10: 'Embedded widgets (such as maps, feeds or signup forms) are shown as pictures.',
 };
 
+// Each gallery in the copy against the same one on the live page (by block): an arrow that moves it there must move it
+// here, one that plays by itself there must play here, and every slide shown must draw its picture. Returns
+// { code: [{ key, spot }] }.
+export function judgeGalleries(live, copy) {
+  const liveG = new Map((live || []).map((g) => [g.key, g]));
+  const out = { 'gallery-does-not-advance': [], 'gallery-does-not-autoplay': [], 'gallery-blank-slide': [], 'gallery-dots-broken': [], 'gallery-drag-broken': [] };
+  for (const g of copy || []) {
+    const lv = liveG.get(g.key), put = (code, spot) => out[code].push({ key: g.key, spot });
+    if (g.next === 'fail' && lv?.next !== 'fail') put('gallery-does-not-advance', g.arrow || g.anchor);
+    if (lv?.autoplay && !g.autoplay) put('gallery-does-not-autoplay', g.anchor);
+    if (g.blankSlides > (lv?.blankSlides || 0)) put('gallery-blank-slide', g.anchor);
+    // Its dots and dragging it (Studiomama, 2026-11-23): what changes the picture live must change it here.
+    if (lv?.dots === 'pass' && g.dots === 'fail') put('gallery-dots-broken', g.dot || g.anchor);
+    if (lv?.drag === 'pass' && g.drag === 'fail') put('gallery-drag-broken', g.anchor);
+  }
+  return out;
+}
+// Only what a second look found again, gallery by gallery.
+export const keepRepeated = (first, second) => Object.fromEntries(Object.entries(first).map(([code, l]) => [code, l.filter((x) => (second[code] || []).some((y) => y.key === x.key))]));
+
 export function serve(root) {
   const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
   return new Promise((resolve) => {
@@ -313,17 +333,18 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
       // Each gallery against the same one on the live page (by block): an arrow that moves it there must move it here,
       // one that plays by itself there must play here, and every slide shown must draw its picture.
-      const liveG = new Map((info.liveSelfDiff[prof]?.galleries || []).map((g) => [g.key, g]));
-      const gal = { 'gallery-does-not-advance': [], 'gallery-does-not-autoplay': [], 'gallery-blank-slide': [], 'gallery-dots-broken': [], 'gallery-drag-broken': [] };
-      for (const g of c.galleries || []) {
-        const lv = liveG.get(g.key);
-        if (g.next === 'fail' && lv?.next !== 'fail') gal['gallery-does-not-advance'].push(g.arrow || g.anchor);
-        if (lv?.autoplay && !g.autoplay) gal['gallery-does-not-autoplay'].push(g.anchor);
-        if (g.blankSlides > (lv?.blankSlides || 0)) gal['gallery-blank-slide'].push(g.anchor);
-        // Its dots and dragging it (Studiomama, 2026-11-23): what changes the picture live must change it here.
-        if (lv?.dots === 'pass' && g.dots === 'fail') gal['gallery-dots-broken'].push(g.dot || g.anchor);
-        if (lv?.drag === 'pass' && g.drag === 'fail') gal['gallery-drag-broken'].push(g.anchor);
+      const liveGal = info.liveSelfDiff[prof]?.galleries || [];
+      let galFound = judgeGalleries(liveGal, c.galleries);
+      // Confirmed by a second look at the copy before it holds, as for moving parts and hover, drag and scroll below:
+      // Helen Keeble's row of webinars dragged in the copy on one look and not the next (audit 2026-12-07, a false hold;
+      // five drags by hand all moved it).
+      if (Object.values(galFound).some((l) => l.length)) {
+        const again = await withBrowser((b) => probeGalleries(b, `${base}/${id}/${prof}`, prof, { isCopy: true })).catch(() => null);
+        if (Array.isArray(again)) {
+          galFound = keepRepeated(galFound, judgeGalleries(liveGal, again));
+        }
       }
+      const gal = Object.fromEntries(Object.entries(galFound).map(([code, l]) => [code, l.map((x) => x.spot)]));
       for (const [code, list] of Object.entries(gal)) if (list.length) layoutSpots[code] = list.slice(0, 3);
       const n = (k) => (gal[k].length > 1 ? `${gal[k].length} galleries: ` : '');
       if (gal['gallery-does-not-advance'].length) fail('gallery-does-not-advance', L(n('gallery-does-not-advance') + 'gallery/slideshow "next" does nothing'), 9);
