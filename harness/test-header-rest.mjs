@@ -1,6 +1,7 @@
 // A header saved in its scrolled look although the page is back at the top (gap row 132: Takamo's phone copy kept
 // "shrink scrollNav", a half-size logo). Classes the scroll put on the header and the top takes off again are noted by
 // headerScroll, and putRest takes any the site's code left on, including ones our own header script switches.
+// The site header is found by its id first: a list block's <header> can come ahead of it (Takamo, Dec 8).
 // Usage: node test-header-rest.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
@@ -24,5 +25,12 @@ try {
   await headerScroll(p);
   await p.evaluate(putRest);
   assert.equal(await p.evaluate(() => document.querySelector('header').className), 'header', 'shrink off');
+  // A list block's <header> ahead of the site's (Takamo's phone page): the site header is found by its id.
+  await p.setContent(`<!doctype html><body class="tweak-fixed-header" style="margin:0;height:4000px"><header class="summary-block-header">List</header><header id="header" class="header"></header></body>`);
+  await p.evaluate(noteRest);
+  await p.evaluate(() => document.getElementById('header').classList.add('shrink'));
+  await headerScroll(p);
+  await p.evaluate(putRest);
+  assert.equal(await p.evaluate(() => document.getElementById('header').className), 'header', 'the site header\'s shrink off, not the list header\'s');
   console.log('header rest: ok');
 } finally { await b.close(); }

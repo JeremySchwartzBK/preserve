@@ -766,7 +766,7 @@ export function noteRest() {
   // <html> or <body> while open.
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
   // The page as it arrived, before anything was opened (unlockRoot).
-  window.__pvHdrArrive = document.querySelector('header')?.getAttribute('class') ?? null;
+  window.__pvHdrArrive = (document.getElementById('header') || document.querySelector('header'))?.getAttribute('class') ?? null;
   window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   for (const e of document.body.querySelectorAll('*')) {
@@ -811,8 +811,9 @@ export function putRest() {
     if (c === null) e.removeAttribute('class'); else e.setAttribute('class', c); n++;
   }
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
-  // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top.
-  const h = document.querySelector('header');
+  // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
+  // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
+  const h = (document.getElementById('header') || document.querySelector('header'));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
   // Squarespace's fixed header "shrink" it did not have on arrival: our header script puts it on as the page scrolls.
   // (On Takamo's phone page the site's code had it on before headerScroll ran, so the scroll pass never saw it change.)
@@ -1163,7 +1164,7 @@ export async function scrollLinked(page) {
 // at the top. The depth is narrowed to a pixel. Marked for our stand-in (build.mjs HEADER_SCROLL_SCRIPT) as
 // data-pv-hscroll: [[class, depth], ...] (on from that depth down).
 export async function headerScroll(page) {
-  const read = () => page.evaluate(() => { const h = document.querySelector('header'); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
+  const read = () => page.evaluate(() => { const h = (document.getElementById('header') || document.querySelector('header')); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
   const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -1197,7 +1198,7 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = document.querySelector('header'), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (document.getElementById('header') || document.querySelector('header')), all = [h, ...h.querySelectorAll('*')], by = new Map();
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
