@@ -53,6 +53,7 @@ const OTHER = {
   'page': ['null'],                                                   // lit(page id) or null
   "rows.join(',\\n')": ["('x', null, 'tour-draft', null, null, null, 'b', '{}'::jsonb, 0, null, 1),\n('x', null, 'tour-draft', 'b1', 0.5, 0.5, 'b', '{}'::jsonb, 1, null, 1)"],  // tour draft rows (runDraft)
   "a.due ? ', checked_at = now()' : ''": ['', ', checked_at = now()'],
+  "done.map((pg) => lit(pg.page_id)).join(', ')": ['null', 'null, null'],  // the page ids a job finished (one, or several)
   "ids ? `where c.id in (${ids.map(lit).join(',')})` : ''": ['', 'where c.id in (null,null)'],
 };
 function fill(parts, where) {
