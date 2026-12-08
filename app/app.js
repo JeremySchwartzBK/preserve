@@ -923,7 +923,7 @@ function fontGroups(c) {
   // Until Adobe is connected, the review shows these fonts as the site does; visitors get them only with a connection.
   const real = adobeReal(c), none = adobeNoAccount(c);
   const adoLine = adobe?.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
-    : none ? 'You don’t have an Adobe account, so your Preserve uses a substitute for these fonts.'
+    : none ? 'You haven’t connected your Adobe Creative Cloud account, so your Preserve is using substitutes for these fonts.'
     : adobe?.state === 'checking' ? `Connecting to your Adobe account. ${real ? 'Until then, your Preserve shows these fonts as your site does.' : 'Until it’s connected, these fonts show their substitute.'}`
     : adobe ? `We can’t reach your Adobe account. ${real ? 'Your Preserve shows these fonts as your site does while you review, but visitors will see a substitute unless you' : 'These fonts will be replaced by a substitute unless you'} connect again with a new token by following ${steps}.`
     // Not connected yet (Jeremy, 2026-12-08): one line and two buttons.
