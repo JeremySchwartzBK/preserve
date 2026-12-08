@@ -62,6 +62,21 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A summary block in carousel design that the capture never saw working (hidden at the capture width; One Mag's "ONE
 // Online" shows only below 1024 wide): Next/Previous move the row a page of cards at a time and the arrow at the end
 // greys out, as live (Jeremy's review 2026-11-30). Carousels the capture recorded (data-pv-gal) keep their player.
+// Shape blocks (a circle, a blob, a burger outline) keep their own proportions at every width: Squarespace's script fits
+// the shape inside its grid cell on every resize, one side filling the cell and the other set in pixels. The capture
+// froze those pixels, so at other widths circles turned into ovals (Developt, Fred's Eatery, Orestis Georgiou; gap row
+// 135, Jeremy: a picture's shape must never change with the width). Only shapes the capture saw fitted (one side in
+// pixels) and that have a drawing box; rectangles meant to fill the cell (both sides 100%) are left alone.
+const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
+var S=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).filter(function(s){var t=s.getAttribute('style')||'';return /(^|;)\\s*(width|height)\\s*:\\s*100%/.test(t)&&/(^|;)\\s*(width|height)\\s*:\\s*[\\d.]+px/.test(t)});
+if(!S.length)return;
+function fit(){S.forEach(function(s){var v=(s.getAttribute('viewBox')||'').trim().split(/[\\s,]+/).map(parseFloat),ar=v[2]/v[3],c=s.parentElement;if(!(ar>0)||!c)return;
+var w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+if(w/h>ar){s.style.height='100%';s.style.width=(h*ar)+'px'}else{s.style.width='100%';s.style.height=(w/ar)+'px'}})}
+fit();addEventListener('resize',fit);addEventListener('load',fit);
+if(window.ResizeObserver){var ro=new ResizeObserver(fit);S.forEach(function(s){if(s.parentElement)ro.observe(s.parentElement)})}
+})();</script>`;
+
 const SUMMARY_PAGER_SCRIPT = `<script id="preserve-summary-pager">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('.summary-block-setting-design-carousel .summary-item-list-container'),function(c){
@@ -1633,6 +1648,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
       if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
+      if ($('svg.sqs-shape').filter((_, e) => !!$(e).attr('viewBox')).length) $('body').append(SHAPE_FIT_SCRIPT);
       $('body').append(MENU_SCRIPT);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
