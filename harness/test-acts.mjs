@@ -13,7 +13,7 @@ body{margin:0;font:16px sans-serif} nav{height:60px;background:#eee} .menu{displ
 .tip{background:#3c3;height:80px} .quiet{height:900px}
 </style></head><body>
 <nav><a id="shop" href="/shop">Shop</a></nav><div class="menu" id="menu">Mega menu</div>
-<button id="toggle" type="button">More</button><div class="panel" id="panel">Panel</div>
+<button id="toggle" type="button">More</button><div class="panel" id="panel" data-context="https://cdn.test/bag.png">Panel</div>
 <button id="tipper" type="button">Tip</button><div id="tipbox"></div>
 <button id="dead" type="button">Does nothing</button>
 <button id="away" type="button">Goes to another page</button>
@@ -27,7 +27,7 @@ const shop = document.getElementById('shop'), menu = document.getElementById('me
 shop.addEventListener('mouseenter', () => menu.classList.add('open'));
 shop.addEventListener('mouseleave', () => setTimeout(() => { if (!menu.matches(':hover')) menu.classList.remove('open'); }, 50));
 menu.addEventListener('mouseleave', () => menu.classList.remove('open'));
-document.getElementById('toggle').addEventListener('click', () => document.getElementById('panel').classList.toggle('is-open'));
+document.getElementById('toggle').addEventListener('click', () => { const p = document.getElementById('panel'); p.classList.toggle('is-open'); p.setAttribute('data-context', ''); });
 document.getElementById('tipper').addEventListener('click', () => { const b = document.getElementById('tipbox'); if (b.firstChild) b.firstChild.remove(); else { const t = document.createElement('div'); t.className = 'tip'; t.textContent = 'Hello'; b.appendChild(t); } });
 document.getElementById('dead').addEventListener('click', () => {});
 document.getElementById('away').addEventListener('click', () => { location.href = '/elsewhere'; });
@@ -63,6 +63,7 @@ try {
   assert.ok(rec.states.find((s) => s.k === 'h').u.leave, 'the menu closes when the pointer leaves');
   assert.ok(rec.states.filter((s) => s.k === 'c').every((s) => s.u.again), 'clicking again closes');
   assert.equal(rec.states.reduce((n, s) => n + s.added, 0), 1, 'the tooltip the plugin added is kept');
+  assert.ok(!(await page.evaluate(() => document.getElementById('preserve-acts-data').textContent)).includes('cdn.test'), 'a change from an address is left out of the recorded data');
   // The copy: the page as recorded, the plugin's script gone, our stand-in instead.
   let html = await page.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML);
   html = html.replace(/<script src="https:\/\/plugin\.test\/p\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');

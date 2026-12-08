@@ -351,8 +351,10 @@ export async function recordInteractions(page, prof, { budgetMs = prof === 'desk
       // A picture the state brought in (a lazy image in a menu that opens) loads with the page instead: its address
       // must be one the copy saves, and the state's data never reaches the step that swaps addresses for saved ones.
       if (LAZY_ATTR.test(attr) && /^(img|source|video|picture)$/.test(s.tags[id] || '')) { (permanent[id] ||= {})[attr] = nv; continue; }
-      // Any other change that points at an address (a background picture swapped on hover): left out for now.
-      if (/https?:|url\(/i.test(nv || '')) { out.skipped['change with an address'] = (out.skipped['change with an address'] || 0) + 1; continue; }
+      // Any other change that points at an address, before or after (a background picture swapped on hover, product
+      // data a quick view clears): left out for now, since the state's data never reaches the step that swaps addresses
+      // for saved ones (Takamo, 2026-12-08 check).
+      if (/https?:|url\(/i.test(nv || '') || /https?:|url\(/i.test(ov || '')) { out.skipped['change with an address'] = (out.skipped['change with an address'] || 0) + 1; continue; }
       const x = splitChange(attr, ov, nv); if (!x) continue;
       const o = (ch[id] ||= {});
       if (x.c) o.c = x.c; if (x.s) o.s = { ...(o.s || {}), ...x.s }; if (x.a) o.a = { ...(o.a || {}), ...x.a };
