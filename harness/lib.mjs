@@ -164,7 +164,7 @@ export const PREV_SEL = '.gallery-slideshow-control-btn[data-previous], button[d
 // The galleries capture.mjs records for the copy's player: Squarespace's own, and carousels a site's own code builds
 // with Flickity (elahousestudio's "recent work" carousel never advanced in a Preserve; recorded like any other since
 // 2026-11-14: the steps are what the page looked like, none of the site's code is kept).
-export const SQS_GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .summary-carousel, .summary-block-wrapper, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .flickity-enabled';
+export const SQS_GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .summary-carousel, .summary-block-wrapper, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .flickity-enabled, .slick-slider.slick-initialized';
 
 // Puts each animated picture on the page on its first frame (ImageDecoder), as a still in its place.
 export const FREEZE_ANIMATED_IMAGES = async () => {

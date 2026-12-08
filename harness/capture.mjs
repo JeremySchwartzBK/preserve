@@ -302,7 +302,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const ren = (t) => t.replace(/data-sqsp?-/g, 'data-ps-').replace(/(^|[^\w-])sqsrte-/g, '$1rte-').replace(/(^|[^\w-])sqsp?-/g, '$1ps-').replace(/(^|[^\w-])tweak-/g, '$1tw-');
       const same = (a, b) => a.length === b.length && a.every((x, i) => x[0] === b[i][0] && x[1] === b[i][1] && x[2] === b[i][2] && x[3] === b[i][3]);
       const settle = async () => { let a = snap(); for (let t = 0; t < 20; t++) { await sleep(150); const b = snap(); if (same(a, b)) return b; a = b; } return a; };
-      const grew = () => g.querySelectorAll('*').length + 1 !== els.length;
+      // A slick carousel's own arrows may be drawn afresh on every step (React, SuperCLEAN's reviews row): only its slides count.
+      const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length;
+      const grew = () => growIn.querySelectorAll('*').length !== grown0;
       g.scrollIntoView({ block: 'center' }); await sleep(600);
       // A ticker: a strip that never rests, its slides drifting sideways at one steady speed and coming round again (an
       // owner's "scrolling images" code on a list carousel; naughty nancy, 2026-11-14). There are no steps to record:
@@ -394,7 +396,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // One that plays by itself is recorded by letting it play: clicking as well would mix its steps with ours.
       // Wait at least as long as the first watch did: a guessed interval can be too short, and stopping early ends the recording.
       if (auto && !inst) step = async () => { const a = snap(), t = performance.now(); while (performance.now() - t < Math.max(auto, watchMs) + 2500) { await sleep(200); if (!same(snap(), a)) return; } };
-      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : 'none';
+      // A slick carousel with no arrows that is only ever dragged (SuperCLEAN's Google reviews row, gap 131): stepped
+      // with slick's own arrow keys (slick, jQuery or React, moves a slide on the left and right keys), so its path is
+      // recorded like any other and the copy's drag follows it.
+      const slickKey = (code) => { const e = new KeyboardEvent('keydown', { key: code === 39 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }); Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); (g.querySelector('.slick-list') || g).dispatchEvent(e); };
+      const keys = !step && !auto && g.classList.contains('slick-slider');
+      if (keys) step = async () => { slickKey(39); await sleep(700); };
+      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : 'none';
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
@@ -478,6 +486,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // reviews, 2026-12-04, live and copy). One that came round to its first slide by itself (an endless one) is there.
       const prev = prevs.find(shown) || prevs[0];
       if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
+      if (res.how === 'keys' && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { slickKey(37); await sleep(500); }
       // Its slide pickers: a row of buttons beside it, one per slide (dots, numbers, the site's own buttons), that jump
       // straight to a slide. Each is pressed once on the live page and the slide it brings up is noted, so the copy's
       // buttons jump there too and the one for the slide on screen is marked. Marine Federal's hero dots, built by the
