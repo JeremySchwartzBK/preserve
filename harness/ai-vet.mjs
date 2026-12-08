@@ -71,6 +71,14 @@ export async function vetFindings(verdict, { liveUrl, copyBase, dir, dry = false
         if (!live.files.length && !copy.files.length) continue;
         const picture = await sheet([live.files, copy.files].filter((x) => x.length), path.join(pd, 'sheet.png'));
         if (dry) { s.vet = { dry: true, picture }; continue; }
+        // A part said to move by itself that holds perfectly still in every live frame is a third look that didn't
+        // find it moving: the check's two looks caught something passing (Understood Mineral's heading, audit
+        // 2026-12-07, a false hold that four later looks never saw move). No need to ask about it.
+        if (r.code === 'widget-frozen' && live.files.length >= 3 && live.facts.stepChangePct === 0) {
+          stats.stillLive = (stats.stillLive || 0) + 1;
+          s.vet = { verdict: 'false-alarm', say: '', reason: `held still in all ${live.files.length} frames of the live site`, model: 'measured' };
+          continue;
+        }
         const v = await ask(client, r, s, { liveSite: live.facts, preserve: copy.facts }, picture);
         stats.looked++; stats.tokens += (v.tokens.in || 0) + (v.tokens.out || 0);
         // Movement doesn't show in frames: never dropped from pictures alone, only described.

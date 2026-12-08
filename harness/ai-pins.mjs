@@ -119,6 +119,10 @@ export async function frames(browser, url, pin, dir, side) {
     }
     facts.found = true;
     facts.changesOverTimePct = (await diffPct(files[0], files[files.length - 1]).catch(() => null))?.pct ?? null;
+    // The most any frame changed from the one before: zero means the part held perfectly still the whole time.
+    const steps = [];
+    for (let i = 1; i < files.length; i++) steps.push((await diffPct(files[i - 1], files[i]).catch(() => null))?.pct ?? null);
+    facts.stepChangePct = steps.length && steps.every((x) => x != null) ? Math.max(...steps) : null;
     return { facts, files };
   } finally { await ctx.close(); }
 }
