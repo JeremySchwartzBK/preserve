@@ -119,5 +119,6 @@
   {"name": "A picture fitted by its height keeps its shape at every width", "file": "test-fit-width-box.mjs", "secs": 3},
   {"name": "A page that scrolled on arrival is saved able to scroll", "file": "test-root-unlock.mjs", "secs": 4},
   {"name": "A header switched by a class once the page scrolls keeps switching in the copy", "file": "test-header-scroll-class.mjs", "secs": 6},
-  {"name": "A Squarespace video player caught half set up keeps its still and play button", "file": "test-video-player-finish.mjs", "secs": 6}
+  {"name": "A Squarespace video player caught half set up keeps its still and play button", "file": "test-video-player-finish.mjs", "secs": 6},
+  {"name": "A YouTube or Vimeo block that did not draw gets the provider's still with a play button", "file": "test-embed-still.mjs", "secs": 2}
 ]

@@ -14,6 +14,7 @@ import { PROFILES, launch, sleep } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
+import { providerStill, blankShot } from './embed-still.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
 const VARIANT = 'frozen-opt';
@@ -267,6 +268,15 @@ async function embedStills(layout, pageUrl) {
     const shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
     // A widget that didn't draw (bot checks often stop it in our capture browser) keeps its space as an empty box.
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
+    // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
+    // still with our play button (gap row 130).
+    const emb = (blocked || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
+    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height) : null;
+    if (pst) {
+      const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
+      fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true }); continue;
+    }
     if (!shot || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
@@ -396,7 +406,7 @@ for (const layout of ['desktop', 'mobile']) {
   $('link[rel=preload][as=style]').each((_, el) => { $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'"); });
   $('iframe').each((i, el) => {
     const s = shots[i]; if (!s) return;
-    stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file });
+    stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
     if (!s.file && s.form && s.h) return $(el).replaceWith(formStandIn(s));
     if (!s.file) return $(el).replaceWith(s.h ? `<div class="preserve-embed-blank" style="width:100%;max-width:${s.w}px;height:${s.h}px"></div>` : '');
     $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h};cursor:pointer" data-preserve-replica="1">`);
