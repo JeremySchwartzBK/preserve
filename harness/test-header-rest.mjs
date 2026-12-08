@@ -25,6 +25,12 @@ try {
   await headerScroll(p);
   await p.evaluate(putRest);
   assert.equal(await p.evaluate(() => document.querySelector('header').className), 'header', 'shrink off');
+  // Shrink already on when the page arrived (Takamo's phone page in our browser): still off at the top.
+  await p.setContent(`<!doctype html><body class="tweak-fixed-header" style="margin:0;height:4000px"><header id="header" class="header shrink"></header></body>`);
+  await p.evaluate(noteRest);
+  await headerScroll(p);
+  await p.evaluate(putRest);
+  assert.equal(await p.evaluate(() => document.getElementById('header').className), 'header', 'shrink off though it came on arrival');
   // A list block's <header> ahead of the site's (Takamo's phone page): the site header is found by its id.
   await p.setContent(`<!doctype html><body class="tweak-fixed-header" style="margin:0;height:4000px"><header class="summary-block-header">List</header><header id="header" class="header"></header></body>`);
   await p.evaluate(noteRest);
