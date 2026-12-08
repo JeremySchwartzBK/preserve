@@ -141,6 +141,39 @@ for (const prof of ['desktop', 'mobile']) {
   ok(`page layout: browser nested page ${prof}`, !bad.length && imgs === 0, `errors ${bad.slice(0, 3)}, broken images ${imgs}, final ${page.url().slice(base.length)}`);
   await ctx.close();
 }
+// Links between pages (link-pages.mjs marks them): a click keeps the layout the visitor is on and the address's ?…
+// part, so the owner's review link still opens the next page. A one-page Preserve doesn't get the script.
+{
+  const os = await import('node:os');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-home-'));
+  fs.cpSync(dir, home, { recursive: true });
+  const link = '<a id="pv-link" href="work/kosa/" data-pv-internal style="position:fixed;top:0;left:0;z-index:2147483647;background:#fff;padding:20px;font-size:20px">Kosa</a>';
+  for (const f of ['desktop.html', 'mobile.html']) { const f2 = path.join(home, f); const t = fs.readFileSync(f2, 'utf8'); const at = t.lastIndexOf('</body>'); fs.writeFileSync(f2, at >= 0 ? t.slice(0, at) + link + t.slice(at) : t + link); }
+  const pp = { '': 'home', 'work/kosa': 'ab12' };
+  await uploadPages(store, { id: id2, version: 3, pages: [{ page_id: 'home', path: '', title: 'Home', dir: home }, { page_id: 'ab12', path: 'work/kosa', title: 'Kosa', dir }] });
+  await setCopy(store, { id: id2, version: 3, studio: 'acme', name: 'paged', fmt: 2, pages: pp });
+  r = await get(`/c/${id}/desktop`); ok('page links: not on a one-page Preserve', !(await r.text()).includes('preserve-page-links'));
+  const follow = async (prof, from) => {
+    const ctx = await browser2.newContext({ ...PROFILES[prof].context });
+    const page = await ctx.newPage();
+    await page.goto(`${base}${from}`, { waitUntil: 'load' });
+    await sleep(800);
+    await Promise.all([page.waitForURL((u) => u.pathname.includes('/work/kosa/'), { timeout: 15000 }).catch(() => {}), page.click('#pv-link', { force: true })]);
+    await sleep(500);
+    const out = { url: page.url().slice(base.length), html: await page.content() };
+    await ctx.close();
+    return out;
+  };
+  let f = await follow('mobile', `/c/${id2}/mobile`);
+  ok('page links: phone layout goes on to the next page\'s phone layout', f.url === `/c/${id2}/work/kosa/mobile`, f.url);
+  f = await follow('desktop', `/acme/paged/`);
+  ok('page links: a shared link goes on to the next page', f.url === `/acme/paged/work/kosa/`, f.url);
+  await setCopy(store, { id: id2, version: 3, status: 'review', studio: 'acme', name: 'paged', fmt: 2, pages: pp });
+  f = await follow('desktop', `/c/${id2}/desktop?review=1`);
+  ok('page links: the owner\'s review link carries over', f.url === `/c/${id2}/work/kosa/desktop?review=1` && f.html.includes('preserve-review') && !f.html.includes('paused'), f.url);
+  await setCopy(store, { id: id2, version: 3, studio: 'acme', name: 'paged', fmt: 2, pages: pp });
+  fs.rmSync(home, { recursive: true, force: true });
+}
 await browser2.close();
 
 await mf.dispose();

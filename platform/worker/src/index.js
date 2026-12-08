@@ -109,6 +109,11 @@ P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop'},'
 // (tour.js grows its pins back the same way). On a phone layout the panel and cards span the frame, so their width is
 // set in the page's own units and they never run past its edges. Uses
 // the separate `scale` property so the toast's own transforms still work. Visitor pages only; the captured page is untouched.
+// Links between the pages of one Preserve (harness/link-pages.mjs marks them data-pv-internal, relative to the page).
+// A link keeps what the visitor came with: the layout when they are on one (…/mobile goes on to the next page's
+// mobile, as in a Phone embed) and the address's ?… part (the owner's review link, a full-size view), which a relative
+// link would otherwise drop. Set just before the browser follows it, so the page itself is never changed.
+const PAGE_LINKS = `<script id="preserve-page-links">document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[data-pv-internal]');if(!a)return;var u=new URL(a.getAttribute('href')||'',location.href),m=/\\/(desktop|mobile)$/.exec(location.pathname);if(m&&/\\/$/.test(u.pathname))u.pathname+=m[1];if(location.search&&!u.search)u.search=location.search;if(u.href!==a.href)a.href=u.href},true)</script>`;
 const FRAME_SCALE = `<style id="preserve-frame-scale-css">.preserve-scaled .preserve-toast{scale:var(--preserve-k);transform-origin:0 100%;box-sizing:border-box;bottom:calc(24px * var(--preserve-k))!important;max-width:calc(90vw / var(--preserve-k))!important}.preserve-scaled .pt-pill{scale:var(--preserve-k);transform-origin:0 100%}.preserve-scaled .pt-panel{scale:var(--preserve-k);transform-origin:0 100%;bottom:calc(12px + 50px * var(--preserve-k));max-height:calc((100vh - 24px) / var(--preserve-k) - 62px)}.preserve-scaled .pt-card{scale:var(--preserve-k);transform-origin:0 0;max-width:calc((100vw - 24px) / var(--preserve-k))}.preserve-scaled .pt-panel.pt-sheet,.preserve-scaled .pt-card.pt-sheet{right:auto;width:calc((100vw - 16px) / var(--preserve-k));max-width:none}.preserve-scaled .pt-panel.pt-sheet{max-height:calc(70vh / var(--preserve-k))}.preserve-scaled .pt-card.pt-sheet{transform-origin:0 100%}</style><script id="preserve-frame-scale">(function(){if(window.top===window)return;var d=document.documentElement;function mark(n){if(n.nodeType===1&&n.getAttribute('role')==='status'&&n.style.zIndex==='2147483647')n.classList.add('preserve-toast')}addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.type!=='preserve-scale')return;var k=1/Math.min(1,Math.max(.1,+m.scale||1));d.style.setProperty('--preserve-k',k);d.classList.toggle('preserve-scaled',k>1.01)});[].forEach.call(document.body.children,mark);new MutationObserver(function(r){r.forEach(function(x){[].forEach.call(x.addedNodes,mark)})}).observe(document.body,{childList:true})})()</script>`;
 const tourTags = (data) => `<script id="preserve-tour-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/_p/tour.js" defer></script>`;
 
@@ -258,13 +263,14 @@ async function serveCopy(req, env, ctx, id, rest) {
   // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
   // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
   const reviewLink = !asset && url(req).searchParams.has('review');
+  const pageLinks = !asset && file.endsWith('.html') && rec.fmt === 2 && Object.keys(rec.pages || {}).length > 1 ? PAGE_LINKS : '';
   const asVisitor = reviewLink && url(req).searchParams.has('visitor');
   let reviewFonts = '';
   if (reviewLink) {
     h.set('cache-control', 'no-store');
     const live = !kit && inReview && file.endsWith('.html') ? adobeLiveTags(adobeKv?.live) : '';
     if (live && h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace("font-src 'self' data:", "font-src 'self' data: https://use.typekit.net"));
-    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE), { headers: h });
+    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + pageLinks), { headers: h });
     reviewFonts = live;
   }
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so
@@ -280,7 +286,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     if (tour && pageId) tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : ''));
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }
