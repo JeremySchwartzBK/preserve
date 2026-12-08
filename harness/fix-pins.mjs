@@ -232,12 +232,12 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     { const c = await cmp(layout); for (const i of c.imgs) { before[i.w] = i.pct; boxBefore[i.w] = i.boxErr; } }
     const user = `Layout the pin was placed on: ${layout}. ${pin.block_id ? 'Block: ' + pin.block_id + '.' : 'It is about the page as a whole, not one block: `pin` is null in run_js, and "the pinned block" in screenshot and compare means the first screen; look further down with target viewport and scroll_y.'}\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}${pin.fix_tries?.length ? 'Earlier rounds already tried to fix this and the attempt was not kept. Do not repeat these; look for a different cause or take a different approach (a new stand-in, different code, another element):\n' + pin.fix_tries.slice(-3).map((x, i) => `${i + 1}. ${x.summary || '(no summary)'}${x.why ? ' Not kept because ' + x.why + '.' : ''}${x.code ? '\n   Its code: ' + String(x.code).slice(0, 1500) : ''}`).join('\n') + '\n' : ''}Live page: ${liveUrl}`;
     const messages = [{ role: 'user', content: user }];
-    let tokens = { in: 0, out: 0 }, turns = 0, done = null;
+    let tokens = { in: 0, out: 0 }, turns = 0, done = null, outOfTime = false;
     while (turns < maxTurns && Date.now() - t0 < MAX_MS && Date.now() < deadline && !done) {
       turns++;
       // A deadline is a hard stop: the model's answer and each tool are cut off when it passes, not only checked between
       // turns (the first copy's 3-minute limit ran 28 s over on SuperCLEAN, Dec 7, a turn that started just before it).
-      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }, Number.isFinite(deadline) ? { timeout: Math.max(1000, deadline - Date.now()) } : undefined).catch((e) => { if (Number.isFinite(deadline) && Date.now() >= deadline - 500) return null; e.tokens = tokens; e.turns = turns; throw e; });
+      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }, Number.isFinite(deadline) ? { timeout: Math.max(1000, deadline - Date.now()) } : undefined).catch((e) => { if (Number.isFinite(deadline) && Date.now() >= deadline - 500) { outOfTime = true; return null; } e.tokens = tokens; e.turns = turns; throw e; });
       if (!res) break;
       tokens.in += res.usage?.input_tokens || 0; tokens.out += res.usage?.output_tokens || 0;
       tokens.cacheRead = (tokens.cacheRead || 0) + (res.usage?.cache_read_input_tokens || 0); tokens.cacheWrite = (tokens.cacheWrite || 0) + (res.usage?.cache_creation_input_tokens || 0);
@@ -291,7 +291,9 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
       // History stays exactly as sent (the model's reasoning is tied to it); old pictures are cheap cache reads.
       log(`turn ${turns}: ${uses.map((u) => u.name).join(', ')}`);
     }
-    if (!done) done = { matches: false, summary: Date.now() >= deadline ? 'Ran out of time before a match.' : 'Ran out of turns before a match.' };
+    // A model call cut off at the deadline counts as out of time: Node can fire its timer a millisecond before the clock
+    // reads the deadline, and the summary said "turns" (test-fix-pins case 10, red on main Dec 8).
+    if (!done) done = { matches: false, summary: outOfTime || Date.now() >= deadline ? 'Ran out of time before a match.' : 'Ran out of turns before a match.' };
     const changed = fix.edits.length + fix.adds.length > 0;
     let after = {}; const boxAfter = {};
     // Out of time with no match, nothing would be kept: the closing comparison is skipped.
