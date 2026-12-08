@@ -10,9 +10,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-ready': 'This Preserve isn’t ready for that yet.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted, so its fonts can’t change.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve isn’t ready for that yet.' };
 
-let drafts = new Map(), draftsOn = false;
+let drafts = new Map(), draftsOn = false, voice = null;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
 // 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
@@ -33,7 +33,7 @@ async function refresh() {
   if (run !== latest) return;
   if (!session) { me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
-  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td] = await Promise.all([
+  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
     sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at,pages), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
@@ -44,6 +44,8 @@ async function refresh() {
     // AI-written Tour drafts (schema-tour-draft.sql). Asked for on its own, so the app works before that table exists:
     // until then the Tour tab doesn't offer a draft.
     sb.from('tour_draft').select('copy_id,state,error,requested_at'),
+    // The studio's saved writing voice for AI-written Tours (schema-tour-draft.sql); its name and date only.
+    sb.from('studio_voice').select('file_name,updated_at').maybeSingle(),
   ]);
   if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
@@ -52,6 +54,7 @@ async function refresh() {
   studio = st;
   notes = (nt || []).map((n) => ({ at: n.created_at, copy: n.copy_id, text: n.body, read: !!n.read_at, id: n.id }));
   draftsOn = !td.error;
+  voice = sv ? { name: sv.file_name, at: sv.updated_at } : null;
   drafts = new Map((td.data || []).map((d) => [d.copy_id, { state: d.state, error: d.error, at: d.requested_at }]));
   const next = (cs || []).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
@@ -171,7 +174,10 @@ export const store = {
   rename(id, name) { return rpc('rename_copy', { cid: id, new_name: name }).then(() => null, say); },
   // AI-written Tour (schema-tour-draft.sql): once per Preserve. The box holds a case-study link or notes, or nothing.
   draftsOn: () => draftsOn,
-  requestTourDraft: (id, source) => rpc('request_tour_draft', { cid: id, src: source || '' }).then(() => null, say),
+  // extra: { useVoice, brief (text), briefPdf (base64), briefName }. Without extra, the older two-value ask.
+  requestTourDraft: (id, source, extra) => rpc('request_tour_draft', { cid: id, src: source || '', ...(extra ? { use_voice: extra.useVoice !== false, brief: extra.brief || '', brief_name: extra.briefName || '', brief_pdf: extra.briefPdf || '' } : {}) }).then(() => null, say),
+  voice: () => voice,
+  setVoice: (name, text) => rpc('set_studio_voice', { fname: name, txt: text }).then(() => null, say),
   // Keeping a suggestion makes it a Tour stop (or the intro card); its words can be changed on the way.
   async keepPin(id, pid, f) {
     const { error } = await sb.from('copy_pin').update({ kind: 'tour', ...(f ? { body: f.body, meta: f.meta } : {}) }).eq('id', pid).eq('kind', 'tour-draft');
