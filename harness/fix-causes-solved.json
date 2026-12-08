@@ -9,5 +9,6 @@
  {"key": "capture:first-section-header-space", "pr": 218, "what": "Header space follows the first section outside the header", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t13"]},
  {"key": "capture:image-block-caption-slide-up", "pr": 216, "what": "Image block captions set to slide up reveal when half the picture is on screen", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t15"]},
  {"key": "our-script:preserve-scroll-fx", "pr": 224, "what": "Fixed parallax pictures move with the scroll instead of replaying samples", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t10"]},
- {"key": "our-script:preserve-grain", "pr": 228, "what": "Section film grain drawn on the picture the way the live effect draws it", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t12"]}
+ {"key": "our-script:preserve-grain", "pr": 228, "what": "Section film grain drawn on the picture the way the live effect draws it", "since": "2026-12-06T20:36:00Z", "covers": ["trial:t12"]},
+ {"key": "our-script:preserve-parallax", "pr": 295, "what": "Parallax heroes already on screen at load start at the top of their motion and move at the live speed", "since": null, "covers": ["pin:541569c2-0dd2-4d0c-b525-3046c7a7b499"]}
 ]
