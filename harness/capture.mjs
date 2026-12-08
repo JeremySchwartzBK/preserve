@@ -766,6 +766,7 @@ export function noteRest() {
   // <html> or <body> while open.
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
   // The page as it arrived, before anything was opened (unlockRoot).
+  window.__pvHdrArrive = document.querySelector('header')?.getAttribute('class') ?? null;
   window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   for (const e of document.body.querySelectorAll('*')) {
@@ -813,6 +814,10 @@ export function putRest() {
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top.
   const h = document.querySelector('header');
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
+  // Squarespace's fixed header "shrink" it did not have on arrival: our header script puts it on as the page scrolls.
+  // (On Takamo's phone page the site's code had it on before headerScroll ran, so the scroll pass never saw it change.)
+  const arrive = window.__pvHdrArrive;
+  if (h && typeof arrive === 'string' && document.body.classList.contains('tweak-fixed-header') && h.classList.contains('shrink') && !arrive.split(/\s+/).includes('shrink')) { h.classList.remove('shrink'); n++; }
   return n;
 }
 

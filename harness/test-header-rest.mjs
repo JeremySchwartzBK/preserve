@@ -17,5 +17,12 @@ try {
   await p.evaluate(() => { scrollTo(0, 0); document.querySelector('header').classList.add('shrink', 'scrollNav', 'site-ready'); });
   assert.ok(await p.evaluate(putRest) >= 2);
   assert.equal(await p.evaluate(() => document.querySelector('header').className), 'header site-ready', 'scroll classes off, anything else kept');
+  // Shrink already on when the scroll pass ran (so never seen to change), but not on arrival: taken off too.
+  await p.setContent(`<!doctype html><body class="tweak-fixed-header" style="margin:0;height:4000px"><header class="header"></header></body>`);
+  await p.evaluate(noteRest);
+  await p.evaluate(() => document.querySelector('header').classList.add('shrink'));
+  await headerScroll(p);
+  await p.evaluate(putRest);
+  assert.equal(await p.evaluate(() => document.querySelector('header').className), 'header', 'shrink off');
   console.log('header rest: ok');
 } finally { await b.close(); }
