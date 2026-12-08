@@ -71,7 +71,13 @@ async function step(name, fn) {
   try { const r = await fn(); job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page }); return r; }
   catch (e) { job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page, error: String(e.message).slice(0, 500) }); throw e; }
 }
-async function forPage(p, fn) { onPage = p.path; try { return await fn(); } finally { onPage = ''; } }
+// While a page's steps run, the refinement's pins are that page's own (p.pins, written below): capture, the check and
+// the fix steps read them from PRESERVE_PINS (pins.mjs), child processes included.
+async function forPage(p, fn) {
+  const before = process.env.PRESERVE_PINS;
+  onPage = p.path;
+  if (p.pins) process.env.PRESERVE_PINS = p.pins; else delete process.env.PRESERVE_PINS;
+  try { return await fn(); } finally { onPage = ''; if (before === undefined) delete process.env.PRESERVE_PINS; else process.env.PRESERVE_PINS = before; } }
 
 // The copy is a set of pages (design A5). Each page is captured, built and exported on its own (pageTask); the
 // finishing steps then run once over all of them (finish). Pages run one after another, the submitted page first
@@ -87,6 +93,13 @@ for (const [i, p] of extra.entries()) {
   fs.mkdirSync(pages.at(-1).siteDir, { recursive: true });
 }
 job.pages = pages.map((p) => ({ path: p.path, url: p.url }));
+// A refinement's pins say which page they're on (page: its path, '' or none for the submitted page). Each page gets
+// its own file; the copy is being refined if any page has pins.
+const REFINING = loadAllPins().length > 0;
+if (process.env.PRESERVE_PINS) {
+  let all = []; try { all = JSON.parse(fs.readFileSync(process.env.PRESERVE_PINS, 'utf8')) || []; } catch {}
+  for (const p of pages) { p.pins = path.join(p.siteDir, 'pins.json'); fs.writeFileSync(p.pins, JSON.stringify(all.filter((x) => (x?.page || '') === p.path), null, 1)); }
+}
 // An inner page that can't be copied is left out, with why; the rest of the copy goes ahead (Jeremy, 2026-12-07: a
 // page that won't come out right can be left out). The submitted page has no such way out.
 job.dropped = [];
@@ -144,15 +157,18 @@ async function finish() {
   // Refinement writes its own fix for each of the person's pins (fix-pins.mjs, Jeremy 2026-12-02), on the finished copy,
   // before the check, so this round's check judges the copy with the fix in it.
   // Fixes the person already confirmed in an earlier round go back in first, as they were (fix-pins.mjs keepFixes).
-  // Pins are on the submitted page for now: review and refinement of inner pages come later (inner-pages plan, step 4).
-  if (KEPT && fs.existsSync(KEPT)) {
-    let kept = []; try { kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')) || []; } catch {}
-    job.keptFixes = await step('kept-fixes', () => keepFixes(kept, { copyDir: pages[0].stage, log }));
-  }
-  if (loadAllPins().length) {
-    const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: pages[0].url, copyDir: pages[0].stage, dir: path.join(pages[0].siteDir, 'pin-fix'), log }));
-    job.pinFixes = fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed }));
-  }
+  // Each page gets its own fixes (kept ones and this round's say which page they're on).
+  let kept = [];
+  if (KEPT && fs.existsSync(KEPT)) { try { kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')) || []; } catch {} }
+  job.pinFixes = [];
+  for (const p of pages) await forPage(p, async () => {
+    const mine = kept.filter((k) => (k.page || '') === p.path);
+    if (mine.length) { const r = await step('kept-fixes', () => keepFixes(mine, { copyDir: p.stage, log })); if (p.path === '') job.keptFixes = r; else (job.keptFixesPages ||= {})[p.path] = r; }
+    if (loadAllPins().length) {
+      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      job.pinFixes.push(...fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed, ...(p.path ? { page: p.path } : {}) })));
+    }
+  });
   if (pages.length > 1) job.sharedFiles = await step('shared-files', () => shareFiles(pages));
   // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
   // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
@@ -174,8 +190,10 @@ function mergeVerdicts(vs) {
   const order = ['pass', 'ship-with-note', 'fail'];
   const tag = (list, i) => (list || []).map((x) => ({ ...x, page: pages[i].path }));
   const fonts = vs.flatMap((v) => v.info?.fonts || []);
+  // How each of the person's pins came out, from every page (runner.mjs matches them by block and time).
+  const pins = vs.flatMap((v) => v.info?.pins || []);
   return { result: vs.map((v) => v.result).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0], reasons: vs.flatMap((v, i) => tag(v.reasons, i)), notes: vs.flatMap((v, i) => tag(v.notes, i)).filter((n, i, a) => a.findIndex((m) => m.text === n.text) === i), warnings: vs.flatMap((v, i) => tag(v.warnings, i)),
-    info: { ...(vs[0].info || {}), ...(fonts.length ? { fonts } : {}) }, pages: vs.map((v, i) => ({ path: pages[i].path, result: v.result, info: v.info })) };
+    info: { ...(vs[0].info || {}), ...(fonts.length ? { fonts } : {}), ...(pins.length ? { pins } : {}) }, pages: vs.map((v, i) => ({ path: pages[i].path, result: v.result, info: v.info })) };
 }
 
 // Jeremy (2026-10-15): a copy that fails the check still goes to the user for review, with the check's findings shown
@@ -190,13 +208,14 @@ try {
   // A refinement: each confirmed issue gets a targeted, untried fix first (fix-menu.mjs, ai-pins.mjs; with AI on, a model
   // picks among several and reads the person's own pins); capture and the quality check then read the picks from the
   // same pins file.
-  if (!verdict && loadPins().length) {
-    const picked = await step('read-pins', () => triagePins(loadPins(), { liveUrl: url, preserveBase: process.env.PRESERVE_VIEW_BASE || '', dir: path.join(siteDir, 'pin-evidence') }));
-    const f = path.join(siteDir, 'pins-picked.json');
-    fs.writeFileSync(f, JSON.stringify(picked, null, 1));
-    process.env.PRESERVE_PINS = f;
-    job.pinPicks = picked.filter((p) => p.ai).map((p) => ({ block_id: p.block_id, ...p.ai }));
-  }
+  if (!verdict && REFINING) for (const p of pages) await forPage(p, async () => {
+    if (!loadPins().length) return;
+    const base = process.env.PRESERVE_VIEW_BASE ? process.env.PRESERVE_VIEW_BASE + (p.path ? '/' + p.path : '') : '';
+    const picked = await step('read-pins', () => triagePins(loadPins(), { liveUrl: p.url, preserveBase: base, dir: path.join(p.siteDir, 'pin-evidence') }));
+    p.pins = path.join(p.siteDir, 'pins-picked.json');
+    fs.writeFileSync(p.pins, JSON.stringify(picked, null, 1));
+    (job.pinPicks ||= []).push(...picked.filter((x) => x.ai).map((x) => ({ block_id: x.block_id, ...(p.path ? { page: p.path } : {}), ...x.ai })));
+  });
   if (!verdict) {
     for (const p of [...pages]) {
       try { await forPage(p, () => pageTask(p)); }
@@ -204,8 +223,7 @@ try {
     }
     await finish();
     // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
-    const first = pages[0];
-    if (first.verdict.info?.pins && job.pinFixes?.length) first.verdict.info.pins = trustCheckedFixes(first.verdict.info.pins, job.pinFixes);
+    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); }
     for (const p of pages) await forPage(p, async () => {
       // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
       if (p.verdict.reasons?.some((r) => r.spots?.length)) {
@@ -216,7 +234,7 @@ try {
       }
       // Before the person's first look, findings the check is almost always right about get refinement's own fix
       // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
-      if (!loadAllPins().length && autoFixOn() && p.verdict.reasons?.some((r) => r.spots?.length)) {
+      if (!REFINING && autoFixOn() && p.verdict.reasons?.some((r) => r.spots?.length)) {
         try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }

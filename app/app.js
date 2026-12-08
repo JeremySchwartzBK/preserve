@@ -853,7 +853,7 @@ function panel(c, review) {
   const on = (sel, f) => { const el = P.querySelector(sel); if (el) el.onclick = f; };
   on('#leaveout', async () => {
     const g = pageNow(c);
-    if (!g || !(await confirmCard({ title: 'Leave this page out?', body: `Visitors won’t see the ${pageName(g)} page. You can put it back any time before you accept.`, ok: 'Leave it out' }))) return;
+    if (!g || !(await confirmCard({ title: 'Leave this page out?', body: `Visitors won’t see the ${pageName(g)} page. You can put it back any time until you accept or refine this Preserve.`, ok: 'Leave it out' }))) return;
     const err = await store.setPageLeftOut(id, g.id, true); if (err) alert(err); else toast('Page left out');
   });
   on('#putback', async () => { const g = pageNow(c); const err = g && await store.setPageLeftOut(id, g.id, false); if (err) alert(err); else toast('Page put back'); });
@@ -917,7 +917,9 @@ function panel(c, review) {
     const go = await confirmCard({ title: 'Start the refinement now?',
       points: ['Your refined Preserve will take between 20 minutes and an hour.',
         'We’ll email you when it’s ready.',
-        'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.'],
+        'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.',
+        // A page left out isn't captured again (schema-inner-pages.sql refine_copy), so it can't be put back afterwards.
+        ...((c.whole || c).pages || []).filter((g) => g.leftOut).map((g) => `The ${pageName(g)} page you left out won’t be in the refined Preserve.`)],
       ok: 'Start refinement', cancel: 'Not yet' });
     if (!go) return;
     await store.refine(id);

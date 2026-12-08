@@ -113,7 +113,10 @@ P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop'},'
 // A link keeps what the visitor came with: the layout when they are on one (…/mobile goes on to the next page's
 // mobile, as in a Phone embed) and the address's ?… part (the owner's review link, a full-size view), which a relative
 // link would otherwise drop. Set just before the browser follows it, so the page itself is never changed.
-const PAGE_LINKS = `<script id="preserve-page-links">document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[data-pv-internal]');if(!a)return;var u=new URL(a.getAttribute('href')||'',location.href),m=/\\/(desktop|mobile)$/.exec(location.pathname);if(m&&/\\/$/.test(u.pathname))u.pathname+=m[1];if(location.search&&!u.search)u.search=location.search;if(u.href!==a.href)a.href=u.href},true)</script>`;
+// here: the path of the page being served; paths: the pages this Preserve serves. A link to a page that isn't served
+// (left out by the owner before Accept) loses its mark, so the replica note answers it like any other link. The listener
+// is on window, so it runs before the replica note's (on document).
+const PAGE_LINKS = (here, paths) => `<script id="preserve-page-links">(function(){var here=${JSON.stringify(here).replace(/</g, '\\u003c')},paths=${JSON.stringify(paths).replace(/</g, '\\u003c')};function to(h){var s=here?here.split('/'):[];h.split('#')[0].split('?')[0].split('/').forEach(function(x){if(x==='..')s.pop();else if(x&&x!=='.')s.push(x)});return s.join('/')}addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[data-pv-internal]');if(!a)return;var h=a.getAttribute('href')||'';if(h&&h[0]!=='#'&&paths.indexOf(to(h))<0){a.removeAttribute('data-pv-internal');return}var u=new URL(h,location.href),m=/\\/(desktop|mobile)$/.exec(location.pathname);if(m&&/\\/$/.test(u.pathname))u.pathname+=m[1];if(location.search&&!u.search)u.search=location.search;if(u.href!==a.href)a.href=u.href},true)})()</script>`;
 const FRAME_SCALE = `<style id="preserve-frame-scale-css">.preserve-scaled .preserve-toast{scale:var(--preserve-k);transform-origin:0 100%;box-sizing:border-box;bottom:calc(24px * var(--preserve-k))!important;max-width:calc(90vw / var(--preserve-k))!important}.preserve-scaled .pt-pill{scale:var(--preserve-k);transform-origin:0 100%}.preserve-scaled .pt-panel{scale:var(--preserve-k);transform-origin:0 100%;bottom:calc(12px + 50px * var(--preserve-k));max-height:calc((100vh - 24px) / var(--preserve-k) - 62px)}.preserve-scaled .pt-card{scale:var(--preserve-k);transform-origin:0 0;max-width:calc((100vw - 24px) / var(--preserve-k))}.preserve-scaled .pt-panel.pt-sheet,.preserve-scaled .pt-card.pt-sheet{right:auto;width:calc((100vw - 16px) / var(--preserve-k));max-width:none}.preserve-scaled .pt-panel.pt-sheet{max-height:calc(70vh / var(--preserve-k))}.preserve-scaled .pt-card.pt-sheet{transform-origin:0 100%}</style><script id="preserve-frame-scale">(function(){if(window.top===window)return;var d=document.documentElement;function mark(n){if(n.nodeType===1&&n.getAttribute('role')==='status'&&n.style.zIndex==='2147483647')n.classList.add('preserve-toast')}addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.type!=='preserve-scale')return;var k=1/Math.min(1,Math.max(.1,+m.scale||1));d.style.setProperty('--preserve-k',k);d.classList.toggle('preserve-scaled',k>1.01)});[].forEach.call(document.body.children,mark);new MutationObserver(function(r){r.forEach(function(x){[].forEach.call(x.addedNodes,mark)})}).observe(document.body,{childList:true})})()</script>`;
 const tourTags = (data) => `<script id="preserve-tour-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script><script src="/_p/tour.js" defer></script>`;
 
@@ -209,13 +212,13 @@ async function serveCopy(req, env, ctx, id, rest) {
     return new Response(co.body, { headers: { 'content-type': 'image/webp', 'cache-control': 'private, max-age=86400', 'x-robots-tag': ROBOTS } });
   }
   if (rec.status !== 'live' && !inReview) return asset ? new Response(null, { status: 404 }) : page(200, ...WORDING.paused);
-  let key, vary = false, pageId = null;
+  let key, vary = false, pageId = null, pagePath = '';
   if (rec.fmt === 2) {
     if (sharedFile) key = `copies/${id}/a/${sharedFile[1]}`;
     else {
       // <path>/ is a page (layout picked from the request); <path>/desktop or <path>/mobile is one layout of it.
       const m = /^(?:(.*)\/)?(desktop|mobile)$/.exec(rest);
-      const pagePath = m ? m[1] || '' : rest.replace(/\/$/, '');
+      pagePath = m ? m[1] || '' : rest.replace(/\/$/, '');
       pageId = Object.hasOwn(rec.pages || {}, pagePath) ? rec.pages[pagePath] : null;
       if (!pageId) return notFound();
       if (!m && rest !== '' && !rest.endsWith('/')) { const u = url(req); u.pathname += '/'; return Response.redirect(u.href, 301); }
@@ -263,7 +266,7 @@ async function serveCopy(req, env, ctx, id, rest) {
   // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
   // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
   const reviewLink = !asset && url(req).searchParams.has('review');
-  const pageLinks = !asset && file.endsWith('.html') && rec.fmt === 2 && Object.keys(rec.pages || {}).length > 1 ? PAGE_LINKS : '';
+  const pageLinks = !asset && file.endsWith('.html') && rec.fmt === 2 && text.includes('data-pv-internal') ? PAGE_LINKS(pagePath, Object.keys(rec.pages || {})) : '';
   const asVisitor = reviewLink && url(req).searchParams.has('visitor');
   let reviewFonts = '';
   if (reviewLink) {
