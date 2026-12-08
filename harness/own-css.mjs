@@ -692,7 +692,7 @@ function iconFont(css, stage, report) {
 
 // Screenshots of a page at rest (and with the phone menu open), with motion off so they compare like for like. One
 // pixel per CSS pixel: very tall phone pages at 3x come back with tiles left unpainted.
-async function shots(base, layout, name) {
+export async function shots(base, layout, name) {
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ ...PROFILES[layout].context, deviceScaleFactor: 1, reducedMotion: 'reduce' });
@@ -732,6 +732,10 @@ async function shots(base, layout, name) {
     });
     // Endless animations at their start in both photos (Second Story's sliding strip of pictures, Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => 0);
+    // Transitions off once the page has settled: a full-page photo resizes the window for a moment, sizes written with
+    // the window width change, and text with a transition is caught part way through, at a different point each time
+    // (Back Bipoc's hover list, 2-4% apart between two photos of the same copy; gap row 128). Settled parts don't move.
+    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important}' }).catch(() => 0);
     await ready(); await sleep(300);
     // A full-page photo can itself make images reload; take it until two in a row agree.
     let shot = await page.screenshot({ fullPage: true });
