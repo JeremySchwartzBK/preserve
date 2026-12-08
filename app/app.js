@@ -963,19 +963,19 @@ function fontGroups(c) {
   const steps = '<button class="link" data-adobe="1">these steps</button>';
   // Until Adobe is connected, the review shows these fonts as the site does; visitors get them only with a connection.
   const real = adobeReal(c), none = adobeNoAccount(c);
-  const keep = 'To keep them after you accept, connect your Adobe Creative Cloud account';
   const adoLine = adobe?.state === 'ok' ? 'Your Adobe account can’t show these fonts, so they will be replaced by a substitute.'
     : none ? 'You don’t have an Adobe account, so your Preserve uses a substitute for these fonts.'
     : adobe?.state === 'checking' ? `Connecting to your Adobe account. ${real ? 'Until then, your Preserve shows these fonts as your site does.' : 'Until it’s connected, these fonts show their substitute.'}`
     : adobe ? `We can’t reach your Adobe account. ${real ? 'Your Preserve shows these fonts as your site does while you review, but visitors will see a substitute unless you' : 'These fonts will be replaced by a substitute unless you'} connect again with a new token by following ${steps}.`
-    : real ? `Your site uses Adobe fonts, and your Preserve shows them as your site does while you review. ${keep} by following ${steps}. Otherwise, visitors will see a substitute.`
-    : `The following fonts require you to connect an Adobe Creative Cloud subscription or will be replaced by a substitute. To connect your account, follow ${steps}.`;
+    // Not connected yet (Jeremy, 2026-12-08): one line and two buttons.
+    : 'Connect your Adobe Creative Cloud account to use these Adobe Fonts. If you don’t have a Creative Cloud account, use the suggested substitute.';
   // "I don't have an Adobe account" (Jeremy, 2026-12-01): asked for each Preserve; the substitutes show at once.
   const choice = adobe?.state === 'ok' || adobe?.state === 'checking' ? ''
     : none ? '<div class="row wrap"><button class="chip" data-adobeno="0">I have an Adobe account</button></div>'
-    : '<div class="row wrap"><button class="chip" data-adobeno="1">I don’t have an Adobe account</button></div>';
+    : adobe ? '<div class="row wrap"><button class="chip" data-adobeno="1">I don’t have an Adobe account</button></div>'
+    : '<div class="row wrap"><button class="btn small" data-adobe="1">Connect account</button><button class="btn small secondary" data-adobeno="1">Use substitute</button></div>';
   return (lic.length ? `<p class="fgroup"><b>Licensed fonts</b>: Confirm you have the right to use these fonts or select the substitute.</p>${lic.map((f) => fontRow(c, f)).join('')}` : '')
-    + (ado.length ? `<p class="fgroup"><b>Adobe fonts</b>: ${adoLine}</p>${choice}${ado.map((f) => fontRow(c, f, real)).join('')}` : '');
+    + (ado.length ? `<p class="fgroup"><b>Adobe Fonts</b>: ${adoLine}</p>${choice}${ado.map((f) => fontRow(c, f, real)).join('')}` : '');
 }
 function fontRow(c, f, adobeShown = false) {
   const adobeFont = f.holder === 'platform';
