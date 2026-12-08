@@ -1719,6 +1719,60 @@ export async function stateImages(page, request, outDir, manifest) {
   return { named: want.length, fetched };
 }
 
+// Squarespace's own video player finishes setting itself up a moment after the page loads: it puts the chosen still
+// over the video, marks the player click-to-play and adds the small picture sheet its play button draws from. When the
+// snapshot is taken before that (or the player gave up loading the clip in our browser), the copy shows our first frame
+// of the clip, often a darker, different shot, under a grey circle with no triangle (Styling With Kenzie, gap row 139).
+// Wait a few seconds for players that are still setting up, then finish any that never did: the still is the one the
+// block names (its video address with "thumbnail"), and the play triangle is our own drawing.
+export async function finishVideoPlayers(page, request, outDir, manifest) {
+  const sel = '.native-video-player .plyr';
+  const n = await page.evaluate((s) => document.querySelectorAll(s).length, sel);
+  if (!n) return { players: 0 };
+  await page.waitForFunction((s) => [...document.querySelectorAll(s)].every((p) => p.classList.contains('plyr__poster-enabled')), sel, { timeout: 6000 }).catch(() => {});
+  const r = await page.evaluate(async (s) => {
+    const out = { players: 0, finished: 0, posters: [], icon: false };
+    for (const pl of document.querySelectorAll(s)) {
+      out.players++;
+      if (pl.classList.contains('plyr__poster-enabled')) continue;
+      let cfg = {};
+      try { cfg = JSON.parse(pl.closest('[data-config-video]')?.getAttribute('data-config-video') || '{}'); } catch (e) {}
+      const po = pl.querySelector('.plyr__poster');
+      if (po && !po.style.backgroundImage && typeof cfg.alexandriaUrl === 'string' && cfg.alexandriaUrl.includes('{variant}')) {
+        const u = cfg.alexandriaUrl.replace('{variant}', 'thumbnail');
+        const ok = await new Promise((res) => { const im = new Image(); im.onload = () => res(true); im.onerror = () => res(false); im.src = u; setTimeout(() => res(false), 10000); });
+        if (ok) { po.style.backgroundImage = `url("${u}")`; out.posters.push(u); }
+      }
+      pl.classList.add('plyr__poster-enabled', 'video-player__container--click-to-play');
+      out.finished++;
+    }
+    const wants = [...document.querySelectorAll('use')].some((u) => (u.getAttribute('xlink:href') || u.getAttribute('href')) === '#video-player__icon-play');
+    if (wants && !document.getElementById('video-player__icon-play')) {
+      const d = document.createElement('div');
+      d.className = 'video-player__icons';
+      d.setAttribute('aria-hidden', 'true');
+      d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+      d.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="video-player__icon-play" viewBox="0 0 72 72"><path d="M25 17.5v37L55.5 36z"/></symbol></svg>';
+      document.body.appendChild(d);
+      out.icon = true;
+    }
+    return out;
+  }, sel);
+  // The still is fetched here too when the page's own load of it was not recorded.
+  for (const u of r.posters) {
+    if (manifest[u]) continue;
+    try {
+      const res = await request.get(u, { timeout: 20000 });
+      const ct = res.headers()['content-type'] || '';
+      if (!res.ok() || !/^image\//.test(ct)) continue;
+      const body = await res.body(); const file = hash(u);
+      fs.writeFileSync(path.join(outDir, 'raw', file), body);
+      manifest[u] = { status: 200, ct, file, size: body.length, type: 'image' };
+    } catch (e) {}
+  }
+  return r;
+}
+
 export function bgVideoId(u) {
   let m;
   if ((m = /vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]{6,}))?/i.exec(u))) {
@@ -2290,6 +2344,7 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('videoPlayers')) (info.videoPlayers ||= {})[prof] = await finishVideoPlayers(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('mediaBackgrounds')) (info.mediaBackgrounds ||= {})[prof] = await mediaBackgrounds(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('stateImages')) (info.stateImages ||= {})[prof] = await stateImages(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await canvasStills(page, outDir, prof, info);
