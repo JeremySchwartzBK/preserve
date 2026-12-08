@@ -67,6 +67,9 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // froze those pixels, so at other widths circles turned into ovals (Developt, Fred's Eatery, Orestis Georgiou; gap row
 // 135, Jeremy: a picture's shape must never change with the width). Only shapes the capture saw fitted (one side in
 // pixels) and that have a drawing box; rectangles meant to fill the cell (both sides 100%) are left alone.
+// A rounded rectangle is drawn afresh for its box on every resize, as Squarespace does, so its corners keep their size
+// in pixels: stretched, its corners narrowed below the capture width and showed past a picture rounded the same way
+// sitting on it (Bowen Island Kayaking's tour cards, a white edge on the curved corner; gap row 142).
 const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
 var S=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).filter(function(s){var t=s.getAttribute('style')||'';return /(^|;)\\s*(width|height)\\s*:\\s*100%/.test(t)&&/(^|;)\\s*(width|height)\\s*:\\s*[\\d.]+px/.test(t)});
 if(!S.length)return;
@@ -75,6 +78,19 @@ var w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
 if(w/h>ar){s.style.height='100%';s.style.width=(h*ar)+'px'}else{s.style.width='100%';s.style.height=(w/ar)+'px'}})}
 fit();addEventListener('resize',fit);addEventListener('load',fit);
 if(window.ResizeObserver){var ro=new ResizeObserver(fit);S.forEach(function(s){if(s.parentElement)ro.observe(s.parentElement)})}
+})();
+(function(){
+function rr(w,h,r){return [w/2,0,w-r[0],r[0],r[0],0,0,1,w,r[0],h-r[1],r[1],r[1],0,0,1,w-r[1],h,r[2],r[2],r[2],0,0,1,0,h-r[2],r[3],r[3],r[3],0,0,1,r[3],0]}
+var R=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).map(function(s){var ps=s.querySelectorAll('path');if(ps.length!==1)return null;
+var v=(s.getAttribute('viewBox')||'').trim().split(/[\\s,]+/).map(parseFloat),n=(ps[0].getAttribute('d')||'').match(/-?[\\d.]+/g);if(!n||n.length!==34||!(v[2]>0&&v[3]>0))return null;n=n.map(parseFloat);
+var r=[n[3],n[11],n[19],n[27]],e=rr(v[2],v[3],r);for(var i=0;i<34;i++)if(Math.abs(e[i]-n[i])>0.6)return null;return {s:s,p:ps[0],r:r}}).filter(Boolean);
+if(!R.length)return;
+function draw(){R.forEach(function(x){var b=x.s.getBoundingClientRect(),w=x.s.clientWidth||b.width,h=x.s.clientHeight||b.height;if(!(w>0&&h>0))return;
+var r=x.r.map(function(q){return Math.min(q,w/2,h/2)}),f=function(q){return Math.round(q*100)/100};
+x.s.setAttribute('viewBox','0 0 '+f(w)+' '+f(h));
+x.p.setAttribute('d','M'+f(w/2)+',0 H'+f(w-r[0])+' A'+f(r[0])+','+f(r[0])+' 0 0 1 '+f(w)+','+f(r[0])+' V'+f(h-r[1])+' A'+f(r[1])+','+f(r[1])+' 0 0 1 '+f(w-r[1])+','+f(h)+' H'+f(r[2])+' A'+f(r[2])+','+f(r[2])+' 0 0 1 0,'+f(h-r[2])+' V'+f(r[3])+' A'+f(r[3])+','+f(r[3])+' 0 0 1 '+f(r[3])+',0 Z')})}
+draw();addEventListener('resize',draw);addEventListener('load',draw);
+if(window.ResizeObserver){var ro=new ResizeObserver(draw);R.forEach(function(x){ro.observe(x.s)})}
 })();</script>`;
 
 const SUMMARY_PAGER_SCRIPT = `<script id="preserve-summary-pager">(function(){
