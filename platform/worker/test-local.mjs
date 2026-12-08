@@ -147,7 +147,9 @@ for (const prof of ['desktop', 'mobile']) {
   const os = await import('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-home-'));
   fs.cpSync(dir, home, { recursive: true });
-  const link = '<a id="pv-link" href="work/kosa/" data-pv-internal style="position:fixed;top:0;left:0;z-index:2147483647;background:#fff;padding:20px;font-size:20px">Kosa</a>';
+  // An empty replica note the viewer fills in with today's (currentReplica), as on every real page.
+  const link = '<script id="preserve-replica"></script><a id="pv-link" href="work/kosa/" data-pv-internal style="position:fixed;top:0;left:0;z-index:2147483647;background:#fff;padding:20px;font-size:20px">Kosa</a>'
+    + '<a id="pv-gone" href="gone/" data-pv-internal style="position:fixed;top:0;left:200px;z-index:2147483647;background:#fff;padding:20px;font-size:20px">Gone</a>';
   for (const f of ['desktop.html', 'mobile.html']) { const f2 = path.join(home, f); const t = fs.readFileSync(f2, 'utf8'); const at = t.lastIndexOf('</body>'); fs.writeFileSync(f2, at >= 0 ? t.slice(0, at) + link + t.slice(at) : t + link); }
   const pp = { '': 'home', 'work/kosa': 'ab12' };
   await uploadPages(store, { id: id2, version: 3, pages: [{ page_id: 'home', path: '', title: 'Home', dir: home }, { page_id: 'ab12', path: 'work/kosa', title: 'Kosa', dir }] });
@@ -172,6 +174,12 @@ for (const prof of ['desktop', 'mobile']) {
   f = await follow('desktop', `/c/${id2}/desktop?review=1`);
   ok('page links: the owner\'s review link carries over', f.url === `/c/${id2}/work/kosa/desktop?review=1` && f.html.includes('preserve-review') && !f.html.includes('paused'), f.url);
   await setCopy(store, { id: id2, version: 3, studio: 'acme', name: 'paged', fmt: 2, pages: pp });
+  // A page the owner left out before Accept isn't served: its links answer like any other link (the snapshot note).
+  { const ctx = await browser2.newContext({ ...PROFILES.desktop.context }); const page = await ctx.newPage();
+    await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(800);
+    await page.click('#pv-gone', { force: true }); await sleep(1200);
+    ok('page links: a left-out page\'s link stays put', page.url() === `${base}/acme/paged/`, page.url());
+    await ctx.close(); }
   fs.rmSync(home, { recursive: true, force: true });
 }
 await browser2.close();

@@ -212,6 +212,15 @@ select t.fails(format($$update copy_page set left_out_at = null where page_id = 
 select set_page_left_out((select id from copy where source_url like '%second%'), 'ab12', false);
 select t.is((select left_out_at from copy_page where page_id = 'ab12'), null::timestamptz, 'inner page: put back');
 reset role;
+-- A refinement sends each issue with its page, and none from a page left out.
+insert into copy_pin (copy_id, kind, body, created_at) select id, 'issue', 'Home pin', now() + interval '1 hour' from copy where source_url like '%second%';
+insert into copy_pin (copy_id, page_id, kind, body, created_at) select id, 'ab12', 'issue', 'About pin', now() + interval '1 hour' from copy where source_url like '%second%';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_page_left_out((select id from copy where source_url like '%second%'), 'ab12', true);
+select refine_copy((select id from copy where source_url like '%second%'));
+reset role;
+select t.is((select count(*) from copy_job j, jsonb_array_elements(j.user_context) e where j.copy_id = (select id from copy where source_url like '%second%') and j.attempt = (select max(attempt) from copy_job where copy_id = j.copy_id) and e->>'body' = 'About pin'), 0::bigint, 'refinement: nothing from a page left out');
+select t.is((select e->>'page' from copy_job j, jsonb_array_elements(j.user_context) e where j.copy_id = (select id from copy where source_url like '%second%') and j.attempt = (select max(attempt) from copy_job where copy_id = j.copy_id) and e->>'body' = 'Home pin'), '', 'refinement: each issue says its page');
 update copy set status = 'ready' where source_url like '%second%';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails(format('select set_page_left_out(%L, %L, true)', (select id from copy where source_url like '%second%'), 'ab12'), 'not-in-review');

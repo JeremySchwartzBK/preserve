@@ -207,7 +207,7 @@ async function main() {
     fs.rmSync(keptFile, { force: true });
     if (j.user_context?.length) {
       // What was already tried on each pin in earlier rounds, so this round tries something else.
-      const rows = await sql(`select kind, block_id, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, meta->>'outcome' as outcome, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
+      const rows = await sql(`select kind, block_id, coalesce((select g.path from copy_page g where g.copy_id = copy_pin.copy_id and g.page_id = copy_pin.page_id), '') as page, meta->>'code' as code, created_at, coalesce(meta->'tried', '[]'::jsonb) as tried, meta->'fix' as fix, meta->>'outcome' as outcome, coalesce(meta->'fix_tries', case when meta->'fix_round' is not null and meta->'fix' is null then jsonb_build_array(meta->'fix_round') else '[]'::jsonb end) as fix_tries from copy_pin
         where copy_id = ${lit(j.copy_id)} and kind in ('finding', 'issue')`).catch(() => []);
       const pins = j.user_context.map((p) => {
         const code = codeOf(p);
@@ -229,7 +229,7 @@ async function main() {
       for (const r of rows) {
         if (r.outcome !== 'fixed' || !r.fix || !(r.fix.edits || r.fix.adds)) continue;
         const key = JSON.stringify(r.fix); if (used.has(key)) continue; used.add(key);
-        kept.push({ block_id: r.block_id, fix: r.fix });
+        kept.push({ block_id: r.block_id, page: r.page, fix: r.fix });
       }
       if (kept.length) fs.writeFileSync(keptFile, JSON.stringify(kept, null, 1));
       // Fixes refinement kept on other Preserves, with their causes, for the fix step to look up before it writes a
@@ -241,10 +241,11 @@ async function main() {
       fs.writeFileSync(knownFile, JSON.stringify(knownFrom(earlier)));
     }
     // More pages of the same site the person chose (copy_page rows besides the entry page), captured after it
-    // (inner-pages plan, step 1). Copies without any run exactly as before.
+    // (inner-pages plan, step 1). Copies without any run exactly as before. A page the owner left out in review isn't
+    // captured again by a refinement (schema-inner-pages.sql), so it is gone from the next version.
     const pagesFile = path.join(work, `${j.copy_id}.inner-pages.json`);
     fs.rmSync(pagesFile, { force: true });
-    const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' order by sort, created_at`);
+    const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' and left_out_at is null order by sort, created_at`);
     if (inner.length) fs.writeFileSync(pagesFile, JSON.stringify(inner.map((p) => ({ path: p.path, url: p.source_url }))));
     const jobFile = path.join(work, j.copy_id, 'job.json');
     fs.rmSync(jobFile, { force: true });
@@ -479,6 +480,7 @@ async function main() {
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
+        coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
         (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
@@ -502,7 +504,11 @@ async function main() {
       const v = status === 'review' ? r.latest : r.live_version || r.latest;
       // A version in the page layout tells the viewer where its pages are.
       const sv = r.stored?.[v] || {};
-      const layout = sv.fmt === 2 ? { fmt: 2, pages: Object.fromEntries((sv.pages || []).map((p) => [p.path, p.page_id])) } : {};
+      // Once accepted, a page the owner left out in review isn't served, nor its Tour stops (schema-inner-pages.sql);
+      // in review it stays, so it can be put back. The home page is never left out.
+      const out = new Set(status === 'review' ? [] : r.left_out || []);
+      const layout = sv.fmt === 2 ? { fmt: 2, pages: Object.fromEntries((sv.pages || []).filter((p) => !out.has(p.page_id) || p.path === '').map((p) => [p.path, p.page_id])) } : {};
+      if (out.size) tour.spots = tour.spots.filter((p) => !out.has(p.page));
       const swaps = fontSwaps(sv.fonts, r.font_choices, r.studio_fonts);
       const live = adobeLive(status, r.adobe, sv.fonts, r.font_choices);
       const kit = adobeKit(r, status, sv.fonts) || (live ? { live } : null);

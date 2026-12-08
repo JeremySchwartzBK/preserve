@@ -36,7 +36,7 @@ async function refresh() {
   const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
-    sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
+    sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at,pages), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
     sb.from('notification').select('*').order('created_at', { ascending: false }).limit(30),
     sb.from('studio_font').select('id,font_key,name,file_name,asset,state,problem,created_at').order('created_at', { ascending: false }),
     // The Adobe Fonts connection (schema-adobe.sql): whether it works, never the key.
@@ -77,6 +77,8 @@ function shape(r) {
   const jobs = (r.copy_job || []).sort((a, b) => a.attempt - b.attempt);
   const job = jobs.at(-1);
   const last = versions.at(-1);
+  const shown = r.status === 'review' ? last : versions.find((v) => v.version === r.live_version) || last;
+  const inShown = (pid) => !shown?.pages?.length || shown.pages.some((p) => p.page_id === pid);
   const host = new URL(r.source_url).hostname.replace(/^www\./, '');
   return {
     id: r.id, url: r.source_url, title: r.title || host, status: r.status, created: r.created_at, live: r.live_version,
@@ -87,8 +89,9 @@ function shape(r) {
     findings: r.status === 'review' ? (last?.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f)) : [],
     notes: (last?.notes || []).map((f) => f.text || f),
     // The pages captured (schema-pages-captures.sql): the home page first, then the chosen inner pages in their order.
-    // A page left out in review (schema-inner-pages.sql) stays listed, marked, until Accept.
-    pages: (r.copy_page || []).sort((a, b) => !!a.path - !!b.path || a.sort - b.sort || a.created_at.localeCompare(b.created_at))
+    // A page left out in review (schema-inner-pages.sql) stays listed, marked, until Accept. Only pages in the version
+    // on show are listed: one the capture couldn't copy, or one left out before a refinement, isn't in it.
+    pages: (r.copy_page || []).filter((p) => inShown(p.page_id) && !(r.status !== 'review' && p.left_out_at)).sort((a, b) => !!a.path - !!b.path || a.sort - b.sort || a.created_at.localeCompare(b.created_at))
       .map((p) => ({ id: p.page_id, path: p.path, title: p.title || '', url: p.source_url, leftOut: !!p.left_out_at })),
     pins: (r.copy_pin || []).filter((p) => !p.resolved_at && (p.kind !== 'finding' || r.status === 'review')).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)).map((p) => ({ id: p.id, kind: p.kind, body: p.body, blockId: p.block_id, x: p.x, y: p.y, layout: p.layout, label: p.meta?.label, meta: p.meta || {}, at: p.created_at, pageId: p.page_id })),
     // Last round's suspected issues, closed when the refinement finished. Review after a refinement (app.js refinedOf)
