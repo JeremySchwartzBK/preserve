@@ -79,16 +79,31 @@ function covers(a, b) {
   const m = /^border-(width|style|color)$/.exec(a); if (m) return new RegExp(`^border-(top|right|bottom|left|block|inline)(-start|-end)?-${m[1]}$`).test(b);
   if (a === 'border-radius') return /^border-.+-radius$/.test(b);
   if (a === 'inset') return SIDES.test(b);
-  return false;
+  return (ALSO_SETS[a] || []).includes(b);
 }
+// Shorthands whose longhands don't start with their name.
+const ALSO_SETS = {
+  gap: ['row-gap', 'column-gap'], 'grid-gap': ['row-gap', 'column-gap', 'grid-row-gap', 'grid-column-gap'], 'flex-flow': ['flex-direction', 'flex-wrap'],
+  'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
+  font: ['line-height'], columns: ['column-width', 'column-count'],
+};
 function diffDecls(a = [], z = []) {
   a = a.filter((x) => !NO_LOOK.has(x[0])); z = z.filter((x) => !NO_LOOK.has(x[0]));
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
   const out = [], put = [];
-  for (const [k, y] of am) if (!zm.has(k)) out.push([k, 'revert', y[2]]), put.push(k);
+  // A longhand the new state no longer has, under a shorthand the new state does have (gap: 10px 20px at every width,
+  // column-gap: 40px from 1150 px up), takes the shorthand's value again: reverting it would wipe that out, and
+  // Element Matcha's menu links ran together under 1150 px wide (first Shopify round, 2026-12-09). The shorthand is
+  // written again, and the longhands the new state keeps under it after it.
+  const again = new Set();
+  for (const [k, y] of am) if (!zm.has(k)) {
+    const sh = [...zm.keys()].filter((s) => covers(s, k));
+    if (sh.length) { for (const s of sh) again.add(s); continue; }
+    out.push([k, 'revert', y[2]]), put.push(k);
+  }
   for (const [k, x] of zm) {
     const y = am.get(k);
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2])]), put.push(k);
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2])]), put.push(k);
   }
   return out;
 }

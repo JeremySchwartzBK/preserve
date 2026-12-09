@@ -2,6 +2,12 @@
 // has margin:1rem 0 then margin-bottom:0 (last paragraph); under 364 wide the margin becomes 14px 0, and our stylesheet
 // wrote only that changed shorthand into the width rule, so the paragraph gained a 14px bottom margin and the block
 // came out 14px taller than live (58-site run, 2026-12-07).
+// And the other way round: a longhand set only from some width up, under a shorthand set at every width (Element
+// Matcha's menu: gap:10px 20px, and column-gap:40px from 1150 px up), must fall back to the shorthand's value below
+// that width, not to nothing: its menu links ran together under 1150 px (first Shopify round, 2026-12-09).
+// And a shorthand written with var() and followed by one of its own longhands (Girlfriend Collective's hero:
+// animation:var(--d) var(--e) zoomOut; animation-fill-mode:forwards) keeps its other values: the browser lists
+// them empty, so the animation was gone and the hero stayed at its zoomed-in start.
 // Usage: node test-own-css-shorthand.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,20 +22,28 @@ const page = `<!doctype html><html><head><meta name="viewport" content="width=de
 .note p{margin:1rem 0;background:#c33}.note p:last-child{margin-bottom:0}
 @media (max-width:363px){.note p{margin:14px 0}}
 .box{border:3px solid #333;border-bottom:0}
-@media (max-width:363px){.box{border:5px solid #333}}</style></head><body>
+@media (max-width:363px){.box{border:5px solid #333}}
+.menu{display:flex;gap:10px 20px}.menu a{display:block;width:40px;height:20px;background:#36c}
+@media (min-width:380px){.menu{column-gap:40px}}
+:root{--d:.01s;--e:linear;--pad:12px;--t:.4s}
+.hero{transition:opacity var(--t) linear;transition-delay:0s}
+.hero{width:100px;height:60px;background:#693;transform:scale(1.2);animation:var(--d) var(--e) zoomOut;animation-fill-mode:forwards;padding:var(--pad);padding-top:0}
+@keyframes zoomOut{0%{transform:scale(1.2)}to{transform:scale(1)}}</style></head><body>
 <div class="note"><p>one</p><p>two</p></div><div class="box">x</div><p>after</p>
+<nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div>
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
 const orig = path.join(stage, 'orig.html'); fs.writeFileSync(orig, page);
-const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth }; });
+const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth, gap: s(document.querySelector('.menu')).columnGap, hero: s(document.querySelector('.hero')).transform, tr: s(document.querySelector('.hero')).transitionDuration, pad: s(document.querySelector('.hero')).paddingLeft + ' ' + s(document.querySelector('.hero')).paddingTop }; });
 const b = await launch();
 const want = {};
-for (const w of [340, 390]) { const p = await b.newPage({ viewport: { width: w, height: 600 } }); await p.goto('file://' + orig); want[w] = await look(p); await p.close(); }
+for (const w of [340, 390]) { const p = await b.newPage({ viewport: { width: w, height: 600 } }); await p.goto('file://' + orig); await p.waitForTimeout(300); want[w] = await look(p); await p.close(); }
+assert.equal(want[340].gap, '20px'); assert.equal(want[390].gap, '40px'); assert.equal(want[390].hero, 'matrix(1, 0, 0, 1, 0, 0)'); assert.equal(want[390].pad, '12px 0px'); assert.equal(want[390].tr, '0.4s');
 const r = await ownCss(stage);
 for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
 for (const w of [340, 390]) {
   const p = await b.newPage({ viewport: { width: w, height: 600 } });
-  await p.goto('file://' + path.join(stage, 'mobile.html'));
+  await p.goto('file://' + path.join(stage, 'mobile.html')); await p.waitForTimeout(300);
   assert.deepEqual(await look(p), want[w], `at ${w} wide`);
   await p.close();
 }
