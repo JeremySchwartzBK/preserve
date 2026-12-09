@@ -124,6 +124,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
   const out = { candidates: 0, tried: 0, kept: 0, states: [], skipped: {} };
+  const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
   // How each attribute was before anything here changed it: what PUT_BACK_TAPS puts back. Read from the first change
   // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
   // code had reopened its menu after we put it back, the next press saw it open, and that open menu was taken for how
@@ -139,7 +140,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
   const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
     const list = [], seen = { h: new Set(), c: new Set() };
@@ -158,11 +159,23 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (r.c) add(e, 'c', 'listener');
     }
     if (L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
+    // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
+    if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && !e.matches('button,[role=button],[aria-expanded],[aria-controls],summary,a')) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
     // Nested candidates on the same element tree with the same gesture: keep the outermost (one hover, one state).
-    const keep = list.filter((x) => !list.some((y) => y !== x && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
+    // Except a plain box that only listens for the controls inside it: a header whose wrapper takes the clicks for
+    // its menu button was pressed in its middle, on the logo, which "goes to another page", and the menu button
+    // inside it was never tried (Little Howdy's and Detour Coffee's phone menus, first Shopify round, 2026-12-09).
+    // The controls are the candidates then, not the box. Shopify only until a Squarespace site check.
+    const CTRL = 'button,[role=button],[aria-expanded],[aria-controls],summary';
+    const boxOnly = new Set(shop ? list.filter((y) => y.k === 'c' && !y.e.matches(CTRL + ',a') && list.some((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL))) : []);
+    const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
+    // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
+    // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
+    // round, 2026-12-09). Shopify only for now.
+    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || L.deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
-  }, [prof, SKIP, maxCand]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
   out.candidates = cands.length;
   if (!cands.length) return out;
 
@@ -318,8 +331,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await start(); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
+    // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
+    await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
     if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
     await sleep(450); await settle();
+    await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
@@ -335,7 +351,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
-    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot()) < seen * 0.3; };
+    // Or, when the picture can't tell (a slideshow behind a menu drawer has moved on by the time the drawer shuts, so
+    // the screen never looks as it did): a tap anywhere lands on what it landed on before the press again, where
+    // while it was open it landed on what had opened. Tote Label's phone menu closed on a second tap, and was left
+    // out as "does not close" (first Shopify round, 2026-12-09). Shopify only until a Squarespace site check.
+    const undone = () => page.evaluate(() => {
+      const H = window.__pvHit0, now = window.__pvHits(), open = window.__pvHit1; if (!H || !open) return false;
+      // The slideshow may show another slide by now: a spot also counts when what is there no longer belongs to the
+      // layer that had opened over it.
+      const layer = (e) => { let l = null; for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) l = e; return l; };
+      let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo)) back++; }
+      return was >= 2 && back >= was * 0.8;
+    }).catch(() => false);
+    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot()) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
@@ -350,8 +378,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (!undo.again && !undo.esc) {
           // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
           // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
-          const btn = await page.evaluate((i) => {
+          const btn = await page.evaluate(([i, shop]) => {
             const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            // A drawer that was in the page all along and slides in when the page itself is given a class has changed
+            // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
+            // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Shopify only for now.
+            if (shop) { let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay); }
             const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
             const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
             const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
@@ -363,9 +395,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
               if (top && (top === e || e.contains(top))) { e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
             return null;
-          }, c.i);
+          }, [c.i, SHOP]);
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
+          // A drawer as tall as the window leaves the page showing only beside it: the edges are tried too.
+          if (SHOP && !undo.close && !undo.out) for (const q of [{ x: vw - 4, y: Math.round(vh / 2) }, { x: 4, y: Math.round(vh / 2) }]) { if (undo.out) break; await press(q); undo.out = await closed(); }
         }
         // One that can't be closed again and covers much of the screen would trap the visitor: left out.
         if (!undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
