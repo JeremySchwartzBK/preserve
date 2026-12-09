@@ -329,6 +329,9 @@ async function main() {
     // What the person can't see or judge in review (other window sizes, our own leftovers) stays in the verdict for our
     // triage and is left out here (Jeremy, 2026-11-20).
     const shown = (v.reasons || []).filter((r) => !HIDDEN.has(r.code) && !r.quiet);
+    // A copy held only for what the person can't see has nothing to show them, so it counts as ready (Bowen Island
+    // Kayaking, Dec 8: held with no findings). The verdict keeps the quiet reasons for our triage.
+    const state = job.state === 'needs-review' && !shown.length ? 'ready' : job.state;
     const findings = shown.map((r) => ({ code: r.code, text: r.spots?.length ? spotMessage(r.code) : pageMessage(r.code), pinned: !!r.spots?.length }))
       .filter((f, i, a) => a.findIndex((x) => x.text === f.text) === i);
     // Findings become pins the person can mark (schema-findings.sql), placed on the page where the check could tell.
@@ -387,7 +390,7 @@ async function main() {
     const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
-      update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
+      update copy_job set state = ${lit(state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
       update copy set status = 'review', title = coalesce(title, ${lit(title)}), updated_at = now() where id = ${lit(j.copy_id)};
       ${done.map((pg) => `update copy_page set title = coalesce(title, ${lit(pg.path === '' ? title : titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       update copy_pin set resolved_at = now() where copy_id = ${lit(j.copy_id)} and kind = 'finding' and resolved_at is null;
@@ -627,12 +630,19 @@ async function main() {
       const existing = await sql(`select coalesce(meta->>'title', '') as title, body from copy_pin where copy_id = ${lit(d.copy_id)} and kind = 'tour' and block_id is not null order by sort, created_at`);
       fs.writeFileSync(path.join(dir, 'source.txt'), d.source || '');
       fs.writeFileSync(path.join(dir, 'existing.json'), JSON.stringify(existing));
+      // The two upload slots (schema-tour-draft.sql): the voice copied into this ask, and the brief as text or PDF.
+      const [up] = await sql(`select voice, brief, brief_name, encode(brief_pdf, 'base64') as brief_pdf from tour_draft where copy_id = ${lit(d.copy_id)}`);
+      const extra = [];
+      if (up?.voice) { fs.writeFileSync(path.join(dir, 'voice.txt'), up.voice); extra.push('--voice', path.join(dir, 'voice.txt')); }
+      if (up?.brief) { fs.writeFileSync(path.join(dir, 'brief.txt'), up.brief); extra.push('--brief', path.join(dir, 'brief.txt')); }
+      else if (up?.brief_pdf) { fs.writeFileSync(path.join(dir, 'brief.pdf'), Buffer.from(up.brief_pdf.replace(/\s+/g, ''), 'base64')); extra.push('--brief-pdf', path.join(dir, 'brief.pdf')); }
+      if (up?.brief_name) extra.push('--brief-name', up.brief_name);
       const review = process.env.REVIEW_SECRET ? mintReviewToken(process.env.REVIEW_SECRET, d.copy_id, 1800) : '1';
       const ctl = running.get(`draft:${d.copy_id}`);
       const beat = setInterval(() => sql(`update tour_draft set lease_until = now() + interval '600 seconds' where copy_id = ${lit(d.copy_id)} and worker_id = ${lit(WORKER)}`).catch(() => {}), 60e3);
       let stdout = '';
       const code = await new Promise((res) => {
-        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review],
+        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review, ...extra],
           { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: jobEnv() });
         ctl.child = p;
         const kill = setTimeout(() => stopChild(ctl), 15 * 60e3);

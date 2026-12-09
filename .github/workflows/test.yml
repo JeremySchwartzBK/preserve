@@ -77,6 +77,9 @@ jobs:
       - name: The first copy fixes only findings the check is sure of, within its limits
         working-directory: harness
         run: node test-autofix.mjs
+      - name: Heavy PNG pictures are saved as WebP only when no one could tell
+        working-directory: harness
+        run: node test-png-lighter.mjs
       - name: A step that runs out of time is stopped with everything it started
         working-directory: harness
         run: node test-capped.mjs
