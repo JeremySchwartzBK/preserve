@@ -37,6 +37,11 @@ fs.writeFileSync(path.join(dir, 'c', 'a', 'bird.glb'), model);
 fs.writeFileSync(path.join(dir, 'c', 'a', 'bird.glb.b64.js'), `__pvFile("a/bird.glb",${JSON.stringify(model.toString('base64'))});`);
 const code = BIRD.replace('https://site.github.io/assets/bird.glb', 'a/bird.glb').replace('https://esm.sh/three@0.170.0', './a/entry.js');
 const wrapped = ownerWrap(code);
+// A module's import lines stay at the top of the script, above the wrapper, where they parse.
+{ const m = ownerWrap(`import { init } from "./a/x.js";\n  import './a/y.js'\nimport * as Z from './a/z.js';\nconst u = await import('./a/w.js');\ninit(Date.now(), "import x from 'y'");`);
+  assert.ok(m.startsWith(`import { init } from "./a/x.js";import './a/y.js';import * as Z from './a/z.js';{const Date=`), m.slice(0, 120));
+  assert.ok(m.includes(`await import('./a/w.js')`) && m.includes(`"import x from 'y'"`) && !/try\{[^]*import \{ init \}/.test(m));
+  assert.equal(ownerWrap('var a = 1;'), ownerWrap('var a = 1;').replace(/^import/, ''), 'plain code unchanged'); assert.ok(ownerWrap('var a = 1;').startsWith('{const Date=')); }
 assert.ok(/location=window\.__pvLoc/.test(wrapped) && /fetch=window\.__pvFetch/.test(wrapped), wrapped.slice(0, 200));
 fs.writeFileSync(path.join(dir, 'c', 'desktop.html'), `<!doctype html><html><head>${OWNER_LOC('https://www.site.fr/')}<script id="preserve-files">window.__pvFiles={"a/bird.glb":"model/gltf-binary"}</script>${OWNER_FETCH}</head>
 <body><h1>Home</h1><script data-pv-owner="0">${wrapped}</script></body></html>`);

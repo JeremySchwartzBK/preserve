@@ -1540,11 +1540,15 @@ const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '
 // Owner code also reads the page's address as it was at capture (its path and query: Fils de Graphiste's bird shows
 // only on the home page, and a copy's own address is /c/<id>/desktop), and code that loads its own files gets a fetch
 // that reads them from the copy (OWNER_FETCH). Only when it uses them and doesn't name its own.
-const ownerWrap = (code) => {
+// A module's own import lines only parse at the top of the script, so they stay above the wrapper (Girlfriend's theme
+// module, Shopify round 1: wrapped whole, it never ran).
+const IMPORT_LINE = /^[ \t]*import\s*(?:[\w$*{}\s,]+?\s*from\s*)?(["'])[^"'\n]+\1[ \t]*;?[ \t]*$/gm;
+const ownerWrap = (all) => {
+  const imports = []; const code = all.replace(IMPORT_LINE, (m) => { imports.push(m.trim().replace(/;?$/, ';')); return ''; });
   const own = (n) => new RegExp(`(var|let|const|function|class)\\s+${n}\\b|[,(]\\s*${n}\\s*[,)=]`).test(code);
   const loc = /(^|[^\w$.])location\.(pathname|search)/.test(code) && !own('location') ? ',location=window.__pvLoc||window.location' : '';
   const get = /(^|[^\w$.])fetch\(/.test(code) && !own('fetch') ? ',fetch=window.__pvFetch||window.fetch' : '';
-  return `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
+  return `${imports.join('')}{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
 };
 // The page's address as owner code sees it: the copy's own, with the path and query it had at capture.
 const OWNER_LOC = (url) => { let p = '/', q = ''; try { const u = new URL(url); p = u.pathname; q = u.search; } catch {} return `<script id="preserve-loc">(function(){var L=location,P=${JSON.stringify(p)},Q=${JSON.stringify(q)};
