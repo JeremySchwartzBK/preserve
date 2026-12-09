@@ -26,6 +26,13 @@ assert.equal(kind(BIRD, new Set(['https://esm.sh/three@0.170.0'])), null, 'dropp
 assert.equal(kind(`fetch('/api/track', { method: 'POST' })`, all), null, 'a call that names no saved file stays out');
 assert.equal(kind(`navigator.sendBeacon('https://esm.sh/x.js')`, new Set(['https://esm.sh/x.js'])), null);
 
+// Code that defines a custom element our player already replays is left out: one driver for one part.
+{ const el = `(function(){ class S extends HTMLElement { connectedCallback() { setInterval(() => this.next(), 5000); } } customElements.define('slide-show-x1', S); })();`;
+  const k = (body) => { const $ = cheerio.load(`<body>${body}<script>${el}</script></body>`); return ownerScriptKind($, $('script')[0], all); };
+  assert.equal(k('<slide-show-x1 data-pv-gal="{}"><div></div></slide-show-x1>'), null, 'recorded as a slideshow: ours plays it');
+  assert.equal(k('<slide-show-x1><div data-pv-gal="{}"></div></slide-show-x1>'), null);
+  assert.equal(k('<slide-show-x1><div></div></slide-show-x1><div data-pv-gal="{}"></div>'), 'plain', 'another part is the slideshow: kept'); }
+
 // The copy as export-static.mjs leaves it: addresses swapped for the copy's files, modules importing each other by
 // file name, the model beside the page as a script holding its bytes.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-of-'));

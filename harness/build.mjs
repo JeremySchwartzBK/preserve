@@ -1444,6 +1444,13 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   // Code that loads its own files (a library from a CDN, a 3D model: Fils de Graphiste's bird, 58-site run m6
   // 2026-11-29) is kept when every file it names was saved at capture: the copy serves those files itself
   // (export-static.mjs ownerFiles), and the owner's fetch reads them without a connection (OWNER_FETCH).
+  // One driver for one part: code that defines a custom element the capture recorded as a slideshow (our player
+  // replays it, GALLERY_SCRIPT) would run it a second time on its own timer, the two taking turns and our stylesheet
+  // measured mid-change (Half Baked Harvest's welcome slideshow, Shopify round 1: stuck on its first slide).
+  for (const m of t.matchAll(/customElements\.define\(\s*['"`]([a-z][\w.-]*-[\w.-]*)['"`]/g)) {
+    let ours = false; try { $(m[1]).each((_, e) => { if ($(e).is('[data-pv-gal]') || $(e).find('[data-pv-gal]').length || $(e).closest('[data-pv-gal]').length) ours = true; }); } catch {}
+    if (ours) return null;
+  }
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
   // Code that sends the visitor to another page skips the "snapshot" notice links get (REPLICA_SCRIPT) and lands on a
   // page the Preserve doesn't have. Scrambled code (_0x names) is a paid plugin's, not the owner's; we don't ship it.
