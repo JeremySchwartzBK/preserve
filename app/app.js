@@ -686,7 +686,7 @@ function refinedItem(c, p) {
   const mark = mine ? pinsFor(c, 'check').indexOf(p) + 1 : p.blockId ? letter(letteredOf(c).indexOf(p)) : '';
   return `<li class="${mark ? '' : 'nopin'}">${mark ? `<b class="ltr ${mine ? 'num' : ''}">${mark}</b>` : ''}<span class="pbody">${esc(mine ? p.body : fText(p))}</span>
     ${mine ? `<small>${esc([LAYOUT_NAME[p.layout] || p.layout, p.label].filter(Boolean).join(' · '))}</small>${aiNote(p)}` : ''}
-    <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on Page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
+    <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
 // The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
 const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
