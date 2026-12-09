@@ -140,5 +140,7 @@
   {"name": "A highlight drawn behind words isn't compared as a picture", "file": "test-layout-text-highlight.mjs", "secs": 8},
   {"name": "A Shopify page's sections are compared part by part", "file": "test-layout-shopify-sections.mjs", "secs": 8},
   {"name": "A video recorded as the first slice of its file is fetched whole", "file": "test-video-whole-file.mjs", "secs": 3},
-  {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1}
+  {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1},
+  {"name": "A floating web-component widget isn't photographed into the page", "file": "test-capture-floating-widget.mjs", "secs": 4},
+  {"name": "A pop-up that takes every tap is dropped, whatever it is called", "file": "test-promos-blocking.mjs", "secs": 6}
 ]

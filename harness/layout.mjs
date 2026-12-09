@@ -34,13 +34,14 @@ export const LAYOUT_WIDTHS = [
 ];
 
 const measure = () => {
-  const SEL = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id],header,footer';
+  const SEL = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id],[data-pv-part],header,footer';
+  try { window.__pvMarkParts(true); } catch { /* parts the markup names are still measured */ }
   const vw = innerWidth, sy = scrollY;
   const seen = new Map();
   const key = (el) => { const k = window.__preserveAnchor(el).blockId; const n = seen.get(k) || 0; seen.set(k, n + 1); return n ? `${k}#${n}` : k; };
   const shown = (el) => { const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05; };
   const box = (r) => ({ x: Math.round(r.left), y: Math.round(r.top + sy), w: Math.round(r.width), h: Math.round(r.height) });
-  const els = [...document.querySelectorAll(SEL)].filter((e) => e.id || e.getAttribute('data-block-id') || e.matches('section[data-section-id],.shopify-section[id],header,footer'));
+  const els = [...document.querySelectorAll(SEL)].filter((e) => e.id || e.getAttribute('data-block-id') || e.matches('section[data-section-id],.shopify-section[id],[data-pv-part],header,footer'));
   const blocks = {}, clips = new Map();
   for (const el of els) {
     if (el.closest('.preserve-tour,#preserve-tour,[data-preserve-ui]')) continue;
@@ -49,7 +50,7 @@ const measure = () => {
     const k = key(el);
     // A Shopify section is the smallest part its theme names: compared whole (lines, pictures, overlaps) unless it
     // holds named parts of its own.
-    const leaf = el.matches('.shopify-section') ? !el.querySelector('[id^="block-"],[data-block-id],.shopify-section[id]') : !el.matches('section,header,footer') && !el.querySelector('[id^="block-"],.sqs-block');
+    const leaf = el.matches('.shopify-section,[data-pv-part]') ? !el.querySelector('[id^="block-"],[data-block-id],.shopify-section[id],[data-pv-part]') : !el.matches('section,header,footer') && !el.querySelector('[id^="block-"],.sqs-block');
     const sec = el.parentElement?.closest('section[data-section-id],.shopify-section[id],header,footer');
     const sr = sec ? sec.getBoundingClientRect() : null;
     const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
