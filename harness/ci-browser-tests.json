@@ -131,5 +131,6 @@
   {"name": "Text highlights sit on their words at every width", "file": "test-text-highlight-fit.mjs", "secs": 3},
   {"name": "A header left in its scrolled look at the top is saved as it looks at the top", "file": "test-header-rest.mjs", "secs": 6},
   {"name": "Shaped pictures keep their proportions at every width", "file": "test-shape-fit.mjs", "secs": 6},
-  {"name": "Our own stylesheet's check photographs settled pages, not words part way through a transition", "file": "test-own-css-transitions.mjs", "secs": 32}
+  {"name": "Our own stylesheet's check photographs settled pages, not words part way through a transition", "file": "test-own-css-transitions.mjs", "secs": 32},
+  {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46}
 ]
