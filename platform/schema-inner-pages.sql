@@ -50,3 +50,32 @@ begin
   return rounds + 1;
 end $$;
 grant execute on function refine_copy(text) to authenticated;
+
+-- Choosing inner pages at "Create Preserve" (inner pages, step 6). How many a studio may add is its plan's
+-- (studio.page_limit): 0 until pricing is decided (Jeremy leans toward up to 3 on a higher one-time price), so nobody
+-- sees the picker until a plan turns it on. Pages come from the same site as the submitted page; each becomes a
+-- copy_page row before the job can be claimed (same transaction), captured one after another.
+alter table studio add column if not exists page_limit int not null default 0 check (page_limit between 0 and 10);
+create or replace function request_copy_pages(page_url text, pages text[]) returns text language plpgsql security definer set search_path = public as $$
+declare cid text; s uuid := my_studio(); lim int; u text; p text; h text; n int := 0;
+begin
+  select page_limit into lim from studio where id = s;
+  if coalesce(array_length(pages, 1), 0) > 20 then raise exception 'page-limit'; end if;
+  cid := request_copy(page_url);
+  h := lower(regexp_replace(substring(page_url from '^https?://([^/:?#]+)'), '^www\.', ''));
+  foreach u in array coalesce(pages, '{}') loop
+    if length(u) > 2000 or u !~* '^https?://' or lower(regexp_replace(substring(u from '^https?://([^/:?#]+)'), '^www\.', '')) <> h then raise exception 'bad-page'; end if;
+    p := trim(both '/' from substring(u from '^https?://[^/?#]+(/[^?#]*)?'));
+    p := coalesce(p, '');
+    if p = '' or p = trim(both '/' from coalesce(substring(page_url from '^https?://[^/?#]+(/[^?#]*)?'), '')) then continue; end if;
+    if p !~ '^[a-z0-9-]+(/[a-z0-9-]+)*$' or split_part(p, '/', 1) in ('a', 'desktop', 'mobile', '_p', 'c') then raise exception 'bad-page'; end if;
+    if exists (select 1 from copy_page where copy_id = cid and path = p) then continue; end if;
+    n := n + 1;
+    insert into copy_page (copy_id, page_id, path, source_url, sort) values (cid, new_page_id(cid), p, u, n);
+  end loop;
+  if n > coalesce(lim, 0) then raise exception 'page-limit'; end if;
+  update copy set page_count = 1 + n where id = cid;
+  return cid;
+end $$;
+revoke execute on function request_copy_pages(text, text[]) from public, anon;
+grant execute on function request_copy_pages(text, text[]) to authenticated;

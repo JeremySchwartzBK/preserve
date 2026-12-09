@@ -190,8 +190,15 @@ export const store = {
     const bare = (h) => h.replace(/^www\./, '');
     return SEED_COPIES.some((x) => bare(new URL(x.url).hostname) === bare(u.hostname)) ? null : /notcovered/.test(u.hostname) ? 'We can’t preserve this site yet. We’ll let you know when we’ve expanded coverage to this site.' : 'This demo can only preserve its five test sites: minaab.com, breathpod.com, designforward.live, xanadu.nyc and hello-world-kosa.squarespace.com.';
   },
+  // The page picker (schema-inner-pages.sql): off in the demo unless ?pages, which offers a few sample pages.
+  pageLimit() { return typeof location !== 'undefined' && /[?&]pages\b/.test(location.search) ? 3 : 0; },
+  sitePages(url) {
+    let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return Promise.resolve([]); }
+    const pg = (p, menu, group) => ({ url: `${u.origin}/${p}`, path: p, name: (p.split('/').pop().replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())), menu, ...(group ? { group } : {}) });
+    return Promise.resolve([pg('about', true), pg('work', true), pg('contact', true), pg('journal'), ...['spring-show', 'studio-visit', 'new-prints'].map((x) => pg('journal/' + x, false, 'journal')), ...['blue-mug', 'tall-vase'].map((x) => pg('shop/p/' + x, false, 'shop'))]);
+  },
   // A new Preserve, simulated (run, above).
-  create(url) {
+  create(url, pages = []) {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return { error: 'That doesn’t look like a web address.' }; }
     if (this.inUse() >= this.plan().copies) return { error: `Your ${this.plan().name} plan’s Preserves are all in use. Archive one or upgrade your plan to make another.` };
     const bare = (h) => h.replace(/^www\./, '');
@@ -199,7 +206,7 @@ export const store = {
     const id = known ? known.id : Math.random().toString(36).slice(2, 10);
     let name = (known?.name || u.hostname.replace(/^www\./, '').split('.')[0]).replace(/[^a-z0-9]+/g, '-');
     while (db.copies.some((c) => c.name === name && c.status !== 'deleted')) name += '-2';
-    const c = { id, name, title: known?.title || u.hostname.replace(/^www\./, ''), url: u.href, status: 'processing', created: now(), notes: [], pins: [], versions: [], live: null, simulated: !known };
+    const c = { id, name, title: known?.title || u.hostname.replace(/^www\./, ''), url: u.href, ...(pages.length ? { chosenPages: pages } : {}), status: 'processing', created: now(), notes: [], pins: [], versions: [], live: null, simulated: !known };
     db.copies.unshift(c); emit();
     // The real steps (runner.mjs), each as long as its median, at a minute a second: about 23 seconds in all.
     run(c, 1, () => {
