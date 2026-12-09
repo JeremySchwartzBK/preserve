@@ -4,7 +4,7 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
-import { sizesWithFiles, useShownPictures } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -180,7 +180,7 @@ async function localizeCss(css, from, pfx = 'a/') {
 const noFile = (r, u) => r === 'data:,' || (r === u && (u.trim().startsWith(`/${VARIANT}/`) || u.trim().startsWith(base)));
 async function srcset(v, from) {
   const parts = [];
-  for (const c of v.split(/,\s+/)) { const [u, ...d] = c.trim().split(/\s+/); if (u) parts.push([await ref(u, from), ...d].join(' ')); }
+  for (const c of srcsetParts(v)) { const [u, ...d] = c.trim().split(/\s+/); if (u) parts.push([await ref(u, from), ...d].join(' ')); }
   return parts.join(', ');
 }
 
@@ -239,7 +239,7 @@ async function embedStills(layout, pageUrl) {
     if (!vis || !img.currentSrc) return null;
     // Smallest srcset candidate that covers the displayed size at this pixel density (cropped images need more width).
     const need = r.width * Math.min(devicePixelRatio, 2) * Math.max(1, (img.naturalWidth / img.naturalHeight) / (r.width / r.height) || 1);
-    const cands = (img.getAttribute('srcset') || '').split(/,\s+/).map((c) => c.trim().split(/\s+/)).filter((c) => /w$/.test(c[1] || '')).map((c) => ({ u: c[0], w: parseInt(c[1]) })).sort((a, b) => a.w - b.w);
+    const cands = (img.getAttribute('srcset') || '').split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),(?=\S)/).map((c) => c.trim().split(/\s+/)).filter((c) => /w$/.test(c[1] || '')).map((c) => ({ u: c[0], w: parseInt(c[1]) })).sort((a, b) => a.w - b.w);
     const pick = cands.find((c) => c.w >= need) || cands.at(-1);
     const cur = new URL(pick ? pick.u : img.currentSrc, location.href);
     return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
