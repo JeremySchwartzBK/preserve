@@ -197,7 +197,7 @@ export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|chec
 // What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
 // Shopify only for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
 const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
-const SHOP_NEXT = ', button[class*="next" i], [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i]';
+const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i]';
 const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i]';
 const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';
 export const GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .user-items-list-simple, .summary-carousel, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .swiper, .ps-gallery, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i]' + (SHOP ? ', .flickity-enabled, .slick-slider.slick-initialized, .splide, .glide, .keen-slider, :not(html, body, input)[class*="slider" i]' : '');
