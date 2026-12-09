@@ -4,6 +4,7 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
+import { sizesWithFiles, useShownPictures } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -175,6 +176,8 @@ async function localizeCss(css, from, pfx = 'a/') {
   return css;
 }
 
+// True when ref() found no saved file for an address that points into the capture.
+const noFile = (r, u) => r === 'data:,' || (r === u && (u.trim().startsWith(`/${VARIANT}/`) || u.trim().startsWith(base)));
 async function srcset(v, from) {
   const parts = [];
   for (const c of v.split(/,\s+/)) { const [u, ...d] = c.trim().split(/\s+/); if (u) parts.push([await ref(u, from), ...d].join(' ')); }
@@ -503,9 +506,12 @@ for (const layout of ['desktop', 'mobile']) {
     }
   }
   $('meta[property^="og:"], meta[name^="twitter:"], meta[itemprop]').remove();
+  // A picture whose own address we have no file for is shown from the file that was on screen (shown-picture.mjs).
+  const saved = async (u) => !noFile(await ref(u, pageUrl), u);
+  await useShownPictures($, saved);
   for (const el of $('*').toArray()) {
     for (const [a, v] of Object.entries(el.attribs || {})) {
-      if (a === 'srcset' || a === 'imagesrcset') $(el).attr(a, await srcset(v, pageUrl));
+      if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
       else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
