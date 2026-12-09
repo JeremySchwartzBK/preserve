@@ -120,6 +120,33 @@ export function markPromos() {
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
   let n = 0;
+  // A layer that opened by itself and takes every tap: whatever is under it can't be reached until it is dismissed (a
+  // signup or prize pop-up an app adds, a consent wall). The dimmed-layer test below misses the ones whose outer box
+  // is see-through with the backdrop inside it: Alia's "Try your luck" scratch card covered Besame Cosmetics' phone
+  // page all through the capture, nothing under it could be pressed, and the Preserve's phone menu never opened
+  // (first Shopify round, 2026-12-09). Found by asking the browser what a tap would land on at nine spots across the
+  // window: when at least seven land in the same pinned layer, and that layer sits above the page (z-index of 100 or
+  // more), holds a control (a button, a field, a link, a frame), is small beside the page and holds none of the
+  // page's own landmarks, it is a pop-up. A pinned hero the page scrolls over, or a page built inside one pinned
+  // box, is none of those.
+  {
+    const roots = new Map(), all = document.body.querySelectorAll('*').length;
+    for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
+      let root = null;
+      for (let a = document.elementFromPoint(innerWidth * fx, innerHeight * fy); a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') root = a;
+      if (root) roots.set(root, (roots.get(root) || 0) + 1);
+    }
+    for (const [e, hits] of roots) {
+      if (hits < 7 || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
+      const s = getComputedStyle(e);
+      if (!(+s.zIndex >= 100) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
+      const inside = e.querySelectorAll('*').length;
+      if (inside > Math.max(80, all * 0.25)) continue;
+      if (e.tagName !== 'IFRAME' && !e.shadowRoot && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
+      e.setAttribute('data-preserve-promo', ''); n++;
+    }
+  }
+  const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]')) continue;
@@ -131,9 +158,12 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    if (r.width * r.height > innerWidth * innerHeight * 0.2) continue;
+    if (r.width * r.height > innerWidth * innerHeight * 0.5) continue;
     const text = (e.innerText || '').trim();
-    if (!text || text.length > 200 || !OFFER.test(text)) continue;
+    // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
+    // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
+    if (text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && e.querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (r.width * r.height > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     const closeBtn = [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
     if (!closeBtn) continue;
     e.setAttribute('data-preserve-promo', ''); n++;

@@ -1990,7 +1990,7 @@ function afterCanvasStills() {
 // Widgets built as web components (e.g. a third-party search box) draw inside a shadow root, which a DOM snapshot can't
 // keep, so the copy would show nothing there. Photograph each visible one now, as the visitor sees it, and mark the
 // element so the export puts the picture in its place (same size; clicking it shows the replica note).
-async function shadowStills(page, outDir, prof, info) {
+export async function shadowStills(page, outDir, prof, info) {
   const n = await page.evaluate(() => {
     let i = 0;
     for (const el of document.querySelectorAll('*')) {
@@ -2001,6 +2001,12 @@ async function shadowStills(page, outDir, prof, info) {
       if (!pinned && (!tag.includes('-') || /^(sqs-|preserve-)/.test(tag) || !(el.shadowRoot || (customElements.get(tag) && !el.textContent.trim() && !el.children.length)))) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 8 || r.height < 8 || getComputedStyle(el).visibility === 'hidden') continue;
+      // One pinned to the window floats over the page (a chat bubble, an app's floating button): its box is see-through,
+      // so its photo is a photo of the page behind it, and the picture, which takes the element's place in the page's
+      // flow, landed after the footer as a stray screen-sized picture of the first screen (Element Matcha's
+      // <shopify-chat>, 900 px added to the page, first Shopify round 2026-12-09). Floating app widgets are left as
+      // the empty elements they are without their scripts, like the chat and offer overlays the copy drops.
+      if (!pinned && getComputedStyle(el).position === 'fixed') continue;
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return i;

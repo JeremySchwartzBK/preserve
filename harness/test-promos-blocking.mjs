@@ -1,0 +1,34 @@
+// A pop-up that opened by itself and takes every tap is marked as a promotion whatever it is called, so the capture
+// can press what is under it and the copy leaves it out (Alia's scratch card over Besame Cosmetics' phone page, first
+// Shopify round 2026-12-09: see-through outer box, backdrop inside, so the dimmed-layer test missed it). A cookie
+// notice from an app we have no name for is marked too. A pinned hero the page scrolls over, a page built inside one
+// pinned box, a pinned bar that only mentions cookies for sale, and a see-through layer taps pass through are not.
+// Usage: node test-promos-blocking.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { markPromos } from './lib.mjs';
+
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+const marked = async (body) => {
+  const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0}</style><header style="height:60px">Shop <button>Menu</button></header><main><h1>New season</h1>${'<p>Four products and a story.</p>'.repeat(40)}</main>${body}`);
+  await p.evaluate(markPromos);
+  const ids = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id));
+  await p.close(); return ids;
+};
+assert.deepEqual(await marked(`<div id="app" style="position:fixed;inset:0;z-index:2147483647"><div style="position:absolute;inset:0;background:rgba(0,0,0,.6)"></div><div style="position:absolute;inset:10% 5%;background:#fff"><h2>Try your luck</h2><button>Scratch</button><button aria-label="Close">×</button></div></div>`), ['app'], 'a layer that takes every tap');
+assert.deepEqual(await marked(`<div id="frame" style="position:fixed;inset:0;z-index:9999"><iframe style="width:100%;height:100%;border:0" srcdoc="<button>Join</button>"></iframe></div>`), ['frame'], 'one whose insides are a frame');
+assert.deepEqual(await marked(`<div id="hero" style="position:fixed;inset:0;z-index:0;background:#234"><a href="/shop">Shop now</a></div>`), [], 'a pinned hero under the page');
+assert.deepEqual(await marked(`<div id="ghost" style="position:fixed;inset:0;z-index:9999;pointer-events:none"><button style="pointer-events:auto;position:absolute;right:10px;bottom:10px">Chat</button></div>`), [], 'a see-through layer taps pass through');
+assert.deepEqual(await marked(`<div id="cookies" style="position:fixed;left:0;right:0;bottom:0;height:240px;background:#f6efeb">We use cookies, pixels and other technologies to personalize your experience. <button>Accept</button><button>Decline</button></div>`), ['cookies'], 'a cookie notice');
+assert.deepEqual(await marked(`<div id="bakery" style="position:fixed;left:0;right:0;bottom:0;height:80px;background:#fff">Fresh cookies every morning <a href="/order">Order</a></div>`), [], 'a bar that only mentions cookies');
+// A page built inside one pinned box that scrolls: the layer holds the page's own landmarks.
+{
+  const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0}</style><div id="shell" style="position:fixed;inset:0;z-index:500;overflow:auto"><header>Shop <button>Menu</button></header><main>${'<p>Story</p>'.repeat(60)}</main></div>`);
+  await p.evaluate(markPromos);
+  assert.equal(await p.evaluate(() => document.querySelectorAll('[data-preserve-promo]').length), 0, 'a page inside a pinned box');
+  await p.close();
+}
+await browser.close();
+console.log('promos-blocking: ok');

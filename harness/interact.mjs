@@ -69,7 +69,7 @@ export const LISTEN_INIT = `(() => {
   }
 })();`;
 
-import { OVERLAY_SELECTORS } from './lib.mjs';
+import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
@@ -114,6 +114,8 @@ function changedPixels(a, b, c) {
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
 export async function recordInteractions(page, prof, opts = {}) {
+  // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
+  await page.evaluate(markPromos).catch(() => 0);
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   try { return await recordPresses(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}); }
 }
