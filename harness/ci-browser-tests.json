@@ -65,6 +65,7 @@
   {"name": "inKind's desktop offer is a marketing overlay", "file": "test-overlay-inkind-desktop.mjs", "secs": 3},
   {"name": "Owner code that loads its own files runs in the copy", "file": "test-owner-files.mjs", "secs": 106},
   {"name": "Hints about the live site are left out of the copy", "file": "test-build-hint-links.mjs", "secs": 2},
+  {"name": "A page that slides sideways under a swipe is not a lost drag", "file": "test-behavior-page-pans.mjs", "secs": 40},
   {"name": "Checks hold the copy to the live page in its substitute fonts", "file": "test-font-substitute-ref.mjs", "secs": 9},
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
   {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},

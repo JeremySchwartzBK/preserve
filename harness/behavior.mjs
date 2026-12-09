@@ -219,6 +219,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const idle = changed(a, b, box);
       await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       const cy = box.y + box.h / 2;
+      // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
+      // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
+      const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
+      const x0 = await left();
       if (profileName === 'mobile') {
         // A swipe on a phone: touch events through the browser's own input, as a finger would.
         const cdp = await ctx.newCDPSession(page);
@@ -233,6 +237,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await sleep(1000);
       const c = await shot(page);
       out.drag[strips[i].blockId] = { idle: r3(idle), dragged: r3(changed(b, c, box)) }; remember(strips[i]);
+      if (await left() !== x0) { out.drag[strips[i].blockId].pan = true; await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); }
       await page.mouse.move(0, 0);
     }
 
@@ -346,7 +351,7 @@ export function compareBehavior(live, copy, layout) {
   }
   for (const [k, g] of Object.entries(live.drag || {})) {
     const c = copy.drag?.[k];
-    if (g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
+    if (!g.pan && g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
   }
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
