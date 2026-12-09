@@ -232,4 +232,19 @@ update copy set status = 'ready' where source_url like '%second%';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails(format('select set_page_left_out(%L, %L, true)', (select id from copy where source_url like '%second%'), 'ab12'), 'not-in-review');
 reset role;
+-- Choosing inner pages at "Create Preserve" (schema-inner-pages.sql): only as many as the plan allows (none until
+-- pricing turns it on), only the same site, only addresses we can serve; repeats and the page itself are skipped.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails($$select request_copy_pages('https://www.bobs-site.com/', array['https://bobs-site.com/about'])$$, 'page-limit');
+reset role;
+update studio set page_limit = 3 where id = (select studio_id from studio_member where person_id = '00000000-0000-0000-0000-00000000000b');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails($$select request_copy_pages('https://www.bobs-site.com/', array['https://other-site.com/about'])$$, 'bad-page');
+select t.fails($$select request_copy_pages('https://www.bobs-site.com/', array['https://bobs-site.com/About%20Us'])$$, 'bad-page');
+select t.fails($$select request_copy_pages('https://www.bobs-site.com/', array['https://bobs-site.com/x/b', 'https://bobs-site.com/f', 'https://bobs-site.com/d', 'https://bobs-site.com/e'])$$, 'page-limit');
+select request_copy_pages('https://www.bobs-site.com/', array['https://bobs-site.com/about/', 'https://www.bobs-site.com/work/kosa', 'https://bobs-site.com/about', 'https://bobs-site.com/']);
+reset role;
+select t.is((select string_agg(path || ':' || sort, ',' order by sort) from copy_page where copy_id = (select id from copy where source_url = 'https://www.bobs-site.com/')), ':0,about:1,work/kosa:2', 'page picker: the chosen pages, in order, once each');
+select t.is((select page_count from copy where source_url = 'https://www.bobs-site.com/'), 3, 'page picker: the Preserve counts its pages');
+select t.is((select count(*) from copy_job j join copy c on c.id = j.copy_id where c.source_url = 'https://www.bobs-site.com/'), 1::bigint, 'page picker: one job for all the pages');
 \echo database rules: all checks pass
