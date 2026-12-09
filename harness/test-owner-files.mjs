@@ -26,6 +26,13 @@ assert.equal(kind(BIRD, new Set(['https://esm.sh/three@0.170.0'])), null, 'dropp
 assert.equal(kind(`fetch('/api/track', { method: 'POST' })`, all), null, 'a call that names no saved file stays out');
 assert.equal(kind(`navigator.sendBeacon('https://esm.sh/x.js')`, new Set(['https://esm.sh/x.js'])), null);
 
+// Code that defines a custom element our player already replays is left out: one driver for one part.
+{ const el = `(function(){ class S extends HTMLElement { connectedCallback() { setInterval(() => this.next(), 5000); } } customElements.define('slide-show-x1', S); })();`;
+  const k = (body) => { const $ = cheerio.load(`<body>${body}<script>${el}</script></body>`); return ownerScriptKind($, $('script')[0], all); };
+  assert.equal(k('<slide-show-x1 data-pv-gal="{}"><div></div></slide-show-x1>'), null, 'recorded as a slideshow: ours plays it');
+  assert.equal(k('<slide-show-x1><div data-pv-gal="{}"></div></slide-show-x1>'), null);
+  assert.equal(k('<slide-show-x1><div></div></slide-show-x1><div data-pv-gal="{}"></div>'), 'plain', 'another part is the slideshow: kept'); }
+
 // The copy as export-static.mjs leaves it: addresses swapped for the copy's files, modules importing each other by
 // file name, the model beside the page as a script holding its bytes.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-of-'));
@@ -37,6 +44,11 @@ fs.writeFileSync(path.join(dir, 'c', 'a', 'bird.glb'), model);
 fs.writeFileSync(path.join(dir, 'c', 'a', 'bird.glb.b64.js'), `__pvFile("a/bird.glb",${JSON.stringify(model.toString('base64'))});`);
 const code = BIRD.replace('https://site.github.io/assets/bird.glb', 'a/bird.glb').replace('https://esm.sh/three@0.170.0', './a/entry.js');
 const wrapped = ownerWrap(code);
+// A module's import lines stay at the top of the script, above the wrapper, where they parse.
+{ const m = ownerWrap(`import { init } from "./a/x.js";\n  import './a/y.js'\nimport * as Z from './a/z.js';\nconst u = await import('./a/w.js');\ninit(Date.now(), "import x from 'y'");`);
+  assert.ok(m.startsWith(`import { init } from "./a/x.js";import './a/y.js';import * as Z from './a/z.js';{const Date=`), m.slice(0, 120));
+  assert.ok(m.includes(`await import('./a/w.js')`) && m.includes(`"import x from 'y'"`) && !/try\{[^]*import \{ init \}/.test(m));
+  assert.equal(ownerWrap('var a = 1;'), ownerWrap('var a = 1;').replace(/^import/, ''), 'plain code unchanged'); assert.ok(ownerWrap('var a = 1;').startsWith('{const Date=')); }
 assert.ok(/location=window\.__pvLoc/.test(wrapped) && /fetch=window\.__pvFetch/.test(wrapped), wrapped.slice(0, 200));
 fs.writeFileSync(path.join(dir, 'c', 'desktop.html'), `<!doctype html><html><head>${OWNER_LOC('https://www.site.fr/')}<script id="preserve-files">window.__pvFiles={"a/bird.glb":"model/gltf-binary"}</script>${OWNER_FETCH}</head>
 <body><h1>Home</h1><script data-pv-owner="0">${wrapped}</script></body></html>`);

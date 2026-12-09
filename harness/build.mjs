@@ -1444,6 +1444,13 @@ function ownerScriptKind($, el, captured = CAPTURED) {
   // Code that loads its own files (a library from a CDN, a 3D model: Fils de Graphiste's bird, 58-site run m6
   // 2026-11-29) is kept when every file it names was saved at capture: the copy serves those files itself
   // (export-static.mjs ownerFiles), and the owner's fetch reads them without a connection (OWNER_FETCH).
+  // One driver for one part: code that defines a custom element the capture recorded as a slideshow (our player
+  // replays it, GALLERY_SCRIPT) would run it a second time on its own timer, the two taking turns and our stylesheet
+  // measured mid-change (Half Baked Harvest's welcome slideshow, Shopify round 1: stuck on its first slide).
+  for (const m of t.matchAll(/customElements\.define\(\s*['"`]([a-z][\w.-]*-[\w.-]*)['"`]/g)) {
+    let ours = false; try { $(m[1]).each((_, e) => { if ($(e).is('[data-pv-gal]') || $(e).find('[data-pv-gal]').length || $(e).closest('[data-pv-gal]').length) ours = true; }); } catch {}
+    if (ours) return null;
+  }
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
   // Code that sends the visitor to another page skips the "snapshot" notice links get (REPLICA_SCRIPT) and lands on a
   // page the Preserve doesn't have. Scrambled code (_0x names) is a paid plugin's, not the owner's; we don't ship it.
@@ -1540,11 +1547,15 @@ const JQUERY_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '
 // Owner code also reads the page's address as it was at capture (its path and query: Fils de Graphiste's bird shows
 // only on the home page, and a copy's own address is /c/<id>/desktop), and code that loads its own files gets a fetch
 // that reads them from the copy (OWNER_FETCH). Only when it uses them and doesn't name its own.
-const ownerWrap = (code) => {
+// A module's own import lines only parse at the top of the script, so they stay above the wrapper (Girlfriend's theme
+// module, Shopify round 1: wrapped whole, it never ran).
+const IMPORT_LINE = /^[ \t]*import\s*(?:[\w$*{}\s,]+?\s*from\s*)?(["'])[^"'\n]+\1[ \t]*;?[ \t]*$/gm;
+const ownerWrap = (all) => {
+  const imports = []; const code = all.replace(IMPORT_LINE, (m) => { imports.push(m.trim().replace(/;?$/, ';')); return ''; });
   const own = (n) => new RegExp(`(var|let|const|function|class)\\s+${n}\\b|[,(]\\s*${n}\\s*[,)=]`).test(code);
   const loc = /(^|[^\w$.])location\.(pathname|search)/.test(code) && !own('location') ? ',location=window.__pvLoc||window.location' : '';
   const get = /(^|[^\w$.])fetch\(/.test(code) && !own('fetch') ? ',fetch=window.__pvFetch||window.fetch' : '';
-  return `{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
+  return `${imports.join('')}{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
 };
 // The page's address as owner code sees it: the copy's own, with the path and query it had at capture.
 const OWNER_LOC = (url) => { let p = '/', q = ''; try { const u = new URL(url); p = u.pathname; q = u.search; } catch {} return `<script id="preserve-loc">(function(){var L=location,P=${JSON.stringify(p)},Q=${JSON.stringify(q)};
@@ -1631,6 +1642,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $('link[rel~=preconnect],link[rel~=dns-prefetch]').remove();
     // Prefetch hints are for a later page or script the copy never runs (Shopify themes queue their scripts this way).
     $('link[rel~=prefetch]').remove();
+    // Other hints to the browser or to shopping agents about the live site (a page to draw ahead, a file to compress
+    // against, the store's commerce manifest): none means anything in a copy, and one that names a stylesheet kept
+    // that file beside ours (Contourkin, Shopify round 1).
+    $('link[rel~=prerender],link[rel~=compression-dictionary],link[rel~=ucp]').remove();
     $('base').remove();
     // Links into this same page (capture.mjs samePageAliases): written with the page's own address or another address of
     // it ("/home#Video" on the home page), they would leave the copy and get the "snapshot" notice. They become "#part",

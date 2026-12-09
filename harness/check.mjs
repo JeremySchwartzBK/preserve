@@ -294,6 +294,16 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
             const before = await shot(g.i);
             if (still) await sleep(300);
+            // On a phone a visitor swipes with a finger: touch through the browser's own input, as behavior.mjs does. A
+            // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
+            // while the theme's own mouse dragging (kept for desktop) is what the mouse found on the live page (first
+            // Shopify round, 2026-12-09). Shopify only until a Squarespace site check.
+            else if (profileName === 'mobile' && process.env.PRESERVE_PLATFORM === 'shopify') {
+              const cdp = await ctx.newCDPSession(page), pt = (x) => [{ x, y: box.y }];
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(box.x + box.w * 0.3) });
+              for (let k = 1; k <= 10; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(box.x + box.w * (0.3 - 0.06 * k)) }); await sleep(25); }
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach().catch(() => {});
+            }
             else { await page.mouse.move(box.x + box.w * 0.2, box.y); await page.mouse.down(); await page.mouse.move(box.x - box.w * 0.2, box.y, { steps: 12 }); await page.mouse.up(); }
             // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
             // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.

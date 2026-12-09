@@ -64,6 +64,7 @@
   {"name": "Resize check allows what the live page moves by itself", "file": "test-resize-live-varies.mjs", "secs": 78},
   {"name": "inKind's desktop offer is a marketing overlay", "file": "test-overlay-inkind-desktop.mjs", "secs": 3},
   {"name": "Owner code that loads its own files runs in the copy", "file": "test-owner-files.mjs", "secs": 106},
+  {"name": "Hints about the live site are left out of the copy", "file": "test-build-hint-links.mjs", "secs": 2},
   {"name": "Checks hold the copy to the live page in its substitute fonts", "file": "test-font-substitute-ref.mjs", "secs": 9},
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
   {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},
@@ -152,5 +153,7 @@
   {"name": "A window the check's own tests opened is closed before the scroll test", "file": "test-behavior-opened-window.mjs", "secs": 25},
   {"name": "A phone menu button inside a header box that listens for it is pressed and closes again", "file": "test-acts-phone-menu-box.mjs", "secs": 25},
   {"name": "A picture drawn from its list of sizes is shown from the file that was on screen", "file": "test-shown-picture.mjs", "secs": 1},
-  {"name": "A strip that travels by itself is not reported as sitting in a different place", "file": "test-layout-moving-strip.mjs", "secs": 6}
+  {"name": "A strip that travels by itself is not reported as sitting in a different place", "file": "test-layout-moving-strip.mjs", "secs": 6},
+  {"name": "A silent video the site's own code started plays by itself in the copy", "file": "test-capture-played-video.mjs", "secs": 5},
+  {"name": "On a phone the check swipes a row with a finger", "file": "test-check-gallery-phone-swipe.mjs", "secs": 20}
 ]
