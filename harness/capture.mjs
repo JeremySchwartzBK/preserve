@@ -783,6 +783,9 @@ export async function scrollReveals(page) {
     };
     const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
+    // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
+    // starts in that same frame would look as if it had started before we began.
+    await frame();
     for (let y = step; y <= Math.min(H, last) + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
