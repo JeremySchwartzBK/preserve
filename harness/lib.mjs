@@ -151,6 +151,32 @@ export function markPromos() {
       e.setAttribute('data-preserve-promo', ''); n++;
     }
   }
+  // A notice bar across the very top of the page that visitors can close (Lantern's "It's official" bar with its "Close
+  // Notification" button, 2026-12-09, gap 158: kept in the Preserve, page pushed down by its height). Squarespace's own
+  // announcement bar is in OVERLAY_SELECTORS, and its header sums count it, so Squarespace pages are left to that. The
+  // bar is pressed closed as a visitor would, so the site's own code takes it away and gives back the space it pushed
+  // the page down by (Lantern's script pads <main> and the header by the bar's height); marked too, in case it only hides.
+  if (!window.Static?.SQUARESPACE_CONTEXT && !document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout')) {
+    const CLOSER = /^(close|dismiss|hide)\b/i, MARKS = /^\s*(x|×|✕|✖|close)\s*$/i;
+    for (const b of document.querySelectorAll('button,[role="button"]')) {
+      const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).trim();
+      if (!(lab ? CLOSER.test(lab) : MARKS.test(b.textContent || ''))) continue;
+      const br = b.getBoundingClientRect(); if (!br.width || !br.height || b.closest('[role="dialog"],[aria-modal="true"],[data-preserve-promo]')) continue;
+      // The bar: the outermost box around the button that starts at the very top of the page, is (nearly) as wide as
+      // the window, is no taller than four tenths of it, and is a notice, not the site's header (no menu, no more than
+      // three links, some words of its own).
+      let bar = null;
+      for (let a = b.parentElement; a && a !== document.body; a = a.parentElement) {
+        const r = a.getBoundingClientRect();
+        if (r.height > innerHeight * 0.4) break;
+        if (a.querySelector('nav,[role="navigation"],input,select,textarea,iframe,video') || a.querySelectorAll('a[href]').length > 3) break;
+        if (r.top + scrollY <= 2 && r.width >= innerWidth * 0.9 && (a.innerText || '').replace(b.innerText || '', '').trim().length >= 15) bar = a;
+      }
+      if (!bar) continue;
+      bar.setAttribute('data-preserve-promo', ''); n++;
+      try { b.click(); } catch {}
+    }
+  }
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);

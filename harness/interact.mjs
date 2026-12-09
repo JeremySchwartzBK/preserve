@@ -255,7 +255,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const O = window.__pvOrig;
     const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
     const U = window.__pvU;
-    // What the page took out goes back where it sat, last out first.
+    // What our presses took out of the page goes back where it sat, last out first: a "close" button on an
+    // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
     const back = (list) => {
       // Last out first, but elements taken out in one go (one change record) go back in the order they stood.
       const groups = []; for (const x of list) { const g = groups[groups.length - 1]; if (g && g[0][3] === x[3]) g.push(x); else groups.push([x]); }
@@ -347,17 +348,22 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.
         if (!undo.again && !undo.esc) {
-          const btn = await page.evaluate(() => {
+          // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
+          // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
+          const btn = await page.evaluate((i) => {
             const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
+            const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
             for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
-              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab)) continue;
+              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss|(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
               if (top && (top === e || e.contains(top))) { e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
             return null;
-          });
+          }, c.i);
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
         }
