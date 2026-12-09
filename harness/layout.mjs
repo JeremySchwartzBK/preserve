@@ -59,6 +59,14 @@ const measure = () => {
     // Owner code blocks run their own scripts (text that types itself, tabs, reveals): their lines aren't steady.
     if (leaf && el.matches('.sqs-block-code,.ps-block-code,.sqs-block-embed,.ps-block-embed')) b.code = true;
     if (!leaf && el.matches('header,footer')) b.edge = true;
+    // A part that travels by itself (a strip of repeated words running across the page) is somewhere else at every
+    // moment, on the live page and in the copy alike: its place can't be compared. Girlfriend's "Loved by over 860,000
+    // customers" strip read as sitting 9,872 px from where it is on the live page (first Shopify round, 2026-12-09).
+    for (let x = el; x && x !== document.body && !b.moves; x = x.parentElement) {
+      if (x.hasAttribute('data-pv-tick')) b.moves = true;
+      else for (const a of x.getAnimations()) { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); if (a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f)) { b.moves = true; break; } }
+      if (x === sec) break;
+    }
     if (sr) { b.rx = Math.round(r.left - sr.left); b.ry = Math.round(r.top - sr.top); b.sec = sec.getAttribute('data-section-id') ? 'section:' + sec.getAttribute('data-section-id') : sec.matches('.shopify-section') ? sec.id : 'el:' + sec.tagName.toLowerCase(); }
     if (leaf) {
       // What shows of each rectangle: cut to the boxes of ancestors that hide their overflow (a carousel's strip, a
@@ -315,7 +323,7 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
       out['part-size-differs'].push({ at: at(k, lb), leaf: lb.leaf, detail: `${where}${name} is ${cb.box.w}×${cb.box.h} px in the Preserve, ${lb.box.w}×${lb.box.h} on the live page` });
     if (!lb.leaf) continue;
     const ls = lb.sec && secs(live, lb.sec), cs = lb.sec && secs(copy, lb.sec);
-    if (ls && cs && lb.rx != null && cb.rx != null && (Math.abs(lb.rx - cb.rx) > Math.max(L.movePx, L.move * ls.box.w) || Math.abs(lb.ry - cb.ry) > Math.max(L.movePx, L.move * ls.box.h)))
+    if (ls && cs && !lb.moves && !cb.moves && lb.rx != null && cb.rx != null && (Math.abs(lb.rx - cb.rx) > Math.max(L.movePx, L.move * ls.box.w) || Math.abs(lb.ry - cb.ry) > Math.max(L.movePx, L.move * ls.box.h)))
       out['part-moved'].push({ at: at(k, lb), detail: `${where}${name} sits ${Math.round(cb.rx - lb.rx)} px across, ${Math.round(cb.ry - lb.ry)} px down from where it is on the live page` });
     const lp = lb.pics?.[0], cp = cb.pics?.[0];
     if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))

@@ -150,5 +150,7 @@
   {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
   {"name": "A press that swaps part of the page for something else leaves the page whole", "file": "test-acts-swap-restored.mjs", "secs": 6},
   {"name": "A window the check's own tests opened is closed before the scroll test", "file": "test-behavior-opened-window.mjs", "secs": 25},
-  {"name": "A phone menu button inside a header box that listens for it is pressed and closes again", "file": "test-acts-phone-menu-box.mjs", "secs": 25}
+  {"name": "A phone menu button inside a header box that listens for it is pressed and closes again", "file": "test-acts-phone-menu-box.mjs", "secs": 25},
+  {"name": "A picture drawn from its list of sizes is shown from the file that was on screen", "file": "test-shown-picture.mjs", "secs": 1},
+  {"name": "A strip that travels by itself is not reported as sitting in a different place", "file": "test-layout-moving-strip.mjs", "secs": 6}
 ]

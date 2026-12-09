@@ -1,0 +1,25 @@
+// Pictures whose plain address we have no file for. The browser draws a picture from its list of sizes (srcset) and
+// never asks for the plain address (src), so the capture holds the size that was on screen and nothing else. Left as
+// it was, the copy pointed at files it doesn't have and the picture came out empty: Element Matcha's first Instagram
+// picture (first Shopify round, 2026-12-09). Used by export-static.mjs.
+//
+// `saved(address)` answers whether the capture holds a file for an address.
+
+// A list of sizes with the ones we have no file for left out ('' when none is left).
+export async function sizesWithFiles(srcset, saved) {
+  const keep = [];
+  for (const c of String(srcset || '').split(/,\s+/)) { const u = c.trim().split(/\s+/)[0]; if (u && await saved(u)) keep.push(c.trim()); }
+  return keep.join(', ');
+}
+
+// Each picture marked with what was on screen at capture (data-preserve-current) is shown from that file when its
+// own address has none. Returns how many were changed.
+export async function useShownPictures($, saved) {
+  let n = 0;
+  for (const el of $('img[data-preserve-current][src]').toArray()) {
+    const cur = $(el).attr('data-preserve-current'), src = $(el).attr('src');
+    if (!cur || cur === src || await saved(src) || !(await saved(cur))) continue;
+    $(el).attr('src', cur); n++;
+  }
+  return n;
+}
