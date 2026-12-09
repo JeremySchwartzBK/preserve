@@ -286,21 +286,37 @@ function dashboard() {
   drawList();
 }
 
+const active = (c) => (c.status === 'review' || c.status === 'processing' ? 1 : 0);
 function drawList() {
   const plan = store.plan();
   $('#cap').textContent = plan.copies >= 100000 ? `${plural(store.liveCount(), 'Live Preserve')} · ${plan.name} plan` : `${store.liveCount()} of ${plan.copies} Live on your ${plan.name} plan`;
   const q = dash.q.trim().toLowerCase();
+  // Ready to review and in progress first, newest first: a Preserve just started used to sit below every one waiting for
+  // review (Jeremy, 2026-12-09); then the rest, newest first.
   const all = store.copies().filter((c) => c.status !== 'deleted')
-    .sort((a, b) => (b.status === 'review') - (a.status === 'review') || b.created.localeCompare(a.created));   // ready to review first
+    .sort((a, b) => active(b) - active(a) || b.created.localeCompare(a.created));
   // With nothing to search or sort, the search box and filters are hidden, leaving New Preserve as the one thing to do
   // (product QA, 2026-12-09; Jeremy agreed).
   app.querySelector('.dashbar').hidden = !all.length;
   const shown = all.filter((c) => inFilter(c, dash.filter) && (!q || c.title.toLowerCase().includes(q) || c.url.toLowerCase().includes(q)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   dash.page = Math.min(dash.page, pages - 1);
-  $('#list').innerHTML = shown.slice(dash.page * PAGE, (dash.page + 1) * PAGE).map(card).join('')
-    || `<p class="sub">${all.length ? 'No Preserves match.' : 'No Preserves yet. Make your first one.'}</p>`;
-  fillThumbs($('#list'));
+  // Only cards that changed are redrawn. The list redraws on every refresh (every few seconds while a Preserve is being
+  // made), and redrawing them all reloaded every picture, which flashed white in Safari (Jeremy, 2026-12-09).
+  const html = shown.slice(dash.page * PAGE, (dash.page + 1) * PAGE).map(card), list = $('#list');
+  if (!html.length) list.innerHTML = `<p class="sub">${all.length ? 'No Preserves match.' : 'No Preserves yet. Make your first one.'}</p>`;
+  else {
+    if (list.firstElementChild && list.firstElementChild._html === undefined) list.innerHTML = '';
+    const tpl = document.createElement('template');
+    html.forEach((h, i) => {
+      const el = list.children[i];
+      if (el && el._html === h) return;
+      tpl.innerHTML = h.trim(); const fresh = tpl.content.firstElementChild; fresh._html = h;
+      if (el) el.replaceWith(fresh); else list.append(fresh);
+      fillThumbs(fresh);
+    });
+    while (list.children.length > html.length) list.lastElementChild.remove();
+  }
   $('#pager').innerHTML = pages > 1 ? `<button class="btn small secondary" data-pg="-1" ${dash.page ? '' : 'disabled'}>${ic('back')} Newer</button><span class="sub">Page ${dash.page + 1} of ${pages}</span><button class="btn small secondary" data-pg="1" ${dash.page < pages - 1 ? '' : 'disabled'}>Older ${ic('next')}</button>` : '';
   app.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { dash.page += +b.dataset.pg; drawList(); scrollTo(0, 0); }));
   app.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => copyText(store.link(store.copy(b.dataset.link)), 'Link')));
