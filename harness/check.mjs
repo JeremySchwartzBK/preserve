@@ -270,14 +270,21 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // A slideshow that plays by itself changes picture whether dragged or not, so a drag counted only when its
           // picture changed read as "drags" on the live page and could fail here on timing alone (Marine Federal,
           // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
-          if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
-          const before = await shot(g.i);
-          await page.mouse.move(box.x + box.w * 0.2, box.y); await page.mouse.down(); await page.mouse.move(box.x - box.w * 0.2, box.y, { steps: 12 }); await page.mouse.up();
-          // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
-          // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
-          await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
-          const after = await shot(g.i);
-          r.drag = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+          const drag = async (still = false) => {
+            if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
+            const before = await shot(g.i);
+            if (still) await sleep(300);
+            else { await page.mouse.move(box.x + box.w * 0.2, box.y); await page.mouse.down(); await page.mouse.move(box.x - box.w * 0.2, box.y, { steps: 12 }); await page.mouse.up(); }
+            // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
+            // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
+            await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
+            const after = await shot(g.i);
+            return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+          };
+          // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
+          // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
+          // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
+          r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
