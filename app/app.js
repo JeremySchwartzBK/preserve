@@ -83,7 +83,9 @@ const COPY_S = 1360, REFINE_EXTRA_S = 260, LONG_MIN = 55;
 const demoSpeed = () => (store.real ? 1 : 60);   // the demo runs a minute of the real thing in a second
 const etaSeen = {};                              // copy id -> highest progress shown, so the bar never goes backwards
 function eta(c) {
-  const j = c.job || {}, refine = (j.attempt || 1) > 1, total = COPY_S + (refine ? REFINE_EXTRA_S : 0);
+  // With inner pages each page is made in turn (Jeremy, 2026-12-07), so the time is per page, and the steps repeat:
+  // the estimate goes by time spent instead of the step.
+  const j = c.job || {}, refine = (j.attempt || 1) > 1, pages = Math.max(1, c.pages?.length || 1), total = (COPY_S + (refine ? REFINE_EXTRA_S : 0)) * pages;
   const now = Date.now();
   let remS, doneS = 0, long = (j.tries || 0) > 1;   // tried again after a hiccup on our side
   if (j.state !== 'working' || !j.startedAt) {
@@ -93,8 +95,8 @@ function eta(c) {
   } else {
     doneS = Math.max(0, (now - Date.parse(j.startedAt)) / 1000) * (j.speed ?? demoSpeed());
     const end = (STEP_END[j.step] ?? 5) + (refine && j.step === 'quality-check' ? REFINE_EXTRA_S : 0);
-    remS = Math.max(end - doneS, j.step === 'quality-check' ? 180 : 60) + (total - end);
-    if (doneS / 60 > LONG_MIN) long = true;
+    remS = pages > 1 ? Math.max(total - doneS, 180) : Math.max(end - doneS, j.step === 'quality-check' ? 180 : 60) + (total - end);
+    if (doneS / 60 > LONG_MIN * pages) long = true;
   }
   const pct = Math.max(etaSeen[c.id] || 0, j.state === 'working' ? Math.min(95, Math.max(5, (100 * doneS) / (doneS + remS))) : 3);
   etaSeen[c.id] = pct;
@@ -356,16 +358,32 @@ function newCopy() {
   const from = newFrom;
   shell(`<div class="card narrow"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
+    <div id="pick" hidden></div>
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
-    <p class="fine">It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
+    <p class="fine" id="eta">It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
+  // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
+  // once the address checks out. Offered only when the plan includes them (store.pageLimit).
+  let picked = null;
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const url = $('#u').value.trim();
     $('#err').hidden = true; $('#go').disabled = true; $('#go').textContent = 'Checking the address…';
-    const problem = store.checkPage ? await store.checkPage(url) : null;
-    if (problem) return fail(problem);
-    const r = await store.create(url);
+    if (picked === null) {
+      const problem = store.checkPage ? await store.checkPage(url) : null;
+      if (problem) return fail(problem);
+      if (store.pageLimit?.() > 0) {
+        $('#go').textContent = 'Looking for the site’s other pages…';
+        const list = await store.sitePages(url);
+        if (list.length) {
+          picked = new Set();
+          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.'; });
+          $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
+          return;
+        }
+      }
+    }
+    const r = await store.create(url, [...(picked || [])]);
     if (r.error) return fail(r.error);
     if (from?.replace && from.replace !== r.id && store.copy(from.replace)?.status === 'failed') store.remove(from.replace);
     newFrom = null;
@@ -378,6 +396,35 @@ function newCopy() {
       if (await adobe && !store.adobe() && !$('#cdlg').open) { view.adobeAsked = r.id; adobeCard(null, { found: true }); }
     });
   };
+}
+
+// The page picker on New Preserve: menu pages first, the rest folded by section (a shop's products, a blog's posts),
+// and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
+// one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
+const PAGE_TIME = ['about 20 to 30 minutes', 'about 40 minutes to an hour', 'about an hour to an hour and a half', 'about an hour and a half to two hours'];
+function pagePicker(list, picked, limit, reset) {
+  const box = $('#pick'); box.hidden = false;
+  box.innerHTML = `<div class="picker"><div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
+    <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>
+    <input type="search" id="pq" placeholder="Search this site’s pages" aria-label="Search this site’s pages"><div id="pl"></div><p class="fine" id="pn"></p></div>`;
+  const row = (g) => `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
+  const draw = () => {
+    const q = $('#pq').value.trim().toLowerCase();
+    if (q) { const hits = list.filter((g) => g.path.includes(q.replace(/\s+/g, '-')) || g.name.toLowerCase().includes(q)); $('#pl').innerHTML = hits.slice(0, 60).map(row).join('') || '<p class="fine">No pages match.</p>'; }
+    else {
+      const menu = list.filter((g) => g.menu), rest = list.filter((g) => !g.menu && !g.group), groups = {};
+      list.filter((g) => !g.menu && g.group).forEach((g) => (groups[g.group] ||= []).push(g));
+      $('#pl').innerHTML = (menu.length ? `<p class="fgroup"><b>In the site’s menu</b></p>${menu.map(row).join('')}` : '')
+        + (rest.length ? `<p class="fgroup"><b>${menu.length ? 'Other pages' : 'Pages'}</b></p>${rest.slice(0, 60).map(row).join('')}` : '')
+        + Object.entries(groups).map(([k, l]) => `<details class="pgroup" ${l.some((g) => picked.has(g.url)) ? 'open' : ''}><summary>${esc(cap(k.replace(/-/g, ' ')))} <span class="fine">${l.length}</span></summary>${l.slice(0, 60).map(row).join('')}${l.length > 60 ? '<p class="fine">Search to find more.</p>' : ''}</details>`).join('');
+    }
+    $('#pl').querySelectorAll('[data-pu]').forEach((b) => (b.onchange = () => { b.checked ? picked.add(b.dataset.pu) : picked.delete(b.dataset.pu); draw(); }));
+    $('#pn').textContent = picked.size ? `${cap(count(picked.size, 'page'))} picked, plus the one you entered.` : '';
+    $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
+  };
+  $('#pq').oninput = draw;
+  $('#paddr').onclick = reset;
+  draw();
 }
 
 // 4. One Preserve: pending / review / live --------------------------------------------------------------------

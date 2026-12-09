@@ -421,6 +421,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // House's recent work, 2026-11-30). Short text-only elements in its block, outside the gallery, read at every step.
       const labEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.children.length && (e.textContent || '').trim() && e.textContent.length <= 40).slice(0, 400);
       const labAt = () => labEls.map((e) => e.textContent), labs = [labAt()];
+      // Marks beside it that its own code moves or sizes as it moves: a progress bar under a carousel (Lantern's case
+      // slider, gap row 152). Their inline style at every step, so the copy moves them with the slides, and the capture
+      // puts them back with the first slide instead of leaving them where our own tests stopped.
+      const markEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.contains(g)).slice(0, 600);
+      const markAt = () => markEls.map((e) => e.getAttribute('style') || ''), marks = [markAt()];
       // Where each element sits (left edge and width, from the gallery's left edge) in every state: what the strip
       // model below is worked out from.
       const geo = () => { const gl = g.getBoundingClientRect().left; return els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round((r.left - gl) * 10) / 10, Math.round(r.width * 10) / 10]; }); };
@@ -445,7 +450,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
         if (states.some((x) => same(s, x))) { res.stop = 'repeats'; break; }
-        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); idx.push(at0()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
@@ -456,7 +461,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
-        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, idx].forEach(turn); res.turned = k; } }
+        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, marks, idx].forEach(turn); res.turned = k; } }
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
@@ -467,6 +472,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       moving.forEach((i, j) => els[i].setAttribute('data-pv-gi', j));
       const labCh = labEls.map((_, k) => k).filter((k) => labs.some((l) => l[k] !== labs[0][k])).slice(0, 8);
       labCh.forEach((k, j) => labEls[k].setAttribute('data-pv-gal-lab', `${id}:${j}`));
+      const markCh = markEls.map((_, k) => k).filter((k) => marks.some((m) => m[k] !== marks[0][k]) && !marks.some((m) => /url\(/.test(m[k]))).slice(0, 8);
+      markCh.forEach((k, j) => markEls[k].setAttribute('data-pv-gal-mark', `${id}:${j}`));
       // A box the carousel code sized in pixels to its tallest slide (Flickity's viewport) is marked, with the slides'
       // parent, so the copy sizes it to its tallest slide again at any width: Ela House's quotes wrap onto more lines at
       // 1024 wide, and the saved 288 px box crowded them against the arrows (Jeremy, 2026-11-30).
@@ -487,6 +494,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const parents = new Set(moving.map(pa).filter(Boolean));
         for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
+        for (const k of markCh) { if (marks[0][k]) markEls[k].setAttribute('style', marks[0][k]); else markEls[k].removeAttribute('style'); }
       };
       // Stepped on with its arrows: step back with its own back arrow first, so the site's code is on the first slide
       // too and not only the page. Put back by hand alone, a carousel still thinks it is on its last slide, and a drag
@@ -634,6 +642,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (res.how !== 'timer' && res.stop === 'no change') timed.fin = 1;
       // The words for each step, one list per element marked data-pv-gal-lab.
       if (labCh.length) timed.lab = labCh.map((k) => labs.map((l) => l[k]));
+      // The inline style for each step, one list per element marked data-pv-gal-mark.
+      if (markCh.length) timed.mark = markCh.map((k) => marks.map((m) => ren(m[k])));
       if (pickAt) timed.pick = pickAt;
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
@@ -1581,6 +1591,18 @@ async function pointerFollowers(page) {
 // hover's end state on the block itself (data-pv-hover with CSS variables) for our stylesheet (build.mjs HOVER_FX_CSS).
 export function markBlockHovers() {
   let n = 0;
+    // Our stand-in (rest pose, hover) turns and moves the block with rotate/scale/translate. Where Squarespace's script
+    // had already written its motion settings on the block itself, its own transform rule still works in the copy and
+    // the pose was applied twice (hello-world-kosa's Apply Now tab, set to 275deg, came out turned 190deg, gap 115).
+    // Those settings go, so its rule falls apart as it does where they were never written, unless they hold a tilt or
+    // shift ours doesn't stand in for.
+    const dropMotion = (el) => {
+      const g = (k) => el.style.getPropertyValue(k).trim();
+      if (!g('--m-rotation-z') && !g('--m-opacity') && !g('--m-scale-x')) return;
+      const zero = (k) => !g(k) || parseFloat(g(k)) === 0;
+      if (!['--m-0-offset-x', '--m-0-offset-y', '--m-0-offset-z', '--m-offset-z', '--m-rotation-x', '--m-rotation-y', '--m-skew-x', '--m-skew-y'].every(zero)) return;
+      for (const k of [...el.style]) if (k.startsWith('--m-')) el.style.removeProperty(k);
+    };
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
     const mine = (x, k) => x.trigger === k && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0];
@@ -1597,7 +1619,7 @@ export function markBlockHovers() {
       el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
       el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
       if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
-      el.setAttribute('data-pv-rest', '');
+      el.setAttribute('data-pv-rest', ''); dropMotion(el);
     }
     // Set to follow the pointer: while the pointer is within reach of the block's middle, the block shifts towards it,
     // by the set distance at the edge of reach, and eases back when the pointer goes (build.mjs TRAIL_SCRIPT). Only
@@ -1640,7 +1662,7 @@ export function markBlockHovers() {
     el.style.setProperty('--pv-hod', `${dur}s ${fade}`);
     if (delay) el.style.setProperty('--pv-hdl', `${delay}s`);
     if (o) el.style.setProperty('--pv-hog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
-    el.setAttribute('data-pv-hover', '');
+    el.setAttribute('data-pv-hover', ''); dropMotion(el);
     n++;
   }
   return n;
@@ -1653,6 +1675,18 @@ export function markBlockHovers() {
 // scroll between two points of the block's way up the screen and, as live, don't go back once played.
 export function markBlockAppears() {
   let n = 0;
+    // Our stand-in (rest pose, hover) turns and moves the block with rotate/scale/translate. Where Squarespace's script
+    // had already written its motion settings on the block itself, its own transform rule still works in the copy and
+    // the pose was applied twice (hello-world-kosa's Apply Now tab, set to 275deg, came out turned 190deg, gap 115).
+    // Those settings go, so its rule falls apart as it does where they were never written, unless they hold a tilt or
+    // shift ours doesn't stand in for.
+    const dropMotion = (el) => {
+      const g = (k) => el.style.getPropertyValue(k).trim();
+      if (!g('--m-rotation-z') && !g('--m-opacity') && !g('--m-scale-x')) return;
+      const zero = (k) => !g(k) || parseFloat(g(k)) === 0;
+      if (!['--m-0-offset-x', '--m-0-offset-y', '--m-0-offset-z', '--m-offset-z', '--m-rotation-x', '--m-rotation-y', '--m-skew-x', '--m-skew-y'].every(zero)) return;
+      for (const k of [...el.style]) if (k.startsWith('--m-')) el.style.removeProperty(k);
+    };
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
     const a = (j.animations || []).find((x) => x.trigger === 'appear' && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0]);
@@ -1669,7 +1703,7 @@ export function markBlockAppears() {
         el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
         el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
         if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
-        el.setAttribute('data-pv-rest', '');
+        el.setAttribute('data-pv-rest', ''); dropMotion(el);
       }
     }
     const sx = v(x.scale && x.scale.x, 100) / 100, sy = v(x.scale && x.scale.y, 100) / 100, r = v(x.rotation && x.rotation.z, 0);

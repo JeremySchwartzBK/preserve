@@ -99,6 +99,10 @@ const measure = () => {
       const pics = [];
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
+        // A text highlight (Squarespace's marker or underline drawn behind words) belongs to the words, not a picture:
+        // the Preserve's stand-in draws it one piece per word, so its pieces measured other sizes than live's one or two
+        // while the words looked the same (hello-world-kosa's "The Kosa Experience", Dec 9, gap 157).
+        if (p.closest('.TextShape-node')) continue;
         let q0 = p.getBoundingClientRect(); if (q0.width < 24 || q0.height < 24 || !shown(p)) continue;
         // A video with no picture yet (it failed in our browser, or hasn't loaded) fills its whole box, black or with
         // the player's "not available" message, whatever size its picture draws at once it plays: Helen Keeble's tall

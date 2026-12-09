@@ -55,6 +55,18 @@ export const LISTEN_INIT = `(() => {
     } catch (e) { /* never get in the page's way */ }
     return orig.call(this, type, fn, o);
   };
+  // The same through a handler property (button.onclick = ...): a plugin's phone menu wired that way was never pressed,
+  // and the copy's menu button did nothing (State of Sage's popout menu, gap row 156).
+  const PROP = { onclick: 'c', onmousedown: 'c', onmouseup: 'c', onpointerdown: 'c', onpointerup: 'c', ontouchstart: 'c', ontouchend: 'c',
+    onmouseenter: 'h', onmouseover: 'h', onpointerenter: 'h', onpointerover: 'h' };
+  for (const P of [HTMLElement.prototype, SVGElement.prototype]) for (const p in PROP) {
+    const d = Object.getOwnPropertyDescriptor(P, p);
+    if (!d || !d.set || !d.configurable) continue;
+    Object.defineProperty(P, p, { ...d, set(fn) {
+      try { if (fn && fromPlugin()) { const r = reg.get(this) || {}; r[PROP[p]] = 1; reg.set(this, r); } } catch (e) { /* never get in the page's way */ }
+      return d.set.call(this, fn);
+    } });
+  }
 })();`;
 
 import { OVERLAY_SELECTORS } from './lib.mjs';
@@ -98,14 +110,14 @@ function changedPixels(a, b, c) {
   return n / ((c.width / 2) * (c.height / 2));
 }
 
-// Consent banners and pop-ups (the copy drops them) out of the way while we press: OneTrust's dimmed layer covers the
-// whole phone page until it's answered, so every button was "covered" and Lantern's phone menu was never recorded
-// (2026-12-08). As for the swipe tests (capture.mjs recordGalleries).
+// Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
+// newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
+// never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
 export async function recordInteractions(page, prof, opts = {}) {
-  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-act-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
-  try { return await recordInteractionsUncovered(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-act-pass')?.remove()).catch(() => {}); }
+  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
+  try { return await recordPresses(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}); }
 }
-async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
+async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
   const { PNG } = await import('pngjs');
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
@@ -261,6 +273,8 @@ async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'de
       const top = document.elementFromPoint(x, y);
       if (top && (top === e || e.contains(top))) return { x, y };
     }
+    { const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)), t = document.elementFromPoint(x, y);
+      window.__pvCoveredBy = (window.__pvCoveredBy || []).concat([t ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') + '.' + String(t.className).trim().split(/\s+/).slice(0, 2).join('.') : 'nothing']).slice(-5); }
     return null;
   }, i);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
@@ -361,6 +375,8 @@ async function recordInteractionsUncovered(page, prof, { budgetMs = prof === 'de
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
 
+  // What lay over the last few we couldn't press, for the record.
+  if (out.skipped['covered or off screen']) out.coveredBy = await page.evaluate(() => window.__pvCoveredBy || null).catch(() => null);
   if (out.error) return out;
   // Into the page: the states as data for our stand-in (one change list per state, same triggers merged), elements a
   // plugin added back in their place, hidden.
