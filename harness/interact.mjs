@@ -193,7 +193,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
 
   // Attribute changes and added elements under the whole page, from start() to stop().
   const start = () => page.evaluate(() => {
-    window.__pvM = { at: new Map(), added: [], removed: [] };
+    window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
     window.__pvMo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') {
@@ -201,8 +201,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           if (/^data-(preserve|pv)-/.test(a)) continue;
           const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
         } else {
-          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) window.__pvM.added.push(n);
-          for (const n of m.removedNodes) window.__pvM.removed.push([n, m.target, m.nextSibling]);
+          // Elements the page takes out are remembered with where they sat, so a press that swaps part of the page for
+          // something else (a colour swatch that rebuilds a product card's pictures) can be undone in full: Spence's
+          // phone copy kept the new pictures hidden and had lost the old ones, leaving its product cards empty
+          // (first Shopify round, 2026-12-09). "first" tells an element that was there before from one that came and went.
+          const M = window.__pvM;
+          for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!M.first.has(n)) M.first.set(n, 'r'); if (M.first.get(n) === 'r') M.removed.push([n, m.target, m.nextSibling, m]); }
+          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
         }
       }
     });
@@ -219,19 +224,25 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
-    window.__pvLast = { ch, added, removed: window.__pvM.removed };
+    const removed = window.__pvM.removed;
+    // Only content counts as taken out: a picture, a drawing, or more than a few words (not a helper element or a tooltip).
+    const big = ([n]) => !n.isConnected && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
+    window.__pvLast = { ch, added, removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
-    if (!noise) return { n: ch.length, added: added.length };
-    const U = window.__pvU = { at: new Map(), added: [], removed: [] };
+    if (!noise) return { n: ch.length, added: added.length, removed: removed.filter(big).length };
+    const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map() };
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
-        else { for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) U.added.push(n); for (const n of m.removedNodes) U.removed.push([n, m.target, m.nextSibling]); }
+        else {
+          for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
+          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
+        }
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-    return { n: ch.length, added: added.length };
+    return { n: ch.length, added: added.length, removed: removed.filter(big).length };
   }, noise);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
@@ -244,21 +255,25 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const O = window.__pvOrig;
     const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
     const U = window.__pvU;
+    // What our presses took out of the page goes back where it sat, last out first: a "close" button on an
+    // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
+    const back = (list) => {
+      // Last out first, but elements taken out in one go (one change record) go back in the order they stood.
+      const groups = []; for (const x of list) { const g = groups[groups.length - 1]; if (g && g[0][3] === x[3]) g.push(x); else groups.push([x]); }
+      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected) { try { p.insertBefore(n, next && next.parentNode === p ? next : null); } catch {} }
+    };
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
     if (window.__pvLast) for (const [e, d] of window.__pvLast.ch) for (const a in d) note(e, a, d[a][0], d[a][1]);
     if (U) {
       window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null;
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
       for (const n of U.added) if (n.isConnected) n.remove();
+      back(U.removed);
     }
-    // What our presses took out of the page goes back where it was, the last taken out first: a "close" button on an
-    // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
-    const back = (list) => { for (const [n, p, nx] of [...(list || [])].reverse()) if (!n.isConnected && p.isConnected) p.insertBefore(n, nx && nx.parentNode === p ? nx : null); };
-    if (U) back(U.removed);
     const L = window.__pvLast; if (!L) return;
     for (const [e, d] of L.ch) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
     for (const n of L.added) if (n.isConnected) n.remove();
-    back(L.removed);
+    back(L.removed || []);
   });
   const settle = () => page.evaluate(async () => {
     const t = performance.now();
@@ -313,7 +328,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (left) skip('goes to another page');
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
-    let keep = !left && (s.n || s.added) && seen >= 0.0015;
+    // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
+    // goes back to how it was, whole, and the press does nothing in the copy.
+    else if (s.removed) { skip('replaces part of the page'); }
+    let keep = !left && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).

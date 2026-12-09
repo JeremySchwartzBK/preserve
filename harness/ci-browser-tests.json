@@ -144,5 +144,10 @@
   {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1},
   {"name": "A floating web-component widget isn't photographed into the page", "file": "test-capture-floating-widget.mjs", "secs": 4},
   {"name": "A pop-up that takes every tap is dropped, whatever it is called", "file": "test-promos-blocking.mjs", "secs": 6},
-  {"name": "A site's own closeable notice bar at the top is closed and left out", "file": "test-notice-bar.mjs", "secs": 3}
+  {"name": "A site's own closeable notice bar at the top is closed and left out", "file": "test-notice-bar.mjs", "secs": 3},
+  {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 40},
+  {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
+  {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
+  {"name": "A press that swaps part of the page for something else leaves the page whole", "file": "test-acts-swap-restored.mjs", "secs": 6},
+  {"name": "A window the check's own tests opened is closed before the scroll test", "file": "test-behavior-opened-window.mjs", "secs": 25}
 ]

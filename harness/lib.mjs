@@ -130,19 +130,24 @@ export function markPromos() {
   // page's own landmarks, it is a pop-up. A pinned hero the page scrolls over, or a page built inside one pinned
   // box, is none of those.
   {
-    const roots = new Map(), all = document.body.querySelectorAll('*').length;
+    const roots = new Map(), sealed = new Set(), all = document.body.querySelectorAll('*').length;
     for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
-      let root = null;
-      for (let a = document.elementFromPoint(innerWidth * fx, innerHeight * fy); a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') root = a;
+      let root = null, top = null;
+      const x = innerWidth * fx, y = innerHeight * fy;
+      for (let a = document.elementFromPoint(x, y); a && a !== document.body && a !== document.documentElement; a = a.parentElement) { top = a; if (getComputedStyle(a).position === 'fixed') root = a; }
+      // A pop-up built inside a sealed component: the tap lands on the component, which itself is an empty box
+      // somewhere else in the page (its pinned layer is inside, out of our reach). Alias Mae's sign-up form sat in one,
+      // 0 pixels tall, and covered the phone page all through the capture (first Shopify round, 2026-12-09).
+      if (!root && top && !top.children.length) { const r = top.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) { root = top; sealed.add(top); } }
       if (root) roots.set(root, (roots.get(root) || 0) + 1);
     }
     for (const [e, hits] of roots) {
       if (hits < 7 || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
       const s = getComputedStyle(e);
-      if (!(+s.zIndex >= 100) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
+      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
       const inside = e.querySelectorAll('*').length;
       if (inside > Math.max(80, all * 0.25)) continue;
-      if (e.tagName !== 'IFRAME' && !e.shadowRoot && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
+      if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++;
     }
   }
@@ -218,13 +223,21 @@ export async function fullPageShot(page, opts = {}) {
 export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
 // The page itself is never a gallery, even when its own class names say "carousel" (One Mag and Caylon Hackwith's
 // site settings, 58-site run m7 2026-11-30): taken as one, every moving thing made it "play by itself".
-export const GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .user-items-list-simple, .summary-carousel, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .swiper, .ps-gallery, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i]';
-export const NEXT_SEL = '.gallery-slideshow-control-btn[data-next], button[data-next], a[data-next], [role="button"][data-next], .user-items-list-carousel__arrow-button--right, .gallery-reel-control-btn[data-next], .sqs-gallery-controls .next, .ps-gallery-controls .next, .summary-carousel-pager-next, .swiper-button-next, button[aria-label*="next" i]';
-export const PREV_SEL = '.gallery-slideshow-control-btn[data-previous], button[data-previous], a[data-previous], [role="button"][data-previous], button[data-prev], .user-items-list-carousel__arrow-button--left, .gallery-reel-control-btn[data-previous], .sqs-gallery-controls .previous, .ps-gallery-controls .previous, .summary-carousel-pager-prev, .swiper-button-prev, button[aria-label*="prev" i]';
+// Shopify themes name their arrows and carousels every which way (slider__button--next, carousel__navigation-button--forward,
+// <slideshow-component>): there a button counts as an arrow by any such name, and a box as a carousel by "slider" too.
+// What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
+// Shopify only for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
+const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
+const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i]';
+const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i]';
+const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';
+export const GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .user-items-list-simple, .summary-carousel, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .swiper, .ps-gallery, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i]' + (SHOP ? ', .flickity-enabled, .slick-slider.slick-initialized, .splide, .glide, .keen-slider, :not(html, body, input)[class*="slider" i]' : '');
+export const NEXT_SEL = '.gallery-slideshow-control-btn[data-next], button[data-next], a[data-next], [role="button"][data-next], .user-items-list-carousel__arrow-button--right, .gallery-reel-control-btn[data-next], .sqs-gallery-controls .next, .ps-gallery-controls .next, .summary-carousel-pager-next, .swiper-button-next, button[aria-label*="next" i]' + (SHOP ? SHOP_NEXT : '');
+export const PREV_SEL = '.gallery-slideshow-control-btn[data-previous], button[data-previous], a[data-previous], [role="button"][data-previous], button[data-prev], .user-items-list-carousel__arrow-button--left, .gallery-reel-control-btn[data-previous], .sqs-gallery-controls .previous, .ps-gallery-controls .previous, .summary-carousel-pager-prev, .swiper-button-prev, button[aria-label*="prev" i]' + (SHOP ? SHOP_PREV : '');
 // The galleries capture.mjs records for the copy's player: Squarespace's own, and carousels a site's own code builds
 // with Flickity (elahousestudio's "recent work" carousel never advanced in a Preserve; recorded like any other since
 // 2026-11-14: the steps are what the page looked like, none of the site's code is kept).
-export const SQS_GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .summary-carousel, .summary-block-wrapper, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .flickity-enabled, .slick-slider.slick-initialized';
+export const SQS_GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .summary-carousel, .summary-block-wrapper, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .flickity-enabled, .slick-slider.slick-initialized' + (SHOP ? SHOP_GAL : '');
 
 // Puts each animated picture on the page on its first frame (ImageDecoder), as a still in its place.
 export const FREEZE_ANIMATED_IMAGES = async () => {

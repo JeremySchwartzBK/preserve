@@ -1,0 +1,94 @@
+// A row the browser scrolls sideways keeps its arrows, its mouse drag and its own timer in the copy, with none of the
+// site's code: the capture presses the arrows and pulls the row on the live page, and the copy's player does the same
+// (Spence's and Lindsay Letters' product rows, first Shopify round 2026-12-09). The check finds arrows that stopped working.
+// Usage: node test-scrollers.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { recordScrollers, probeScrollArrows, pressSize, SCROLLER_SCRIPT } from './scrollers.mjs';
+import { compareBehavior } from './behavior.mjs';
+
+assert.equal(pressSize({ dx: 660, w: 900, step: 220, end: false }), 'n:3');
+assert.equal(pressSize({ dx: -450, w: 900, step: 300, end: false }), 'f:-0.5');
+assert.equal(pressSize({ dx: 300, w: 900, step: 0, end: true }), 'f:1');
+
+// The "theme": a custom element with unnamed arrow buttons (the back one hidden at the start), a mouse drag, and a
+// slideshow that moves on by itself. A product card's own button and a newsletter form's must never be pressed.
+const PAGE = `<!doctype html><style>body{margin:0;font:16px sans-serif}
+.row{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}
+.row>*{flex:0 0 200px;height:200px;background:#ccd;scroll-snap-align:start}
+.arrow{width:40px;height:40px}.arrow[hidden-by-theme]{visibility:hidden}
+.show{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}.show>*{flex:0 0 900px;height:300px;scroll-snap-align:start}
+</style>
+<div class="shopify-section" id="shopify-section-hero"><div class="show" id="show"><div style="background:#fcc">1</div><div style="background:#cfc">2</div><div style="background:#ccf">3</div></div></div>
+<div style="height:500px"></div>
+<div class="shopify-section" id="shopify-section-products"><product-row>
+  <button class="arrow arrow--prev" id="prev" hidden-by-theme>&lt;</button><button class="arrow arrow--next" id="next">&gt;</button>
+  <div class="row" id="row">${Array.from({ length: 10 }, (_, i) => `<div><a href="/p${i}">Product ${i}</a><button class="card-button--next-day" id="card${i}">Add</button></div>`).join('')}</div>
+</product-row></div>
+<div class="shopify-section" id="shopify-section-news"><form><button class="arrow-submit" id="send">Go</button></form></div>
+<div style="height:900px"></div>
+<script>
+window.pressed = [];
+for (const b of document.querySelectorAll('[id^=card],#send')) b.addEventListener('click', (e) => { e.preventDefault(); window.pressed.push(b.id); });
+const row = document.getElementById('row'), prev = document.getElementById('prev'), next = document.getElementById('next');
+next.onclick = () => row.scrollBy({ left: 660, behavior: 'smooth' }); prev.onclick = () => row.scrollBy({ left: -660, behavior: 'smooth' });
+row.addEventListener('scroll', () => { prev.toggleAttribute('hidden-by-theme', row.scrollLeft < 2); next.disabled = row.scrollLeft > row.scrollWidth - row.clientWidth - 2; });
+let d = null; row.addEventListener('mousedown', (e) => { d = { x: e.clientX, at: row.scrollLeft }; row.style.scrollSnapType = 'none'; e.preventDefault(); });
+addEventListener('mousemove', (e) => { if (d) row.scrollLeft = d.at - (e.clientX - d.x); }); addEventListener('mouseup', () => { d = null; row.style.scrollSnapType = ''; });
+const show = document.getElementById('show'); setInterval(() => { if (show.scrollLeft > 1700) show.scrollTo({ left: 0 }); else show.scrollBy({ left: 900, behavior: 'smooth' }); }, 2000);
+</script>`;
+
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+const live = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await live.setContent(PAGE);
+const rec = await recordScrollers(live);
+assert.equal(rec.arrows, 2, `both arrows found (${JSON.stringify(rec)})`);
+assert.equal(rec.drag, 1, 'the row follows a held mouse; the slideshow does not');
+assert.equal(rec.auto, 1, 'the slideshow moves by itself');
+assert.deepEqual(await live.evaluate(() => window.pressed), [], 'no card or form button was pressed');
+assert.equal(await live.evaluate(() => document.getElementById('row').scrollLeft), 0, 'the row is back at its start');
+const marks = await live.evaluate(() => ({ row: JSON.parse(document.getElementById('row').getAttribute('data-pv-scr')), show: JSON.parse(document.getElementById('show').getAttribute('data-pv-scr')), next: document.getElementById('next').getAttribute('data-pv-scr-by'), prev: document.getElementById('prev').getAttribute('data-pv-scr-by'), prevSt: JSON.parse(document.getElementById('prev').getAttribute('data-pv-scr-st')), nextSt: JSON.parse(document.getElementById('next').getAttribute('data-pv-scr-st')), left: document.querySelectorAll('[data-pv-scq],[data-pv-scb]').length }));
+assert.equal(marks.row.drag, 1); assert.equal(marks.show.auto, 2000); assert.equal(marks.show.autoBy, 'n:1');
+assert.equal(marks.next, marks.row.id + ':n:3'); assert.equal(marks.prev, marks.row.id + ':n:-3');
+assert.deepEqual([marks.prevSt.s.visibility, marks.prevSt.a.visibility, marks.prevSt.e.visibility], ['hidden', 'visible', 'visible']);
+assert.deepEqual([marks.nextSt.s.disabled, marks.nextSt.e.disabled], ['', '1']);
+assert.equal(marks.left, 0, 'the working marks are taken off');
+
+// The copy: the page as it stood, the site's code gone, our player in its place.
+const html = await live.evaluate(() => { for (const s of document.querySelectorAll('script')) s.remove(); return '<!doctype html>' + document.documentElement.outerHTML; });
+const mk = async (withPlayer) => { const p = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await p.setContent(html.replace('</body>', (withPlayer ? SCROLLER_SCRIPT : '') + '</body>')); return p; };
+const copy = await mk(true);
+const x = () => copy.evaluate(() => Math.round(document.getElementById('row').scrollLeft));
+const vis = (id) => copy.evaluate((id) => getComputedStyle(document.getElementById(id)).visibility, id);
+await copy.evaluate(() => document.getElementById('row').scrollIntoView({ block: 'center' }));
+assert.equal(await vis('prev'), 'hidden');
+await copy.click('#next'); await copy.waitForTimeout(900);
+assert.equal(await x(), 660, 'the forward arrow scrolls three items');
+assert.equal(await vis('prev'), 'visible', 'the back arrow shows once the row has moved');
+await copy.click('#prev'); await copy.waitForTimeout(900);
+assert.equal(await x(), 0); assert.equal(await vis('prev'), 'hidden');
+for (let k = 0; k < 4; k++) { await copy.evaluate(() => document.getElementById('next').click()); await copy.waitForTimeout(700); }
+assert.equal(await copy.evaluate(() => document.getElementById('next').disabled), true, 'the forward arrow is switched off at the end');
+await copy.evaluate(() => { const r = document.getElementById('row'); r.style.scrollBehavior = 'auto'; r.scrollLeft = 0; r.style.scrollBehavior = ''; }); await copy.waitForTimeout(300);
+const box = await copy.evaluate(() => { const r = document.getElementById('row').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width }; });
+await copy.mouse.move(box.x + box.w * 0.7, box.y); await copy.mouse.down(); await copy.mouse.move(box.x + box.w * 0.3, box.y, { steps: 8 });
+assert.ok(await x() > 300, 'a held mouse pulls the row');
+await copy.mouse.up(); await copy.waitForTimeout(900);
+assert.equal((await x()) % 220, 0, 'and it comes to rest on an item');
+assert.deepEqual(await copy.evaluate(() => window.pressed || []), []);
+await copy.evaluate(() => scrollTo(0, 0));
+const seen = new Set(); for (let k = 0; k < 10; k++) { await copy.waitForTimeout(500); seen.add(Math.round(await copy.evaluate(() => document.getElementById('show').scrollLeft) / 900)); }
+assert.ok(seen.size >= 2, 'the slideshow moves on by itself');
+
+// The check: the arrows work on the live page and in the copy with the player; without it they are reported.
+const anchor = () => { window.__preserveAnchor = (e) => ({ blockId: 'section:' + (e.closest('.shopify-section')?.id || 'page') }); };
+const bare = await mk(false);
+for (const p of [live, copy, bare]) await p.evaluate(anchor);
+const [a, b, c] = [await probeScrollArrows(live), await probeScrollArrows(copy), await probeScrollArrows(bare)];
+const key = 'section:shopify-section-products';
+assert.equal(a[key]?.n, 2); assert.equal(b[key]?.n, 2); assert.equal(c[key], undefined);
+const side = (ar) => ({ animated: {}, videos: [], hover: {}, drag: {}, scroll: {}, at: {}, arrows: Object.fromEntries(Object.entries(ar).map(([k, v]) => [k, v.n])) });
+assert.equal(compareBehavior(side(a), side(b), 'desktop')['arrows-lost'].length, 0);
+assert.equal(compareBehavior(side(a), side(c), 'desktop')['arrows-lost'].length, 1);
+await browser.close();
+console.log('scrollers: ok');

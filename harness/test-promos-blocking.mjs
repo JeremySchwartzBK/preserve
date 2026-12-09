@@ -22,6 +22,9 @@ assert.deepEqual(await marked(`<div id="hero" style="position:fixed;inset:0;z-in
 assert.deepEqual(await marked(`<div id="ghost" style="position:fixed;inset:0;z-index:9999;pointer-events:none"><button style="pointer-events:auto;position:absolute;right:10px;bottom:10px">Chat</button></div>`), [], 'a see-through layer taps pass through');
 assert.deepEqual(await marked(`<div id="cookies" style="position:fixed;left:0;right:0;bottom:0;height:240px;background:#f6efeb">We use cookies, pixels and other technologies to personalize your experience. <button>Accept</button><button>Decline</button></div>`), ['cookies'], 'a cookie notice');
 assert.deepEqual(await marked(`<div id="bakery" style="position:fixed;left:0;right:0;bottom:0;height:80px;background:#fff">Fresh cookies every morning <a href="/order">Order</a></div>`), [], 'a bar that only mentions cookies');
+// Built inside a sealed component: the component itself is an empty box 0 pixels tall, its pinned layer is out of reach.
+assert.deepEqual(await marked(`<div id="sealed"></div><script>document.getElementById('sealed').attachShadow({ mode: 'closed' }).innerHTML = '<div style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5)"><form style="position:absolute;inset:15% 8%;background:#fff"><input><button>Join</button></form></div>';</script>`), ['sealed'], 'a pop-up inside a sealed component');
+assert.deepEqual(await marked(`<div id="chat"></div><script>document.getElementById('chat').attachShadow({ mode: 'closed' }).innerHTML = '<button style="position:fixed;right:10px;bottom:10px;width:60px;height:60px">Chat</button>';</script>`), [], 'a sealed chat button in a corner');
 // A page built inside one pinned box that scrolls: the layer holds the page's own landmarks.
 {
   const p = await browser.newPage({ viewport: { width: 390, height: 800 } });

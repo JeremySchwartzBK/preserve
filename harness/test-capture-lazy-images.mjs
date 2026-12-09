@@ -1,0 +1,29 @@
+// A picture the browser puts off (loading="lazy") and never reaches, because it sits further along a sideways row, is
+// fetched at capture, so the copy has its file (Alias Mae's product rows, first Shopify round 2026-12-09).
+// Usage: node test-capture-lazy-images.mjs
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { chromium } from 'playwright';
+import { loadLazyImages } from './capture.mjs';
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const asked = [];
+const srv = http.createServer((q, r) => {
+  if (q.url.startsWith('/p')) { asked.push(q.url); r.writeHead(200, { 'content-type': 'image/png' }); return r.end(PNG); }
+  r.writeHead(200, { 'content-type': 'text/html' });
+  r.end(`<!doctype html><style>body{margin:0}.row{display:flex;overflow-x:auto;width:800px}.row>div{flex:0 0 400px;height:300px}img{width:400px;height:300px}</style>
+<div class="row">${Array.from({ length: 30 }, (_, i) => `<div><img loading="lazy" src="/p${i}.png" width="400" height="300"></div>`).join('')}</div>
+<img id="none" loading="lazy" width="10" height="10"><img id="eager" src="/p-eager.png">`);
+}).listen(0);
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+const p = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+await p.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
+await p.waitForTimeout(500);
+const before = asked.filter((u) => /\/p\d+\.png/.test(u)).length;
+assert.ok(before < 30, `the browser alone leaves the far pictures unfetched (${before} of 30)`);
+const res = await loadLazyImages(p);
+assert.equal(res.asked, 30 - before); assert.equal(res.loaded, res.asked);
+assert.equal(asked.filter((u) => /\/p\d+\.png/.test(u)).length, 30, 'every picture in the row is fetched');
+assert.equal(await p.evaluate(() => [...document.querySelectorAll('.row img')].every((i) => i.getAttribute('loading') === 'lazy' && i.naturalWidth > 0)), true, 'and the page still says lazy');
+await browser.close(); srv.close();
+console.log('capture-lazy-images: ok');
