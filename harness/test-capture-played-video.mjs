@@ -6,12 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { launch, sleep } from './lib.mjs';
 import { markPlayedVideos } from './capture.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-vid-')), file = path.join(tmp, 'v.webm');
-execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '3', '-c:v', 'libvpx', '-b:v', '100k', file]);
+// The clip is recorded in the browser itself (a canvas, a second and a half long): the test machines have no ffmpeg.
 const PAGE = `<!doctype html><body>
 <video-media autoplay><video id="themed" muted loop playsinline preload="metadata"><source src="/v.webm" type="video/webm"></video></video-media>
 <video id="idle" muted playsinline preload="metadata"><source src="/v.webm" type="video/webm"></video>
@@ -19,6 +18,13 @@ const PAGE = `<!doctype html><body>
 <script>document.querySelector('video-media video').play();</script></body>`;
 const browser = await launch();
 try {
+  { const rec = await browser.newPage();
+    const b64 = await rec.evaluate(() => new Promise((done) => { const c = document.createElement('canvas'); c.width = 160; c.height = 90; const x = c.getContext('2d'); let n = 0;
+      const t = setInterval(() => { x.fillStyle = `hsl(${(n += 20) % 360} 70% 50%)`; x.fillRect(0, 0, 160, 90); }, 50);
+      const r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), parts = []; r.ondataavailable = (e) => parts.push(e.data);
+      r.onstop = () => { clearInterval(t); const f = new FileReader(); f.onload = () => done(f.result.split(',')[1]); f.readAsDataURL(new Blob(parts, { type: 'video/webm' })); };
+      r.start(); setTimeout(() => r.stop(), 1500); }));
+    fs.writeFileSync(file, Buffer.from(b64, 'base64')); await rec.close(); }
   const page = await browser.newPage();
   await page.route('https://site.test/**', (r) => (r.request().url().endsWith('.webm') ? r.fulfill({ contentType: 'video/webm', body: fs.readFileSync(file) }) : r.fulfill({ contentType: 'text/html', body: PAGE })));
   await page.goto('https://site.test/'); await sleep(1200);
