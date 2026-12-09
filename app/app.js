@@ -767,7 +767,7 @@ function panel(c, review) {
       ${gone.length ? `<details class="dismissed"><summary>${cap(count(gone.length, 'issue'))} you said ${gone.length === 1 ? 'is' : 'are'} fine</summary>
         <ul class="pins findings">${gone.map((p) => `<li><span class="pbody">${esc(fText(p))}</span>
           <span class="row wrap"><button class="chip on" data-verdict="not-a-problem" data-fid="${p.id}" title="Press to ask about it again">Not an issue</button></span></li>`).join('')}</ul></details>` : ''}
-      ${otherN ? `<p class="fine"><button class="link" data-l2="${other}">${count(otherN, 'more issue')} on ${other === 'mobile' ? 'Phone' : 'Desktop'} view</button></p>` : ''}
+      ${otherN ? `<p class="fine"><button class="link" data-l2="${other}">${cap(count(otherN, 'more issue'))} on ${other === 'mobile' ? 'Phone' : 'Desktop'} view</button></p>` : ''}
       <div class="stack"><button class="btn wide" data-t2="tour">Next: Create Tour</button>
       ${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>`
         : manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
@@ -804,7 +804,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to complete the <button class="link" data-t2="fonts">Font</button> review.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
@@ -851,7 +851,7 @@ function panel(c, review) {
   P.querySelectorAll('[data-fnote]').forEach((b) => (b.onclick = () => { const p = c.pins.find((x) => String(x.id) === b.dataset.fnote); noteDialog('finding', { body: p.meta?.note || '' }, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, note: v.body } }); }); }));
   P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = c.pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
-  on('#acc', () => accept(id));
+  on('#acc', () => oneAtATime(() => accept(id)));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));
   P.querySelectorAll('[data-showfont]').forEach((b) => (b.onclick = () => {
     const f = c.fonts.find((x) => x.id === b.dataset.showfont);
@@ -866,12 +866,12 @@ function panel(c, review) {
     for (const f of (c.fonts || []).filter((x) => x.holder === 'platform')) await store.setFont(id, f.id, choice);
     if (choice === 'keep') adobeCard(store.copy(id) || c);
   }));
-  on('#manual', async () => {
+  on('#manual', () => oneAtATime(async () => {
     await store.requestManualReview(id);
     if (!store.copy(id)?.manualReviewAt) return;   // the database said no (the reason was shown)
     toast('Sent to our team');
-  });
-  on('#refine', async () => {
+  }));
+  on('#refine', () => oneAtATime(async () => {
     // A refinement takes a while, so it never starts on one click (user test, Jeremy 2026-12-07).
     const go = await confirmCard({ title: 'Start the refinement now?',
       points: ['Your refined Preserve will take between 20 minutes and an hour.',
@@ -884,7 +884,7 @@ function panel(c, review) {
     if (c2?.status !== 'processing') return;   // the database said no (the reason was shown)
     goDashboard();
     underwayCard(c2, true);
-  });
+  }));
   on('#cl', () => copyText(store.link(c), 'Link'));
   on('#ce', () => embedCard(c));
   P.querySelectorAll('[data-start]').forEach((b) => (b.onchange = async () => {
@@ -989,6 +989,15 @@ function loadSubstitutes(c) {
   }
 }
 
+// Accept, Refine Preserve and Request Manual Review run one at a time: a second click while the first is still being
+// saved used to send it twice, and the database's "no" to the second showed as a confusing message (product QA,
+// 2026-12-09: a second Accept said the Preserve "isn't ready", a second Refine that its fonts can't change).
+let acting = false;
+async function oneAtATime(f) {
+  if (acting) return;
+  acting = true;
+  try { await f(); } finally { acting = false; }
+}
 // Accept: the last step of review. Accepted Preserves can't be refined. It goes live if the plan has room for another
 // live Preserve, and otherwise starts in Archived (the database decides, so two tabs can't both take the last spot).
 async function accept(id) {
@@ -1117,6 +1126,9 @@ function wireCta(c) {
   const save = () => (ctaQ = ctaQ.then(async () => {
     const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();
     if (!$('#ctau')) return;
+    // Visitors' button opens web pages only (tour.js). An email address used to become "https://name@studio.com" and
+    // a broken button (product QA, 2026-12-09), so it is turned down with a word instead.
+    if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) { toast('Use a web address for the button, such as your contact page.'); return; }
     const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
     const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
     if (!url) { if (cur) await store.removePin(c.id, cur.id); return; }
@@ -1137,7 +1149,15 @@ function wireCred(id) {
     const save = () => (row._q = row._q.then(async () => {
       if (row._gone) return;
       const name = get('name'), role = get('role'), url = get('url').replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
-      if (!name) return;
+      // No name, nothing saved (a Talent entry is a name). It used to leave silently: a cleared name came back on the
+      // next visit, and a role or website typed with no name was lost (product QA, 2026-12-09). A saved row emptied of
+      // everything is removed; otherwise the row says what it needs.
+      row.querySelector('.crneed')?.remove();
+      if (!name) {
+        if (row.dataset.cid && !role && !url) { const pid = row.dataset.cid; delete row.dataset.cid; await store.removePin(id, pid); toast(row.dataset.kind === 'tool' ? 'Tool removed' : 'Talent removed'); return; }
+        if (role || url || row.dataset.cid) row.insertAdjacentHTML('beforeend', `<small class="fine bad crneed">Add a ${row.dataset.kind === 'tool' ? 'tool' : 'name'} to save this.</small>`);
+        return;
+      }
       const meta = { role, url: url || null, type: row.dataset.kind === 'tool' ? 'tool' : 'person' };
       let ok;
       if (row.dataset.cid) ok = await store.updatePin(id, row.dataset.cid, { body: name, meta });
