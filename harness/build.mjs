@@ -296,7 +296,7 @@ clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
-function ends(){if(!cfg.off||loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=n-spv]].forEach(function(x){if(x[0])for(var k in cfg.off)x[0].style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=n-spv]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
