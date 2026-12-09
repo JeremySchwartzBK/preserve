@@ -51,6 +51,7 @@ const LAYOUT_TEXT = {
 const BEHAVIOR_TEXT = {
   'animation-flattened': 'a moving picture on the live page shows one still frame',
   'video-hidden': 'a video plays behind a still picture',
+  'video-not-playing': 'a video that plays on the live page doesn\u2019t play',
   'hover-effect-lost': 'something that reacts to the mouse on the live page doesn\u2019t',
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',

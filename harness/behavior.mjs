@@ -238,10 +238,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const list = [];
       const head = document.querySelector('header,#header,.header');
       if (head) { head.dataset.pvUnit = 'el:header'; list.push('el:header'); }
-      for (const s of document.querySelectorAll('section[data-section-id]')) {
+      for (const s of document.querySelectorAll('section[data-section-id],.shopify-section[id]')) {
         if (list.length > max) break;
         const r = s.getBoundingClientRect(); if (r.height < 120) continue;
-        const k = 'section:' + s.getAttribute('data-section-id'); s.dataset.pvUnit = k; list.push(k);
+        const k = s.getAttribute('data-section-id') ? 'section:' + s.getAttribute('data-section-id') : s.id; s.dataset.pvUnit = k; list.push(k);
       }
       return list;
     }, MAX_SECTIONS);
@@ -292,11 +292,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 // background that moved 14% of a section (Breathpod) or a strip that moved 5% when dragged (La Playa), 2026-11-11.
 export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'hover-effect-lost': [], 'drag-lost': [], 'scroll-effect-lost': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'scroll-effect-lost': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
   for (const v of copy.videos || []) if (v.playing && v.hiddenBy && !(live.videos || []).some((l) => l.at?.blockId === v.at?.blockId && l.hiddenBy)) lost['video-hidden'].push({ at: v.at, detail: `a video plays under a picture (${v.hiddenBy}) in ${v.at.blockId}` });
+  // A video that plays in plain sight on the live page, where no video plays in the same part of the copy (Besame
+  // Cosmetics' hero video was saved as an unplayable slice of its file and showed an empty banner, 2026-12-09).
+  // Shopify only for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
+  if (process.env.PRESERVE_PLATFORM === 'shopify') for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
+    && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
   if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {
     const c = copy.hover?.[k];

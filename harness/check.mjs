@@ -94,7 +94,7 @@ export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut =
 // show the finding as a pin. Keep in step with blk()/idOf() in platform/worker/src/index.js.
 export const ANCHOR = () => {
   window.__preserveAnchor = (e, px, py) => {
-    const b = (e && e.closest && (e.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id]') || e.closest('header,footer'))) || document.body;
+    const b = (e && e.closest && (e.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]') || e.closest('header,footer'))) || document.body;
     const id = b === document.body ? 'el:body' : /^(HEADER|FOOTER)$/.test(b.tagName) && !b.id ? 'el:' + b.tagName.toLowerCase() : b.id || b.getAttribute('data-block-id') || 'section:' + b.getAttribute('data-section-id');
     const r = b.getBoundingClientRect(), er = e?.getBoundingClientRect?.() || r;
     // Centre of the part of the element inside its block: a wide strip (a gallery reel) marks its visible part.
@@ -167,7 +167,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       return [...byBlock.values()].slice(0, max).map((c, i) => {
         c.setAttribute('data-pv-g', i);
-        const block = c.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id]') || c;
+        const block = c.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]') || c;
         const btn = [...c.querySelectorAll(nSel), ...block.querySelectorAll(nSel)].find(shown);
         if (btn) btn.setAttribute('data-pv-gn', i);
         return { i, key: window.__preserveAnchor(c).blockId, anchor: window.__preserveAnchor(c), arrow: btn ? window.__preserveAnchor(btn) : null };
@@ -247,7 +247,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       // Its dots: a dot other than the current one must change the picture (right after a step, like the arrow below).
       const dot = await page.evaluate((i) => {
         const g = document.querySelector(`[data-pv-g="${i}"]`); if (!g) return null;
-        const block = g.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id]') || g;
+        const block = g.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]') || g;
         const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility !== 'hidden'; };
         const all = [...new Set([...g.querySelectorAll(DOT_SEL), ...block.querySelectorAll(DOT_SEL)])].filter(shown);
         if (all.length < 2) return null;
@@ -295,7 +295,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       let stuck = false;
       if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) {
         const back = await page.evaluate(([i, sel]) => {
-          const n = document.querySelector(`[data-pv-gn="${i}"]`), blk = n && (n.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id]') || n.parentElement);
+          const n = document.querySelector(`[data-pv-gn="${i}"]`), blk = n && (n.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]') || n.parentElement);
           const p = blk && [...blk.querySelectorAll(sel)].find((e) => e.getAttribute('aria-disabled') !== 'true' && !e.disabled && !/(^|[\s_-])disabled\b/.test(String(e.className)));
           if (p) p.setAttribute('data-pv-gp', i); return !!p;
         }, [g.i, PREV_SEL]).catch(() => false);
@@ -546,7 +546,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   spot('broken-images', await page.evaluate(() => [...document.images].filter((i) => i.getBoundingClientRect().height > 20 && i.complete && i.naturalWidth === 0 && getComputedStyle(i).display !== 'none').slice(0, 3).map((i) => window.__preserveAnchor(i))));
   // Blocks with their page positions, to place picture differences (measured later, after the browser closes).
   out.pageSize = await page.evaluate(() => ({ w: document.body.scrollWidth, h: document.body.scrollHeight }));
-  out.blockRects = await page.evaluate(() => [...document.querySelectorAll('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],header,footer')].map((b) => { const r = b.getBoundingClientRect(); return { el: b, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 10 && r.h > 10).map((r) => { const a = window.__preserveAnchor(r.el.firstElementChild || r.el, r.x - scrollX + 1, r.y - scrollY + 1); return { blockId: a.blockId, label: a.label, x: r.x, y: r.y, w: r.w, h: r.h }; }));
+  out.blockRects = await page.evaluate(() => [...document.querySelectorAll('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id],header,footer')].map((b) => { const r = b.getBoundingClientRect(); return { el: b, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 10 && r.h > 10).map((r) => { const a = window.__preserveAnchor(r.el.firstElementChild || r.el, r.x - scrollX + 1, r.y - scrollY + 1); return { blockId: a.blockId, label: a.label, x: r.x, y: r.y, w: r.w, h: r.h }; }));
   // Images that will never draw (emmagrinteriors' gallery, 2026-10-27): no file at all (a loader placeholder saved before
   // the loader ran), or a lazy image with a box 0 wide or high, which the browser never counts as near enough to load.
   // Only where there is room for a picture (a hidden slide or a closed menu doesn't count).
