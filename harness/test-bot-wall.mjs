@@ -1,0 +1,28 @@
+// A bot check is never saved or compared as the page (measuring batch a, K1: Cloudflare's "Verify you are human" wall
+// became Alabama Appliance's phone copy). isBotWall tells a wall from a page; pastBotWall waits one out, tries again,
+// and says so when it stays. Usage: node test-bot-wall.mjs
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { launch, isBotWall, pastBotWall } from './lib.mjs';
+
+const WALL = `<!doctype html><html><head><title>Just a moment...</title></head><body><h1>shop.example</h1><p>Verify you are human by completing the action below.</p><form id="challenge-form"></form><p>shop.example needs to review the security of your connection before proceeding.</p></body></html>`;
+const WALL2 = `<!doctype html><html><head><title>shop.example</title></head><body><p>Your connection needs to be verified before you can proceed</p><script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>`;
+const STORE = `<!doctype html><html><head><title>Shop</title></head><body><nav><a href="/">Home</a></nav><main><h1>New in</h1>${'<img src="/p.png" alt=""><p>A product</p>'.repeat(6)}<p>Are you a robot fan? Our captcha-free checkout is quick.</p></main><footer>Shop</footer></body></html>`;
+const BLOG = `<!doctype html><html><head><title>Just a moment... with our founder</title></head><body><nav></nav><main>${'<p>A long read about slowing down. </p>'.repeat(80)}</main><footer></footer></body></html>`;
+let hits = 0;
+const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html');
+  if (q.url === '/passes') return r.end(++hits < 2 ? WALL : STORE);
+  r.end({ '/wall': WALL, '/wall2': WALL2, '/store': STORE, '/blog': BLOG }[q.url] || ''); }).listen(0);
+const base = `http://localhost:${srv.address().port}`;
+const browser = await launch();
+try {
+  const page = await browser.newPage();
+  const is = async (p) => { await page.goto(base + p); return page.evaluate(isBotWall); };
+  assert.equal(await is('/wall'), true); assert.equal(await is('/wall2'), true, 'known by its challenge script and a few words');
+  assert.equal(await is('/store'), false, 'a store that mentions robots and captchas'); assert.equal(await is('/blog'), false, 'a page titled like a wall, with a page under it');
+  await page.goto(base + '/store'); assert.equal(await pastBotWall(page, base + '/store', { waits: [50] }), true);
+  hits = 0; await page.goto(base + '/passes'); assert.equal(await pastBotWall(page, base + '/passes', { waits: [50, 50] }), true, 'a wall that lets the second visit through');
+  assert.equal(await page.evaluate(() => document.title), 'Shop');
+  await page.goto(base + '/wall'); assert.equal(await pastBotWall(page, base + '/wall', { waits: [50, 50] }), false, 'a wall that stays');
+  console.log('bot wall: ok');
+} finally { await browser.close(); srv.close(); }

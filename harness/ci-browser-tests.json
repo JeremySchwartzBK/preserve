@@ -68,6 +68,7 @@
   {"name": "A page that slides sideways under a swipe is not a lost drag", "file": "test-behavior-page-pans.mjs", "secs": 40},
   {"name": "A late picture whose address has a blank for the width is asked for at a real width", "file": "test-capture-width-blank.mjs", "secs": 3},
   {"name": "A fade-in that starts low on the first screen is recorded", "file": "test-reveal-first-screen.mjs", "secs": 12},
+  {"name": "A bot check is never saved or compared as the page", "file": "test-bot-wall.mjs", "secs": 4},
   {"name": "Checks hold the copy to the live page in its substitute fonts", "file": "test-font-substitute-ref.mjs", "secs": 9},
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
   {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},

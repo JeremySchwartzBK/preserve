@@ -238,6 +238,32 @@ export async function fullPageShot(page, opts = {}) {
 // The page a widget shows when its host's bot check stops our browser (Vercel's "Failed to verify your browser ... Security
 // Checkpoint", Cloudflare's "Just a moment...").
 export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
+
+// A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
+// Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
+// compared as the store's phone page (measuring batch a, K1). In the page: true while a wall is what is showing.
+export function isBotWall() {
+  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required/i;
+  const text = (document.body ? document.body.innerText || '' : '').trim();
+  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"]');
+  return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
+}
+// Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
+// when the wall is still there: the caller must not save or compare what is on the page.
+export async function pastBotWall(page, url, { waits = [8000, 20000, 45000] } = {}) {
+  const wall = () => page.evaluate(isBotWall).catch(() => false);
+  if (!(await wall())) return true;
+  for (let i = 0; i < waits.length; i++) {
+    await sleep(waits[i]);
+    if (!(await wall())) { await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); return true; }
+    if (i === waits.length - 1) break;
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => null);
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    if (!(await wall())) return true;
+  }
+  return false;
+}
+export const BOT_WALL_MESSAGE = 'the site showed our browser a bot check instead of its page ("verify you are human"); nothing was copied';
 // The page itself is never a gallery, even when its own class names say "carousel" (One Mag and Caylon Hackwith's
 // site settings, 58-site run m7 2026-11-30): taken as one, every moving thing made it "play by itself".
 // Shopify themes name their arrows and carousels every which way (slider__button--next, carousel__navigation-button--forward,

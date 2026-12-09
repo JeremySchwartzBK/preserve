@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, pastBotWall } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -69,6 +69,8 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
   const settle = async (page) => {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+    // The copy is never held to a bot check: this layout's live look is reported as missing instead.
+    if (!(await pastBotWall(page, url, { waits: [8000, 20000] }))) throw new Error('the live page showed a bot check instead of the site');
     await sleep(2000);
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
     for (let y = 0; y < h + vh; y += Math.round(vh * 0.6)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); }
@@ -305,6 +307,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   info.layouts = {};
   mark('live-page');
   info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
+  for (const prof of ['desktop', 'mobile']) if (info.liveSelfDiff[prof]?.error) warnings.push(`second look at the live page (${prof}): ${info.liveSelfDiff[prof].error}`);
   try {
     for (const prof of ['desktop', 'mobile']) {
       mark(`${prof}-page`);
