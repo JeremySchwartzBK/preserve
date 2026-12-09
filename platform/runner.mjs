@@ -324,7 +324,7 @@ async function main() {
     const done = (job.pages?.length ? job.pages : [{ path: '', dir }]).filter((p) => idOf[p.path] && p.dir && fs.existsSync(path.join(p.dir, 'desktop.html'))).map((p) => ({ page_id: idOf[p.path], path: p.path, dir: p.dir }));
     if (!done.some((p) => p.path === '')) done.unshift({ page_id: j.page_id, path: '', dir });
     const up = await uploadPages(store, { id: j.copy_id, version: next, pages: done });
-    const titleOf = (d) => (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(d, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*Preview copy$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
+    const titleOf = (d) => (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(d, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*(Preview copy|Preserved version)$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
     const title = titleOf(dir);
     // What the person can't see or judge in review (other window sizes, our own leftovers) stays in the verdict for our
     // triage and is left out here (Jeremy, 2026-11-20).

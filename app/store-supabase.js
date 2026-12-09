@@ -10,7 +10,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve isn’t ready for that yet.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.' };
 
 let drafts = new Map(), draftsOn = false, voice = null;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
@@ -139,7 +139,9 @@ function fontsOf(r, last) {
   });
 }
 
-const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw error; await refresh(); return data; };
+// A refusal because the Preserve moved on (refined or accepted in another tab or window) also brings the page up to
+// date, so it shows where the Preserve stands instead of the old buttons (product QA, 2026-12-09).
+const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { if (/not-ready|not-in-review/.test(error.message || '')) await refresh(); throw error; } await refresh(); return data; };
 const act = (fn, args) => rpc(fn, args).catch((e) => alert(say(e)));
 
 sb.auth.onAuthStateChange((ev) => { if (ev !== 'TOKEN_REFRESHED') refresh(); });
@@ -214,8 +216,13 @@ export const store = {
   // f.blockId/x/y move a pin (a tour stop moved to a new spot).
   async updatePin(id, pid, f) {
     const row = { body: f.body, meta: f.meta, ...(f.blockId ? { block_id: f.blockId, x: f.x, y: f.y } : {}) };
-    const { error } = await sb.from('copy_pin').update(row).eq('id', pid); if (error) alert(say(error)); await refresh();
-    return !error;
+    // An entry removed in another tab or window matches no row: say so, instead of a "Saved" for nothing (product QA,
+    // 2026-12-09: a Talent role edited in a second tab showed Saved after the first tab had removed it).
+    const { data, error } = await sb.from('copy_pin').update(row).eq('id', pid).select('id');
+    const gone = !error && !data?.length;
+    if (error) alert(say(error)); else if (gone) alert('This was removed in another tab or window. Reload the page to see the latest.');
+    await refresh();
+    return !error && !gone;
   },
   // A Tour across pages in a new order: each stop's place in the list (pids, first to last).
   async setPinOrder(id, pids) {

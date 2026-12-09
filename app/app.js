@@ -100,7 +100,12 @@ function eta(c) {
   }
   const pct = Math.max(etaSeen[c.id] || 0, j.state === 'working' ? Math.min(95, Math.max(5, (100 * doneS) / (doneS + remS))) : 3);
   etaSeen[c.id] = pct;
-  return { pct, long, words: long ? null : rangeWords(remS / 60) };
+  // Until a job is under way past its capture, the time can't be told for this site: a plain range is given instead,
+  // then "time left" once it's known better (Jeremy, 2026-12-09).
+  const early = j.state !== 'working' || !j.startedAt || (pages > 1 ? doneS < 600 : ['check-url', 'capture-and-build'].includes(j.step || 'check-url'));
+  const general = early && !long ? (refine ? 'Refinements usually take about half an hour, sometimes up to an hour'
+    : pages > 1 ? 'Each page takes 30 to 90 minutes, depending on the site' : 'Preserves take 30 to 90 minutes, depending on the site') : null;
+  return { pct, long, general, words: long ? null : rangeWords(remS / 60) };
 }
 // "about 20 to 30 minutes", "less than 10 minutes", "about four to five hours".
 function rangeWords(m) {
@@ -109,15 +114,15 @@ function rangeWords(m) {
   const h = Math.max(1, Math.floor(m / 60));
   return `about ${num(h)} to ${num(h + 1)} hours`;
 }
-const etaLine = (e) => (e.long ? 'Taking longer than usual' : `${cap(e.words)} left`);
+const etaLine = (e) => (e.general || (e.long ? 'Taking longer than usual' : `${cap(e.words)} left`));
 // Just after starting a Preserve or a refinement: back to the dashboard, with a note that it's underway. It closes with
 // its button or a click anywhere outside it (Jeremy, 2026-11-24).
 function underwayCard(c, refine, then) {
   const dlg = $('#cdlg');
-  const e = c ? eta(c) : { words: 'about 20 to 30 minutes' };
+  const e = c ? eta(c) : { general: refine ? 'Refinements usually take about half an hour, sometimes up to an hour' : 'Preserves take 30 to 90 minutes, depending on the site' };
   dlg.innerHTML = `<form method="dialog" class="underway"><h2>Your ${refine ? 'refinement' : 'Preserve'} is underway</h2>
-    <p class="sub">${e.long ? 'It’s taking a little longer than usual.' : `It should be ready to review in ${e.words}.`} We’ll email you when it’s ready.</p>
-    <div class="row end"><button class="btn" value="ok">Back to Dashboard</button></div></form>`;
+    <p class="sub">${e.general ? `${e.general}.` : e.long ? 'It’s taking a little longer than usual.' : `It should be ready to review in ${e.words}.`} We’ll email you when it’s ready.</p>
+    <div class="row end"><button class="btn" value="ok">Got it</button></div></form>`;
   dlg.returnValue = '';
   dlg.onclick = (ev) => { if (ev.target === dlg) dlg.close(); };   // a click on the backdrop
   dlg.onclose = () => { dlg.onclick = null; if (routeWaiting) { routeWaiting = false; setTimeout(route); } then?.(); };
@@ -281,18 +286,37 @@ function dashboard() {
   drawList();
 }
 
+const active = (c) => (c.status === 'review' || c.status === 'processing' ? 1 : 0);
 function drawList() {
   const plan = store.plan();
   $('#cap').textContent = plan.copies >= 100000 ? `${plural(store.liveCount(), 'Live Preserve')} · ${plan.name} plan` : `${store.liveCount()} of ${plan.copies} Live on your ${plan.name} plan`;
   const q = dash.q.trim().toLowerCase();
+  // Ready to review and in progress first, newest first: a Preserve just started used to sit below every one waiting for
+  // review (Jeremy, 2026-12-09); then the rest, newest first.
   const all = store.copies().filter((c) => c.status !== 'deleted')
-    .sort((a, b) => (b.status === 'review') - (a.status === 'review') || b.created.localeCompare(a.created));   // ready to review first
+    .sort((a, b) => active(b) - active(a) || b.created.localeCompare(a.created));
+  // With nothing to search or sort, the search box and filters are hidden, leaving New Preserve as the one thing to do
+  // (product QA, 2026-12-09; Jeremy agreed).
+  app.querySelector('.dashbar').hidden = !all.length;
   const shown = all.filter((c) => inFilter(c, dash.filter) && (!q || c.title.toLowerCase().includes(q) || c.url.toLowerCase().includes(q)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   dash.page = Math.min(dash.page, pages - 1);
-  $('#list').innerHTML = shown.slice(dash.page * PAGE, (dash.page + 1) * PAGE).map(card).join('')
-    || `<p class="sub">${all.length ? 'No Preserves match.' : 'No Preserves yet. Make your first one.'}</p>`;
-  fillThumbs($('#list'));
+  // Only cards that changed are redrawn. The list redraws on every refresh (every few seconds while a Preserve is being
+  // made), and redrawing them all reloaded every picture, which flashed white in Safari (Jeremy, 2026-12-09).
+  const html = shown.slice(dash.page * PAGE, (dash.page + 1) * PAGE).map(card), list = $('#list');
+  if (!html.length) list.innerHTML = `<p class="sub">${all.length ? 'No Preserves match.' : 'No Preserves yet. Make your first one.'}</p>`;
+  else {
+    if (list.firstElementChild && list.firstElementChild._html === undefined) list.innerHTML = '';
+    const tpl = document.createElement('template');
+    html.forEach((h, i) => {
+      const el = list.children[i];
+      if (el && el._html === h) return;
+      tpl.innerHTML = h.trim(); const fresh = tpl.content.firstElementChild; fresh._html = h;
+      if (el) el.replaceWith(fresh); else list.append(fresh);
+      fillThumbs(fresh);
+    });
+    while (list.children.length > html.length) list.lastElementChild.remove();
+  }
   $('#pager').innerHTML = pages > 1 ? `<button class="btn small secondary" data-pg="-1" ${dash.page ? '' : 'disabled'}>${ic('back')} Newer</button><span class="sub">Page ${dash.page + 1} of ${pages}</span><button class="btn small secondary" data-pg="1" ${dash.page < pages - 1 ? '' : 'disabled'}>Older ${ic('next')}</button>` : '';
   app.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { dash.page += +b.dataset.pg; drawList(); scrollTo(0, 0); }));
   app.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => copyText(store.link(store.copy(b.dataset.link)), 'Link')));
@@ -305,7 +329,7 @@ function drawList() {
   }));
   app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (await confirmDelete()) { await store.remove(b.dataset.del); toast('Deleted'); } }));
   // Clicking a pending picture opens nothing, only a short note (Jeremy, 2026-11-24).
-  app.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = () => { const e = eta(store.copy(b.dataset.pending)); toast(e.long ? 'Still working. It’s taking longer than usual.' : `Still working, ${e.words} left.`); }));
+  app.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = () => { const e = eta(store.copy(b.dataset.pending)); toast(e.general ? `Still working. ${e.general}.` : e.long ? 'Still working. It’s taking longer than usual.' : `Still working, ${e.words} left.`); }));
   // A failed Preserve has nothing to keep, so Remove needs no confirmation.
   app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { await store.remove(b.dataset.rm); toast('Removed'); }));
   app.querySelectorAll('[data-readdr]').forEach((b) => (b.onclick = () => { const c = store.copy(b.dataset.readdr); newFrom = { url: c.url, replace: c.id }; location.hash = '#/new'; }));
@@ -364,7 +388,7 @@ function newCopy() {
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
-    <p class="fine" id="eta">It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
+    <p class="fine" id="eta">It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
@@ -381,7 +405,7 @@ function newCopy() {
         const list = await store.sitePages(url);
         if (list.length) {
           picked = new Set();
-          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.'; });
+          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.'; });
           $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
           return;
         }
@@ -405,7 +429,7 @@ function newCopy() {
 // The page picker on New Preserve: menu pages first, the rest folded by section (a shop's products, a blog's posts),
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
-const PAGE_TIME = ['about 20 to 30 minutes', 'about 40 minutes to an hour', 'about an hour to an hour and a half', 'about an hour and a half to two hours'];
+const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
 function pagePicker(list, picked, limit, reset) {
   const box = $('#pick'); box.hidden = false;
   box.innerHTML = `<div class="picker"><div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
@@ -438,6 +462,8 @@ function pagePicker(list, picked, limit, reset) {
 const DESKTOP_W = 1440, PHONE_W = 390;
 let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
+// A layout as the Desktop / Phone switch names it: an issue's line used to say "desktop" or "mobile" (product QA, 2026-12-09).
+const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
 // Issues waiting for a refinement: the person's own pins since the last round, plus suspected issues marked "Fix issue".
 // Fonts that need the person's look before accepting (shown only when some do). Every font that needs a license asks
 // in the Fonts step (Jeremy, 2026-11-18): a font the owner added to their site is confirmed there ("I have the rights
@@ -481,7 +507,8 @@ function copyPage(id) {
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
     // only the Tour, Talent, link name and Live/Archived stay editable.
     : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Talent']];
-  if (!tabs.some((t) => t[0] === view.tab)) view.tab = tabs[0][0];
+  // After a refinement, opening the Preserve goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
+  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
   const key = `${id}|${pg?.id || ''}|${view.layout}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
@@ -683,8 +710,8 @@ function refinedItem(c, p) {
   const mine = p.kind === 'issue';
   const mark = mine ? pinsFor(c, 'check').indexOf(p) + 1 : p.blockId ? letter(letteredOf(c).indexOf(p)) : '';
   return `<li class="${mark ? '' : 'nopin'}">${mark ? `<b class="ltr ${mine ? 'num' : ''}">${mark}</b>` : ''}<span class="pbody">${esc(mine ? p.body : fText(p))}</span>
-    ${mine ? `<small>${esc([p.layout, p.label].filter(Boolean).join(' · '))}</small>${aiNote(p)}` : ''}
-    <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on Page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
+    ${mine ? `<small>${esc(LAYOUT_NAME[p.layout] || p.layout || '')}</small>${aiNote(p)}` : ''}
+    <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
 // The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
 const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
@@ -738,8 +765,14 @@ function onFrameMessage(m, id) {
     noteDialog(forWhat, null, async (vals) => {
       const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
+      // The note shows in the list at once, marked "Saving…", until the save comes back (2 to 3 seconds); the list used
+      // to stay unchanged until then, as if nothing had been captured (product QA, 2026-12-09; Jeremy agreed).
+      const here = () => view.id === id && location.hash.includes(id);
+      view.saving = { tab: forWhat === 'tour' ? 'tour' : 'check', body: vals.body }; if (here()) copyPage(id);
+      try {
       if (forWhat === 'tour') await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title }, ...(tourWide(c) ? { sort: Math.max(-1, ...pinsFor(c, 'tour').map((p) => p.sort ?? 0)) + 1 } : {}) });
       else await store.addPin(id, { ...pin, kind: 'issue', body: vals.body, meta: {} });
+      } finally { view.saving = null; if (here()) copyPage(id); }
       toast(forWhat === 'tour' ? 'Tour stop saved' : 'Issue saved');
     });
     copyPage(id);
@@ -771,15 +804,19 @@ function noteDialog(kind, current, save) {
 function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forWhat; sendMode(); copyPage(view.id); }
 // While a pin is being placed its button turns green; the label stays the same (the hint above the preview says what to do).
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
+// The words of the block a pin is on are kept for us (refinement, the team) but not shown: "Show" finds the pin,
+// and the label was often noisy, a whole menu in capitals (Jeremy, 2026-12-09).
 const pinList = (c, tab, opts = {}) => {
   const list = pinsFor(c, tab), shown = opts.only ? list.filter(opts.only) : list;
-  if (!shown.length) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
+  const pending = view.saving?.tab === tab && !list.some((p) => p.body === view.saving.body)
+    ? `<li class="saving"><span class="pbody">${esc(view.saving.body)}</span><small>Saving…</small></li>` : '';
+  if (!shown.length && !pending) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
   return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
-    <small>${esc([tab === 'tour' ? '' : p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
+    <small>${esc([tab === 'tour' ? '' : LAYOUT_NAME[p.layout] || p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : ''].filter(Boolean).join(' · '))}</small>
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
     ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
 };
 
 
@@ -982,7 +1019,7 @@ function panel(c, review) {
   on('#refine', () => oneAtATime(async () => {
     // A refinement takes a while, so it never starts on one click (user test, Jeremy 2026-12-07).
     const go = await confirmCard({ title: 'Start the refinement now?',
-      points: ['Your refined Preserve will take between 20 minutes and an hour.',
+      points: ['Your refined Preserve will usually take about half an hour, sometimes up to an hour.',
         'We’ll email you when it’s ready.',
         'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.',
         // A page left out isn't captured again (schema-inner-pages.sql refine_copy), so it can't be put back afterwards.

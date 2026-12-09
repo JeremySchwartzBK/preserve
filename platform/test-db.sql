@@ -247,4 +247,15 @@ reset role;
 select t.is((select string_agg(path || ':' || sort, ',' order by sort) from copy_page where copy_id = (select id from copy where source_url = 'https://www.bobs-site.com/')), ':0,about:1,work/kosa:2', 'page picker: the chosen pages, in order, once each');
 select t.is((select page_count from copy where source_url = 'https://www.bobs-site.com/'), 3, 'page picker: the Preserve counts its pages');
 select t.is((select count(*) from copy_job j join copy c on c.id = j.copy_id where c.source_url = 'https://www.bobs-site.com/'), 1::bigint, 'page picker: one job for all the pages');
+-- A new Preserve's link name comes from its page title once the first capture sets it (schema-title-names.sql).
+select t.is(title_slug('Home | Bob’s Café & Co'), 'bob-s-cafe-and-co', 'title name: generic first part skipped, accents and & spelled out');
+select t.is(title_slug('Home'), null::text, 'title name: a generic title gives nothing');
+update copy set title = 'Home | Bob’s Café & Co' where source_url = 'https://www.bobs-site.com/';
+select t.is((select name from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://www.bobs-site.com/' and is_current), 'bob-s-cafe-and-co', 'title name: renamed from the title');
+select t.is((select count(*) from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://www.bobs-site.com/'), 2::bigint, 'title name: the first name still redirects');
+update copy set title = null where source_url = 'https://www.bobs-site.com/';
+update copy set title = 'Something else' where source_url = 'https://www.bobs-site.com/';
+select t.is((select name from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://www.bobs-site.com/' and is_current), 'bob-s-cafe-and-co', 'title name: only the first automatic name is replaced');
+update copy set title = 'Home' where source_url = 'https://second-site.co.uk/work?x=1' and title is null;
+select t.is((select name from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://second-site.co.uk/work?x=1' and is_current), 'second', 'title name: a generic title keeps the address name');
 \echo database rules: all checks pass
