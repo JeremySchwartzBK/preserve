@@ -135,3 +135,45 @@ export async function captureVideos(outDir, manifest, request, started = new Map
   fs.rmSync(tmpDir(outDir), { recursive: true, force: true });
   return report;
 }
+
+// Video and sound files the page plays straight from a file (a <video src="....mp4">: a Shopify theme's hero video, an
+// owner's own player). The browser fetched only as much as it needed to start, so the recording held the first slice
+// of the file, which no browser can play: Besame Cosmetics' "She Wrote The Book" banner was an empty box (first
+// Shopify round, 2026-12-09; 1.7 MB kept of 20 MB). Each such file is fetched whole. A large MP4 is then saved the way
+// our other videos are (H.264, at most 1280 wide, sound kept, start-up data first), so a 20 MB banner doesn't cost a
+// visitor 20 MB; if that fails or doesn't come out smaller, the file is kept as it was.
+export const WHOLE_MAX_BYTES = 150e6, LIGHTEN_OVER_BYTES = 6e6;
+export async function wholeFiles(outDir, manifest, request) {
+  const report = [];
+  const tmp = tmpDir(outDir) + '-whole';
+  for (const [u, m] of Object.entries(manifest)) {
+    if (!m.partial) continue;
+    const r = { url: u, had: m.size, total: m.partial };
+    report.push(r);
+    // Pieces of a stream (HLS/DASH) are files of their own, never slices; and a file too big to keep is left alone.
+    if (/mpegurl|mp2t|dash/i.test(m.ct || '') || m.partial > WHOLE_MAX_BYTES) { r.skipped = true; continue; }
+    try {
+      const res = await request.get(u, { timeout: 180000 });
+      if (res.status() !== 200) throw new Error('status ' + res.status());
+      let body = await res.body(), ct = res.headers()['content-type'] || m.ct;
+      if (body.length < m.partial) throw new Error(`got ${body.length} of ${m.partial} bytes`);
+      if (body.length > LIGHTEN_OVER_BYTES && /video\/(mp4|quicktime)/i.test(ct)) {
+        try {
+          fs.mkdirSync(tmp, { recursive: true });
+          const src = path.join(tmp, m.file + '.src'), out = path.join(tmp, m.file + '.mp4');
+          fs.writeFileSync(src, body);
+          await ff(['-i', src, '-t', String(WATCH_MAX_SECONDS), '-vf', `scale='min(${SIZES.desktop},iw)':-2`, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '27', '-maxrate', '1800k', '-bufsize', '3600k', '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out]);
+          const light = fs.readFileSync(out);
+          if (light.length > 1000 && light.length < body.length * 0.8) { r.lightened = light.length; body = light; ct = 'video/mp4'; }
+        } catch (e) { r.lightenError = String(e.stderr || e.message || e).slice(0, 200); }
+      }
+      fs.writeFileSync(path.join(outDir, 'raw', m.file), body);
+      Object.assign(m, { status: 200, ct, size: body.length }); delete m.partial;
+      // The addresses that redirected here hold copies of the entry (capture.mjs record).
+      for (const o of Object.values(manifest)) if (o !== m && o.file === m.file && o.partial) { Object.assign(o, { status: 200, ct, size: body.length }); delete o.partial; }
+      r.ok = true; r.size = body.length;
+    } catch (e) { r.error = String(e.message || e).slice(0, 200); }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return report;
+}

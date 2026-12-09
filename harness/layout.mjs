@@ -34,21 +34,23 @@ export const LAYOUT_WIDTHS = [
 ];
 
 const measure = () => {
-  const SEL = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],header,footer';
+  const SEL = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id],header,footer';
   const vw = innerWidth, sy = scrollY;
   const seen = new Map();
   const key = (el) => { const k = window.__preserveAnchor(el).blockId; const n = seen.get(k) || 0; seen.set(k, n + 1); return n ? `${k}#${n}` : k; };
   const shown = (el) => { const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05; };
   const box = (r) => ({ x: Math.round(r.left), y: Math.round(r.top + sy), w: Math.round(r.width), h: Math.round(r.height) });
-  const els = [...document.querySelectorAll(SEL)].filter((e) => e.id || e.getAttribute('data-block-id') || e.matches('section[data-section-id],header,footer'));
+  const els = [...document.querySelectorAll(SEL)].filter((e) => e.id || e.getAttribute('data-block-id') || e.matches('section[data-section-id],.shopify-section[id],header,footer'));
   const blocks = {}, clips = new Map();
   for (const el of els) {
     if (el.closest('.preserve-tour,#preserve-tour,[data-preserve-ui]')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 8 || r.height < 8 || !shown(el)) continue;
     const k = key(el);
-    const leaf = !el.matches('section,header,footer') && !el.querySelector('[id^="block-"],.sqs-block');
-    const sec = el.parentElement?.closest('section[data-section-id],header,footer');
+    // A Shopify section is the smallest part its theme names: compared whole (lines, pictures, overlaps) unless it
+    // holds named parts of its own.
+    const leaf = el.matches('.shopify-section') ? !el.querySelector('[id^="block-"],[data-block-id],.shopify-section[id]') : !el.matches('section,header,footer') && !el.querySelector('[id^="block-"],.sqs-block');
+    const sec = el.parentElement?.closest('section[data-section-id],.shopify-section[id],header,footer');
     const sr = sec ? sec.getBoundingClientRect() : null;
     const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
     let th = 0; for (const ch of txt.toLowerCase().replace(/[^a-z]+/g, '')) th = (th * 31 + ch.charCodeAt(0)) | 0;
@@ -56,7 +58,7 @@ const measure = () => {
     // Owner code blocks run their own scripts (text that types itself, tabs, reveals): their lines aren't steady.
     if (leaf && el.matches('.sqs-block-code,.ps-block-code,.sqs-block-embed,.ps-block-embed')) b.code = true;
     if (!leaf && el.matches('header,footer')) b.edge = true;
-    if (sr) { b.rx = Math.round(r.left - sr.left); b.ry = Math.round(r.top - sr.top); b.sec = sec.getAttribute('data-section-id') ? 'section:' + sec.getAttribute('data-section-id') : 'el:' + sec.tagName.toLowerCase(); }
+    if (sr) { b.rx = Math.round(r.left - sr.left); b.ry = Math.round(r.top - sr.top); b.sec = sec.getAttribute('data-section-id') ? 'section:' + sec.getAttribute('data-section-id') : sec.matches('.shopify-section') ? sec.id : 'el:' + sec.tagName.toLowerCase(); }
     if (leaf) {
       // What shows of each rectangle: cut to the boxes of ancestors that hide their overflow (a carousel's strip, a
       // cropped picture), but not to the page's own edges, so content running off the page still counts as spilling.
