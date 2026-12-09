@@ -740,8 +740,14 @@ function onFrameMessage(m, id) {
     noteDialog(forWhat, null, async (vals) => {
       const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
+      // The note shows in the list at once, marked "Saving…", until the save comes back (2 to 3 seconds); the list used
+      // to stay unchanged until then, as if nothing had been captured (product QA, 2026-12-09; Jeremy agreed).
+      const here = () => view.id === id && location.hash.includes(id);
+      view.saving = { tab: forWhat === 'tour' ? 'tour' : 'check', body: vals.body }; if (here()) copyPage(id);
+      try {
       if (forWhat === 'tour') await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title }, ...(tourWide(c) ? { sort: Math.max(-1, ...pinsFor(c, 'tour').map((p) => p.sort ?? 0)) + 1 } : {}) });
       else await store.addPin(id, { ...pin, kind: 'issue', body: vals.body, meta: {} });
+      } finally { view.saving = null; if (here()) copyPage(id); }
       toast(forWhat === 'tour' ? 'Tour stop saved' : 'Issue saved');
     });
     copyPage(id);
@@ -775,13 +781,15 @@ function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forW
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
 const pinList = (c, tab, opts = {}) => {
   const list = pinsFor(c, tab), shown = opts.only ? list.filter(opts.only) : list;
-  if (!shown.length) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
+  const pending = view.saving?.tab === tab && !list.some((p) => p.body === view.saving.body)
+    ? `<li class="saving"><span class="pbody">${esc(view.saving.body)}</span><small>Saving…</small></li>` : '';
+  if (!shown.length && !pending) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
   return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
     <small>${esc([tab === 'tour' ? '' : LAYOUT_NAME[p.layout] || p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
     ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ol>`;
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
 };
 
 
