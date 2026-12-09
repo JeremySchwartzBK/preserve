@@ -115,8 +115,9 @@ function drop(p, why) {
 const PLATFORM_SIGNS = {
   squarespace: /<!-- This is Squarespace\. -->|static1\.squarespace\.com|assets\.squarespace\.com|Static\.SQUARESPACE_CONTEXT/i,
   shopify: /cdn\.shopify\.com|Shopify\.theme|shopify-features/i,
+  webflow: /data-wf-site=|website-files\.com/i,
 };
-// Prototype (not for production): PRESERVE_PLATFORMS=shopify adds Shopify to the covered list.
+// Prototype (not for production): PRESERVE_PLATFORMS=shopify,webflow adds those to the covered list.
 const COVERED = ['squarespace', ...(process.env.PRESERVE_PLATFORMS || '').split(',').filter((x) => PLATFORM_SIGNS[x])];
 async function checkUrl(p) {
   const pre = await step('check-url', async () => {
