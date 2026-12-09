@@ -179,6 +179,17 @@
   }
   const cmpNormal = (x, y) => x.lrank - y.lrank || x.spec - y.spec || x.order - y.order;
 
+  // A shorthand written with var() and followed by one of its own longhands (animation: var(--duration) var(--easing)
+  // zoomOut; animation-fill-mode: forwards) can't be read back as written: the browser lists the shorthand's other
+  // longhands with nothing after the colon. Left like that they are no declaration at all, so Girlfriend
+  // Collective's hero stayed at the zoomed-in start of an animation that was no longer there (first Shopify round,
+  // 2026-12-09). Each empty one takes the value the browser worked out for that element.
+  function filled(el, pseudo, ds) {
+    if (!ds.some(([, v]) => v === '')) return ds;
+    const cs = getComputedStyle(el, pseudo || null);
+    return ds.map(([k, v, i]) => (v === '' ? [k, cs.getPropertyValue(k).trim(), i] : [k, v, i])).filter(([, v]) => v !== '');
+  }
+
   function resolveVars(el, pseudo, v) {
     let cs = null;
     for (let g = 0; g < 500 && v.includes('var('); g++) {
@@ -213,7 +224,7 @@
       const res = {};
       for (const ps in o) {
         const d = cascade(o[ps].sort(cmpNormal));
-        if (d.length) res[ps] = d.map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v) : v), i]);
+        if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
     }
@@ -263,7 +274,7 @@
         const o = {};
         for (const r of all) { let ok = false; try { ok = e.matches(r.sel); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
         const res = {};
-        for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = d.map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v) : v, i]); }
+        for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v) : v, i]); }
         out[e.getAttribute('data-pz')] = res;
       }
       return out;
