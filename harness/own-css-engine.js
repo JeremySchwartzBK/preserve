@@ -189,9 +189,11 @@
     // Read at rest in the state it is in: an element part-way through a transition (just hovered) would give the
     // value it is leaving, not the one the rule sets.
     const had = el.hasAttribute('style'), tr = el.style.getPropertyValue('transition'), pr = el.style.getPropertyPriority('transition');
+    // (Its own transition settings are read first: switched off here, they would read as "none".)
+    const cs = getComputedStyle(el, pseudo || null), tv = {};
+    for (const [k, v] of ds) if (v === '' && /^transition/.test(k)) tv[k] = cs.getPropertyValue(k).trim();
     el.style.setProperty('transition', 'none', 'important');
-    const cs = getComputedStyle(el, pseudo || null);
-    const out = ds.map(([k, v, i]) => (v === '' ? [k, cs.getPropertyValue(k).trim(), i] : [k, v, i])).filter(([, v]) => v !== '');
+    const out = ds.map(([k, v, i]) => (v === '' ? [k, k in tv ? tv[k] : cs.getPropertyValue(k).trim(), i] : [k, v, i])).filter(([, v]) => v !== '');
     if (tr) el.style.setProperty('transition', tr, pr); else el.style.removeProperty('transition');
     if (!had) el.removeAttribute('style');
     return out;
