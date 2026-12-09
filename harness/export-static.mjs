@@ -15,6 +15,7 @@ import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
 import { providerStill, blankShot } from './embed-still.mjs';
+import { lighterPng } from './png-lighter.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
 const VARIANT = 'frozen-opt';
@@ -66,13 +67,18 @@ async function keep(abs, r) {
     const ct = (r.headers.get('content-type') || '').split(';')[0].trim();
     let buf = Buffer.from(await r.arrayBuffer());
     if (/css/.test(ct)) buf = Buffer.from(await localizeCss(buf.toString('utf8'), abs, '')); // stylesheets sit in a/ beside what they use
+    // A heavy PNG picture is saved as WebP when no one could tell (other sites can send their originals; gap row 153).
+    if (/png/.test(ct) || /\.png$/i.test(new URL(abs).pathname)) { const w = await lighterPng(buf).catch(() => null); if (w) return save(w, 'webp'); }
     const magic = buf.subarray(0, 4).toString('latin1');
     const ext = magic === 'wOF2' ? 'woff2' : magic === 'wOFF' ? 'woff' : EXT[ct] || (/\.(\w{2,5})$/.exec(new URL(abs).pathname) || [, 'bin'])[1].toLowerCase();
-    const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.' + ext;
-    const p = path.join(assetDir, name);
-    if (!fs.existsSync(p)) { fs.writeFileSync(p, buf); bytes += buf.length; }
-    return name;
+    return save(buf, ext);
   }
+}
+function save(buf, ext) {
+  const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.' + ext;
+  const p = path.join(assetDir, name);
+  if (!fs.existsSync(p)) { fs.writeFileSync(p, buf); bytes += buf.length; }
+  return name;
 }
 
 // A reference found in the page or a stylesheet -> its path relative to where it is used (pages: a/<file>; stylesheets,
