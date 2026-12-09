@@ -117,7 +117,7 @@ function underwayCard(c, refine, then) {
   const e = c ? eta(c) : { words: 'about 20 to 30 minutes' };
   dlg.innerHTML = `<form method="dialog" class="underway"><h2>Your ${refine ? 'refinement' : 'Preserve'} is underway</h2>
     <p class="sub">${e.long ? 'It’s taking a little longer than usual.' : `It should be ready to review in ${e.words}.`} We’ll email you when it’s ready.</p>
-    <div class="row end"><button class="btn" value="ok">Back to Dashboard</button></div></form>`;
+    <div class="row end"><button class="btn" value="ok">Got it</button></div></form>`;
   dlg.returnValue = '';
   dlg.onclick = (ev) => { if (ev.target === dlg) dlg.close(); };   // a click on the backdrop
   dlg.onclose = () => { dlg.onclick = null; if (routeWaiting) { routeWaiting = false; setTimeout(route); } then?.(); };
@@ -486,7 +486,8 @@ function copyPage(id) {
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
     // only the Tour, Talent, link name and Live/Archived stay editable.
     : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Talent']];
-  if (!tabs.some((t) => t[0] === view.tab)) view.tab = tabs[0][0];
+  // After a refinement, opening the Preserve goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
+  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
   const key = `${id}|${pg?.id || ''}|${view.layout}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
