@@ -43,7 +43,7 @@ const OUTLINE = () => {
   });
   const footer = document.querySelector('footer');
   if (footer && vis(footer)) items.push({ id: 'el:footer', kind: 'footer', ...box(footer), text: txt(footer, 200) });
-  return { height: document.documentElement.scrollHeight, title: document.title.replace(/ · Preview copy$/, ''), items };
+  return { height: document.documentElement.scrollHeight, title: document.title.replace(/ · (Preview copy|Preserved version)$/, ''), items };
 };
 
 async function readLayout(browser, url, layout, out) {

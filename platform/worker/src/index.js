@@ -279,6 +279,9 @@ async function serveCopy(req, env, ctx, id, rest) {
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so
   // a phone shows the real desktop layout shrunk to fit. Only the viewport tag changes; the page stays as captured.
   let body = text;
+  // The tab title's tag, served here so every Preserve follows the current wording: captures end their title with
+  // " · Preview copy" (harness/scrub.py); visitors read " · Preserved version" (Jeremy, 2026-12-09).
+  if (!asset && file.endsWith('.html')) body = body.replace(/(<title[^>]*>[^<]*?)(\s*·\s*|\s*)Preview copy\s*(<\/title>)/i, (m, a, sep, end) => `${a}${sep.includes('·') ? ' · ' : ''}Preserved version${end}`);
   if (!asset && /\/desktop\.html$/.test(key) && url(req).searchParams.get('full') === '1') {
     const vp = '<meta name="viewport" content="width=1440">';
     body = /<meta[^>]+name=["']?viewport["']?[^>]*>/i.test(body) ? body.replace(/<meta[^>]+name=["']?viewport["']?[^>]*>/i, vp) : body.replace(/<head[^>]*>/i, (m) => m + vp);

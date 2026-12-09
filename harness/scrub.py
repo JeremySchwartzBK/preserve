@@ -75,7 +75,7 @@ def unlist(h):
     h = re.sub(r'<script[^>]*type="application/(?:ld\+)?json"[^>]*>.*?</script>', '', h, flags=re.S)
     h = re.sub(r'(<head\b[^>]*>)', r'\1<meta name="robots" content="' + ROBOTS + '">', h, count=1, flags=re.I)
     # The tab names it as a preview, so a shared link can't be mistaken for the site itself.
-    h = re.sub(r'<title>(.*?)</title>', lambda m: '<title>' + (m.group(1).strip() + ' · ' if m.group(1).strip() else '') + 'Preview copy</title>', h, count=1, flags=re.S | re.I)
+    h = re.sub(r'<title>(.*?)</title>', lambda m: '<title>' + (m.group(1).strip() + ' · ' if m.group(1).strip() else '') + 'Preserved version</title>', h, count=1, flags=re.S | re.I)
     return h
 for f in htmls:
     h = read(f)
