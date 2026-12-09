@@ -329,6 +329,9 @@ async function main() {
     // What the person can't see or judge in review (other window sizes, our own leftovers) stays in the verdict for our
     // triage and is left out here (Jeremy, 2026-11-20).
     const shown = (v.reasons || []).filter((r) => !HIDDEN.has(r.code) && !r.quiet);
+    // A copy held only for what the person can't see has nothing to show them, so it counts as ready (Bowen Island
+    // Kayaking, Dec 8: held with no findings). The verdict keeps the quiet reasons for our triage.
+    const state = job.state === 'needs-review' && !shown.length ? 'ready' : job.state;
     const findings = shown.map((r) => ({ code: r.code, text: r.spots?.length ? spotMessage(r.code) : pageMessage(r.code), pinned: !!r.spots?.length }))
       .filter((f, i, a) => a.findIndex((x) => x.text === f.text) === i);
     // Findings become pins the person can mark (schema-findings.sql), placed on the page where the check could tell.
@@ -387,7 +390,7 @@ async function main() {
     const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
-      update copy_job set state = ${lit(job.state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
+      update copy_job set state = ${lit(state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
       update copy set status = 'review', title = coalesce(title, ${lit(title)}), updated_at = now() where id = ${lit(j.copy_id)};
       ${done.map((pg) => `update copy_page set title = coalesce(title, ${lit(pg.path === '' ? title : titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       update copy_pin set resolved_at = now() where copy_id = ${lit(j.copy_id)} and kind = 'finding' and resolved_at is null;
