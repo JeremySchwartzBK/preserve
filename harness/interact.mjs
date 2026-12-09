@@ -193,14 +193,17 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
 
   // Attribute changes and added elements under the whole page, from start() to stop().
   const start = () => page.evaluate(() => {
-    window.__pvM = { at: new Map(), added: [] };
+    window.__pvM = { at: new Map(), added: [], removed: [] };
     window.__pvMo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') {
           const a = m.attributeName;
           if (/^data-(preserve|pv)-/.test(a)) continue;
           const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
-        } else for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) window.__pvM.added.push(n);
+        } else {
+          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) window.__pvM.added.push(n);
+          for (const n of m.removedNodes) window.__pvM.removed.push([n, m.target, m.nextSibling]);
+        }
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
@@ -216,15 +219,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
-    window.__pvLast = { ch, added };
+    window.__pvLast = { ch, added, removed: window.__pvM.removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: added.length };
-    const U = window.__pvU = { at: new Map(), added: [] };
+    const U = window.__pvU = { at: new Map(), added: [], removed: [] };
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
-        else for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) U.added.push(n);
+        else { for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) U.added.push(n); for (const n of m.removedNodes) U.removed.push([n, m.target, m.nextSibling]); }
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
@@ -248,9 +251,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
       for (const n of U.added) if (n.isConnected) n.remove();
     }
+    // What our presses took out of the page goes back where it was, the last taken out first: a "close" button on an
+    // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
+    const back = (list) => { for (const [n, p, nx] of [...(list || [])].reverse()) if (!n.isConnected && p.isConnected) p.insertBefore(n, nx && nx.parentNode === p ? nx : null); };
+    if (U) back(U.removed);
     const L = window.__pvLast; if (!L) return;
     for (const [e, d] of L.ch) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
     for (const n of L.added) if (n.isConnected) n.remove();
+    back(L.removed);
   });
   const settle = () => page.evaluate(async () => {
     const t = performance.now();
@@ -322,17 +330,22 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.
         if (!undo.again && !undo.esc) {
-          const btn = await page.evaluate(() => {
+          // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
+          // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
+          const btn = await page.evaluate((i) => {
             const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
+            const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
             for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
-              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab)) continue;
+              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss|(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
               if (top && (top === e || e.contains(top))) { e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
             return null;
-          });
+          }, c.i);
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
         }
