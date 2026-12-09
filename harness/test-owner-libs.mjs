@@ -16,6 +16,8 @@ const files = {
   'https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js': ['swiper', 'var Swiper=function(){var t={};t.scale=function(){};t.blur=function(){};return function(){}}();'],
   'https://cdn.jsdelivr.net/gh/someone/plugin@1/plugin.min.js': ['plug', 'window.Tilter={go(){}};'],
   'https://unpkg.com/jquery@3.7.1/dist/jquery.min.js': ['jq', 'window.jQuery=window.$=function(){};'],
+  // A library whose own promise fails on the stand-in page after the script has returned must not end the build.
+  'https://cdn.jsdelivr.net/npm/late@1/late.min.js': ['late', 'var Late=function(){};(async function(){return new URL("x")})();'],
 };
 const manifest = {};
 for (const [u, [f, t]] of Object.entries(files)) { fs.writeFileSync(path.join(dir, 'raw', f), t); manifest[u] = { status: 200, ct: 'application/javascript', file: f, type: 'script' }; }
@@ -27,6 +29,8 @@ const page = (owner) => `<html><head>
 <script src="https://cdn.jsdelivr.net/gh/someone/plugin@1/plugin.min.js"></script>
 <script src="https://unpkg.com/jquery@3.7.1/dist/jquery.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/late@1/late.min.js"></script>
+<link rel="stylesheet" href="https://cdn.site-files.com/site.css" integrity="sha384-abc" crossorigin="anonymous">
 </head><body><div id="card">Card</div><script>${owner}</script></body></html>`;
 const libs = (html) => { const $ = cheerio.load(html); return [...ownerLibs($, dir)].map((el) => $(el).attr('src')); };
 assert.deepEqual(libs(page(OWNER)), ['https://cdnjs.cloudflare.com/ajax/libs/vanilla-tilt/1.8.1/vanilla-tilt.js'], 'only the library the owner code calls');
@@ -43,5 +47,8 @@ const out = fs.readFileSync(path.join(dir, 'variants', 'frozen-opt', 'desktop.ht
 assert.ok(/<script[^>]*src="https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/vanilla-tilt\/1\.8\.1\/vanilla-tilt\.js"[^>]*data-pv-ownlib/.test(out), 'the tilt library is kept');
 assert.ok(!/swiper-bundle|plugin\.min|jquery\.min\.js|gsap\.min/.test(out), 'the others are dropped');
 assert.ok(out.indexOf('vanilla-tilt.js') < out.indexOf('data-pv-owner'), 'the library comes before the code that calls it');
+// A file's fingerprint would make the browser refuse the copy's own (rewritten) file.
+assert.ok(/site\.css/.test(out) && !/integrity=/.test(out), 'no fingerprint check is left on the copy\'s files');
+await new Promise((r) => setTimeout(r, 50)); // the late library's failed promise has surfaced by now
 console.log('owner libraries: ok');
 process.exit(0);

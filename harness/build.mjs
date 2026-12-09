@@ -1490,6 +1490,10 @@ const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
 const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
 // The names a library puts on the page, found by running it against a stand-in page that answers every question
 // with nothing (no network, no real page): "var VanillaTilt=", gsap's "(t=t||self).gsap=", a UMD wrapper's "e.Typed=".
+// A library's own promise can fail on the stand-in page after its script has returned (a Swiper bundle that asks for
+// "URL" inside an async function; Art Explora, Webflow round 0, 2026-12-09): that failure is the stand-in's, never the
+// build's, and must not end the build.
+process.on('unhandledRejection', (e) => { if (/evalmachine/.test(String(e?.stack))) return; throw e; });
 function libNames(text) {
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === Symbol.iterator ? function* () {} : deep()), apply: () => deep(), construct: () => deep(), has: () => true });
   const noop = () => {};
@@ -1578,6 +1582,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $(OVERLAY_SELECTORS.join(',')).remove();
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
+    // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
+    // inside the file point at the copy, and the browser then refuses the whole file: the copy came out with no
+    // styles at all (Kelly Agency, Webflow round 0, 2026-12-09). The copy serves its own files; the fingerprint goes.
+    $('link[integrity], script[integrity]').removeAttr('integrity');
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
     $('.grecaptcha-badge, [class*="recaptcha"]').remove();

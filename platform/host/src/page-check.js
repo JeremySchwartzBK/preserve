@@ -8,6 +8,7 @@
 export const PLATFORM_SIGNS = {
   squarespace: /<!-- This is Squarespace\. -->|static1\.squarespace\.com|assets\.squarespace\.com|Static\.SQUARESPACE_CONTEXT/i,
   shopify: /cdn\.shopify\.com|Shopify\.theme|shopify-features/i,
+  webflow: /data-wf-site=|website-files\.com/i,
 };
 export const COVERED = ['squarespace'];
 export const platformsSeen = (html) => Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
