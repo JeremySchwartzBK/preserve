@@ -8,6 +8,9 @@ import { OK_URL, LOCAL, ORIGINS } from './page-check.js';
 const PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
 const RESERVED = new Set(['a', 'desktop', 'mobile', '_p', 'c']);
 const MAX_PAGES = 2000, MAX_BYTES = 8e6, MAX_SITEMAPS = 6;
+// Many Squarespace sites answer 406 to a sitemap request that accepts only application/xml (their sitemap is served as
+// text/xml), so the picker never showed for them (oak3search, 2026-12-09). Ask the way a browser does.
+const XML = 'application/xml,text/xml;q=0.9,*/*;q=0.8', HTML = 'text/html,application/xhtml+xml,*/*;q=0.8';
 const host = (u) => u.hostname.replace(/^www\./, '').toLowerCase();
 export const pathOf = (u) => decodeURIComponent(u.pathname).replace(/^\/+|\/+$/g, '');
 export const usablePath = (p) => PATH.test(p) && !RESERVED.has(p.split('/')[0]);
@@ -61,11 +64,11 @@ export async function sitePages(req, { signedIn, fetch: f = fetch, timeoutMs = 8
   };
   try {
     const home = new URL(url);
-    const [xml, html] = await Promise.all([get(`${home.origin}/sitemap.xml`, 'application/xml'), get(url, 'text/html').catch(() => '')]);
+    const [xml, html] = await Promise.all([get(`${home.origin}/sitemap.xml`, XML), get(url, HTML).catch(() => '')]);
     let urls = locs(xml);
     // A sitemap index lists more sitemaps: read the first few.
     if (/<sitemapindex/i.test(xml)) {
-      const subs = (await Promise.all(urls.slice(0, MAX_SITEMAPS).map((s) => get(s, 'application/xml').catch(() => '')))).map(locs);
+      const subs = (await Promise.all(urls.slice(0, MAX_SITEMAPS).map((s) => get(s, XML).catch(() => '')))).map(locs);
       urls = subs.flat();
     }
     return answer(sitePagesFrom(url, urls, menuPaths(home, html)));
