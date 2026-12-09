@@ -1642,6 +1642,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $('link[rel~=preconnect],link[rel~=dns-prefetch]').remove();
     // Prefetch hints are for a later page or script the copy never runs (Shopify themes queue their scripts this way).
     $('link[rel~=prefetch]').remove();
+    // Other hints to the browser or to shopping agents about the live site (a page to draw ahead, a file to compress
+    // against, the store's commerce manifest): none means anything in a copy, and one that names a stylesheet kept
+    // that file beside ours (Contourkin, Shopify round 1).
+    $('link[rel~=prerender],link[rel~=compression-dictionary],link[rel~=ucp]').remove();
     $('base').remove();
     // Links into this same page (capture.mjs samePageAliases): written with the page's own address or another address of
     // it ("/home#Video" on the home page), they would leave the copy and get the "snapshot" notice. They become "#part",
