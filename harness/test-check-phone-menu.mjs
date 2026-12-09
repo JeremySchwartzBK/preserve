@@ -23,10 +23,20 @@ fs.writeFileSync(path.join(dir, 'broken.html'), `${head}<header><div class="pane
 // Squarespace's own: still judged by its open mark.
 fs.writeFileSync(path.join(dir, 'sq.html'), `${head}<style>.header-menu{position:fixed;inset:60px 0 0;background:#0a6;visibility:hidden}.header--menu-open .header-menu{visibility:visible}</style>
 <header class="header"><button class="header-burger-btn open" onclick="this.closest('header').classList.toggle('header--menu-open')"></button><div class="header-menu"></div></header><div class="page">Hello</div>`);
+// Shopify's stock theme: the drawer is not pinned itself; it hangs from a header that stays with the scroll, inside a
+// details element the button opens. Every store on that theme was held while its menu opened (measuring batch a, K5).
+const stock = (works) => `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif;background:#fff}
+.hd{position:sticky;top:0;height:60px;background:#123;z-index:5}.page{height:3000px}
+summary{list-style:none;width:44px;height:44px;margin:8px;background:#fc0}
+#drawer{position:absolute;top:100%;left:0;width:100%;height:calc(100vh - 60px);background:#0a6;visibility:hidden;transform:translateX(-100%)}
+details[open] #drawer{visibility:visible;transform:none}</style>
+<div class="hd"><details class="drawer-container"${works ? '' : ' onclick="event.preventDefault()"'}><summary role="button" aria-label="Menu" aria-controls="drawer"></summary><div id="drawer"><a href="/a">Shop</a></div></details></div><div class="page">Hello</div>`;
+fs.writeFileSync(path.join(dir, 'stock.html'), stock(true));
+fs.writeFileSync(path.join(dir, 'stock-broken.html'), stock(false));
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
-  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass']]) {
+  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail']]) {
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
   }
