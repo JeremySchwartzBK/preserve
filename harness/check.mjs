@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
 
 
 
@@ -288,7 +288,23 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
-      if (g.arrow) {
+      // An earlier drag can leave the row at its end with "next" greyed out: in the copy of a shop row the drag paged
+      // to the end (the live one doesn't page on a drag), so next did nothing and read as broken (hello-world-kosa,
+      // gap 118). Step back with its "previous" first; a next still greyed out can't be judged.
+      const off = () => page.evaluate((i) => { const b = document.querySelector(`[data-pv-gn="${i}"]`); return !!b && (b.getAttribute('aria-disabled') === 'true' || b.disabled === true || /(^|[\s_-])disabled\b/.test(String(b.className))); }, g.i).catch(() => false);
+      let stuck = false;
+      if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) {
+        const back = await page.evaluate(([i, sel]) => {
+          const n = document.querySelector(`[data-pv-gn="${i}"]`), blk = n && (n.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id]') || n.parentElement);
+          const p = blk && [...blk.querySelectorAll(sel)].find((e) => e.getAttribute('aria-disabled') !== 'true' && !e.disabled && !/(^|[\s_-])disabled\b/.test(String(e.className)));
+          if (p) p.setAttribute('data-pv-gp', i); return !!p;
+        }, [g.i, PREV_SEL]).catch(() => false);
+        if (!back) break;
+        await page.locator(`[data-pv-gp="${g.i}"]`).first().click({ timeout: 3000 }).catch(() => {}); await sleep(900);
+        await page.evaluate((i) => document.querySelector(`[data-pv-gp="${i}"]`)?.removeAttribute('data-pv-gp'), g.i).catch(() => {});
+      }
+      if (g.arrow && stuck && (await off())) r.next = 'unknown';
+      else if (g.arrow) {
         const before = await shot(g.i);
         { const nb = page.locator(`[data-pv-gn="${g.i}"]`); await nb.click({ timeout: 3000 }).catch(async () => { const r = await nb.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }); }
         await sleep(1200);
