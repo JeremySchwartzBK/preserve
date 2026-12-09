@@ -1581,6 +1581,18 @@ async function pointerFollowers(page) {
 // hover's end state on the block itself (data-pv-hover with CSS variables) for our stylesheet (build.mjs HOVER_FX_CSS).
 export function markBlockHovers() {
   let n = 0;
+    // Our stand-in (rest pose, hover) turns and moves the block with rotate/scale/translate. Where Squarespace's script
+    // had already written its motion settings on the block itself, its own transform rule still works in the copy and
+    // the pose was applied twice (hello-world-kosa's Apply Now tab, set to 275deg, came out turned 190deg, gap 115).
+    // Those settings go, so its rule falls apart as it does where they were never written, unless they hold a tilt or
+    // shift ours doesn't stand in for.
+    const dropMotion = (el) => {
+      const g = (k) => el.style.getPropertyValue(k).trim();
+      if (!g('--m-rotation-z') && !g('--m-opacity') && !g('--m-scale-x')) return;
+      const zero = (k) => !g(k) || parseFloat(g(k)) === 0;
+      if (!['--m-0-offset-x', '--m-0-offset-y', '--m-0-offset-z', '--m-offset-z', '--m-rotation-x', '--m-rotation-y', '--m-skew-x', '--m-skew-y'].every(zero)) return;
+      for (const k of [...el.style]) if (k.startsWith('--m-')) el.style.removeProperty(k);
+    };
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
     const mine = (x, k) => x.trigger === k && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0];
@@ -1597,7 +1609,7 @@ export function markBlockHovers() {
       el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
       el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
       if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
-      el.setAttribute('data-pv-rest', '');
+      el.setAttribute('data-pv-rest', ''); dropMotion(el);
     }
     // Set to follow the pointer: while the pointer is within reach of the block's middle, the block shifts towards it,
     // by the set distance at the edge of reach, and eases back when the pointer goes (build.mjs TRAIL_SCRIPT). Only
@@ -1640,7 +1652,7 @@ export function markBlockHovers() {
     el.style.setProperty('--pv-hod', `${dur}s ${fade}`);
     if (delay) el.style.setProperty('--pv-hdl', `${delay}s`);
     if (o) el.style.setProperty('--pv-hog', `${v(o.x, 50)}${u(o.x, '%')} ${v(o.y, 50)}${u(o.y, '%')}`);
-    el.setAttribute('data-pv-hover', '');
+    el.setAttribute('data-pv-hover', ''); dropMotion(el);
     n++;
   }
   return n;
@@ -1653,6 +1665,18 @@ export function markBlockHovers() {
 // scroll between two points of the block's way up the screen and, as live, don't go back once played.
 export function markBlockAppears() {
   let n = 0;
+    // Our stand-in (rest pose, hover) turns and moves the block with rotate/scale/translate. Where Squarespace's script
+    // had already written its motion settings on the block itself, its own transform rule still works in the copy and
+    // the pose was applied twice (hello-world-kosa's Apply Now tab, set to 275deg, came out turned 190deg, gap 115).
+    // Those settings go, so its rule falls apart as it does where they were never written, unless they hold a tilt or
+    // shift ours doesn't stand in for.
+    const dropMotion = (el) => {
+      const g = (k) => el.style.getPropertyValue(k).trim();
+      if (!g('--m-rotation-z') && !g('--m-opacity') && !g('--m-scale-x')) return;
+      const zero = (k) => !g(k) || parseFloat(g(k)) === 0;
+      if (!['--m-0-offset-x', '--m-0-offset-y', '--m-0-offset-z', '--m-offset-z', '--m-rotation-x', '--m-rotation-y', '--m-skew-x', '--m-skew-y'].every(zero)) return;
+      for (const k of [...el.style]) if (k.startsWith('--m-')) el.style.removeProperty(k);
+    };
   for (const t of document.querySelectorAll('script[data-block-animations]')) {
     let j; try { j = JSON.parse(t.textContent); } catch { continue; }
     const a = (j.animations || []).find((x) => x.trigger === 'appear' && (x.triggerElement || 'self') === 'self' && x.transforms && x.transforms[0]);
@@ -1669,7 +1693,7 @@ export function markBlockAppears() {
         el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
         el.style.setProperty('--pv-rtx', rtx); el.style.setProperty('--pv-rty', rty);
         if (R.origin) el.style.setProperty('--pv-hog', `${v(R.origin.x, 50)}${u(R.origin.x, '%')} ${v(R.origin.y, 50)}${u(R.origin.y, '%')}`);
-        el.setAttribute('data-pv-rest', '');
+        el.setAttribute('data-pv-rest', ''); dropMotion(el);
       }
     }
     const sx = v(x.scale && x.scale.x, 100) / 100, sy = v(x.scale && x.scale.y, 100) / 100, r = v(x.rotation && x.rotation.z, 0);
