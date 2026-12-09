@@ -69,7 +69,7 @@ export const LISTEN_INIT = `(() => {
   }
 })();`;
 
-import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
+import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
@@ -124,7 +124,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
   const out = { candidates: 0, tried: 0, kept: 0, states: [], skipped: {} };
-  const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
+  const SHOP = otherPlatform();
   // How each attribute was before anything here changed it: what PUT_BACK_TAPS puts back. Read from the first change
   // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
   // code had reopened its menu after we put it back, the next press saw it open, and that open menu was taken for how
@@ -171,7 +171,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
-    // round, 2026-12-09). Shopify only for now.
+    // round, 2026-12-09). Every platform but Squarespace for now.
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || L.deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
@@ -382,7 +382,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
             const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
             // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
-            // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Shopify only for now.
+            // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Every platform but Squarespace for now.
             if (shop) { let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay); }
             const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
             const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);

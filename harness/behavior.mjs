@@ -15,7 +15,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
@@ -242,8 +242,8 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     }
 
     // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
-    // and the rows it moves are counted (scrollers.mjs). Shopify only for now, like the capture's side of it.
-    if (process.env.PRESERVE_PLATFORM === 'shopify') {
+    // and the rows it moves are counted (scrollers.mjs). Every platform but Squarespace for now, like the capture's side of it.
+    if (otherPlatform()) {
       const ar = await probeScrollArrows(page);
       for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
     }
@@ -341,8 +341,8 @@ export function compareBehavior(live, copy, layout) {
   for (const v of copy.videos || []) if (v.playing && v.hiddenBy && !(live.videos || []).some((l) => l.at?.blockId === v.at?.blockId && l.hiddenBy)) lost['video-hidden'].push({ at: v.at, detail: `a video plays under a picture (${v.hiddenBy}) in ${v.at.blockId}` });
   // A video that plays in plain sight on the live page, where no video plays in the same part of the copy (Besame
   // Cosmetics' hero video was saved as an unplayable slice of its file and showed an empty banner, 2026-12-09).
-  // Shopify only for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
-  if (process.env.PRESERVE_PLATFORM === 'shopify') for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
+  // Every platform but Squarespace for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
+  if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
     && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
   if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {

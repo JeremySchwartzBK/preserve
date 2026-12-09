@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
+// Rules built on Shopify stores that know nothing of Shopify (rows the browser scrolls, carousels under wider names,
+// phone menus, videos a script starts): on for every platform but Squarespace, where each waits for a site check.
+// make-copy.mjs sets PRESERVE_PLATFORM for a page that isn't Squarespace's.
+export function otherPlatform() { const p = process.env.PRESERVE_PLATFORM; return !!p && p !== 'squarespace'; }
+
 export const PROFILES = {
   // DevTools "Slow 4G": 150ms RTT, 1.6 Mbps down, 750 kbps up, plus 4x CPU slowdown (mid-range phone).
   mobile: {
@@ -233,8 +238,8 @@ export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|chec
 // Shopify themes name their arrows and carousels every which way (slider__button--next, carousel__navigation-button--forward,
 // <slideshow-component>): there a button counts as an arrow by any such name, and a box as a carousel by "slider" too.
 // What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
-// Shopify only for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
-const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
+// Every platform but Squarespace for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
+const SHOP = otherPlatform();
 const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i]';
 const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i]';
 const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 
 
 
@@ -298,7 +298,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
             // while the theme's own mouse dragging (kept for desktop) is what the mouse found on the live page (first
             // Shopify round, 2026-12-09). Shopify only until a Squarespace site check.
-            else if (profileName === 'mobile' && process.env.PRESERVE_PLATFORM === 'shopify') {
+            else if (profileName === 'mobile' && otherPlatform()) {
               const cdp = await ctx.newCDPSession(page), pt = (x) => [{ x, y: box.y }];
               await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(box.x + box.w * 0.3) });
               for (let k = 1; k <= 10; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(box.x + box.w * (0.3 - 0.06 * k)) }); await sleep(25); }

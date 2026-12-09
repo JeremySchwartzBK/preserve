@@ -1,6 +1,6 @@
 // On a phone the check swipes a row with a finger, the way a visitor does: a row the browser scrolls sideways moves
 // under a finger and counts as dragging, though a mouse held down on it does nothing. Spence's product row was held
-// for "dragging a slideshow does nothing" in its phone copy (first Shopify round, 2026-12-09). Shopify only for now.
+// for "dragging a slideshow does nothing" in its phone copy (first Shopify round, 2026-12-09). Every platform but Squarespace for now.
 // Usage: node test-check-gallery-phone-swipe.mjs
 import http from 'node:http';
 import assert from 'node:assert/strict';
