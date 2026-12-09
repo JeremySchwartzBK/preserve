@@ -186,8 +186,15 @@
   // 2026-12-09). Each empty one takes the value the browser worked out for that element.
   function filled(el, pseudo, ds) {
     if (!ds.some(([, v]) => v === '')) return ds;
+    // Read at rest in the state it is in: an element part-way through a transition (just hovered) would give the
+    // value it is leaving, not the one the rule sets.
+    const had = el.hasAttribute('style'), tr = el.style.getPropertyValue('transition'), pr = el.style.getPropertyPriority('transition');
+    el.style.setProperty('transition', 'none', 'important');
     const cs = getComputedStyle(el, pseudo || null);
-    return ds.map(([k, v, i]) => (v === '' ? [k, cs.getPropertyValue(k).trim(), i] : [k, v, i])).filter(([, v]) => v !== '');
+    const out = ds.map(([k, v, i]) => (v === '' ? [k, cs.getPropertyValue(k).trim(), i] : [k, v, i])).filter(([, v]) => v !== '');
+    if (tr) el.style.setProperty('transition', tr, pr); else el.style.removeProperty('transition');
+    if (!had) el.removeAttribute('style');
+    return out;
   }
 
   function resolveVars(el, pseudo, v) {
