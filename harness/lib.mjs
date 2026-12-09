@@ -199,6 +199,13 @@ export function markPromos() {
     if (!closeBtn) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
+  // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
+  // every press at capture (Shopify round 1). Its own attribute is the one place that can hide it.
+  for (const e of document.querySelectorAll('[data-preserve-promo]')) {
+    const st = e.style; if (!st) continue;
+    if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
+  }
   return n;
 }
 
