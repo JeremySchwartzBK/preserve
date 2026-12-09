@@ -64,8 +64,10 @@ for (const [name, fx] of [['circles', FLAT_C], ['lines', FLAT_L]]) {
   assert.ok(diff(rest, await plain(p)) > 0.2, 'circles: the picture is visibly bent');
   await p.mouse.move(800, 100); for (let i = 0; i < 10; i++) { await p.mouse.move(800 + i, 100 + i); await p.waitForTimeout(60); }
   assert.ok(diff(await grab(p), rest) > 0.05, 'circles: follow the pointer');
-  await p.waitForTimeout(4500);
-  assert.ok(diff(await grab(p), rest) < 0.02, 'circles: back to rest after the pointer stops');
+  // Back to rest: the easing runs on the page's frames, which a busy test machine slows (it failed once on CI at a
+  // fixed 4.5 s, Dec 9), so it gets up to 12 s, looked at every half second.
+  let back = 1; for (let t = 0; t < 12000 && back >= 0.02; t += 500) { await p.waitForTimeout(500); back = diff(await grab(p), rest); }
+  assert.ok(back < 0.02, `circles: back to rest after the pointer stops (${(back * 100).toFixed(1)}% still differs)`);
   await ctx.close();
 }
 {
