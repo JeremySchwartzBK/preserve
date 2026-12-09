@@ -694,7 +694,7 @@ function refinedItem(c, p) {
   const mine = p.kind === 'issue';
   const mark = mine ? pinsFor(c, 'check').indexOf(p) + 1 : p.blockId ? letter(letteredOf(c).indexOf(p)) : '';
   return `<li class="${mark ? '' : 'nopin'}">${mark ? `<b class="ltr ${mine ? 'num' : ''}">${mark}</b>` : ''}<span class="pbody">${esc(mine ? p.body : fText(p))}</span>
-    ${mine ? `<small>${esc([LAYOUT_NAME[p.layout] || p.layout, p.label].filter(Boolean).join(' · '))}</small>${aiNote(p)}` : ''}
+    ${mine ? `<small>${esc(LAYOUT_NAME[p.layout] || p.layout || '')}</small>${aiNote(p)}` : ''}
     <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
 // The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
@@ -788,13 +788,15 @@ function noteDialog(kind, current, save) {
 function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forWhat; sendMode(); copyPage(view.id); }
 // While a pin is being placed its button turns green; the label stays the same (the hint above the preview says what to do).
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
+// The words of the block a pin is on are kept for us (refinement, the team) but not shown: "Show" finds the pin,
+// and the label was often noisy, a whole menu in capitals (Jeremy, 2026-12-09).
 const pinList = (c, tab, opts = {}) => {
   const list = pinsFor(c, tab), shown = opts.only ? list.filter(opts.only) : list;
   const pending = view.saving?.tab === tab && !list.some((p) => p.body === view.saving.body)
     ? `<li class="saving"><span class="pbody">${esc(view.saving.body)}</span><small>Saving…</small></li>` : '';
   if (!shown.length && !pending) return opts.empty ? `<p class="sub">${opts.empty}</p>` : '';
   return `<ol class="pins ${tab === 'tour' ? 'tour' : ''}">${shown.map((p) => `<li value="${list.indexOf(p) + 1}">${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
-    <small>${esc([tab === 'tour' ? '' : LAYOUT_NAME[p.layout] || p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : '', p.label].filter(Boolean).join(' · '))}</small>
+    <small>${esc([tab === 'tour' ? '' : LAYOUT_NAME[p.layout] || p.layout, tab === 'check' && c.lastRoundAt && p.at <= c.lastRoundAt && !p.meta?.round_result ? 'earlier round' : ''].filter(Boolean).join(' · '))}</small>
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
     ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
