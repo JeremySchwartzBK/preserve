@@ -214,8 +214,13 @@ export const store = {
   // f.blockId/x/y move a pin (a tour stop moved to a new spot).
   async updatePin(id, pid, f) {
     const row = { body: f.body, meta: f.meta, ...(f.blockId ? { block_id: f.blockId, x: f.x, y: f.y } : {}) };
-    const { error } = await sb.from('copy_pin').update(row).eq('id', pid); if (error) alert(say(error)); await refresh();
-    return !error;
+    // An entry removed in another tab or window matches no row: say so, instead of a "Saved" for nothing (product QA,
+    // 2026-12-09: a Talent role edited in a second tab showed Saved after the first tab had removed it).
+    const { data, error } = await sb.from('copy_pin').update(row).eq('id', pid).select('id');
+    const gone = !error && !data?.length;
+    if (error) alert(say(error)); else if (gone) alert('This was removed in another tab or window. Reload the page to see the latest.');
+    await refresh();
+    return !error && !gone;
   },
   // A Tour across pages in a new order: each stop's place in the list (pids, first to last).
   async setPinOrder(id, pids) {
