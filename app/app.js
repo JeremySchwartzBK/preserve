@@ -287,6 +287,9 @@ function drawList() {
   const q = dash.q.trim().toLowerCase();
   const all = store.copies().filter((c) => c.status !== 'deleted')
     .sort((a, b) => (b.status === 'review') - (a.status === 'review') || b.created.localeCompare(a.created));   // ready to review first
+  // With nothing to search or sort, the search box and filters are hidden, leaving New Preserve as the one thing to do
+  // (product QA, 2026-12-09; Jeremy agreed).
+  app.querySelector('.dashbar').hidden = !all.length;
   const shown = all.filter((c) => inFilter(c, dash.filter) && (!q || c.title.toLowerCase().includes(q) || c.url.toLowerCase().includes(q)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   dash.page = Math.min(dash.page, pages - 1);
