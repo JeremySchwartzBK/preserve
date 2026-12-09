@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
-import { captureVideos, startVideos } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
@@ -265,7 +265,7 @@ async function swipeTests(page, out) {
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000 } = {}) {
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]';
+    const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
     const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden') return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
     // What it slides between: pictures, or the slides of a carousel library, which can be words alone (Ela House's
     // "kind words" quotes in a Flickity carousel were left out, so the copy's quotes couldn't be swiped, 2026-11-28).
@@ -2187,7 +2187,7 @@ async function fontSamples(page, outDir, info) {
       const box = r.getBoundingClientRect();
       if (box.width < 8 || box.height < 6 || box.right < 0 || box.left > docW || box.bottom + scrollY < 0 || hidden(el)) continue;
       count[fam] = (count[fam] || 0) + 1;
-      const b = el.closest('[id^="block-"],[data-block-id],section[data-section-id]') || el.closest('header,footer');
+      const b = el.closest('[id^="block-"],[data-block-id],section[data-section-id],.shopify-section[id]') || el.closest('header,footer');
       const block = !b ? 'el:body' : /^(HEADER|FOOTER)$/.test(b.tagName) && !b.id ? 'el:' + b.tagName.toLowerCase() : b.id || b.getAttribute('data-block-id') || 'section:' + b.getAttribute('data-section-id');
       el.setAttribute('data-pv-fsample', String(out.length));
       out.push({ family: fam, text: t.slice(0, 60), block, weight: cs.fontWeight, style: cs.fontStyle, upper: cs.textTransform === 'uppercase' || /[A-Z]/.test(t) && t === t.toUpperCase() });
@@ -2330,6 +2330,10 @@ export async function capture(url, outDir) {
     const file = hash(u);
     fs.writeFileSync(path.join(outDir, 'raw', file), body);
     manifest[u] = { status, ct: r.headers()['content-type'] || '', file, size: body.length, type: r.request().resourceType() };
+    // A browser asks for video and sound a piece at a time, and stops once it has enough to play ahead: what was
+    // recorded can be the first slice of the file. Marked, so the whole file is fetched at the end (video.mjs wholeFiles).
+    const total = +((/\/(\d+)\s*$/.exec(r.headers()['content-range'] || '') || [])[1] || 0);
+    if (status === 206 && total > body.length) manifest[u].partial = total;
     // The addresses that sent the browser here, too: the page asks for those, and the copy is served by address. A site's
     // own uploads at /s/... answer with a redirect to Squarespace's file store, so Naughty Nancy's SquareKicker stylesheet
     // (/s/sk_styles_...css) was saved under the store's address only, the copy's link found nothing, and the rules it
@@ -2492,6 +2496,7 @@ export async function capture(url, outDir) {
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
   info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
+  info.wholeFiles = await wholeFiles(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
   fs.writeFileSync(path.join(outDir, 'capture-info.json'), JSON.stringify(info, null, 1));
