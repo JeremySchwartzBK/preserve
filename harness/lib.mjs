@@ -182,6 +182,7 @@ export function markPromos() {
       try { b.click(); } catch {}
     }
   }
+  const SQS = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
@@ -199,9 +200,13 @@ export function markPromos() {
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
     if (text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && e.querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    const closeBtn = () => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
+    // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
+    // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
+    // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
+    if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     if (r.width * r.height > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
-    const closeBtn = [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
-    if (!closeBtn) continue;
+    if (!closeBtn()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial

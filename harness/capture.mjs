@@ -189,7 +189,11 @@ export async function loadPlaceholders(page) {
     // Loaded by hand, the image keeps the hidden look the loader gives unloaded ones: mark it loaded the same way.
     for (const i of todo) if (i.naturalWidth) { i.setAttribute('data-load', 'true'); if (document.querySelector('img.loaded')) i.classList.add('loaded'); }
     // lazysizes marks a picture it has loaded by swapping one class for another, and themes fade the picture in on it.
-    for (const i of blanks) if (i.naturalWidth && i.classList.contains('lazyload')) { i.classList.remove('lazyload'); i.classList.add('lazyloaded'); }
+    for (const i of blanks) if (i.naturalWidth) for (const c of [...i.classList]) {
+      // ... or under the theme's own name for it (Prestige: Image--lazyLoad / Image--lazyLoaded), when the page uses the pair.
+      if (!/lazy-?load$/i.test(c)) continue;
+      if (c === 'lazyload' || document.getElementsByClassName(c + 'ed').length) { i.classList.remove(c); i.classList.add(c + 'ed'); }
+    }
     return { tried: todo.length, loaded: todo.filter((i) => i.naturalWidth).length };
   }).catch(() => ({ tried: 0, loaded: 0 }));
 }
