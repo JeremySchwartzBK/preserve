@@ -1,0 +1,35 @@
+// The check's phone-menu test taps the menu button a visitor would tap, and judges the menu by what it does. It only
+// knew Squarespace's menus and took the first "menu" button Playwright calls visible: on a site whose closed menu panel
+// sits just off screen, that was the panel's own close button, nothing opened, and the copy was held with "phone menu
+// doesn't open" while it opens fine (gap row 151). Usage: node test-check-phone-menu.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { serve } from './gate.mjs';
+import { check } from './check.mjs';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-cpm-'));
+const head = `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif;background:#fff}
+header{position:fixed;top:0;left:0;right:0;height:60px;background:#123;z-index:5}.page{height:3000px;padding-top:80px}
+.open{position:absolute;right:12px;top:10px;width:40px;height:40px;background:#fc0;border:0}
+.panel{position:fixed;inset:0;background:#0a6;transform:translateX(-100%);transition:transform .2s;z-index:6}
+.panel .close{position:absolute;left:-60px;top:10px;width:40px;height:40px;background:#f00;border:0}
+body.on .panel{transform:none}body.on .panel .close{left:12px}body.on .open{display:none}</style>`;
+// Another platform's menu: the close button sits inside the panel, off screen while the menu is closed, and comes first.
+fs.writeFileSync(path.join(dir, 'other.html'), `${head}<header><div class="panel"><button class="close" aria-label="Toggle Menu" onclick="document.body.classList.remove('on')"></button></div>
+<button class="open" aria-label="Open Menu" onclick="document.body.classList.add('on')"></button></header><div class="page">Hello</div>`);
+// The same menu, broken: the button does nothing.
+fs.writeFileSync(path.join(dir, 'broken.html'), `${head}<header><div class="panel"><button class="close" aria-label="Toggle Menu"></button></div>
+<button class="open" aria-label="Open Menu"></button></header><div class="page">Hello</div>`);
+// Squarespace's own: still judged by its open mark.
+fs.writeFileSync(path.join(dir, 'sq.html'), `${head}<style>.header-menu{position:fixed;inset:60px 0 0;background:#0a6;visibility:hidden}.header--menu-open .header-menu{visibility:visible}</style>
+<header class="header"><button class="header-burger-btn open" onclick="this.closest('header').classList.toggle('header--menu-open')"></button><div class="header-menu"></div></header><div class="page">Hello</div>`);
+const srv = await serve(dir);
+const base = `http://127.0.0.1:${srv.address().port}`;
+try {
+  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass']]) {
+    const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
+    assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
+  }
+} finally { srv.close(); }
+console.log('check phone menu: ok');
+process.exit(0);
