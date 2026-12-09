@@ -33,7 +33,7 @@ assert.equal(await page.locator('.pg').first().textContent(), 'About/about', 'me
 assert.equal(await page.locator('details.pgroup').count(), 2, 'deeper pages folded by section');
 await page.locator('[data-pu$="/about"]').check(); await page.locator('[data-pu$="/work"]').check(); await page.locator('[data-pu$="/contact"]').check(); await sleep(200);
 assert.ok(await page.locator('[data-pu$="/journal"]').isDisabled(), 'no more than the plan allows');
-assert.match(await page.locator('#eta').textContent(), /an hour and a half to two hours.*ready to review together/, 'the wait grows with each page, said up front');
+assert.match(await page.locator('#eta').textContent(), /two to six hours.*ready to review together/, 'the wait grows with each page, said up front');
 await page.locator('[data-pu$="/contact"]').uncheck();
 await page.fill('#pq', 'spring'); await sleep(200);
 assert.equal(await page.locator('.pg').count(), 1, 'search finds a folded page');
