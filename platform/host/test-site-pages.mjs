@@ -30,6 +30,12 @@ const site = (map) => async (u) => (map[u] !== undefined ? new Response(map[u]) 
   const res = await sitePages(req(home), { signedIn, fetch: site({}) });
   ok('no sitemap: an empty list', (await res.json()).pages.length === 0);
 }
+{
+  // A site that answers 406 unless text/xml is accepted (oak3search and others, 2026-12-09).
+  const picky = async (u, o) => (/text\/xml/.test(o?.headers?.accept || '') ? new Response(u.endsWith('sitemap.xml') ? xml : html) : new Response('', { status: 406 }));
+  const j = await (await sitePages(req(home), { signedIn, fetch: picky })).json();
+  ok('reads a sitemap served only as text/xml', j.pages.length === 3, j.pages.length);
+}
 ok('refuses without a sign-in', (await sitePages(req(home, 'bad'), { signedIn, fetch: site({}) })).status === 401);
 ok('refuses a local address', (await sitePages(req('http://localhost/'), { signedIn, fetch: site({}) })).status === 400);
 if (fails) { console.log(fails, 'failed'); process.exit(1); }
