@@ -713,7 +713,10 @@ function noteDialog(kind, current, save) {
     ${tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
     <label>${tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="4" required placeholder="${tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
     <div class="row end"><button class="btn secondary" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Save</button></div>`;
-  f.onsubmit = (e) => { if (e.submitter?.value !== 'ok') return; const v = Object.fromEntries(new FormData(f)); if (!v.body?.trim()) return; save({ title: (v.title || '').trim(), body: v.body.trim() }); };
+  f.onsubmit = (e) => { if (e.submitter?.value !== 'ok') return; const v = Object.fromEntries(new FormData(f));
+    // Spaces alone used to close the box and save nothing, without a word (product QA, 2026-12-09).
+    if (!v.body?.trim()) { e.preventDefault(); const t = f.querySelector('textarea'); t.value = ''; t.reportValidity(); return; }
+    save({ title: (v.title || '').trim(), body: v.body.trim() }); };
   dlg.showModal();
   f.querySelector('input,textarea')?.focus();
 }
