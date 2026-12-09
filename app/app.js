@@ -353,8 +353,12 @@ let newFrom = null;
 // Draw the dashboard now (the hash change redraws later, once the note on top of it closes).
 const goDashboard = () => { history.pushState(null, '', '#/'); dashboard(); };
 function newCopy() {
+  // Already on screen: leave it alone. Every background refresh redraws the current screen, and this one used to be
+  // drawn again from scratch, wiping the address being typed (every 5 seconds while another Preserve was being made,
+  // and on coming back to the tab; product QA, 2026-12-09).
+  if ($('#newpf')) return;
   const from = newFrom;
-  shell(`<div class="card narrow"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
+  shell(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
     <p class="fine">It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
