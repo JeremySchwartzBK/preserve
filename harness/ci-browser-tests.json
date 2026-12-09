@@ -135,5 +135,6 @@
   {"name": "Our own stylesheet's check photographs settled pages, not words part way through a transition", "file": "test-own-css-transitions.mjs", "secs": 32},
   {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
-  {"name": "A row that a drag pages to its end is stepped back before its next arrow is judged", "file": "test-gallery-row-end.mjs", "secs": 30}
+  {"name": "A row that a drag pages to its end is stepped back before its next arrow is judged", "file": "test-gallery-row-end.mjs", "secs": 30},
+  {"name": "A highlight drawn behind words isn't compared as a picture", "file": "test-layout-text-highlight.mjs", "secs": 8}
 ]
