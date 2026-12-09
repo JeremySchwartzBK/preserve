@@ -74,6 +74,7 @@
   {"name": "A pointer follower takes the classes it took live over a link", "file": "test-pointer-hover-class.mjs", "secs": 1},
   {"name": "Our liquid effect follows its smoothness setting; grain covers only the picture", "file": "test-liquid-lens.mjs", "secs": 10},
   {"name": "Words beside a gallery count along with its steps", "file": "test-gallery-labels.mjs", "secs": 14},
+  {"name": "Marks beside a gallery move with its steps and are saved at the first slide", "file": "test-gallery-marks.mjs", "secs": 14},
   {"name": "A carousel box sized to its tallest slide follows it at any width", "file": "test-gallery-box-height.mjs", "secs": 15},
   {"name": "Hover pictures leave out window-sized drawings that chase the mouse", "file": "test-behavior-hover-canvas.mjs", "secs": 21},
   {"name": "A picture that fits inside its box keeps its own height at other widths", "file": "test-image-fit-box.mjs", "secs": 1},

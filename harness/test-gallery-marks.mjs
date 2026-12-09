@@ -1,0 +1,49 @@
+// A mark the gallery's own code moves beside it follows the copy's steps and is saved where the first slide has it: a
+// progress bar under a carousel was left part way along, where our own recording and swipe tests stopped (Lantern's
+// case slider, gap row 152). Capture reads the inline style of parts outside the gallery in its block at every step
+// (capture.mjs, data-pv-gal-mark, cfg.mark); our player sets it with each step (build.mjs GALLERY_SCRIPT).
+// Usage: node test-gallery-marks.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { recordGalleries } from './capture.mjs';
+import { GALLERY_SCRIPT } from './build.mjs';
+
+const html = `<!doctype html><body style="margin:0;font:20px sans-serif"><div style="height:200px"></div>
+<div class="case-slider"><div class="slick-slider slick-initialized" style="position:relative;width:600px">
+<button class="slick-arrow slick-prev" aria-label="Slide Previous">&lt;</button>
+<div class="slick-list" style="overflow:hidden;height:200px"><div class="slick-track" style="width:2400px;transform:translate3d(0px,0px,0px)">
+${[0, 1, 2, 3].map((j) => `<div class="slick-slide${j ? '' : ' slick-active slick-current'}" data-index="${j}" style="float:left;width:600px;height:200px;background:hsl(${j * 80},60%,60%)">Case ${j + 1}</div>`).join('')}
+</div></div><button class="slick-arrow slick-next" aria-label="Slide Next">&gt;</button></div>
+<div class="progress" role="progressbar" style="height:6px;background:#ddd;position:relative;width:600px"><span class="bar" style="position:absolute;height:6px;background:#123;width:25%;left:0%"></span></div>
+</div><script id="owner">
+var i = 0, t = document.querySelector('.slick-track'), items = t.children, bar = document.querySelector('.bar');
+function go(n) { items[i].classList.remove('slick-active', 'slick-current'); i = Math.max(0, Math.min(items.length - 1, n)); items[i].classList.add('slick-active', 'slick-current');
+  t.style.transform = 'translate3d(' + (-600 * i) + 'px,0px,0px)'; bar.style.left = (25 * i) + '%'; }
+document.querySelector('.slick-next').onclick = function () { go(i + 1); };
+document.querySelector('.slick-prev').onclick = function () { go(i - 1); };
+</script></body>`;
+
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+try {
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  await page.setContent(html); await page.waitForTimeout(300);
+  const out = await recordGalleries(page, { watchMs: 3000, maxSteps: 8, maxMs: 20000 });
+  assert.ok(Array.isArray(out) && out.some((r) => r.steps >= 4), 'the carousel is recorded: ' + JSON.stringify(out));
+  // Left on a later slide, as our tests can leave it, then put home as the capture does before saving the page.
+  await page.click('.slick-next'); await page.click('.slick-next');
+  await page.evaluate(() => { for (const h of Object.values(window.__pvHome || {})) h(); });
+  assert.equal(await page.evaluate(() => document.querySelector('.bar').style.left), '0%', 'the progress mark is saved at the start');
+  const cfg = await page.evaluate(() => JSON.parse(document.querySelector('[data-pv-gal]').getAttribute('data-pv-gal')));
+  assert.ok(cfg.mark && cfg.mark.length === 1 && cfg.mark[0].length >= 4, 'the mark is read at every step: ' + JSON.stringify(cfg.mark));
+  const saved = await page.evaluate(() => { document.getElementById('owner').remove(); return document.body.outerHTML; });
+  // The copy: the saved page with our player and without the owner's code.
+  const copy = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  await copy.setContent(`<!doctype html><html>${saved.replace('</body>', GALLERY_SCRIPT + '</body>')}</html>`); await copy.waitForTimeout(300);
+  const left = () => copy.evaluate(() => document.querySelector('.bar').style.left);
+  const a0 = await left();
+  await copy.click('.slick-next'); await copy.waitForTimeout(900); const a = await left();
+  await copy.click('.slick-next'); await copy.waitForTimeout(900); const b = await left();
+  await copy.click('.slick-prev'); await copy.waitForTimeout(900); const c = await left();
+  assert.deepEqual([a0, a, b, c], ['0%', '25%', '50%', '25%'], 'the copy moves the progress mark with its arrows');
+  console.log('gallery marks: ok');
+} finally { await browser.close(); }
