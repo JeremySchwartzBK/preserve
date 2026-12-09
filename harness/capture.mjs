@@ -163,12 +163,23 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
 export async function loadPlaceholders(page) {
   return page.evaluate(async () => {
     const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (i.dataset.src || i.dataset.image));
+    const blanks = new Set();
     for (const i of todo) {
       // Its loader picks a size from the image's box; a box 0 wide (sized by its own pixels) would get the 100 px one.
       if (i.getBoundingClientRect().width > 0) try { window.ImageLoader?.load(i, { load: true }); } catch {}
       if (i.getAttribute('src')) continue;
       const u = i.dataset.src || i.dataset.image, w = +(/^(\d+)x/.exec(i.dataset.imageDimensions || '') || [])[1] || 1500;
       const fmt = [500, 750, 1000, 1500].find((f) => f >= w) || 1500;
+      // An address with a blank for the width (lazysizes: "..._{width}x.jpg", the widths on offer in data-widths) is not
+      // a file until the blank is filled: the smallest width on offer that covers the picture's box on this screen.
+      // Little Howdy's product pictures further along a phone row were asked for by the blank address and came back
+      // as nothing (Shopify round 1; five stores in the November prototype).
+      const BLANK = /\{width\}|%7Bwidth%7D/i;
+      if (BLANK.test(u)) {
+        let ws = []; try { ws = JSON.parse(i.dataset.widths || '[]').map(Number).filter((x) => x > 0).sort((p, q) => p - q); } catch {}
+        const need = (i.getBoundingClientRect().width || (i.parentElement ? i.parentElement.getBoundingClientRect().width : 0)) * (window.devicePixelRatio || 1) || 1080;
+        i.src = u.replace(BLANK, String(ws.find((x) => x >= need) || ws[ws.length - 1] || Math.round(Math.min(need, 2048)))); blanks.add(i); continue;
+      }
       i.src = /squarespace-cdn\.com/.test(u) && !/[?&]format=/.test(u) ? u + (u.includes('?') ? '&' : '?') + `format=${fmt}w` : u;
     }
     await Promise.race([
@@ -177,6 +188,8 @@ export async function loadPlaceholders(page) {
     ]);
     // Loaded by hand, the image keeps the hidden look the loader gives unloaded ones: mark it loaded the same way.
     for (const i of todo) if (i.naturalWidth) { i.setAttribute('data-load', 'true'); if (document.querySelector('img.loaded')) i.classList.add('loaded'); }
+    // lazysizes marks a picture it has loaded by swapping one class for another, and themes fade the picture in on it.
+    for (const i of blanks) if (i.naturalWidth && i.classList.contains('lazyload')) { i.classList.remove('lazyload'); i.classList.add('lazyloaded'); }
     return { tried: todo.length, loaded: todo.filter((i) => i.naturalWidth).length };
   }).catch(() => ({ tried: 0, loaded: 0 }));
 }
