@@ -130,19 +130,24 @@ export function markPromos() {
   // page's own landmarks, it is a pop-up. A pinned hero the page scrolls over, or a page built inside one pinned
   // box, is none of those.
   {
-    const roots = new Map(), all = document.body.querySelectorAll('*').length;
+    const roots = new Map(), sealed = new Set(), all = document.body.querySelectorAll('*').length;
     for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
-      let root = null;
-      for (let a = document.elementFromPoint(innerWidth * fx, innerHeight * fy); a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') root = a;
+      let root = null, top = null;
+      const x = innerWidth * fx, y = innerHeight * fy;
+      for (let a = document.elementFromPoint(x, y); a && a !== document.body && a !== document.documentElement; a = a.parentElement) { top = a; if (getComputedStyle(a).position === 'fixed') root = a; }
+      // A pop-up built inside a sealed component: the tap lands on the component, which itself is an empty box
+      // somewhere else in the page (its pinned layer is inside, out of our reach). Alias Mae's sign-up form sat in one,
+      // 0 pixels tall, and covered the phone page all through the capture (first Shopify round, 2026-12-09).
+      if (!root && top && !top.children.length) { const r = top.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) { root = top; sealed.add(top); } }
       if (root) roots.set(root, (roots.get(root) || 0) + 1);
     }
     for (const [e, hits] of roots) {
       if (hits < 7 || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
       const s = getComputedStyle(e);
-      if (!(+s.zIndex >= 100) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
+      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
       const inside = e.querySelectorAll('*').length;
       if (inside > Math.max(80, all * 0.25)) continue;
-      if (e.tagName !== 'IFRAME' && !e.shadowRoot && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
+      if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++;
     }
   }
