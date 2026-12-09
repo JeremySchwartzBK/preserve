@@ -100,7 +100,12 @@ function eta(c) {
   }
   const pct = Math.max(etaSeen[c.id] || 0, j.state === 'working' ? Math.min(95, Math.max(5, (100 * doneS) / (doneS + remS))) : 3);
   etaSeen[c.id] = pct;
-  return { pct, long, words: long ? null : rangeWords(remS / 60) };
+  // Until a job is under way past its capture, the time can't be told for this site: a plain range is given instead,
+  // then "time left" once it's known better (Jeremy, 2026-12-09).
+  const early = j.state !== 'working' || !j.startedAt || (pages > 1 ? doneS < 600 : ['check-url', 'capture-and-build'].includes(j.step || 'check-url'));
+  const general = early && !long ? (refine ? 'Refinements usually take about half an hour, sometimes up to an hour'
+    : pages > 1 ? 'Each page takes 30 to 90 minutes, depending on the site' : 'Preserves take 30 to 90 minutes, depending on the site') : null;
+  return { pct, long, general, words: long ? null : rangeWords(remS / 60) };
 }
 // "about 20 to 30 minutes", "less than 10 minutes", "about four to five hours".
 function rangeWords(m) {
@@ -109,14 +114,14 @@ function rangeWords(m) {
   const h = Math.max(1, Math.floor(m / 60));
   return `about ${num(h)} to ${num(h + 1)} hours`;
 }
-const etaLine = (e) => (e.long ? 'Taking longer than usual' : `${cap(e.words)} left`);
+const etaLine = (e) => (e.general || (e.long ? 'Taking longer than usual' : `${cap(e.words)} left`));
 // Just after starting a Preserve or a refinement: back to the dashboard, with a note that it's underway. It closes with
 // its button or a click anywhere outside it (Jeremy, 2026-11-24).
 function underwayCard(c, refine, then) {
   const dlg = $('#cdlg');
-  const e = c ? eta(c) : { words: 'about 20 to 30 minutes' };
+  const e = c ? eta(c) : { general: refine ? 'Refinements usually take about half an hour, sometimes up to an hour' : 'Preserves take 30 to 90 minutes, depending on the site' };
   dlg.innerHTML = `<form method="dialog" class="underway"><h2>Your ${refine ? 'refinement' : 'Preserve'} is underway</h2>
-    <p class="sub">${e.long ? 'It’s taking a little longer than usual.' : `It should be ready to review in ${e.words}.`} We’ll email you when it’s ready.</p>
+    <p class="sub">${e.general ? `${e.general}.` : e.long ? 'It’s taking a little longer than usual.' : `It should be ready to review in ${e.words}.`} We’ll email you when it’s ready.</p>
     <div class="row end"><button class="btn" value="ok">Got it</button></div></form>`;
   dlg.returnValue = '';
   dlg.onclick = (ev) => { if (ev.target === dlg) dlg.close(); };   // a click on the backdrop
@@ -308,7 +313,7 @@ function drawList() {
   }));
   app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (await confirmDelete()) { await store.remove(b.dataset.del); toast('Deleted'); } }));
   // Clicking a pending picture opens nothing, only a short note (Jeremy, 2026-11-24).
-  app.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = () => { const e = eta(store.copy(b.dataset.pending)); toast(e.long ? 'Still working. It’s taking longer than usual.' : `Still working, ${e.words} left.`); }));
+  app.querySelectorAll('[data-pending]').forEach((b) => (b.onclick = () => { const e = eta(store.copy(b.dataset.pending)); toast(e.general ? `Still working. ${e.general}.` : e.long ? 'Still working. It’s taking longer than usual.' : `Still working, ${e.words} left.`); }));
   // A failed Preserve has nothing to keep, so Remove needs no confirmation.
   app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { await store.remove(b.dataset.rm); toast('Removed'); }));
   app.querySelectorAll('[data-readdr]').forEach((b) => (b.onclick = () => { const c = store.copy(b.dataset.readdr); newFrom = { url: c.url, replace: c.id }; location.hash = '#/new'; }));
@@ -367,7 +372,7 @@ function newCopy() {
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
-    <p class="fine" id="eta">It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
+    <p class="fine" id="eta">It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
@@ -384,7 +389,7 @@ function newCopy() {
         const list = await store.sitePages(url);
         if (list.length) {
           picked = new Set();
-          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes about 20 to 30 minutes. We’ll email you when it’s ready to review.'; });
+          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.'; });
           $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
           return;
         }
@@ -408,7 +413,7 @@ function newCopy() {
 // The page picker on New Preserve: menu pages first, the rest folded by section (a shop's products, a blog's posts),
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
-const PAGE_TIME = ['about 20 to 30 minutes', 'about 40 minutes to an hour', 'about an hour to an hour and a half', 'about an hour and a half to two hours'];
+const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
 function pagePicker(list, picked, limit, reset) {
   const box = $('#pick'); box.hidden = false;
   box.innerHTML = `<div class="picker"><div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
@@ -996,7 +1001,7 @@ function panel(c, review) {
   on('#refine', () => oneAtATime(async () => {
     // A refinement takes a while, so it never starts on one click (user test, Jeremy 2026-12-07).
     const go = await confirmCard({ title: 'Start the refinement now?',
-      points: ['Your refined Preserve will take between 20 minutes and an hour.',
+      points: ['Your refined Preserve will usually take about half an hour, sometimes up to an hour.',
         'We’ll email you when it’s ready.',
         'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.',
         // A page left out isn't captured again (schema-inner-pages.sql refine_copy), so it can't be put back afterwards.
