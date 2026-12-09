@@ -734,21 +734,24 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
 // the top (a one-time reveal; ones that come and go are scrollShown's). Pieces other stand-ins play (entrance classes,
 // block animations, galleries, scrolling text) are left to them. build.mjs REVEAL_SCRIPT plays the same animation at the
 // same point.
+// A piece that starts in the lower part of the first screen and is still hidden there waits for the first scroll like
+// the ones below it (Little Howdy's opening text, 858 px down a 900 px window, faded in on the live page and sat still
+// in the copy; Shopify round 1). Every platform but Squarespace for now, where only pieces below the first screen count.
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(() => {
+  const c = await page.evaluate((first) => {
     const vh = innerHeight, own = 'header, [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
       if (k >= 300) break;
-      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh || r.width < 8 || r.height < 8) continue;
+      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || r.width < 8 || r.height < 8) continue;
       const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
-  });
+  }, otherPlatform() ? 0.6 : 1);
   if (!c.k) return 0;
   const step = Math.max(40, Math.round(c.vh / 8));
   const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
