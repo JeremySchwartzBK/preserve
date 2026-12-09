@@ -15,6 +15,23 @@ import { ruleOff } from './rules.mjs';
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
 // Serialize CSSOM-only rules (insertRule) back into <style> text so the DOM snapshot keeps them.
+// A silent video the site's own code started plays by itself in the copy too. Themes wrap a plain <video> in their
+// own element and start it from script (<video-media autoplay> on Lindsay Letters: the hero video and another stood
+// still in the copy, first Shopify round 2026-12-09); with the script gone, only the video's own "autoplay" starts
+// it. The browser keeps note of what a video has played, so one that has played with no sound and has no autoplay
+// of its own is given it, with the loop setting it has now. One with sound is a video the visitor starts: left as
+// it is. Shopify only until a Squarespace site check. Returns how many were marked.
+export function markPlayedVideos() {
+  let n = 0;
+  for (const v of document.querySelectorAll('video')) {
+    if (v.hasAttribute('autoplay') || !v.played || !v.played.length || !(v.muted || v.volume === 0)) continue;
+    v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+    if (v.loop) v.setAttribute('loop', '');
+    v.setAttribute('data-pv-played', ''); n++;
+  }
+  return n;
+}
+
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -2449,6 +2466,7 @@ export async function capture(url, outDir) {
     const y0 = await page.evaluate(() => scrollY);
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Shopify only for now: turned on for every platform once a Squarespace site check is run.
+    if (process.env.PRESERVE_PLATFORM === 'shopify' && !ruleOff('playedVideos')) (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0);
     if (process.env.PRESERVE_PLATFORM === 'shopify' && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : process.env.PRESERVE_PLATFORM === 'shopify' ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.

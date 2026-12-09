@@ -1,0 +1,32 @@
+// A silent video the site's own code started is given its own "autoplay" at capture, so it plays in the copy with the
+// script gone; one that never played, or already has autoplay, is left as it is (capture.mjs markPlayedVideos).
+// Lindsay Letters' theme starts its hero video from a <video-media> element (first Shopify round, 2026-12-09).
+// Usage: node test-capture-played-video.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { launch, sleep } from './lib.mjs';
+import { markPlayedVideos } from './capture.mjs';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-vid-')), file = path.join(tmp, 'v.webm');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '3', '-c:v', 'libvpx', '-b:v', '100k', file]);
+const PAGE = `<!doctype html><body>
+<video-media autoplay><video id="themed" muted loop playsinline preload="metadata"><source src="/v.webm" type="video/webm"></video></video-media>
+<video id="idle" muted playsinline preload="metadata"><source src="/v.webm" type="video/webm"></video>
+<video id="own" muted autoplay playsinline><source src="/v.webm" type="video/webm"></video>
+<script>document.querySelector('video-media video').play();</script></body>`;
+const browser = await launch();
+try {
+  const page = await browser.newPage();
+  await page.route('https://site.test/**', (r) => (r.request().url().endsWith('.webm') ? r.fulfill({ contentType: 'video/webm', body: fs.readFileSync(file) }) : r.fulfill({ contentType: 'text/html', body: PAGE })));
+  await page.goto('https://site.test/'); await sleep(1200);
+  assert.equal(await page.evaluate(markPlayedVideos), 1, 'only the video the script started is marked');
+  const a = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('video')].map((v) => [v.id, [v.hasAttribute('autoplay'), v.hasAttribute('loop'), v.hasAttribute('data-pv-played')]])));
+  assert.deepEqual(a.themed, [true, true, true], 'it gets autoplay and keeps its loop');
+  assert.deepEqual(a.idle, [false, false, false], 'a video that never played is left alone');
+  assert.deepEqual(a.own, [true, false, false], 'one with its own autoplay is left alone');
+  console.log('capture played video: ok');
+} finally { await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+process.exit(0);
