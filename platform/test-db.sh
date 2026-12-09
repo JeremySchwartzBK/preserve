@@ -10,7 +10,7 @@ if [ "$(id -u)" = 0 ]; then  # Postgres won't run as root
 fi
 BIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"; [ -n "$BIN" ] && PATH="$BIN:$PATH"
 D="$(mktemp -d)"; trap 'pg_ctl -D "$D/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$D"' EXIT
-initdb -D "$D/data" -A trust -U postgres >/dev/null
+initdb -D "$D/data" -A trust -U postgres -E UTF8 --locale=C >/dev/null
 pg_ctl -D "$D/data" -o "-c listen_addresses='' -k $D" -w start >/dev/null
 export PGOPTIONS="-c client_min_messages=warning"
 P=(psql -h "$D" -U postgres -v ON_ERROR_STOP=1 -q -X -o /dev/null)

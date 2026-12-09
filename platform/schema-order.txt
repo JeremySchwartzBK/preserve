@@ -17,3 +17,4 @@ schema-unsupported.sql
 schema-tour-start.sql
 schema-tour-draft.sql
 schema-inner-pages.sql
+schema-title-names.sql
