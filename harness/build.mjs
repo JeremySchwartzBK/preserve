@@ -1,6 +1,7 @@
 // Builds the copy from a capture. One kind of copy is made, named frozen-opt in folders and addresses: the page as
 // the browser drew it, the site's scripts removed (ours stand in), right-sized images, critical CSS, font
 // preload/swap and image priority hints. (Three other experimental kinds were removed 2026-12-03; none was in use.)
+import { SCROLLER_SCRIPT } from './scrollers.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -290,10 +291,12 @@ if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')})}
-var snap=0;function go(i){var last=Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);
+var snap=0;function go(i){var last=Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
-var nb=find('.swiper-button-next'),pb=find('.swiper-button-prev');
+function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
+var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
+function ends(){if(!cfg.off||loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=n-spv]].forEach(function(x){if(x[0])for(var k in cfg.off)x[0].style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
@@ -1670,6 +1673,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(MENU_SCRIPT);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
+      if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
       // Pictures the capture found fitted to their box in pixels (capture.mjs, data-pv-fit): fitted by the browser
       // instead, the same way (cover or contain) and cut at the same place, so they fill their box at every width.
       $('img[data-pv-fit]').each((_, el) => {

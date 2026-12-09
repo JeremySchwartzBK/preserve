@@ -1,0 +1,266 @@
+// Rows that scroll sideways by themselves: a box the browser scrolls (overflow-x auto or scroll, usually with scroll
+// snapping) whose arrows, mouse drag and timer are the site's own code. Most Shopify themes build their product rows
+// and many of their slideshows this way (<scroll-carousel>, <slider-component>, <grid-slider>...). A copy keeps the
+// box, so a finger or a trackpad still scrolls it, but the arrows do nothing, a held mouse doesn't pull it and it no
+// longer moves by itself: none of the site's code is kept. Nothing here knows a theme: the capture finds the boxes
+// by how they behave (round 0 of the Shopify loop, 2026-12-09: Spence's product rows, Lindsay Letters' collections).
+//
+//   capture  recordScrollers(page): presses each likely arrow beside a box once and notes how far the box moved,
+//            pulls it with the mouse, and watches whether it moves untouched. Written on the page:
+//              data-pv-scr      on the box    {"id":0,"drag":1,"auto":5000,"autoBy":"n:1"}
+//              data-pv-scr-by   on an arrow   "<id>:n:<items>" (so many of its items) or "<id>:f:<part of its width>"
+//              data-pv-scr-st   on an arrow   how the site shows it with the row at its start, on its way and at
+//                                             its end, where those differ: {"s":{"visibility":"hidden"},"a":{...},"e":{...}}
+//              data-pv-scr-items on the element whose children are the items, when that is not the box itself
+//   build    SCROLLER_SCRIPT plays it back with the browser's own smooth scrolling.
+//   check    probeScrollArrows(page): the same finding on the live page and on the copy, for behavior.mjs.
+import { sleep } from './lib.mjs';
+
+// In the page: the boxes, and the buttons beside them that may be their arrows. Marks them data-pv-scq / data-pv-scb
+// (numbers) and returns their count. A button counts as a likely arrow by its name alone (class, label, attributes);
+// whether it is one is only ever decided by pressing it and seeing a box move.
+export function findScrollers(max) {
+  const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
+  const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
+  // An arrow can be see-through until the row is pointed at, and the back one hidden while the row rests at its start.
+  const laid = (e) => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).display === 'none') return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
+  for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); }
+  const boxes = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.scrollWidth <= e.clientWidth + 40) continue;
+    const r = e.getBoundingClientRect(); if (r.width < 200 || r.height < 60) continue;
+    if (!/auto|scroll/.test(getComputedStyle(e).overflowX) || !shown(e)) continue;
+    // Not a gallery our own player already plays, not a table or code listing that is merely too wide, not a menu.
+    if (e.closest('[data-pv-gal],nav,[role="menu"],pre,table') || e.querySelector('[data-pv-gal]') || e.matches('pre,table,textarea')) continue;
+    if (e.querySelectorAll(':scope > *, :scope > * > *').length < 2) continue;
+    e.setAttribute('data-pv-scq', boxes.length); boxes.push(e);
+    if (boxes.length >= max) break;
+  }
+  const HINT = /next|prev|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
+  const hint = (b) => HINT.test([...b.attributes].filter((a) => !/^(style|href|src|data-pv-)/.test(a.name)).map((a) => a.name + ' ' + (a.value.length < 200 ? a.value : '')).join(' '));
+  let n = 0;
+  const roots = new Set(boxes.map((e) => e.closest(BLOCK) || e.parentElement?.parentElement || e.parentElement));
+  for (const root of roots) {
+    let k = 0;
+    for (const b of root.querySelectorAll('button,[role="button"],a:not([href]),a[href="#"]')) {
+      // Never one inside a box (a product card's own buttons), one that could send something or open a window, or one with words to read.
+      if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
+      if ((b.textContent || '').trim().length > 24 || !hint(b) || !laid(b)) continue;
+      b.setAttribute('data-pv-scb', n++);
+      if (++k >= 12) break;
+    }
+  }
+  return { boxes: boxes.length, buttons: n };
+}
+
+// Presses each likely arrow and reads which box moved and how far. Returns [{ box, button, dx, w, step, end }]: dx in
+// pixels, w the box's width, step the distance from one item to the next (0 when unknown), end when the press
+// reached the row's end (so dx may be shorter than a full press). Every box is put back where it was.
+async function pressArrows(page, autos = []) {
+  return page.evaluate(async (autos) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
+    const boxes = [...document.querySelectorAll('[data-pv-scq]')].sort((a, b) => a.getAttribute('data-pv-scq') - b.getAttribute('data-pv-scq'));
+    const btns = [...document.querySelectorAll('[data-pv-scb]')];
+    const at = () => boxes.map((e) => e.scrollLeft);
+    const rest = async () => { let a = at(); for (let t = 0; t < 14; t++) { await sleep(120); const b = at(); if (a.every((x, i) => Math.abs(x - b[i]) < 0.5)) return b; a = b; } return a; };
+    const put = (e, x) => { const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; };
+    // The items, and the distance from one to the next: the children of the box, or of the one element it wraps them in.
+    const itemsOf = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; return p; };
+    const stepOf = (e) => { const k = [...itemsOf(e).children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
+    // How the site shows an arrow (hidden or switched off at the row's ends), read with the row in three places.
+    const look = (b) => { const c = getComputedStyle(b); return { visibility: c.visibility, display: c.display, 'pointer-events': c.pointerEvents, disabled: b.disabled ? '1' : '', 'aria-disabled': b.getAttribute('aria-disabled') || '' }; };
+    const can = (b) => { const l = look(b); return l.visibility !== 'hidden' && l.display !== 'none' && l['pointer-events'] !== 'none' && !l.disabled && l['aria-disabled'] !== 'true'; };
+    const stop = (e) => { if (e.target.closest?.('a[href]')) e.preventDefault(); };
+    addEventListener('click', stop, true);
+    const found = [], home = at(), looks = new Map(btns.map((b) => [b, { s: look(b) }]));
+    const press = async (b, sign) => {
+      const x0 = await rest();
+      b.scrollIntoView({ block: 'center', inline: 'nearest' }); await sleep(150);
+      // Its row is one in its own part of the page that set off as it was pressed (a slideshow elsewhere, or one
+      // moving on its own timer a moment later, is not its doing). One that also moves by itself must answer twice.
+      const root = b.closest(BLOCK) || document.body;
+      const hit = async () => {
+        const xa = at(); b.click(); await sleep(300); const xe = at(), x1 = await rest();
+        let best = -1; x1.forEach((x, i) => { if (Math.abs(x - xa[i]) > 8 && Math.abs(xe[i] - xa[i]) > 2 && root.contains(boxes[i]) && (best < 0 || Math.abs(x - xa[i]) > Math.abs(x1[best] - xa[best]))) best = i; });
+        return [best, x1];
+      };
+      let [best, x1] = await hit();
+      if (best >= 0 && autos.includes(best)) { const first = x1[best] - x0[best]; put(boxes[best], x0[best]); await sleep(150); const [again, x2] = await hit(); if (again !== best || Math.sign(x2[best] - x0[best]) !== Math.sign(first)) { if (again >= 0) put(boxes[again], x0[again]); return false; } x1 = x2; }
+      if (best < 0) return false;
+      const e = boxes[best], dx = x1[best] - x0[best];
+      if (sign && Math.sign(dx) !== sign) { put(e, x0[best]); return false; }
+      found.push({ box: best, button: +b.getAttribute('data-pv-scb'), dx: Math.round(dx * 10) / 10, w: e.clientWidth, step: Math.round(stepOf(e) * 10) / 10, end: e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 || e.scrollLeft <= 1 });
+      return true;
+    };
+    try {
+      // Forward arrows first: every box rests at its start, where a back arrow has nothing to do.
+      for (const b of btns) { if (!can(b)) continue; if (await press(b, 0)) { const f = found[found.length - 1]; put(boxes[f.box], home[f.box]); await sleep(150); } }
+      // Then the back arrows: each box that has a forward arrow is moved on by it, and the rest are pressed there.
+      const fwd = new Map(); for (const f of found) if (f.dx > 0 && !fwd.has(f.box)) fwd.set(f.box, f);
+      const left = btns.filter((b) => !found.some((f) => f.button === +b.getAttribute('data-pv-scb')));
+      const byNo = (n) => btns.find((b) => +b.getAttribute('data-pv-scb') === n);
+      for (const [box, f] of fwd) {
+        byNo(f.button).click(); await sleep(180); await rest();
+        if (Math.abs(boxes[box].scrollLeft - home[box]) < 8) continue;
+        const there = boxes[box].scrollLeft;
+        for (const b of [...left]) {
+          if (!can(b)) continue;
+          if (await press(b, -1)) { left.splice(left.indexOf(b), 1); put(boxes[box], there); await sleep(150); }
+          else if (Math.abs(boxes[box].scrollLeft - there) > 8) { put(boxes[box], there); await sleep(150); }
+        }
+        // On its way, then at its end, then home again.
+        const mine = found.filter((x) => x.box === box).map((x) => byNo(x.button));
+        const e = boxes[box], mid = Math.min(there, Math.max(8, (e.scrollWidth - e.clientWidth) / 2));
+        put(e, mid); await sleep(350); for (const b of mine) looks.get(b).a = look(b);
+        put(e, e.scrollWidth - e.clientWidth); await sleep(350); for (const b of mine) looks.get(b).e = look(b);
+        put(e, home[box]); await sleep(350);
+      }
+      for (const f of found) {
+        const l = looks.get(byNo(f.button)); if (!l.a || !l.e) continue;
+        const st = { s: {}, a: {}, e: {} };
+        for (const k of Object.keys(l.s)) if (l.s[k] !== l.a[k] || l.e[k] !== l.a[k]) { st.s[k] = l.s[k]; st.a[k] = l.a[k]; st.e[k] = l.e[k]; }
+        if (Object.keys(st.a).length) f.st = st;
+      }
+    } finally {
+      removeEventListener('click', stop, true);
+      boxes.forEach((e, i) => { if (Math.abs(e.scrollLeft - home[i]) > 1) put(e, home[i]); });
+    }
+    return found;
+  }, autos).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
+// How far a press moves, in the copy's terms: a whole number of items where it was one, else a part of the box's width.
+export function pressSize({ dx, w, step, end }) {
+  const n = step ? dx / step : 0;
+  if (step && Math.abs(n) >= 0.9 && Math.abs(n - Math.round(n)) < 0.08) return 'n:' + Math.round(n);
+  // Stopped short by the row's end: a press goes a box's width, as far as the row allows.
+  if (end && Math.abs(dx) < w * 0.9) return 'f:' + Math.sign(dx);
+  return 'f:' + Math.round((dx / (w || 1)) * 1000) / 1000;
+}
+
+export async function recordScrollers(page, { max = 14, watchMs = 6500, drag = true } = {}) {
+  const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  try {
+    const n = await page.evaluate(findScrollers, max);
+    res.boxes = n.boxes; if (!n.boxes) return res;
+    // Moving by themselves: every box watched at once from the top of the page (a hero slideshow), untouched.
+    await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
+    const auto = await page.evaluate(async (ms) => {
+      const boxes = [...document.querySelectorAll('[data-pv-scq]')], t0 = performance.now(), seen = boxes.map(() => []);
+      let last = boxes.map((e) => e.scrollLeft), moving = boxes.map(() => false);
+      while (performance.now() - t0 < ms) {
+        await new Promise((r) => setTimeout(r, 100));
+        boxes.forEach((e, i) => { const x = e.scrollLeft, m = Math.abs(x - last[i]) > 0.5; if (m && !moving[i]) seen[i].push([performance.now() - t0, last[i]]); if (!m && moving[i]) seen[i][seen[i].length - 1].push(x); moving[i] = m; last[i] = x; });
+        if (performance.now() - t0 > 3500 && seen.every((s) => !s.length)) break;
+      }
+      const step = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
+      return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e) }));
+    }, watchMs).catch(() => []);
+    const autos = new Map();
+    auto.forEach((a, i) => {
+      const fw = a.moves.filter(([, d]) => d > 8); if (!fw.length) return;
+      // Its rhythm: the time between two moves, else how long the first one took to come (never under two seconds).
+      const ms = fw.length >= 2 ? fw[1][0] - fw[0][0] : fw[0][0];
+      autos.set(i, { auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }) });
+    });
+    const found = await pressArrows(page, [...autos.keys()]);
+    if (found.error) { res.error = found.error; }
+    // Pulled along with the mouse held down (a real pointer: only the site's own code makes a mouse scroll a box).
+    const drags = new Set();
+    // Tried at up to three heights: where the pointer lands on a picture or a link, the browser's own "drag this
+    // picture away" can take the mouse before the site's code sees it (Spence's product row, read both ways on two runs).
+    // One that also moves by itself must follow the mouse twice (a move of its own can fall inside one pull).
+    for (let i = 0, hits = 0; drag && i < n.boxes; i++, hits = 0) for (const fy of [0.5, 0.15, 0.88]) {
+      const at = await page.evaluate(async ([i, fy]) => {
+        const e = document.querySelector(`[data-pv-scq="${i}"]`); if (!e) return null;
+        e.scrollIntoView({ block: 'center', inline: 'nearest' }); await new Promise((r) => setTimeout(r, 350));
+        const r = e.getBoundingClientRect(), x1 = Math.max(0, r.left), x2 = Math.min(innerWidth, r.right), y = Math.min(innerHeight - 5, Math.max(5, r.top + r.height * fy));
+        const a = { x: x1 + (x2 - x1) * 0.7, y }, b = { x: x1 + (x2 - x1) * 0.3, y };
+        const top = document.elementFromPoint(a.x, a.y); if (!top || !e.contains(top)) return null;
+        const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 2500);
+        return { a, b, x: e.scrollLeft };
+      }, [i, fy]).catch(() => null);
+      if (!at) continue;
+      await page.mouse.move(at.a.x, at.a.y); await page.mouse.down();
+      await page.mouse.move(at.b.x, at.b.y, { steps: 10 }); await sleep(120);
+      const x = await page.evaluate((i) => document.querySelector(`[data-pv-scq="${i}"]`).scrollLeft, i).catch(() => at.x);
+      await page.mouse.move(at.a.x, at.a.y, { steps: 6 }); await page.mouse.up(); await sleep(350);
+      await page.evaluate(([i, x]) => { const e = document.querySelector(`[data-pv-scq="${i}"]`); const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; }, [i, at.x]).catch(() => {});
+      if (x - at.x > 20 && ++hits >= (autos.has(i) ? 2 : 1)) { drags.add(i); break; }
+    }
+    await page.mouse.move(0, 0);
+    const arrows = Array.isArray(found) ? found : [];
+    res.arrows = arrows.length; res.drag = drags.size; res.auto = autos.size;
+    const marks = arrows.map((f) => ({ ...f, by: pressSize(f) }));
+    res.list = await page.evaluate(([marks, drags, autos]) => {
+      const out = []; let id = 0;
+      const boxes = [...document.querySelectorAll('[data-pv-scq]')];
+      boxes.forEach((e) => {
+        const i = +e.getAttribute('data-pv-scq'), mine = marks.filter((m) => m.box === i), a = autos.find(([k]) => k === i);
+        if (!mine.length && !drags.includes(i) && !a) return;
+        const cfg = { id }; if (drags.includes(i)) cfg.drag = 1; if (a) Object.assign(cfg, a[1]);
+        e.setAttribute('data-pv-scr', JSON.stringify(cfg));
+        let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
+        if (p !== e) p.setAttribute('data-pv-scr-items', id);
+        for (const m of mine) { const b = document.querySelector(`[data-pv-scb="${m.button}"]`); if (!b) continue; b.setAttribute('data-pv-scr-by', id + ':' + m.by); if (m.st) b.setAttribute('data-pv-scr-st', JSON.stringify(m.st)); }
+        out.push({ ...cfg, kind: e.tagName.toLowerCase() + '.' + (e.getAttribute('class') || '').trim().split(/\s+/)[0], arrows: mine.map((m) => m.by) });
+        id++;
+      });
+      return out;
+    }, [marks, [...drags], [...autos]]).catch(() => []);
+  } finally {
+    await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } scrollTo(0, y); }, y0).catch(() => {});
+  }
+  return res;
+}
+
+// For the check: which arrows scroll a row, on the live page or on the copy. { <part>: presses that moved a row }.
+export async function probeScrollArrows(page, { max = 14 } = {}) {
+  const n = await page.evaluate(findScrollers, max).catch(() => null);
+  if (!n || !n.boxes || !n.buttons) return {};
+  const where = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-pv-scq]')].map((e) => [e.getAttribute('data-pv-scq'), window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'page' }]))).catch(() => ({}));
+  const found = await pressArrows(page);
+  await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } }).catch(() => {});
+  const out = {};
+  for (const f of Array.isArray(found) ? found : []) { const at = where[f.box]; if (!at) continue; const o = (out[at.blockId] ||= { n: 0, at }); o.n++; }
+  return out;
+}
+
+// The copy's player. Arrows scroll their row the way the browser does (smoothly, to its snap points); a held mouse pulls
+// a row the site let visitors pull; a row that moved by itself keeps its rhythm and goes back to its start from its end
+// (still while our own tools read the copy, and for visitors who ask for less motion).
+export const SCROLLER_SCRIPT = `<script id="preserve-scrollers">(function(){
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+[].forEach.call(document.querySelectorAll('[data-pv-scr]'),function(s){var c;try{c=JSON.parse(s.getAttribute('data-pv-scr'))}catch(e){return}
+var holder=document.querySelector('[data-pv-scr-items="'+c.id+'"]')||s,tgt=null,tt=null,held=null,pulled=false;
+function max(){return Math.max(0,s.scrollWidth-s.clientWidth)}
+function step(){var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return s.clientWidth;var d=k[1].getBoundingClientRect().left-k[0].getBoundingClientRect().left;return d>8?d:s.clientWidth}
+function size(by){var p=String(by).split(':'),v=parseFloat(p[1])||0;return p[0]==='n'?v*step():v*s.clientWidth}
+function to(x){x=Math.max(0,Math.min(max(),x));tgt=x;clearTimeout(tt);tt=setTimeout(function(){tgt=null},700);
+try{s.scrollTo({left:x,behavior:reduce||window.__pvStill?'auto':'smooth'})}catch(e){s.scrollLeft=x}}
+function go(by){to((tgt!==null?tgt:s.scrollLeft)+size(by))}
+var btns=[].filter.call(document.querySelectorAll('[data-pv-scr-by]'),function(b){return b.getAttribute('data-pv-scr-by').split(':')[0]===String(c.id)});
+function byOf(b){var v=b.getAttribute('data-pv-scr-by');return v.slice(v.indexOf(':')+1)}
+var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-st')||'null')}catch(e){return null}});
+function ends(){var x=tgt!==null?tgt:s.scrollLeft,m=max(),w=m<=1||x<=1?'s':x>=m-1?'e':'a';btns.forEach(function(b,i){var o=sts[i]&&sts[i][w];if(!o)return;
+for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k])}})}
+btns.forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(byOf(b));ends();auto()},true)});
+var st;s.addEventListener('scroll',function(){clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
+addEventListener('load',ends);addEventListener('resize',ends);ends();
+var timer=null;function auto(){clearTimeout(timer);if(!c.auto||reduce||window.__pvStill)return;
+timer=setTimeout(function tick(){if(!document.hidden&&!held&&!window.__pvStill){if(s.scrollLeft>=max()-2)to(0);else go(c.autoBy||'f:1')}timer=setTimeout(tick,c.auto)},c.auto)}
+auto();
+if(c.drag){s.addEventListener('pointerdown',function(e){if(e.pointerType!=='mouse'||e.button)return;held={x:e.clientX,y:e.clientY,at:s.scrollLeft,on:false};pulled=false},true);
+addEventListener('pointermove',function(e){if(!held)return;var dx=e.clientX-held.x;
+if(!held.on){if(Math.abs(dx)<6)return;if(Math.abs(e.clientY-held.y)>Math.abs(dx)){held=null;return}held.on=true;pulled=true;held.snap=s.style.scrollSnapType;held.beh=s.style.scrollBehavior;s.style.scrollSnapType='none';s.style.scrollBehavior='auto';clearTimeout(timer)}
+s.scrollLeft=held.at-dx},true);
+var up=function(){if(!held)return;var h=held;held=null;if(!h.on)return;
+var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8}),x=s.scrollLeft,best=x,bd=1e9,l0=s.getBoundingClientRect().left;
+if(x<max()-2)k.forEach(function(e){var p=x+e.getBoundingClientRect().left-l0-(parseFloat(getComputedStyle(s).scrollPaddingLeft)||0);if(Math.abs(p-x)<bd){bd=Math.abs(p-x);best=p}});
+s.style.scrollBehavior=h.beh;to(best);setTimeout(function(){s.style.scrollSnapType=h.snap},reduce?0:450);auto()};
+addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true);
+s.addEventListener('click',function(e){if(pulled){e.preventDefault();e.stopImmediatePropagation();pulled=false}},true);
+s.addEventListener('dragstart',function(e){e.preventDefault()},true)}
+})})();</script>`;

@@ -37,6 +37,7 @@ export const SPOT_MESSAGES = {
   'gallery-drag-broken': () => 'Dragging the slideshow doesn’t move it here, but does on your site.',
   'pointer-missing': () => 'The pointer disappears here, but on your site your own pointer follows the mouse.',
   'video-hidden': () => 'The video is hidden behind a picture here, but plays on your site.',
+  'arrows-lost': () => 'The arrows beside a row of items don’t move it here, but do on your site.',
   'video-not-playing': () => 'The video doesn’t play here, but plays on your site.',
   'animation-flattened': () => 'The animated image is static here, but moves on your site.',
   'frame-missing': () => 'The embedded content (such as a sign-up form, booking tool or map) is missing here, but shows on your site.',

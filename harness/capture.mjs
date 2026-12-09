@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
+import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
@@ -14,7 +15,7 @@ import { ruleOff } from './rules.mjs';
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
 // Serialize CSSOM-only rules (insertRule) back into <style> text so the DOM snapshot keeps them.
-function snapshotDom() {
+export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
       const rules = [...st.sheet.cssRules].map((r) => r.cssText).join('\n');
@@ -22,12 +23,28 @@ function snapshotDom() {
     } catch {}
   }
   // Swiper slideshows: how the site set them up (fade or slide, speed, autoplay, loop), for our slider script.
+  let swiperNo = 0;
   for (const el of document.querySelectorAll('.swiper, .swiper-container')) {
     const w = el.swiper; if (!w || !w.params) continue;
+    // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
+    // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
+    const sid = swiperNo++, nav = w.navigation || {};
+    const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
+    try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
+    // How an arrow looks switched off at the row's end (Swiper marks it swiper-button-disabled; the look is the
+    // site's): read off the pair as they stand, one off and one on, so the copy can switch them as the row moves.
+    let offLook = null;
+    { const nb = document.querySelector(`[data-pv-swiper-next="${sid}"]`), pb = document.querySelector(`[data-pv-swiper-prev="${sid}"]`);
+      const isOff = (b) => b.classList.contains('swiper-button-disabled');
+      if (nb && pb && isOff(nb) !== isOff(pb)) {
+        const a = getComputedStyle(isOff(nb) ? nb : pb), b = getComputedStyle(isOff(nb) ? pb : nb), d = {};
+        for (const k of ['opacity', 'visibility', 'pointer-events', 'cursor', 'display']) if (a.getPropertyValue(k) !== b.getPropertyValue(k)) d[k] = [a.getPropertyValue(k), b.getPropertyValue(k)];
+        if (Object.keys(d).length) offLook = d;
+      } }
     // Autoplay as the site set it up, not whether it is running now: a touch during capture stops it on phones
     // (Studiomama's hero, 2026-11-23, then stayed static in the phone Preserve).
     const p = w.params, a = p.autoplay, ap = a && (a === true || a.enabled !== false) && (a.delay || a === true) ? a.delay || 3000 : 0;
-    el.setAttribute('data-pv-swiper', JSON.stringify({ effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null }));
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null }));
   }
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
@@ -101,6 +118,23 @@ function snapshotDom() {
 // Squarespace loads images itself (ImageLoader, from data-src) when they come near the screen. Ones it hadn't reached by
 // the time of the snapshot (slides off to the side, a gallery strip) were saved with no src and hidden, so the copy
 // showed empty frames. Load them all before saving, the way its loader does, and wait for them.
+// Pictures the browser itself puts off (loading="lazy") until they come near the window: ones further along a sideways
+// row, or in a panel that is closed, never do, however far the page is scrolled. Their files were never fetched, so the
+// copy had nothing to show there (Alias Mae's product rows and Element Matcha's Instagram row were empty boxes, first
+// Shopify round 2026-12-09). Each one still waiting is asked for now; the page keeps saying "lazy", as the site wrote it.
+export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
+  return page.evaluate(async ([max, waitMs]) => {
+    const todo = [...document.images].filter((i) => i.getAttribute('loading') === 'lazy' && (i.getAttribute('src') || i.getAttribute('srcset') || i.closest('picture')?.querySelector('source[srcset]')) && !(i.complete && i.naturalWidth)).slice(0, max);
+    for (const i of todo) i.loading = 'eager';
+    await Promise.race([
+      Promise.all(todo.map((i) => (i.complete ? 0 : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })))),
+      new Promise((r) => setTimeout(r, waitMs)),
+    ]);
+    for (const i of todo) i.setAttribute('loading', 'lazy');
+    return { asked: todo.length, loaded: todo.filter((i) => i.complete && i.naturalWidth).length };
+  }, [max, waitMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
 export async function loadPlaceholders(page) {
   return page.evaluate(async () => {
     const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (i.dataset.src || i.dataset.image));
@@ -262,8 +296,9 @@ async function swipeTests(page, out) {
   }
 }
 
-async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000 } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs]) => {
+async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0 } = {}) {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs]) => {
+    const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
     const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden') return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
@@ -277,6 +312,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     for (const c of cand) {
       const r = c.getBoundingClientRect();
       if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
+      if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
       const b = blockOf(c), prev = byBlock.get(b);
       if (!prev || c.contains(prev)) byBlock.set(b, c);
     }
@@ -284,6 +321,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const out = [];
     let id = 0;
     for (const [block, g] of byBlock) {
+      // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
+      if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
       out.push(res);
       const els = [g, ...g.querySelectorAll('*')];
@@ -643,7 +682,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       res.moving = moving.length; res.id = id++;
     }
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2392,9 +2431,13 @@ export async function capture(url, outDir) {
     const pins = loadPins();
     if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
+    if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
-    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : {});
+    // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
+    // (scrollers.mjs). Shopify only for now: turned on for every platform once a Squarespace site check is run.
+    if (process.env.PRESERVE_PLATFORM === 'shopify' && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
+    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : process.env.PRESERVE_PLATFORM === 'shopify' ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);

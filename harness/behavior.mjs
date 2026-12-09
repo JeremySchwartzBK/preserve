@@ -16,6 +16,7 @@
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
 import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
@@ -60,7 +61,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
   if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
-  const out = { animated: {}, videos: [], hover: {}, drag: {}, scroll: {}, at: {} };
+  const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, at: {} };
   const remember = (at) => { if (at?.blockId && !out.at[at.blockId]) out.at[at.blockId] = at; };
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -222,6 +223,13 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.mouse.move(0, 0);
     }
 
+    // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
+    // and the rows it moves are counted (scrollers.mjs). Shopify only for now, like the capture's side of it.
+    if (process.env.PRESERVE_PLATFORM === 'shopify') {
+      const ar = await probeScrollArrows(page);
+      for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
+    }
+
     // 5. Scroll: each section (and the header) pictured at two scroll positions a quarter screen apart, lined up on
     // where the section itself went. A section that scrolls plainly looks the same once lined up; parallax, scroll-
     // driven sideways galleries, backgrounds that change as you scroll and shrinking headers don't.
@@ -292,7 +300,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 // background that moved 14% of a section (Breathpod) or a strip that moved 5% when dragged (La Playa), 2026-11-11.
 export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'scroll-effect-lost': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -311,6 +319,7 @@ export function compareBehavior(live, copy, layout) {
     const c = copy.drag?.[k];
     if (g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
   }
+  for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
     const c = copy.scroll?.[k];
     if (s.idle < 0.01 && s.scrolled >= SCROLL_REACT && c && c.idle < 0.01 && c.scrolled < s.scrolled / 3) lost['scroll-effect-lost'].push({ at: at(k), detail: `${k} changes as the page scrolls on the live page (${Math.round(s.scrolled * 100)}%), not in the copy (${Math.round(c.scrolled * 100)}%)` });
