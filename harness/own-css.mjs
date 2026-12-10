@@ -177,6 +177,12 @@ async function layoutCss(base, stage, layout, report) {
     let start = lo;
     for (const b of [...bps, hi + 1]) { if (b > start) ranges.push([start, b - 1]); start = Math.max(start, b); }
     const widthRules = [];
+    // A style attribute that uses a variable is kept with the value the variable has at this width (inlineVars below).
+    // Where a media rule gives the variable another value at another width, the attribute follows it on the live page
+    // (Kelly Agency's quote: its text size is written on the element as a variable, 30 px wide windows and 18 px
+    // from 1,100 down; ours stayed 30 px. Webflow round 1, 2026-12-10). Those values are written per width, marked
+    // important because nothing else outranks a style attribute.
+    const inl0 = await page.evaluate(() => window.__oc.inlineVarDecls()), inlineWidth = [];
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
@@ -184,6 +190,9 @@ async function layoutCss(base, stage, layout, report) {
       const now = await page.evaluate(() => window.__oc.capture());
       const d = diffAll(rest, now);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
+      const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
+      for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
+      if (Object.keys(di).length) inlineWidth.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, di });
     }
     await page.setViewportSize({ width: W, height: H }); await sleep(250);
     report.widths = ranges.map(([a, z]) => `${a}-${z}`);
@@ -556,6 +565,11 @@ async function layoutCss(base, stage, layout, report) {
       return out;
     }
     for (const w of widthRules) css += `@media ${w.media}{\n${block(w.d)}}\n`;
+    for (const w of inlineWidth) {
+      for (const i in w.di) unique.add(+i);
+      css += `@media ${w.media}{\n${Object.entries(w.di).map(([i, d]) => `.u${i}{${Object.entries(d).map(([k, v]) => `${k}:${v}!important`).join(';')}}`).join('\n')}\n}\n`;
+    }
+    if (inlineWidth.length) report.inlineWidthRules = inlineWidth.reduce((n, w) => n + Object.keys(w.di).length, 0);
     if (Object.keys(rm).length) css += `@media (prefers-reduced-motion:reduce){\n${block(rm)}}\n`;
     css += [...new Set(stateRules)].join('\n') + '\n';
     // Marks the owner's own code sets on elements it builds afresh (setAttribute("data-…") or dataset.…): the site's

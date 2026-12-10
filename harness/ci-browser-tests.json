@@ -99,6 +99,7 @@
   {"name": "An element the owner's code replaced while we measured takes the look of its twin", "file": "test-own-css-twin.mjs", "secs": 30},
   {"name": "A picture not yet loaded keeps its shape at the width the site gives it", "file": "test-build-dims.mjs", "secs": 3},
   {"name": "A Swiper carousel whose slides the site sizes keeps their widths", "file": "test-swiper-auto.mjs", "secs": 3},
+  {"name": "Our own stylesheet follows em comparisons, the window's shape and variables in style attributes across widths", "file": "test-own-css-widths.mjs", "secs": 40},
   {"name": "Floating parts are saved as a visitor finds them on arrival", "file": "test-rest-classes.mjs", "secs": 10},
   {"name": "Rules on marks the owner's code sets stay (heading words keep swapping)", "file": "test-own-css-owner-marks.mjs", "secs": 30},
   {"name": "Owner code that draws in boxes it builds starts afresh", "file": "test-steady-drawings.mjs", "secs": 40},

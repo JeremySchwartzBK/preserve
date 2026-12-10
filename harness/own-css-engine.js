@@ -5,7 +5,7 @@
 //
 // window.__oc.capture() -> { [pz]: { '': [[prop, value, important], ...], '::before': [...], ... } }
 // window.__oc.hoverTargets(cap), captureHover(pz): the same for hover, one hovered element at a time.
-// window.__oc.keyframes(names), fontFaces(), inlineVars(), breakpoints()
+// window.__oc.keyframes(names), fontFaces(), inlineVars(), inlineVarDecls(), breakpoints()
 (() => {
   const PSEUDO_EL = /::?(before|after|first-line|first-letter|placeholder|marker|selection|backdrop|file-selector-button|-webkit-[\w-]+|-moz-[\w-]+)(?![\w-])/i;
   const DYNAMIC = /:(hover|active|focus|focus-visible|focus-within|visited|target)(?![\w-])/;
@@ -311,12 +311,34 @@
     return out;
   }
 
-  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars,
+  // The same, one resolved value per declaration, for comparing between window widths (own-css.mjs, width rules): a
+  // variable a media rule changes gives the attribute another value at another width.
+  function inlineVarDecls() {
+    const out = {};
+    for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
+      const o = {};
+      for (const [k, v, i] of decls(e.style)) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v);
+      if (Object.keys(o).length) out[e.getAttribute('data-pz')] = o;
+    }
+    return out;
+  }
+
+  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars, inlineVarDecls,
     // Breakpoints (px) any width media condition in the page's stylesheets uses.
     // Which @container rules hold on which elements: changes as the window widens even where no @media rule does.
     hasContainerRules: () => { if (!RULES) collect(); return RULES.some((r) => r.conds.some((c) => c[0] === 'container')); },
     containerSig: () => { if (!RULES) collect(); const out = []; RULES.forEach((r, i) => { if (!r.conds.some((c) => c[0] === 'container') || !active(r.conds)) return; let hits; try { hits = document.querySelectorAll(r.sel); } catch { return; } let n = 0; for (const e of hits) if (containerOk(e, r.conds)) n++; if (n) out.push(i + ':' + n); }); return out.join(','); },
-    breakpoints: () => { if (!RULES) collect(); const s = new Set(); const add = (t) => { for (const m of t.matchAll(/(min|max)-width:\s*([\d.]+)px/g)) s.add(m[1] === 'min' ? Math.ceil(+m[2]) : Math.floor(+m[2]) + 1); };
+    breakpoints: () => { if (!RULES) collect(); const s = new Set(); const px = (n, u) => +n * (u === 'px' ? 1 : 16);
+      // The width at which each condition switches: written the old way (max-width: 991px, in px, em or rem; an em in a
+      // media condition is always 16 px), as a comparison (width < 50em, 50em <= width), or as the window's shape
+      // (max-aspect-ratio: 6 / 5, taken at this window's height). Kelly Agency's hero is laid out by shape and its
+      // variables by "width < 50em"; neither was seen, so its hero at 1,024 wide took the wide layout (Webflow round 1, 2026-12-10).
+      const add = (t) => {
+        for (const m of t.matchAll(/(min|max)-width:\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === 'min' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
+        for (const m of t.matchAll(/(?<![\w-])width\s*(<=|>=|<|>)\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === '<' || m[1] === '>=' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
+        for (const m of t.matchAll(/([\d.]+)(px|em|rem)\s*(<=|>=|<|>)\s*width(?![\w-])/g)) s.add(m[3] === '>' || m[3] === '<=' ? Math.ceil(px(m[1], m[2])) : Math.floor(px(m[1], m[2])) + 1);
+        for (const m of t.matchAll(/(min|max)-aspect-ratio:\s*([\d.]+)(?:\s*\/\s*([\d.]+))?/g)) { const w = +m[2] / (+m[3] || 1) * innerHeight; s.add(m[1] === 'min' ? Math.ceil(w) : Math.floor(w) + 1); }
+      };
       for (const r of RULES) for (const [, v] of r.conds) add(v); for (const k of KEYFRAMES) for (const [, v] of k.conds) add(v);
       // Every @media width, also of rules that only set variables (The Dial, Nov 19: its heading sizes grow above 1441px).
       for (const m of MEDIA) add(m); return [...s].sort((a, b) => a - b); } };
