@@ -32,6 +32,16 @@ export function markPlayedVideos() {
   return n;
 }
 
+// An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
+// during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
+// but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
+// noted on the element while it runs, here and again every second, for snapshotDom to fall back on.
+export function noteSwipers() {
+  const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container')) { const w = el.swiper; if (!w || !w.params) continue;
+    try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+  note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
+}
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -42,7 +52,12 @@ export function snapshotDom() {
   // Swiper slideshows: how the site set them up (fade or slide, speed, autoplay, loop), for our slider script.
   let swiperNo = 0;
   for (const el of document.querySelectorAll('.swiper, .swiper-container')) {
-    const w = el.swiper; if (!w || !w.params) continue;
+    // (One the site itself shut down before the page is saved is known by what was noted while it ran: noteSwipers.)
+    const w = el.swiper || el.__pvSwiper; if (!w || !w.params) continue;
+    // (Shut down part-way along a row that plays by itself, it is put back on its first slide, where a visitor finds it.)
+    if (!el.swiper && !w.params.loop) { const wr = [...el.children].find((c) => c.classList.contains('swiper-wrapper')), sl = wr ? [...wr.children].filter((c) => c.classList.contains('swiper-slide')) : [];
+      if (sl.length > 1 && !sl[0].classList.contains('swiper-slide-active')) { if (/translate3d\(/.test(wr.style.transform)) wr.style.transform = 'translate3d(0px, 0px, 0px)';
+        sl.forEach((e, i) => { e.classList.toggle('swiper-slide-active', i === 0); e.classList.toggle('swiper-slide-next', i === 1); e.classList.remove('swiper-slide-prev'); }); } }
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
     // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
     const sid = swiperNo++, nav = w.navigation || {};
@@ -2603,6 +2618,7 @@ export async function capture(url, outDir) {
     const pins = loadPins();
     if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
+    if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
