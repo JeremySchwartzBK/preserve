@@ -1296,8 +1296,10 @@ each();addEventListener('DOMContentLoaded',each);
 
 // The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
 // share of the window's height, or the heights of the marked parts added up. A part the copy dropped (an announcement
-// bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens and
-// when the window's width changes, not as the header shrinks on scroll, and not when only the height changes: a
+// bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens, when
+// a marked part changes size (a header whose font arrives late was measured 17 px too tall and never again, and our
+// stylesheet was written with that number for one of its states) and when the window's width changes, not when only
+// the window's height changes: a
 // phone's address bar sliding away would make a hero jump, and a full-page photo resizes the window for a moment, which
 // put our stylesheet's before and after pictures 7% apart on Lachenaie's phone page.
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
@@ -1306,6 +1308,7 @@ function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||g
 function fit(){L.forEach(function(b){var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);
 var t=b.o==='b'?document.body:R;if(t)t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
 var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
 })();</script>`;
 
