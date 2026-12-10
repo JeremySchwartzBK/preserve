@@ -293,6 +293,11 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           const drag = async (still = false) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
             const before = await shot(g.i);
+            // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
+            // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
+            // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
+            const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
+            const x0 = await left();
             if (still) await sleep(300);
             // On a phone a visitor swipes with a finger: touch through the browser's own input, as behavior.mjs does. A
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
@@ -308,6 +313,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
             // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
+            if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
             const after = await shot(g.i);
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };
@@ -502,6 +508,32 @@ export async function probeStuck(browser, url, profileName) {
   finally { await ctx.close(); }
 }
 
+// In the page: the pictures on show that have no picture to draw. One that reports no size is asked to decode before
+// it counts: a picture whose "sizes" says it shows 1 px wide (a theme's placeholder value for phones) reports a size
+// of 0 although its file loaded and it draws at the width its box gives it (Contourkin's two product pictures, 165 px
+// files on a phone, Shopify round 2).
+export async function countBrokenImages() {
+  let n = 0;
+  for (const i of document.images) {
+    if (!(i.getBoundingClientRect().height > 20 && i.complete && i.naturalWidth === 0 && getComputedStyle(i).display !== 'none')) continue;
+    if (await i.decode().then(() => true, () => false)) continue;
+    n++;
+  }
+  return n;
+}
+
+// Pictures with room on the page and no file to draw. A picture that names its files only in "srcset" and loads
+// lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
+// is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
+export function blankImages() {
+  return [...document.images].filter((i) => {
+    const r = i.getBoundingClientRect();
+    if (!(r.height > 20 && r.width > 20) || i.getAttribute('src') || i.currentSrc) return false;
+    const named = i.getAttribute('srcset') || (i.parentElement?.tagName === 'PICTURE' && i.parentElement.querySelector('source[srcset]'));
+    return !(named && i.loading === 'lazy' && !i.complete);
+  });
+}
+
 export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const prof = PROFILES[profileName];
   const browser = await launch();
@@ -587,10 +619,10 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const r = i.getBoundingClientRect();
     return !i.complete && (r.width === 0 || r.height === 0);
   }).map((i) => window.__preserveAnchor(i.getBoundingClientRect().width > 4 ? i : i.parentElement)));
-  out.brokenImages = await page.evaluate(() => [...document.images].filter((i) => i.getBoundingClientRect().height > 20 && i.complete && i.naturalWidth === 0 && getComputedStyle(i).display !== 'none').length);
+  out.brokenImages = await page.evaluate(countBrokenImages);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
-  const blankCounted = await page.evaluate(() => [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.height > 20 && r.width > 20 && !i.getAttribute('src') && !i.currentSrc; }).map((i) => window.__preserveAnchor(i)));
+  const blankCounted = await page.evaluate(`(${blankImages})().map((i) => window.__preserveAnchor(i))`);
   out.blankImages = blankCounted.length;
   spot('blank-images', [...blankCounted, ...blankList]);
   // From the top of the page, as the live page's reference picture is: the scans above leave the page scrolled to its
