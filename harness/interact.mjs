@@ -336,6 +336,25 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
     await sleep(450); await settle();
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
+    // What is still changing two seconds on, with nothing pressing it, is a drawing that animates itself and happened
+    // to start or pause around the press (AI Fringe's pulsing circles, a Lottie: its paths were taken for the click's
+    // doing, the whole section became "a press", and the link inside it lost its "snapshot" note; first Webflow
+    // round, 2026-12-10). It doesn't count, and neither does the rest of the same drawing. Other platforms only
+    // until a Squarespace site check.
+    if (SHOP) await page.evaluate(async () => {
+      const M = window.__pvM; if (!M || !M.at.size) return;
+      const snap = () => new Map([...M.at.keys()].filter((e) => e.isConnected).map((e) => [e, Object.keys(M.at.get(e)).map((a) => a + '=' + e.getAttribute(a)).join('\u0001')]));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      let prev = snap(), moving = [];
+      for (let k = 0; k < 5; k++) {
+        await wait(400); const now = snap();
+        moving = [...now.keys()].filter((e) => prev.get(e) !== now.get(e));
+        if (!moving.length) return; prev = now;
+      }
+      const svgs = new Set(moving.map((e) => e.closest('svg')).filter(Boolean));
+      for (const e of moving) e.setAttribute('data-preserve-noise', '');
+      for (const e of M.at.keys()) { const g = e.closest && e.closest('svg'); if (g && svgs.has(g)) e.setAttribute('data-preserve-noise', ''); }
+    }).catch(() => {});
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
