@@ -273,10 +273,13 @@ export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|chec
 // A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
 // Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
 // compared as the store's phone page (measuring batch a, K1). In the page: true while a wall is what is showing.
+// The same for a store that turns our visit away by where it comes from (the Blockify app's "403" and "currently we
+// are not available in your country" pages: Vintouch Jewels was saved as that page, and Sofas UK compared against it
+// at other widths; Shopify round 2, 2026-12-10).
 export function isBotWall() {
-  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required/i;
+  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required|not available in your (?:country|region|location)/i;
   const text = (document.body ? document.body.innerText || '' : '').trim();
-  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"]');
+  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#blockify---container');
   return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
