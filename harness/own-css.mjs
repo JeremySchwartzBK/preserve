@@ -403,11 +403,20 @@ async function layoutCss(base, stage, layout, report) {
     // carries one, and the elements of the same kind beside it, shown with it switched, and the look written as rules
     // keyed on that class. Our stylesheet otherwise kept only the look at rest, so Breathpod's phone pictures and the
     // dots under them stayed on the first one while the owner's code moved "active" along (Jeremy's review, 2026-11-30).
+    let realSwipers = [];
     const ownerCls = await page.evaluate(() => {
       const s = new Set();
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
-      return [...s].slice(0, 12);
-    });
+      // A carousel the owner's kept code runs with the real Swiper (the element carries .swiper): Swiper moves its marks
+      // along (the slide in view, the ones beside it, the dot that is lit) and sites style by them (Volatus's trips: the
+      // slide in view full size and clear, the rest smaller and faded, the card's text shown only on the one in view).
+      // Our stylesheet had only the look each slide had when it was written, with the real Swiper on a different slide
+      // than the saved page marks, so every slide but one wore the wrong look (Webflow round 1, 2026-12-10). The
+      // carousels are named for the rewrite below, which tells our stand-in to leave the looks to these rules.
+      const real = [...document.querySelectorAll('[data-pv-swiper]')].filter((e) => e.swiper);
+      const sw = real.length ? ['swiper-slide-active', 'swiper-pagination-bullet-active', 'swiper-slide-next', 'swiper-slide-prev'].filter((c) => real.some((e) => (e.parentElement || e).querySelector('.' + c))) : [];
+      return { cls: [...sw, ...[...s].filter((c) => !sw.includes(c)).slice(0, 12)], real: sw.length ? real.map((e) => e.getAttribute('data-pv-swiper')) : [] };
+    }).then((r) => { realSwipers = r.real; return r.cls; });
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
@@ -666,6 +675,8 @@ async function layoutCss(base, stage, layout, report) {
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
+    // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
+    $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
     $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();

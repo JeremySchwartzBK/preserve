@@ -616,7 +616,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
       const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
       const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
-      const rank = (e) => (tappable(e) ? 0 : 2) + (closing ? (closer(e) ? 0 : 1) : (sq.includes(e) ? 0 : 1));
+      // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
+      // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
+      // held for a menu that opens fine (Webflow round 1, 2026-12-10): it comes after any button up top.
+      const upTop = (e) => !!e.closest('header,nav,[role="banner"],[role="navigation"]') || e.getBoundingClientRect().top < innerHeight * 0.25;
+      const rank = (e) => (tappable(e) ? 0 : 4) + (closing ? (closer(e) ? 0 : 1) : (upTop(e) ? 0 : 2) + (sq.includes(e) ? 0 : 1));
       const e = all.sort((a, b) => rank(a) - rank(b))[0];
       document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
       if (!e) return false;

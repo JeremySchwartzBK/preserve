@@ -41,11 +41,13 @@ const wf = (how) => `<!doctype html><meta name="viewport" content="width=device-
 <div class="bar" role="banner"><div class="btn" role="button" aria-label="menu" onclick="${how}"></div><div class="overlay"><a href="/a">Home</a><a href="/b">Work</a><a href="/c">About</a></div></div>
 <div class="slide a"><a href="/a">See</a></div><div class="slide b"><a href="/b">See</a></div><div class="page">Hello</div>`;
 fs.writeFileSync(path.join(dir, 'wf.html'), wf("document.querySelector('.overlay').style.display='block'"));
+// An accessibility widget's button, labelled as a menu and first in the page, is not the site's menu button.
+fs.writeFileSync(path.join(dir, 'wf-widget.html'), wf("document.querySelector('.overlay').style.display='block'").replace('<div class="bar"', '<div role="button" aria-label="Accessibility menu" style="position:fixed;right:10px;bottom:10px;width:44px;height:44px;background:#40c;z-index:9"></div><div class="bar"'));
 fs.writeFileSync(path.join(dir, 'wf-broken.html'), wf("document.querySelector('.slide.a').style.display='none';document.querySelector('.slide.b').style.display='block'"));
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
-  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail'], ['wf', 'pass'], ['wf-broken', 'fail']]) {
+  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail'], ['wf', 'pass'], ['wf-broken', 'fail'], ['wf-widget', 'pass']]) {
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
   }
