@@ -1206,23 +1206,24 @@ if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches
 var css='';
 [].forEach.call(document.querySelectorAll('[data-pv-pointer]'),function(el){
 var c;try{c=JSON.parse(el.getAttribute('data-pv-pointer'))}catch(e){return}
-var trig=c.on!=null?document.querySelector('[data-pv-ptrig="'+c.on+'"]'):null;if(c.on!=null&&!trig)return;
+var trigs=c.on!=null?[].slice.call(document.querySelectorAll('[data-pv-ptrig="'+c.on+'"]')):[],trig=trigs[0]||null;if(c.on!=null&&!trig)return;
 if(c.cur==='none'){var t=trig?'[data-pv-ptrig="'+c.on+'"]':'body>:not([id^="preserve"]):not([class*="preserve"])';css+=(trig?'':'html,body,')+t+','+t+' *{cursor:none!important}'}
 var tv=el.style.transition,vv=el.style.visibility,base=null,on=false;el.style.transition='none';el.style.visibility='hidden';
-function show(){if(on)return;on=true;if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
-function hide(){on=false;el.style.visibility='hidden'}
+var wr=c.wrap?el.parentElement:null,wo=wr&&wr.style.opacity,wt=wr&&wr.style.transform;
+function show(){if(on)return;on=true;if(wr){wr.style.transition='none';wr.style.opacity='1';wr.style.transform='none';wr.style.visibility='visible';el.style.position='absolute'}if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
+function hide(){on=false;el.style.visibility='hidden';if(wr){wr.style.opacity=wo;wr.style.transform=wt}}
 var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null;
 function look(o){if(!h||o===over)return;over=o;if(h.w!==h.lw||h.h!==h.lh){el.style.width=o?h.lw:h.w;el.style.height=o?h.lh:h.h}if(h.bg!==h.lbg)el.style.backgroundColor=o?h.lbg:h.bg;
 (h.add||[]).forEach(function(k){k=k.replace(/^sqsp?-/,'ps-').replace(/^tweak-/,'tw-');el.classList.toggle(k,o)})}
 function place(e){show();if(!base){el.style.left='0px';el.style.top='0px';el.style.right='auto';el.style.bottom='auto';var r=el.getBoundingClientRect();base={x:r.left+sx(),y:r.top+sy()}}
-look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=(e.clientX+sx()+c.dx-base.x)+'px';el.style.top=(e.clientY+sy()+c.dy-base.y)+'px';
+look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=((c.ax!=null?c.ax*e.clientX+c.bx:e.clientX+c.dx)+sx()-base.x)+'px';el.style.top=((c.ay!=null?c.ay*e.clientY+c.by:e.clientY+c.dy)+sy()-base.y)+'px';
 if(c.cx!=null){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}}
-var tgt=trig||document,out=trig||document.documentElement;
-function first(e){tgt.removeEventListener('pointermove',first);var r0=el.getBoundingClientRect(),x=e.clientX,y=e.clientY,t=e.target;
+var tgts=trig?trigs:[document],outs=trig?trigs:[document.documentElement];
+function first(e){tgts.forEach(function(g){g.removeEventListener('pointermove',first)});var r0=el.getBoundingClientRect(),x=e.clientX,y=e.clientY,t=e.target;
 setTimeout(function(){var r1=el.getBoundingClientRect();
 if(Math.abs(r1.left-r0.left)>2||Math.abs(r1.top-r0.top)>2){el.style.transition=tv;el.style.visibility=vv;return}
-place({clientX:x,clientY:y,target:t});tgt.addEventListener('pointermove',place);out.addEventListener('pointerleave',hide);addEventListener('resize',function(){base=null})},0)}
-tgt.addEventListener('pointermove',first);
+place({clientX:x,clientY:y,target:t});tgts.forEach(function(g){g.addEventListener('pointermove',place)});outs.forEach(function(g){g.addEventListener('pointerleave',hide)});addEventListener('resize',function(){base=null})},0)}
+tgts.forEach(function(g){g.addEventListener('pointermove',first)});
 });
 if(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)}
 })();</script>`;
@@ -1556,6 +1557,7 @@ export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-img
 // Webflow serves GSAP and its add-ons itself, from its files host under /gsap/ (10 of 30 sites in Webflow round 0);
 // the same library as cdnjs's copy, so the same rule. Nothing else on that host is a library.
 const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|cdn\.prod\.website-files\.com)$/;
+const GSAP_KEYS = [['scrollTrigger', 'ScrollTrigger'], ['scrollTo', 'ScrollToPlugin'], ['motionPath', 'MotionPathPlugin'], ['drawSVG', 'DrawSVGPlugin'], ['morphSVG', 'MorphSVGPlugin'], ['scrambleText', 'ScrambleTextPlugin']];
 const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
 const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
 // The names a library puts on the page, found by running it against a stand-in page that answers every question
@@ -1567,7 +1569,11 @@ process.on('unhandledRejection', (e) => { if (/evalmachine/.test(String(e?.stack
 function libNames(text) {
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === Symbol.iterator ? function* () {} : deep()), apply: () => deep(), construct: () => deep(), has: () => true });
   const noop = () => {};
-  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: noop, Element: noop, Node: noop, Event: noop, CustomEvent: noop });
+  // The page's own classes are real ones with a prototype: SplitType reads Element.prototype.append while it loads, an
+  // arrow function has no prototype, and the library stopped before putting its name on the page, so it was dropped and
+  // the owner's code ended at "SplitType is not defined" (Innovators Uncensored, Webflow round 1, 2026-12-10).
+  const klass = () => function () {};
+  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: klass(), Element: klass(), Node: klass(), Event: klass(), CustomEvent: klass(), DocumentFragment: klass() });
   vm.runInContext('var window=this,self=this,globalThis=this;', ctx);
   const before = new Set(Object.getOwnPropertyNames(ctx));
   try { vm.runInContext(text, ctx, { timeout: 2000 }); } catch {}
@@ -1589,6 +1595,9 @@ export function ownerLibs($, siteDir) {
     // with ScrollTrigger before its first call, the add-on was dropped, and the code stopped at "ScrollTrigger is not
     // defined" (Webflow round 0, 2026-12-10).
     for (const m of code.matchAll(/[(,]\s*([A-Z][\w$]{2,})\s*(?=[,)])/g)) if (!declared.has(m[1])) used.add(m[1]);
+    // GSAP add-ons asked for by a setting alone: gsap.from(x, { scrollTrigger: {...} }) never says "ScrollTrigger", the
+    // add-on signs itself up when its file loads (Innovators Uncensored: its words light up as the page scrolls).
+    for (const [key, lib] of GSAP_KEYS) if (new RegExp('(?<![\\w$.])' + key + '\\s*:').test(code)) used.add(lib);
   }
   for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
   if (!used.size) return keep;

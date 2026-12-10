@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -170,9 +170,9 @@ async function ownerPictures(code) {
 }
 
 async function localizeCss(css, from, pfx = 'a/') {
-  const refs = new Set([...css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((m) => m[2]));
+  const refs = new Set(cssUrlRefs(css));
   for (const m of css.matchAll(/@import\s+(['"])([^'"]+)\1/g)) refs.add(m[2]);
-  for (const r of refs) { const p = await ref(r, from, pfx); if (p !== r) css = css.split(r).join(p); }
+  for (const r of refs) { const u = cssUnescape(r), p = await ref(u, from, pfx); if (p !== u) css = css.split(r).join(p); }
   return css;
 }
 
