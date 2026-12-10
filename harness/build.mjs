@@ -1153,10 +1153,14 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 
 // A header whose look switches by a class name once the page is scrolled a little way (capture.mjs headerScroll; Jon
 // Keen's header turns navy and shows its links past 100 px): each marked class is on from its depth down, off above.
+// A mark written "@name=value" is a data attribute that takes that value from its depth down and the value the page was
+// saved with above it (Horizon's data-sticky-state).
 const HEADER_SCROLL_SCRIPT = `<script id="preserve-header-scroll">(function(){
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-hscroll]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-hscroll'))])}catch(x){}});
 if(!E.length)return;
-function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){p[0].classList.toggle(c[0],y>=c[1])})})}
+function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
+var k=t.indexOf('='),a=t.slice(1,k),on=t.slice(k+1);if(c[2]===undefined)c[2]=p[0].getAttribute(a)===on?null:p[0].getAttribute(a);
+if(y>=c[1])p[0].setAttribute(a,on);else if(p[0].getAttribute(a)===on){if(c[2]===null)p[0].removeAttribute(a);else p[0].setAttribute(a,c[2])}})})}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;
 
 // Navigation that follows the scroll (capture.mjs scrollSpy; ilovecreatives' index dots, manual review 2026-12-03):

@@ -1017,7 +1017,9 @@ export function putRest() {
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
   const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
-  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
+  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
+    if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
+    else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
   // Squarespace's fixed header "shrink": our header script puts it on as the page scrolls, so the copy is saved without
   // it, as the live page shows it at the top. (On Takamo's phone page the site's code had it on before the scroll pass
   // and even when the page arrived in our browser, so neither saw it change; the live page at the top has none, Dec 8.)
@@ -1369,7 +1371,11 @@ export async function scrollLinked(page) {
 // <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
 // inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
-  const read = () => page.evaluate(() => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
+  // Not on Squarespace, a state the site's code writes as a data attribute counts too (Horizon's header carries
+  // data-sticky-state="inactive", "active" once the page has scrolled, and its solid background hangs off that: the copy's
+  // header stayed see-through all the way down, measuring K14). It is noted as "@name=value" beside the class names.
+  const attrs = otherPlatform();
+  const read = () => page.evaluate((attrs) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => [...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]); }, attrs);
   const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -1379,9 +1385,14 @@ export async function headerScroll(page) {
   const back = await at(0);
   const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
   const found = [];
+  const cls = (l) => l.filter((c) => c[0] !== '@').join(' ');
+  // An attribute counts when its value at the top is back once the page is back at the top (one that says which way the
+  // page last moved is not a depth).
+  const topVal = (l, c) => { const n = c.slice(0, c.indexOf('=') + 1), t = l.find((x) => x.startsWith(n)); return t === undefined ? null : t.slice(n.length); };
+  const backOk = (i, c) => c[0] !== '@' || (!back[i].includes(c) && topVal(back[i], c) === topVal(top[i], c));
   top.forEach((c0, i) => {
-    if (!back[i] || back[i].join(' ') !== c0.join(' ')) return;
-    const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c)) added.add(c);
+    if (!back[i] || cls(back[i]) !== cls(c0)) return;
+    const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c) && backOk(i, c)) added.add(c);
     for (const c of added) {
       const k = steps.findIndex(([, s]) => (s[i] || []).includes(c));
       if (k < 0 || !steps.slice(k).every(([, s]) => (s[i] || []).includes(c))) continue;
@@ -1393,7 +1404,7 @@ export async function headerScroll(page) {
   // saved with the header as it looks at the top (Takamo's phone copy was saved with "shrink scrollNav", a half-size
   // logo, gap row 132).
   const tok = [];
-  top.forEach((c0, i) => { if (!back[i] || back[i].join(' ') !== c0.join(' ')) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c)) { seen.add(c); tok.push([i, c]); } });
+  top.forEach((c0, i) => { if (!back[i] || cls(back[i]) !== cls(c0)) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c) && backOk(i, c)) { seen.add(c); tok.push([i, c, c[0] === '@' ? topVal(c0, c) : null]); } });
   await page.evaluate((tok) => { window.__pvHdrScrollTok = tok; }, tok);
   const marks = [];
   for (const [i, c, lo0, hi0] of found.slice(0, 12)) {

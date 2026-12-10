@@ -365,7 +365,7 @@ async function layoutCss(base, stage, layout, report) {
     // marked class on.
     if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
       await startObs();
-      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) e.classList.add(c); } catch {} }));
+      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else e.classList.add(c); } } catch {} }));
       const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
     }
 
@@ -760,7 +760,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
-    $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [rename(c), y]))); } catch {} });
+    $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' ? c : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
