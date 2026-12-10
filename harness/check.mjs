@@ -502,6 +502,20 @@ export async function probeStuck(browser, url, profileName) {
   finally { await ctx.close(); }
 }
 
+// In the page: the pictures on show that have no picture to draw. One that reports no size is asked to decode before
+// it counts: a picture whose "sizes" says it shows 1 px wide (a theme's placeholder value for phones) reports a size
+// of 0 although its file loaded and it draws at the width its box gives it (Contourkin's two product pictures, 165 px
+// files on a phone, Shopify round 2).
+export async function countBrokenImages() {
+  let n = 0;
+  for (const i of document.images) {
+    if (!(i.getBoundingClientRect().height > 20 && i.complete && i.naturalWidth === 0 && getComputedStyle(i).display !== 'none')) continue;
+    if (await i.decode().then(() => true, () => false)) continue;
+    n++;
+  }
+  return n;
+}
+
 export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const prof = PROFILES[profileName];
   const browser = await launch();
@@ -587,7 +601,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const r = i.getBoundingClientRect();
     return !i.complete && (r.width === 0 || r.height === 0);
   }).map((i) => window.__preserveAnchor(i.getBoundingClientRect().width > 4 ? i : i.parentElement)));
-  out.brokenImages = await page.evaluate(() => [...document.images].filter((i) => i.getBoundingClientRect().height > 20 && i.complete && i.naturalWidth === 0 && getComputedStyle(i).display !== 'none').length);
+  out.brokenImages = await page.evaluate(countBrokenImages);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
   const blankCounted = await page.evaluate(() => [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.height > 20 && r.width > 20 && !i.getAttribute('src') && !i.currentSrc; }).map((i) => window.__preserveAnchor(i)));
