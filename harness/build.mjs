@@ -1282,6 +1282,19 @@ function each(){document.querySelectorAll('img[data-pv-dims]').forEach(function(
 each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
+// Text a site's own code sized in pixels to fill its box, on any platform (capture.mjs markFitText, data-pv-fittext
+// "s:<part>" of its own box or "p:<part>" of its parent's): kept filling that part of the box at every width and in
+// whatever font the copy draws it with.
+export const FITTEXT_SCRIPT = `<script id="preserve-fittext">(function(){
+var els=[].slice.call(document.querySelectorAll('[data-pv-fittext]'));if(!els.length)return;
+function inner(x){var c=getComputedStyle(x);return x.clientWidth-(parseFloat(c.paddingLeft)||0)-(parseFloat(c.paddingRight)||0)}
+function tw(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width}
+function fit(){els.forEach(function(e){var v=e.getAttribute('data-pv-fittext').split(':'),k=parseFloat(v[1])||1,box=v[0]==='s'?e:e.parentElement;if(!box)return;
+for(var i=0;i<2;i++){var b=inner(box)*k,w=tw(e),f=parseFloat(getComputedStyle(e).fontSize);if(!b||!w||!f||Math.abs(w-b)<=b*0.005)return;e.style.fontSize=(f*b/w)+'px'}})}
+var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
+})();</script>`;
+
 // Text Squarespace scales to fill its box ("sqsrte-scaled-text", renamed later by scrub; a heading set to fit the width): its script writes a
 // pixel font size for the width it saw. At the capture width that size is kept as is; at any other width the text is
 // scaled so it fills its box again (Myrtle Village Green's title, 2026-10-22, found by the size check).
@@ -1780,6 +1793,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
+      if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }
     $('body').append(REPLICA_SCRIPT);
