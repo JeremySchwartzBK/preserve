@@ -327,7 +327,9 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       // An earlier drag can leave the row at its end with "next" greyed out: in the copy of a shop row the drag paged
       // to the end (the live one doesn't page on a drag), so next did nothing and read as broken (hello-world-kosa,
       // gap 118). Step back with its "previous" first; a next still greyed out can't be judged.
-      const off = () => page.evaluate((i) => { const b = document.querySelector(`[data-pv-gn="${i}"]`); return !!b && (b.getAttribute('aria-disabled') === 'true' || b.disabled === true || /(^|[\s_-])disabled\b/.test(String(b.className))); }, g.i).catch(() => false);
+      // Webflow's slider takes its "next" off the page at the last slide instead of greying it out: after the drag
+      // ended there, nothing could be pressed and it read as broken (AI Fringe, 2026-12-10). Other platforms only for now.
+      const off = () => page.evaluate(([i, gone]) => { const b = document.querySelector(`[data-pv-gn="${i}"]`); return !!b && (b.getAttribute('aria-disabled') === 'true' || b.disabled === true || /(^|[\s_-])disabled\b/.test(String(b.className)) || (gone && !b.getClientRects().length)); }, [g.i, otherPlatform()]).catch(() => false);
       let stuck = false;
       if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) {
         const back = await page.evaluate(([i, sel]) => {
