@@ -30,5 +30,10 @@ const g = Array.isArray(out) && out.find((r) => r.how === 'arrow');
 assert.ok(g, 'the slider is recorded as stepped by its arrows: ' + JSON.stringify(out));
 assert.ok(g.steps >= 3, `every slide is a step (${g.steps})`);
 assert.ok(await page.evaluate(() => !!document.querySelector('.w-slider[data-pv-gal], .w-slider [data-pv-gal]')), 'marked for the copy');
+// The slider and the frame inside it are one gallery, not two that would each move the same slides in the copy
+// (Volatus: after a drag, "next" did nothing once; second Webflow round).
+const marked = await page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].map((e) => e.className));
+assert.equal(marked.length, 1, 'one gallery is recorded: ' + JSON.stringify(marked));
+assert.ok(/w-slider( |$)/.test(marked[0]), 'the slider itself, not the frame inside it: ' + marked[0]);
 await browser.close();
 console.log('capture-webflow-slider: ok');
