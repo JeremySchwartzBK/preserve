@@ -119,6 +119,7 @@ function diffAll(rest, now, only) {
   return out;
 }
 
+const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
@@ -146,8 +147,41 @@ async function layoutCss(base, stage, layout, report) {
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
     await page.addScriptTag({ content: ENGINE });
+    // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
+    // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
+    // got no look: no blue bands behind the words. Webflow round 1, 2026-12-10). The new element stands in for the saved
+    // one: an unmarked child of the same parent with the same tag and the saved class names, and the parts inside it
+    // where they are built from the same tags. The owner's code writes it yet again in front of every visitor, without
+    // the class names we give, so its look at rest is also written under the names it does carry, inside its parent.
+    const adopted = [];
+    {
+      const at = new Map(els.map((el, i) => [el, i]));
+      const here = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
+      const gone = [];
+      els.forEach((el, i) => {
+        if (here.has(i) || !el.parent || !at.has(el.parent) || !here.has(at.get(el.parent))) return;
+        gone.push({ i, p: at.get(el.parent), tag: el.tagName, cls: ($m(el).attr('class') || '').split(/\s+/).filter(Boolean), sub: $m(el).find('*').toArray().filter((x) => at.has(x)).map((x) => [at.get(x), x.tagName]) });
+      });
+      const got = !gone.length ? [] : await page.evaluate((gone) => {
+        const n = [];
+        for (const g of gone) {
+          const par = document.querySelector(`[data-pz="${g.p}"]`); if (!par) continue;
+          const c = [...par.children].find((e) => !e.hasAttribute('data-pz') && e.tagName.toLowerCase() === g.tag.toLowerCase() && g.cls.every((k) => e.classList.contains(k)) && !e.querySelector('[data-pz]'));
+          if (!c) continue;
+          c.setAttribute('data-pz', g.i); n.push([g.i, 0]);
+          const sub = [...c.querySelectorAll('*')];
+          if (sub.length === g.sub.length && sub.every((e, k) => e.tagName.toLowerCase() === g.sub[k][1].toLowerCase())) { sub.forEach((e, k) => e.setAttribute('data-pz', g.sub[k][0])); n[n.length - 1][1] = 1; }
+        }
+        return n;
+      }, gone);
+      for (const [i, deep] of got) { const g = gone.find((x) => x.i === i); adopted.push({ ...g, sub: deep ? g.sub.map(([j, tag]) => ({ j, tag, cls: ($m(els[j]).attr('class') || '').split(/\s+/).filter(Boolean) })) : [] }); }
+      if (adopted.length) report.adopted = adopted.length;
+    }
     report.collected = await page.evaluate(() => window.__oc.collect());
     const rest = await page.evaluate(() => window.__oc.capture());
+    // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
+    // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
+    const present = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
 
     // Width: one capture inside each range of widths the stylesheets distinguish (within this layout's widths).
     const [lo, hi] = RANGE[layout];
@@ -174,6 +208,12 @@ async function layoutCss(base, stage, layout, report) {
     let start = lo;
     for (const b of [...bps, hi + 1]) { if (b > start) ranges.push([start, b - 1]); start = Math.max(start, b); }
     const widthRules = [];
+    // A style attribute that uses a variable is kept with the value the variable has at this width (inlineVars below).
+    // Where a media rule gives the variable another value at another width, the attribute follows it on the live page
+    // (Kelly Agency's quote: its text size is written on the element as a variable, 30 px wide windows and 18 px
+    // from 1,100 down; ours stayed 30 px. Webflow round 1, 2026-12-10). Those values are written per width, marked
+    // important because nothing else outranks a style attribute.
+    const inl0 = await page.evaluate(() => window.__oc.inlineVarDecls()), inlineWidth = [];
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
@@ -181,6 +221,9 @@ async function layoutCss(base, stage, layout, report) {
       const now = await page.evaluate(() => window.__oc.capture());
       const d = diffAll(rest, now);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
+      const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
+      for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
+      if (Object.keys(di).length) inlineWidth.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, di });
     }
     await page.setViewportSize({ width: W, height: H }); await sleep(250);
     report.widths = ranges.map(([a, z]) => `${a}-${z}`);
@@ -539,6 +582,13 @@ async function layoutCss(base, stage, layout, report) {
       }
       classOf[i] = sig.get(key);
     }
+    for (const g of adopted) {
+      const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
+      const root = `.u${g.p}>${name(g.tag, g.cls)}`;
+      unique.add(g.p);
+      for (const [ps, d] of Object.entries(rest[g.i] || {})) css += `${root}${ps}{${ser(d)}}\n`;
+      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) css += `${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`;
+    }
     // Width and reduced-motion differences: on the shared class when every element of it changes alike.
     const members = {};
     for (const i in classOf) (members[classOf[i]] ||= []).push(i);
@@ -553,6 +603,11 @@ async function layoutCss(base, stage, layout, report) {
       return out;
     }
     for (const w of widthRules) css += `@media ${w.media}{\n${block(w.d)}}\n`;
+    for (const w of inlineWidth) {
+      for (const i in w.di) unique.add(+i);
+      css += `@media ${w.media}{\n${Object.entries(w.di).map(([i, d]) => `.u${i}{${Object.entries(d).map(([k, v]) => `${k}:${v}!important`).join(';')}}`).join('\n')}\n}\n`;
+    }
+    if (inlineWidth.length) report.inlineWidthRules = inlineWidth.reduce((n, w) => n + Object.keys(w.di).length, 0);
     if (Object.keys(rm).length) css += `@media (prefers-reduced-motion:reduce){\n${block(rm)}}\n`;
     css += [...new Set(stateRules)].join('\n') + '\n';
     // Marks the owner's own code sets on elements it builds afresh (setAttribute("data-…") or dataset.…): the site's
@@ -659,11 +714,39 @@ async function layoutCss(base, stage, layout, report) {
     // Hints to fetch stylesheets later (rel=prefetch as=style, how Shopify themes queue their section styles): ours replaces them.
     $('link[rel~=prefetch][as=style]').remove();
     $('noscript').filter((_, el) => /stylesheet/.test($(el).html() || '')).remove();
+    // An element the owner's code had taken out before we measured still sits in the saved page, and without a look it
+    // falls back to the browser's own (Linker's press carousel: six saved end slides drew their pictures full size and
+    // made every card in the row 1,280 px tall; Webflow round 1, 2026-12-10). It takes the look of a twin beside it: a
+    // sibling that was measured, built from the same tags all the way down, the one sharing most class names and carrying
+    // fewest others (a mark such as "active" is a look of its own), with the same slide number where slides carry one. Each part inside takes the look of the part in the same place.
+    const twin = {};
+    {
+      const at = new Map(list.map((el, i) => [el, i]));
+      const inside = (el) => [el, ...$(el).find('*').toArray().filter((x) => at.has(x))];
+      const shape = (el) => inside(el).map((x) => x.tagName).join(' ');
+      const names = (el) => new Set(($(el).attr('class') || '').split(/\s+/).filter(Boolean));
+      list.forEach((el, i) => {
+        if (present.has(i) || twin[i] !== undefined || !el.parent || !at.has(el.parent) || !present.has(at.get(el.parent))) return;
+        const sh = shape(el), mine = names(el), no = $(el).attr('data-swiper-slide-index');
+        let best = null, score = -1;
+        for (const s of $(el.parent).children().toArray()) {
+          if (s === el || !at.has(s) || !present.has(at.get(s)) || s.tagName !== el.tagName || shape(s) !== sh) continue;
+          const theirs = names(s), both = [...theirs].filter((c) => mine.has(c)).length;
+          const sc = both - (theirs.size - both) / 2 + (no !== undefined && $(s).attr('data-swiper-slide-index') === no ? 100 : 0);
+          if (sc > score) { score = sc; best = s; }
+        }
+        if (!best) return;
+        const a = inside(el), b = inside(best);
+        a.forEach((x, k) => { twin[at.get(x)] = at.get(b[k]); });
+      });
+      if (Object.keys(twin).length) report.twins = Object.keys(twin).length;
+    }
     list.forEach((el, i) => {
       const e = $(el);
       const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).map(rename);
-      if (classOf[i]) cls.push(classOf[i]);
-      if (unique.has(i)) cls.push('u' + i);
+      const j = twin[i] ?? i;
+      if (classOf[j]) cls.push(classOf[j]);
+      if (unique.has(j)) cls.push('u' + j);
       if (cls.length) e.attr('class', cls.join(' ')); else e.removeAttr('class');
       if (inline[i] !== undefined) e.attr('style', inline[i]);
       if (OWN_FORMS && /(calc|min|max|clamp)\(/i.test(e.attr('style') || '')) e.attr('style', serStyle(e.attr('style')));

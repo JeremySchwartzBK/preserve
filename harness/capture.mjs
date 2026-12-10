@@ -221,7 +221,10 @@ export async function recordGalleries(page, opts = {}) {
   // Marketing pop-ups (the copy drops them) out of the way of the swipe tests below while they run: inKind's offer
   // drawer covered borrachito's full-screen phone reel, so the test never reached it ("not under the pointer"), the copy
   // was told the reel can't be swiped, and the check found the live one swiping and the copy not (Nov 29 showcase re-run).
-  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  // (On a phone, a sideways swipe the carousel doesn't claim is the browser's "back": Volatus' Webflow slider let it
+  // through, the page went back to nothing mid-capture, and the phone copy was saved empty (second Webflow round,
+  // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
+  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [OVERLAY_SELECTORS.join(','), otherPlatform()]).catch(() => {});
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }
@@ -356,7 +359,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden') return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
     // What it slides between: pictures, or the slides of a carousel library, which can be words alone (Ela House's
     // "kind words" quotes in a Flickity carousel were left out, so the copy's quotes couldn't be swiped, 2026-11-28).
-    const pics = (e) => e.querySelectorAll('img, .swiper-slide, [data-slide-index], .slide, .list-item, [class*="__slide"], .flickity-slider > *, .slick-slide, .splide__slide, .glide__slide').length;
+    const pics = (e) => e.querySelectorAll('img, .swiper-slide, [data-slide-index], .slide, .list-item, [class*="__slide"], .flickity-slider > *, .slick-slide, .splide__slide, .glide__slide, .w-slide').length;
     const blockOf = (e) => e.closest(BLOCK) || e.parentElement;
     const cand = new Set([...document.querySelectorAll(gSel)]);
     for (const b of document.querySelectorAll(nSel)) { const c = b.closest(gSel); if (c) cand.add(c); }
@@ -369,6 +372,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const b = blockOf(c), prev = byBlock.get(b);
       if (!prev || c.contains(prev)) byBlock.set(b, c);
     }
+    // Where a page has no blocks to tell galleries apart (other platforms), a slider and the frame inside it both
+    // qualify: the two would be recorded as two galleries over the same slides, and in the copy each stand-in moved
+    // them without the other knowing (Volatus' Webflow slider: after a drag, "next" did nothing once; second Webflow
+    // round, 2026-12-10). The outer one is the gallery.
+    if (anyKeys) for (const [b, c] of [...byBlock]) if ([...byBlock.values()].some((o) => o !== c && o.contains(c))) byBlock.delete(b);
     const insts = (() => { try { return window.Y?.Squarespace?.GalleryManager?.getGalleries?.() || []; } catch { return []; } })();
     const out = [];
     let id = 0;
@@ -2583,6 +2591,8 @@ export async function capture(url, outDir) {
     // hidden, and never anything with an email box or popup wording, so a signup popup is still caught.
     if (left) {
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
+      // Never an empty page saved as the copy.
+      if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself during capture (${prof})`); }
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
     }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
