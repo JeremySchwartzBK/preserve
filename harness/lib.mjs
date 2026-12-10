@@ -423,3 +423,13 @@ export const copyOnly = (ctx, seen = null) => ctx.route('**/*', (r) => {
   if (seen) seen.add(u.hostname);
   return r.abort();
 });
+
+// The addresses a stylesheet names in url(...). One in quotes can hold brackets of its own: Linker's background is
+// "...features section (1).avif", and reading every address up to the first closing bracket left it out, so the copy
+// kept an address it has no file for and showed the section without its picture (second Webflow round, 2026-12-10).
+// One without quotes writes its brackets with a backslash before each ("section%20\\(1\\).avif"): returned as written;
+// cssUnescape gives the address itself.
+export const cssUnescape = (u) => String(u).replace(/\\(.)/g, '$1');
+export function cssUrlRefs(css) {
+  return [...String(css).matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|((?:[^'")\s\\]|\\.)(?:[^'")\\]|\\.)*))\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+}

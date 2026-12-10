@@ -153,6 +153,7 @@
   {"name": "A YouTube or Vimeo block that did not draw gets the provider's still with a play button", "file": "test-embed-still.mjs", "secs": 2},
   {"name": "A slick carousel with no arrows that is dragged is recorded with its arrow keys", "file": "test-slick-keys.mjs", "secs": 12},
   {"name": "Consent banners from consent services are left out of the live reference", "file": "test-overlay-consent.mjs", "secs": 3},
+  {"name": "Stylesheet addresses with brackets in them are found and saved into the copy", "file": "test-css-url-refs.mjs", "secs": 1},
   {"name": "Text highlights sit on their words at every width", "file": "test-text-highlight-fit.mjs", "secs": 3},
   {"name": "A header left in its scrolled look at the top is saved as it looks at the top", "file": "test-header-rest.mjs", "secs": 6},
   {"name": "Shaped pictures keep their proportions at every width", "file": "test-shape-fit.mjs", "secs": 6},
