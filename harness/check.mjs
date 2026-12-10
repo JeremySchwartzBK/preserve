@@ -522,6 +522,18 @@ export async function countBrokenImages() {
   return n;
 }
 
+// Pictures with room on the page and no file to draw. A picture that names its files only in "srcset" and loads
+// lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
+// is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
+export function blankImages() {
+  return [...document.images].filter((i) => {
+    const r = i.getBoundingClientRect();
+    if (!(r.height > 20 && r.width > 20) || i.getAttribute('src') || i.currentSrc) return false;
+    const named = i.getAttribute('srcset') || (i.parentElement?.tagName === 'PICTURE' && i.parentElement.querySelector('source[srcset]'));
+    return !(named && i.loading === 'lazy' && !i.complete);
+  });
+}
+
 export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const prof = PROFILES[profileName];
   const browser = await launch();
@@ -610,7 +622,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.brokenImages = await page.evaluate(countBrokenImages);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
-  const blankCounted = await page.evaluate(() => [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.height > 20 && r.width > 20 && !i.getAttribute('src') && !i.currentSrc; }).map((i) => window.__preserveAnchor(i)));
+  const blankCounted = await page.evaluate(`(${blankImages})().map((i) => window.__preserveAnchor(i))`);
   out.blankImages = blankCounted.length;
   spot('blank-images', [...blankCounted, ...blankList]);
   // From the top of the page, as the live page's reference picture is: the scans above leave the page scrolled to its
