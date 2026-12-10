@@ -26,5 +26,16 @@ try {
   for (let k = 0; k < 4; k++) await page.evaluate(() => document.querySelector('.swiper-button-next').click());
   await page.waitForTimeout(200);
   assert.equal(await x(), -1620); assert.equal(await dis('swiper-button-next'), 'true', 'and next says so at the end');
+  // A Swiper its site told to leave touch alone (allowTouchMove false: the "Next" theme's phone rows scroll in a box
+  // of the browser's own around them) is left alone in the copy too: no drag of ours, sideways panning not taken
+  // from the page. Woonhero's phone rows followed a finger live and stood still in the copy (2026-12-10).
+  const p2 = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  await p2.setContent(PAGE.replace('"spv":2,"gap":10}', '"spv":2,"gap":10,"noTouch":1}'));
+  assert.notEqual(await p2.evaluate(() => document.querySelector('.swiper').style.touchAction), 'pan-y');
+  const x2 = () => p2.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('.swiper-wrapper')).transform).m41));
+  await p2.mouse.move(600, 120); await p2.mouse.down(); await p2.mouse.move(250, 120, { steps: 8 }); await p2.mouse.up(); await p2.waitForTimeout(250);
+  assert.equal(await x2(), 0, 'no drag of ours');
+  await p2.click('.swiper-button-next'); await p2.waitForTimeout(200);
+  assert.equal(await x2(), -405, 'its arrows still work');
   console.log('swiper drag then arrow: ok');
 } finally { await browser.close(); }
