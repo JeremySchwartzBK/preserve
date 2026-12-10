@@ -285,23 +285,36 @@ def fit(rec, orig_path):
         s = clamp((hts[0] * hts[-1]) ** 0.5) if hts else 1.0  # scale both ways so letters stand as tall
         ratio = run_ratio(so, sg, FREQ, FREQ) or run_ratio(so, sg, UPPER)
         r = clamp(ratio / s) if ratio else 1.0  # then only across, so lines run as long
+        # Capitals get their own share of that (gap 159, a site title in capitals came out 6% wider than live: the
+        # lookalike's lowercase matched, its capitals ran wide). Only when the original has both cases to compare.
+        up = None if caps_only(so) else run_ratio(so, sg, UPPER)
+        rc = clamp(up / (s * r), 0.92, 1.08) if up else 1.0
+        if abs(rc - 1) <= 0.01: rc = 1.0
         upem_g, upem_o = g['head'].unitsPerEm, o['head'].unitsPerEm
         new_upem = max(16, min(16384, round(upem_g / s)))
-        if abs(r - 1) > 0.005 and 'glyf' in g and 'gvar' not in g:
+        if (abs(r - 1) > 0.005 or rc != 1.0) and 'glyf' in g and 'gvar' not in g:
             glyf, hm = g['glyf'], g['hmtx']
-            for name in g.getGlyphOrder():
-                gl = glyf[name]
+            caps = set()
+            if rc != 1.0:
+                cm = g.getBestCmap()
+                caps = {cm[cp] for cp in cm if chr(cp).isupper() and chr(cp).isalpha() and cp < 0x2000}
+            def by(name): return r * rc if name in caps else r
+            # Simple glyphs first, so a composite capital (an accented one) reads its parts' new bounds.
+            order = sorted(g.getGlyphOrder(), key=lambda n: glyf[n].isComposite())
+            for name in order:
+                gl, k = glyf[name], by(name)
                 if gl.isComposite():
-                    for c in gl.components: c.x = round(c.x * r)
+                    # Parts placed inside a capital move with it; the parts themselves were scaled as their own glyphs.
+                    for c in gl.components: c.x = round(c.x * k)
                 elif gl.numberOfContours > 0:
                     coords = gl.coordinates
-                    for i in range(len(coords)): coords[i] = (round(coords[i][0] * r), coords[i][1])
+                    for i in range(len(coords)): coords[i] = (round(coords[i][0] * k), coords[i][1])
                 gl.recalcBounds(glyf)
                 adv, _ = hm[name]
-                hm[name] = (round(adv * r), getattr(gl, 'xMin', 0) if gl.numberOfContours else 0)
+                hm[name] = (round(adv * k), getattr(gl, 'xMin', 0) if gl.numberOfContours else 0)
             if 'hdmx' in g: del g['hdmx']
             if 'LTSH' in g: del g['LTSH']
-        else: r = 1.0
+        else: r, rc = 1.0, 1.0
         g['head'].unitsPerEm = new_upem
         # Line spacing as the original's, in the new units, in all three places browsers read it from.
         m = lambda v: round(v * new_upem / upem_o)
@@ -314,7 +327,7 @@ def fit(rec, orig_path):
         buf = __import__('io').BytesIO(); g.save(buf); body = buf.getvalue()
         name = hashlib.sha1(body).hexdigest()[:12] + '.woff2'
         open(os.path.join(OUT, name), 'wb').write(body)
-        rec.update(file=name, ct='font/woff2', fit={'scale': round(s, 3), 'width': round(r, 3)})
+        rec.update(file=name, ct='font/woff2', fit={'scale': round(s, 3), 'width': round(r, 3), **({'caps': round(rc, 3)} if rc != 1.0 else {})})
     except Exception as ex:
         print('FIT', rec.get('family'), ex)
     return rec
