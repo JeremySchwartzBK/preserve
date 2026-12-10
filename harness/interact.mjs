@@ -150,7 +150,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
     const list = [], seen = { h: new Set(), c: new Set() };
     const add = (e, k, why) => {
-      if (seen[k].has(e) || list.length >= maxCand || !e.isConnected || e === document.body || e === document.documentElement) return;
+      // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
+      // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
+      // Goondiwindi Cotton's phone menu was never tried (Shopify measuring batch e, 2026-12-10).
+      if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
       if (e.closest(SKIP_IN) || !vis(e)) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
@@ -177,7 +180,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
     // round, 2026-12-09). Every platform but Squarespace for now.
-    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); }
+    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || L.deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
   }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
