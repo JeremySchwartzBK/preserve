@@ -48,6 +48,16 @@ assert.deepEqual(libs(page(`document.getElementById('card').style.transform='sca
   assert.deepEqual(libs(wf(`document.addEventListener('DOMContentLoaded',()=>{gsap.registerPlugin(ScrollTrigger);Webflow.push(()=>{})});`)), ['https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js'], 'the add-on is kept, the platform\'s own script is not');
   assert.deepEqual(libs(wf(`document.getElementById('card').addEventListener('click',(Event)=>{});`)), [], 'a name the code declares or never hands over keeps nothing');
 }
+// An add-on asked for by a setting alone (scrollTrigger: {...}), and a library that reads the page's own classes while
+// it loads (SplitType's Element.prototype.append), are both kept (Innovators Uncensored, Webflow round 1).
+{
+  fs.writeFileSync(path.join(dir, 'raw', 'split'), '!function(t,e){(t=typeof globalThis!="undefined"?globalThis:t||self).SplitType=e()}(this,function(){var a=Element.prototype.append,n=Node.prototype.contains;return function SplitType(){}});');
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); m['https://unpkg.com/split-type'] = { status: 200, ct: 'application/javascript', file: 'split', type: 'script' };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  const pg = (owner) => `<html><head><script src="https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js"></script><script src="https://unpkg.com/split-type"></script></head><body><div id="card">Card</div><script>${owner}</script></body></html>`;
+  assert.deepEqual(libs(pg(`const words=new SplitType(".t",{types:"words"});gsap.timeline().from(words.words,{opacity:0.2,scrollTrigger:{trigger:".s",scrub:2}});`)).sort(), ['https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js', 'https://unpkg.com/split-type'], 'both are kept');
+  assert.deepEqual(libs(pg(`var o={x:1};o.scrollTrigger=2;document.title="scrollTrigger: on";`)), [], 'the setting\'s name elsewhere keeps nothing');
+}
 // Built: the library stays in place (the copy serves the capture's file), the owner code after it is kept.
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `rendered-${l}.html`), page(OWNER));
 fs.writeFileSync(path.join(dir, 'capture-info.json'), JSON.stringify({ url: 'https://www.site.com/', finalUrl: 'https://www.site.com/' }));

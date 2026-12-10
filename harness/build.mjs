@@ -1528,6 +1528,7 @@ export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-img
 // Webflow serves GSAP and its add-ons itself, from its files host under /gsap/ (10 of 30 sites in Webflow round 0);
 // the same library as cdnjs's copy, so the same rule. Nothing else on that host is a library.
 const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|cdn\.prod\.website-files\.com)$/;
+const GSAP_KEYS = [['scrollTrigger', 'ScrollTrigger'], ['scrollTo', 'ScrollToPlugin'], ['motionPath', 'MotionPathPlugin'], ['drawSVG', 'DrawSVGPlugin'], ['morphSVG', 'MorphSVGPlugin'], ['scrambleText', 'ScrambleTextPlugin']];
 const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
 const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
 // The names a library puts on the page, found by running it against a stand-in page that answers every question
@@ -1539,7 +1540,11 @@ process.on('unhandledRejection', (e) => { if (/evalmachine/.test(String(e?.stack
 function libNames(text) {
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'length' ? 0 : k === Symbol.iterator ? function* () {} : deep()), apply: () => deep(), construct: () => deep(), has: () => true });
   const noop = () => {};
-  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: noop, Element: noop, Node: noop, Event: noop, CustomEvent: noop });
+  // The page's own classes are real ones with a prototype: SplitType reads Element.prototype.append while it loads, an
+  // arrow function has no prototype, and the library stopped before putting its name on the page, so it was dropped and
+  // the owner's code ended at "SplitType is not defined" (Innovators Uncensored, Webflow round 1, 2026-12-10).
+  const klass = () => function () {};
+  const ctx = vm.createContext({ document: deep(), navigator: { userAgent: '' }, location: { href: '' }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop, addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addListener: noop, addEventListener: noop }), getComputedStyle: () => deep(), HTMLElement: klass(), Element: klass(), Node: klass(), Event: klass(), CustomEvent: klass(), DocumentFragment: klass() });
   vm.runInContext('var window=this,self=this,globalThis=this;', ctx);
   const before = new Set(Object.getOwnPropertyNames(ctx));
   try { vm.runInContext(text, ctx, { timeout: 2000 }); } catch {}
@@ -1561,6 +1566,9 @@ export function ownerLibs($, siteDir) {
     // with ScrollTrigger before its first call, the add-on was dropped, and the code stopped at "ScrollTrigger is not
     // defined" (Webflow round 0, 2026-12-10).
     for (const m of code.matchAll(/[(,]\s*([A-Z][\w$]{2,})\s*(?=[,)])/g)) if (!declared.has(m[1])) used.add(m[1]);
+    // GSAP add-ons asked for by a setting alone: gsap.from(x, { scrollTrigger: {...} }) never says "ScrollTrigger", the
+    // add-on signs itself up when its file loads (Innovators Uncensored: its words light up as the page scrolls).
+    for (const [key, lib] of GSAP_KEYS) if (new RegExp('(?<![\\w$.])' + key + '\\s*:').test(code)) used.add(lib);
   }
   for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
   if (!used.size) return keep;
