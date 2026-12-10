@@ -189,10 +189,21 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
 }
 
 export async function loadPlaceholders(page) {
-  return page.evaluate(async () => {
-    const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (i.dataset.src || i.dataset.image));
+  return page.evaluate(async (wide) => {
+    // Every platform but Squarespace: the address may wait under any "data-...src" name, with its sizes under
+    // "data-...srcset" (Symmetry's data-manual-src / data-manual-srcset: fifteen pictures on Goondiwindi Cotton had
+    // no file in either layout and were blank on phones; Shopify measuring K15, 2026-12-10).
+    const other = (i, re) => (wide ? ([...i.attributes].find((a) => re.test(a.name) && /^\s*((https?:)?\/\/|\/)\S/.test(a.value)) || {}).value || '' : '');
+    const srcOf = (i) => i.dataset.src || i.dataset.image || other(i, /^data-[\w-]*src$/);
+    const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (srcOf(i) || other(i, /^data-[\w-]*srcset$/)));
     const blanks = new Set();
     for (const i of todo) {
+      if (!i.dataset.src && !i.dataset.image) {
+        const set = other(i, /^data-[\w-]*srcset$/), u = other(i, /^data-[\w-]*src$/);
+        if (set && !/\{width\}|%7Bwidth%7D/i.test(set)) { if (!i.getAttribute('sizes')) { const w = i.getBoundingClientRect().width || (i.parentElement ? i.parentElement.getBoundingClientRect().width : 0); if (w > 0) i.sizes = Math.round(w) + 'px'; } i.srcset = set; }
+        if (u) i.src = u;
+        continue;
+      }
       // Its loader picks a size from the image's box; a box 0 wide (sized by its own pixels) would get the 100 px one.
       if (i.getBoundingClientRect().width > 0) try { window.ImageLoader?.load(i, { load: true }); } catch {}
       if (i.getAttribute('src')) continue;
@@ -223,7 +234,7 @@ export async function loadPlaceholders(page) {
       if (c === 'lazyload' || document.getElementsByClassName(c + 'ed').length) { i.classList.remove(c); i.classList.add(c + 'ed'); }
     }
     return { tried: todo.length, loaded: todo.filter((i) => i.naturalWidth).length };
-  }).catch(() => ({ tried: 0, loaded: 0 }));
+  }, otherPlatform()).catch(() => ({ tried: 0, loaded: 0 }));
 }
 
 // Galleries, carousels and slideshows (known limitation 9; Jeremy 2026-10-28: "make that fix"). A copy has none of
