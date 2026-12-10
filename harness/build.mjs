@@ -263,6 +263,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // window showed them shifted, and nothing advanced. This script lays them out again for the window's own width on
 // load and on every resize, and plays them the way the site did: fade or slide, its speed, autoplay delay and loop
 // (read at capture into data-pv-swiper; without it, fade from the class name and no autoplay), arrows and dots.
+// Slides the site sizes itself (Swiper's "auto" slides per view, written as spv null) keep the width the site's rules
+// give them, and the row moves by where each slide sits (Katapult's portfolio row, Webflow round 1, 2026-12-10: sized
+// before its pictures were in, every slide came out 62 px wide).
 // The look of the active slide and dot comes from the classes the capture saw on them, swapped as the active one moves.
 // Where the owner's own code is kept and starts the real Swiper on a carousel (Volatus, Webflow, 2026-12-10: the element
 // carries .swiper), this stand-in steps aside for that carousel and puts back the look names it had swapped, so the two
@@ -282,6 +285,7 @@ var fade=cfg.effect?cfg.effect==='fade':sw.classList.contains('swiper-fade');
 var W0=sw.clientWidth,w0=sl[0].getBoundingClientRect().width;
 var gap=cfg.gap!=null?cfg.gap:(parseFloat(sl[0].style.marginRight)||0);
 var spv=fade?1:typeof cfg.spv==='number'?cfg.spv:Math.max(1,Math.round((W0+gap)/(w0+gap)));
+var auto=!fade&&cfg.spv===null;
 var speed=cfg.speed!=null?cfg.speed:400,loop=!!cfg.loop,autoH=cfg.autoHeight||sw.classList.contains('swiper-autoheight');
 var cur=0;sl.forEach(function(e,i){if(e.classList.contains('swiper-slide-active'))cur=i});
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
@@ -293,12 +297,14 @@ var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),t
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false;
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
-function draw(anim){if(gone())return;var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
-sl.forEach(function(e,i){e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
+function off(sw1){return auto?sl[Math.max(0,Math.min(cur,n-spv))].offsetLeft-sl[0].offsetLeft:Math.min(cur,n-spv)*(sw1+gap)}
+function draw(anim){if(gone())return;var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
+var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
+sl.forEach(function(e,i){if(!auto)e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 setOn(e,i===cur,tS,'swiper-slide-active')});
 var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
-if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(-Math.min(cur,n-spv)*(sw1+gap))+'px,0px,0px)'}
+if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')})}
@@ -314,7 +320,7 @@ dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())retu
 var dn=null,moved=false;sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
-if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-Math.min(cur,n-spv)*(sw1+gap)+dx)+'px,0px,0px)'}},{passive:false});
+if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
