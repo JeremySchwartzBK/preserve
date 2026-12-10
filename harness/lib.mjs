@@ -123,6 +123,16 @@ export const OVERLAY_SELECTORS = [
 // the element (inKind's offer drawer, borrachito, Nov 30) beats a style sheet's display:none!important, and was in every
 // picture of the live phone page the copy was compared with.
 export const OVERLAY_HIDE_CSS = OVERLAY_SELECTORS.join(',') + '{display:none!important;visibility:hidden!important}';
+// Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
+// window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
+// as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
+// white band under a see-through header, and only a real resize with the right number. The check's live picture had
+// that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+export async function hideOverlays(page) {
+  await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  const vp = otherPlatform() && page.viewportSize();
+  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+}
 
 // Run in the page before saving it: marks marketing promotions pinned to the window that aren't part of the design.
 // Two kinds: a layer over the whole window that dims the page (a modal popup or age check), and a small fixed element

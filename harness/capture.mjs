@@ -905,11 +905,17 @@ export async function markMeasuredVars(page) {
     // takes the new reading: measured again where it now matches a part or the window, else the number as written
     // (Horizon's --header-group-height adds up the bars above the header, 103 px with two of them and 0 without; the
     // numbers alone also fit "one bar plus the header", which left 60 px in the copy).
+    // The window really changes width for a moment (one pixel wider and back), as it does for any visitor who turns a
+    // phone or drags a window: Horizon answers a made-up resize event, and the bar going, with 0 for its header group,
+    // and a real resize with the header's own height. With a see-through header the hero is pulled up by that number,
+    // so 0 left a white band with the white logo and menu on it (IE Galleryz, measuring K18, 2026-12-10).
+    const vp = page.viewportSize();
+    const nudge = async () => { if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); } else await page.evaluate(() => dispatchEvent(new Event('resize'))); };
     const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
-    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(500);
+    await nudge(); await sleep(500);
     const b = await page.evaluate(MEASURE_VARS);
     await tag.evaluate((t) => t.remove()).catch(() => {});
-    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(400);
+    await nudge(); await sleep(400);
     const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
     let out = a.out.filter((x) => !changed.includes(x.o + x.n));
     for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }

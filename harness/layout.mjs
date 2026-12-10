@@ -19,7 +19,7 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Widths compared: the two layouts a Preserve keeps, a laptop-sized window (Minaa B's color block only came apart
@@ -275,7 +275,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
-      await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
+      await hideOverlays(page).catch(() => {});
       await page.evaluate(settleScaledText).catch(() => 0);
       await sleep(300);
     }
