@@ -138,7 +138,11 @@ const measure = () => {
           q0 = { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
         }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
-        if (onPage(q)) pics.push([Math.round(q.width), Math.round(q.height)]);
+        // The still the Preserve keeps for an embedded widget is compared as a frame, below. Where the live widget
+        // draws inside a custom element instead (Shopify's "Follow on Shop" button), the live page shows no picture
+        // there, and the still measured against the block's next picture, a 38 px payment icon (stock Dawn footers,
+        // Shopify measuring K8).
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push([Math.round(q.width), Math.round(q.height)]);
         paint.push(box(q));
       }
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
