@@ -46,16 +46,18 @@ export function noteSwipers() {
 // again with separators ("8000" in the page as sent, "8.000" once counted). The copy keeps that code, and run a second
 // time on the finished text it read "8.000" as 8 and left "8,0" (Curia Consulting's figures, Webflow round 2,
 // 2026-12-10). The number as the page was sent is noted on the element, for the build to start the copy from.
-// Paired by tag and first class name, in page order, only where the page still has as many of them as it was sent with.
+// Paired by tag and first class name, in page order, only where the page still has as many such numbers as it was sent with.
 export function noteCountedNumbers(html) {
   const isNum = (t) => t.length <= 16 && /^[+\-\u2212~<>\u2248]?\s*\d[\d.,\s\u00a0'\u2019]*\s*[%+kKmMxX]?\+?$/.test(t);
   const key = (e) => e.tagName + '.' + (typeof e.className === 'string' ? e.className.trim().split(/\s+/)[0] : '');
-  const leaves = (root) => { const m = new Map(); for (const e of root.querySelectorAll('body *')) { if (e.children.length || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TEXTAREA)$/.test(e.tagName)) continue; const k = key(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); } return m; };
-  const was = leaves(new DOMParser().parseFromString(html, 'text/html')), now = leaves(document);
+  // The outermost element whose whole text is the number: the code may rewrite what is inside it (Curia's "<p>8000</p>"
+  // inside the counted box became bare text).
+  const holders = (root) => { const m = new Map(); for (const e of root.querySelectorAll('body *')) { if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TEXTAREA|SELECT|SVG)$/i.test(e.tagName) || e.closest('svg,script,style,noscript,template,select')) continue; const t = e.textContent.trim(); if (!isNum(t) || (e.parentElement && e.parentElement.textContent.trim() === t)) continue; const k = key(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); } return m; };
+  const was = holders(new DOMParser().parseFromString(html, 'text/html')), now = holders(document);
   let n = 0;
   for (const [k, a] of was) {
     const b = now.get(k); if (!b || b.length !== a.length) continue;
-    a.forEach((e, i) => { const t0 = e.textContent.trim(), t1 = b[i].textContent.trim(); if (t0 !== t1 && isNum(t0) && isNum(t1)) { b[i].setAttribute('data-pv-num0', t0); n++; } });
+    a.forEach((e, i) => { const t0 = e.textContent.trim(), t1 = b[i].textContent.trim(); if (t0 !== t1) { b[i].setAttribute('data-pv-num0', t0); n++; } });
   }
   return n;
 }

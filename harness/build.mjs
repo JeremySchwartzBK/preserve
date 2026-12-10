@@ -1222,8 +1222,11 @@ export function countedNumbers($) {
   const dg = (t) => t.replace(/\D/g, ''); let n = 0;
   marked.each((_, el) => {
     const e = $(el), t0 = e.attr('data-pv-num0'), end = e.text().trim(); e.removeAttr('data-pv-num0');
-    if (!runs || e.children().length) return;
-    e.text(t0); n++; if (dg(t0) === dg(end) || /[1-9]/.test(end)) e.attr('data-pv-num', end);
+    if (!runs) return;
+    // Written into the innermost box where the number sits in a chain of single boxes, so those keep their looks.
+    let at = e; while (at.children().length === 1 && at.text().trim() === at.children().first().text().trim()) at = at.children().first();
+    if (at.children().length) return;
+    at.text(t0); n++; if (dg(t0) === dg(end) || /[1-9]/.test(end)) e.attr('data-pv-num', end);
   });
   if ($('[data-pv-num]').length) $('body').append(NUM_SCRIPT);
   return n;
