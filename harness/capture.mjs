@@ -756,6 +756,32 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
 // A piece that starts in the lower part of the first screen and is still hidden there waits for the first scroll like
 // the ones below it (Little Howdy's opening text, 858 px down a 900 px window, faded in on the live page and sat still
 // in the copy; Shopify round 1). Every platform but Squarespace for now, where only pieces below the first screen count.
+// Text a site's code sizes in pixels so its line fills its box (Horizon's <jumbo-text>, the big wordmark at the foot of
+// a hero or a footer: Shopify round 2 and measuring K9). The size it wrote is for the width it saw; at any other
+// width the copy's wordmark ran off the side or stopped short. Marked here by what it is, with nothing known of the
+// theme: a font size written on the element itself, not a round number, and text on show that fills the element's
+// box or its parent's to within a few hundredths. The mark says which box and how much of it:
+// data-pv-fittext="s:0.998" (its own) or "p:0.97" (its parent's). The build's FITTEXT_SCRIPT keeps it so.
+// Squarespace's own scaled text has its own script (build.mjs fitScript) and is left to it.
+export async function markFitText(page) {
+  return page.evaluate(() => {
+    let n = 0;
+    for (const e of document.querySelectorAll('body [style*="font-size"]')) {
+      const fs = e.style.fontSize, v = parseFloat(fs);
+      if (!/px$/.test(fs) || !(v >= 20) || Math.abs(v - Math.round(v)) < 0.01 || e.closest('[class*="scaled-text"],[data-pv-fittext],svg')) continue;
+      if (!(e.textContent || '').trim() || e.querySelector('img,video,iframe,input,button')) continue;
+      const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = document.createRange(); r.selectNodeContents(e); const tw = r.getBoundingClientRect().width; if (tw < 100) continue;
+      const inner = (x) => { const c = getComputedStyle(x); return x.clientWidth - (parseFloat(c.paddingLeft) || 0) - (parseFloat(c.paddingRight) || 0); };
+      const own = /inline/.test(cs.display) ? 0 : inner(e), par = e.parentElement ? inner(e.parentElement) : 0;
+      const ok = (b) => b > 0 && tw / b > 0.9 && tw / b < 1.03;
+      const which = ok(own) ? 's' : ok(par) ? 'p' : ''; if (!which) continue;
+      e.setAttribute('data-pv-fittext', which + ':' + (tw / (which === 's' ? own : par)).toFixed(4)); n++;
+    }
+    return n;
+  }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
   const c = await page.evaluate((first) => {
@@ -2501,6 +2527,7 @@ export async function capture(url, outDir) {
     const pins = loadPins();
     if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
+    if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
