@@ -119,6 +119,7 @@ function diffAll(rest, now, only) {
   return out;
 }
 
+const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
@@ -146,6 +147,36 @@ async function layoutCss(base, stage, layout, report) {
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
     await page.addScriptTag({ content: ENGINE });
+    // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
+    // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
+    // got no look: no blue bands behind the words. Webflow round 1, 2026-12-10). The new element stands in for the saved
+    // one: an unmarked child of the same parent with the same tag and the saved class names, and the parts inside it
+    // where they are built from the same tags. The owner's code writes it yet again in front of every visitor, without
+    // the class names we give, so its look at rest is also written under the names it does carry, inside its parent.
+    const adopted = [];
+    {
+      const at = new Map(els.map((el, i) => [el, i]));
+      const here = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
+      const gone = [];
+      els.forEach((el, i) => {
+        if (here.has(i) || !el.parent || !at.has(el.parent) || !here.has(at.get(el.parent))) return;
+        gone.push({ i, p: at.get(el.parent), tag: el.tagName, cls: ($m(el).attr('class') || '').split(/\s+/).filter(Boolean), sub: $m(el).find('*').toArray().filter((x) => at.has(x)).map((x) => [at.get(x), x.tagName]) });
+      });
+      const got = !gone.length ? [] : await page.evaluate((gone) => {
+        const n = [];
+        for (const g of gone) {
+          const par = document.querySelector(`[data-pz="${g.p}"]`); if (!par) continue;
+          const c = [...par.children].find((e) => !e.hasAttribute('data-pz') && e.tagName.toLowerCase() === g.tag.toLowerCase() && g.cls.every((k) => e.classList.contains(k)) && !e.querySelector('[data-pz]'));
+          if (!c) continue;
+          c.setAttribute('data-pz', g.i); n.push([g.i, 0]);
+          const sub = [...c.querySelectorAll('*')];
+          if (sub.length === g.sub.length && sub.every((e, k) => e.tagName.toLowerCase() === g.sub[k][1].toLowerCase())) { sub.forEach((e, k) => e.setAttribute('data-pz', g.sub[k][0])); n[n.length - 1][1] = 1; }
+        }
+        return n;
+      }, gone);
+      for (const [i, deep] of got) { const g = gone.find((x) => x.i === i); adopted.push({ ...g, sub: deep ? g.sub.map(([j, tag]) => ({ j, tag, cls: ($m(els[j]).attr('class') || '').split(/\s+/).filter(Boolean) })) : [] }); }
+      if (adopted.length) report.adopted = adopted.length;
+    }
     report.collected = await page.evaluate(() => window.__oc.collect());
     const rest = await page.evaluate(() => window.__oc.capture());
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
@@ -550,6 +581,13 @@ async function layoutCss(base, stage, layout, report) {
         for (const [ps, d] of Object.entries(rest[i])) css += `.${cls}${ps}{${ser(d)}}\n`;
       }
       classOf[i] = sig.get(key);
+    }
+    for (const g of adopted) {
+      const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
+      const root = `.u${g.p}>${name(g.tag, g.cls)}`;
+      unique.add(g.p);
+      for (const [ps, d] of Object.entries(rest[g.i] || {})) css += `${root}${ps}{${ser(d)}}\n`;
+      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) css += `${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`;
     }
     // Width and reduced-motion differences: on the shared class when every element of it changes alike.
     const members = {};
