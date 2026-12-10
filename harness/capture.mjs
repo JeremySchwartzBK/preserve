@@ -126,7 +126,17 @@ export function snapshotDom() {
     if (img.style.width || img.style.height) continue;
     const d = /^(\d+)x(\d+)$/.exec(img.getAttribute('data-image-dimensions') || '');
     const [w, h] = img.naturalWidth ? [img.naturalWidth, img.naturalHeight] : d ? [+d[1], +d[2]] : [];
-    if (w && h) { img.setAttribute('width', w); img.setAttribute('height', h); img.setAttribute('data-pv-dims', ''); }
+    if (!(w && h)) continue;
+    // Never where they would change the picture's box on the page as it stands: a picture shaped by the stylesheet
+    // (width 100% and an aspect ratio, no height of its own) takes the height attribute as its height, so three
+    // cards on a stock Dawn store grew to 1,920 px in the live page just before it was photographed, and the copy
+    // was held as "73% as long as the live page" (handson2025, Shopify measuring). Such a picture has its shape
+    // without its pixels anyway.
+    const r0 = img.getBoundingClientRect();
+    img.setAttribute('width', w); img.setAttribute('height', h);
+    const r1 = img.getBoundingClientRect();
+    if (Math.abs(r1.width - r0.width) > 0.5 || Math.abs(r1.height - r0.height) > 0.5) { img.removeAttribute('width'); img.removeAttribute('height'); }
+    else img.setAttribute('data-pv-dims', '');
   }
   // A link inside a link: a script can build one, but HTML read back from text can't hold it, so the outer link is
   // closed early and what follows spills out of its box (Lantern, 2026-12-08: a case card's rich text began with an
