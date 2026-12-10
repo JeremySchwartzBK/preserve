@@ -2259,7 +2259,7 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
     const boxes = [...document.querySelectorAll('.sqs-video-background[data-config-url]:not([data-config-video])')].map((e) => [e, e.getAttribute('data-config-url')]);
     if (other) for (const f of document.querySelectorAll('iframe[src]')) {
       const u = f.getAttribute('src') || '', p = f.parentElement;
-      const bg = /player\.vimeo\.com\/video\/\d+[^#]*[?&]background=1/i.test(u) || (/youtube(-nocookie)?\.com\/embed\//i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]mute=1/.test(u) && /[?&]controls=0/.test(u));
+      const bg = /player\.vimeo\.com\/video\/\d+[^#]*[?&]background=1/i.test(u) || (/player\.vimeo\.com\/video\/\d+/i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]controls=0/.test(u)) || (/youtube(-nocookie)?\.com\/embed\//i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]mute=1/.test(u) && /[?&]controls=0/.test(u));
       if (!bg || !p || [...p.children].some((c) => c !== f && !/^(STYLE|SCRIPT)$/.test(c.tagName)) || !/absolute|fixed/.test(getComputedStyle(f).position)) continue;
       boxes.push([p, u]);
     }

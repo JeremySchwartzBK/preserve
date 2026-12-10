@@ -21,5 +21,10 @@ try {
     await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
     assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${open} hidden`);
   }
+  // Cookiebot's helper frames at the foot of the page take no room in the copy (Karriere PVS, Curia; Dec 10).
+  await p.setContent(`<!doctype html><body style="margin:0"><div style="height:500px"></div><iframe class="CybotCookiebotHiddenIframe" name="__uspapiLocator"></iframe><iframe class="CybotCookiebotOffscreenIframe"></iframe></body>`);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) > 600, 'the helper frames add to the page before');
+  await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  assert.equal(await p.evaluate(() => document.body.scrollHeight), 500, 'and take no room after');
   console.log('overlay consent: ok');
 } finally { await b.close(); }
