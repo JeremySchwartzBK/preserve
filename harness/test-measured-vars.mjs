@@ -29,7 +29,9 @@ try {
   assert.equal(await v('--announcement-bar-height'), '0px'); assert.equal(await v('--header-height'), '70.5px'); assert.equal(await v('--header-group-height'), '70.5px');
   assert.equal(await v('--nav-height', true), '30px'); assert.equal(await v('--brand-size'), '48px');
   assert.equal(await page.evaluate(() => document.getElementById('hero').offsetHeight), 530, 'the hero takes the room the bar left');
-  await page.setViewportSize({ width: 800, height: 500 }); await page.waitForTimeout(250);
+  await page.setViewportSize({ width: 800, height: 3000 }); await page.waitForTimeout(250);
+  assert.equal(await v('--window-height'), '600px', 'a change of height alone (a full-page photo, a phone address bar) is left alone');
+  await page.setViewportSize({ width: 700, height: 500 }); await page.waitForTimeout(250);
   assert.equal(await v('--window-height'), '500px'); assert.equal(await v('--vh'), '5px'); assert.equal(await v('--one-half'), '250px');
   console.log('measured vars: ok');
 } finally { await b.close(); }
