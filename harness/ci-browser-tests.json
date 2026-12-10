@@ -95,6 +95,7 @@
   {"name": "Text set to fill its box fills it in a substitute font", "file": "test-fit-capture-width.mjs", "secs": 1},
   {"name": "A strip that slides sideways stays covered both ways", "file": "test-ticker-range.mjs", "secs": 0},
   {"name": "Class names the owner's code switches keep their look", "file": "test-own-css-owner-classes.mjs", "secs": 30},
+  {"name": "A carousel the owner's code runs with the real Swiper keeps each slide's look, and our stand-in steps aside", "file": "test-own-css-real-swiper.mjs", "secs": 30},
   {"name": "Floating parts are saved as a visitor finds them on arrival", "file": "test-rest-classes.mjs", "secs": 10},
   {"name": "Rules on marks the owner's code sets stay (heading words keep swapping)", "file": "test-own-css-owner-marks.mjs", "secs": 30},
   {"name": "Owner code that draws in boxes it builds starts afresh", "file": "test-steady-drawings.mjs", "secs": 40},

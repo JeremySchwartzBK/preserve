@@ -264,6 +264,10 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // load and on every resize, and plays them the way the site did: fade or slide, its speed, autoplay delay and loop
 // (read at capture into data-pv-swiper; without it, fade from the class name and no autoplay), arrows and dots.
 // The look of the active slide and dot comes from the classes the capture saw on them, swapped as the active one moves.
+// Where the owner's own code is kept and starts the real Swiper on a carousel (Volatus, Webflow, 2026-12-10: the element
+// carries .swiper), this stand-in steps aside for that carousel and puts back the look names it had swapped, so the two
+// never both move it or disagree about which slide is the one in view. For such a carousel our stylesheet writes the
+// looks of Swiper's marks as rules (own-css.mjs, data-pv-states), so no look names are swapped at all.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -286,7 +290,10 @@ function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
-function draw(anim){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
+if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
+var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false;
+function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
+function draw(anim){if(gone())return;var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 setOn(e,i===cur,tS,'swiper-slide-active')});
@@ -295,17 +302,17 @@ if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')})}
-var snap=0;function go(i){var last=Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+var snap=0;function go(i){if(gone())return;var last=Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
 function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=n-spv]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
-if(nb)nb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
-if(pb)pb.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
-dots.forEach(function(b,i){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
+if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
+if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
+dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 var dn=null,moved=false;sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+sw.addEventListener('pointerdown',function(e){if(gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-Math.min(cur,n-spv)*(sw1+gap)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
@@ -316,7 +323,7 @@ var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)ret
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
 draw(false);restart();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(false)});
-addEventListener('load',function(){draw(false)});
+addEventListener('load',function(){draw(false)});document.addEventListener('DOMContentLoaded',gone);
 });
 })();</script>`;
 
