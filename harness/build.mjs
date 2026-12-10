@@ -23,9 +23,12 @@ const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSe
 // A control that opens something (aria-controls) is left to do that, unless it is a link to another page: a menu
 // heading that is also a link (most Shopify themes: "Shop" opens its list on hover and goes to /collections on a
 // press) left the snapshot (Little Howdy, La Chenaie, Shopify round 1).
+// An arrow or dot one of our own players answers is left to it, wherever it sits: Horizon puts a product card's
+// picture arrows inside the card's link, so every press of one showed the "links are disabled" note and moved
+// nothing (mycedarandstone and two more Horizon stores, Shopify round 2).
 export const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
 var t,LINK='You\\u2019re viewing a snapshot of how this page looks and feels. Links to other pages have been disabled.',FORM='You\\u2019re viewing a snapshot of how this page looks and feels. Forms and checkout have been disabled.';function toast(msg){if(!t){t=document.createElement('div');t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#111;color:#fff;font:500 14px/1.4 system-ui,sans-serif;padding:12px 18px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#111';t.style.color=dark?'#111':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element');if(!a)return;
+document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-pv-scr-by],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-swiper-next],[data-pv-swiper-prev]'))return;var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element');if(!a)return;
 if(a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]')||a.closest('[data-pv-actc]'))return;
 if(a.tagName!=='A'&&a.hasAttribute('aria-controls'))return;
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
@@ -271,13 +274,16 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // carries .swiper), this stand-in steps aside for that carousel and puts back the look names it had swapped, so the two
 // never both move it or disagree about which slide is the one in view. For such a carousel our stylesheet writes the
 // looks of Swiper's marks as rules (own-css.mjs, data-pv-states), so no look names are swapped at all.
+// A drag swallows the click that ends it (so a dragged card's link is not followed), and only that one: when no click
+// came (the pointer let go over another card), the next press of an arrow inside the carousel was swallowed instead
+// and did nothing (Lachenaie's product row, Shopify round 2). An arrow's aria-disabled follows the row's ends too.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
 function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)a=e;else if(!isA(e)&&!b)b=e});
 var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),off:z(b)}}
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
-document.querySelectorAll('.swiper.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
+document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
 var wr=sw.querySelector('.swiper-wrapper');if(!wr||sw.classList.contains('swiper-vertical'))return;
 var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});var n=sl.length;if(n<2)return;
 var cfg={};try{cfg=JSON.parse(sw.getAttribute('data-pv-swiper')||'{}')}catch(e){}
@@ -315,7 +321,7 @@ clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
-function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
@@ -323,9 +329,9 @@ var dn=null,moved=false;sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
-function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
+function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
-sw.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
+sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
 var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay)}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
@@ -1150,10 +1156,14 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 
 // A header whose look switches by a class name once the page is scrolled a little way (capture.mjs headerScroll; Jon
 // Keen's header turns navy and shows its links past 100 px): each marked class is on from its depth down, off above.
+// A mark written "@name=value" is a data attribute that takes that value from its depth down and the value the page was
+// saved with above it (Horizon's data-sticky-state).
 const HEADER_SCROLL_SCRIPT = `<script id="preserve-header-scroll">(function(){
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-hscroll]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-hscroll'))])}catch(x){}});
 if(!E.length)return;
-function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){p[0].classList.toggle(c[0],y>=c[1])})})}
+function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
+var k=t.indexOf('='),a=t.slice(1,k),on=t.slice(k+1);if(c[2]===undefined)c[2]=p[0].getAttribute(a)===on?null:p[0].getAttribute(a);
+if(y>=c[1])p[0].setAttribute(a,on);else if(p[0].getAttribute(a)===on){if(c[2]===null)p[0].removeAttribute(a);else p[0].setAttribute(a,c[2])}})})}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;
 
 // Navigation that follows the scroll (capture.mjs scrollSpy; ilovecreatives' index dots, manual review 2026-12-03):
@@ -1290,6 +1300,24 @@ const DIMS_SCRIPT = `<script id="preserve-dims">(function(){
 function free(i){i.removeAttribute('width');i.removeAttribute('height');i.removeAttribute('data-pv-dims')}
 function each(){document.querySelectorAll('img[data-pv-dims]').forEach(function(i){if(i.complete)free(i);else i.addEventListener('load',function(){free(i)},{once:true})})}
 each();addEventListener('DOMContentLoaded',each);
+})();</script>`;
+
+// The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
+// share of the window's height, or the heights of the marked parts added up. A part the copy dropped (an announcement
+// bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens, when
+// a marked part changes size (a header whose font arrives late was measured 17 px too tall and never again, and our
+// stylesheet was written with that number for one of its states) and when the window's width changes, not when only
+// the window's height changes: a
+// phone's address bar sliding away would make a hero jump, and a full-page photo resizes the window for a moment, which
+// put our stylesheet's before and after pictures 7% apart on Lachenaie's phone page.
+export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
+var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}if(!L||!L.length)return;
+function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
+function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t)return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
+var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
+var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
 })();</script>`;
 
 // Text a site's own code sized in pixels to fill its box, on any platform (capture.mjs markFitText, data-pv-fittext
@@ -1817,6 +1845,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
+      if ($('[data-pv-mvars]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }
     $('body').append(REPLICA_SCRIPT);

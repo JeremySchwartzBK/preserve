@@ -37,7 +37,7 @@ export function markPlayedVideos() {
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
 // noted on the element while it runs, here and again every second, for snapshotDom to fall back on.
 export function noteSwipers() {
-  const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container')) { const w = el.swiper; if (!w || !w.params) continue;
+  const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
@@ -51,7 +51,10 @@ export function snapshotDom() {
   }
   // Swiper slideshows: how the site set them up (fade or slide, speed, autoplay, loop), for our slider script.
   let swiperNo = 0;
-  for (const el of document.querySelectorAll('.swiper, .swiper-container')) {
+  // Known by the mark Swiper itself leaves on the element it runs, whatever class the site gave that element
+  // (Kidz N Baby's product rows run on ".swiper-outer": never set up for our slider script, they lay 2,300 px past
+  // the window's edge at other widths and their arrows did nothing; Shopify round 2, 2026-12-10).
+  for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     // (One the site itself shut down before the page is saved is known by what was noted while it ran: noteSwipers.)
     const w = el.swiper || el.__pvSwiper; if (!w || !w.params) continue;
     // (Shut down part-way along a row that plays by itself, it is put back on its first slide, where a visitor finds it.)
@@ -381,7 +384,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
       const b = blockOf(c), prev = byBlock.get(b);
@@ -836,6 +839,75 @@ export async function markFitText(page) {
   }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Sizes a site's code measures and writes on the page as style variables: the window's height (or a share of it), the
+// header's height, the announcement bar's. A theme's hero is then "the window less the bar and the header". The copy
+// kept the numbers as written for the capture window, with the bar that the copy drops still counted (Lachenaie's
+// hero stopped 48 px short of the window's foot on phone and desktop, Shopify round 2), and for any other window the
+// hero kept the capture window's height. Marked here by what they are, with nothing known of the theme: a variable
+// written on the page's root or body in pixels, named for a height, whose number is the window's height times a
+// round share, or the height of a part of the page named like it (or two of them added up). The list goes on the
+// root as data-pv-mvars and each part gets data-pv-mv; the build's MEASURED_VARS_SCRIPT works them out again in the
+// copy, where a dropped part counts for nothing. Every platform but Squarespace, whose own sums have their own scripts.
+const MEASURE_VARS = () => {
+    const out = [], sums = [], near = (a, b) => Math.abs(a - b) < 0.6;
+    const vh = innerHeight, shares = [1, 0.01, 0.75, 2 / 3, 0.66, 0.5, 1 / 3, 0.33, 0.25, 0.2];
+    const words = (n) => n.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^(height|h|size|full|static|initial|desktop|mobile|sticky|theme|js|the|top|bottom)$/.test(w));
+    const pool = [...document.querySelectorAll('header,footer,nav,[class*="header" i],[id*="header" i],[class*="announc" i],[id*="announc" i],[class*="ann-" i],[class*="bar" i],[class*="nav" i],[class*="footer" i],[id*="footer" i]')].slice(0, 600)
+      .map((e) => ({ e, h: e.getBoundingClientRect().height, name: (e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + e.id).toLowerCase() })).filter((c) => c.h >= 8);
+    let ids = document.querySelectorAll('[data-pv-mv]').length; const idOf = (e) => { if (!e.hasAttribute('data-pv-mv')) e.setAttribute('data-pv-mv', String(++ids)); return +e.getAttribute('data-pv-mv'); };
+    for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) {
+      if (!el) continue;
+      for (let i = 0; i < el.style.length; i++) {
+        const n = el.style[i]; if (!n.startsWith('--') || n.startsWith('--pv-')) continue;
+        const raw = el.style.getPropertyValue(n).trim(), m = /^(\d+(?:\.\d+)?)px$/.exec(raw); if (!m) continue;
+        const v = +m[1]; if (!(v >= 4)) continue;
+        const partish = /header|announc|\bann\b|nav|bar|footer|dock/.test(n.toLowerCase().replace(/[_-]+/g, ' '));
+        if (!partish && /height|vh|screen|window|viewport|full|half|third|quarter|fifth|inner/i.test(n)) {
+          const f = shares.find((x) => Math.abs(vh * x - v) < (x === 0.01 ? 0.011 : 0.6));
+          if (f) { out.push({ n, o: where, t: 'w', f: +(v / vh).toFixed(5) }); continue; }
+        }
+        if (!partish || !/height|size|_h\b|-h\b/i.test(n)) continue;
+        const ws = words(n), fits = pool.filter((c) => ws.some((w) => c.name.includes(w)));
+        const one = fits.find((c) => near(c.h, v));
+        if (one) { out.push({ n, o: where, t: 'e', ids: [idOf(one.e)] }); continue; }
+        sums.push({ n, where, v, fits });
+      }
+    }
+    // Two parts added up (a header group = the bar and the header): one named like the variable, the other a part
+    // some other variable already measures, neither inside the other.
+    const bound = pool.filter((c) => c.e.hasAttribute('data-pv-mv'));
+    for (const { n, where, v, fits } of sums) {
+      let pair = null;
+      for (const a of fits.slice(0, 60)) { const b = bound.find((c) => c.e !== a.e && near(a.h + c.h, v) && !a.e.contains(c.e) && !c.e.contains(a.e)); if (b) { pair = [a, b]; break; } }
+      if (pair) out.push({ n, o: where, t: 'e', ids: pair.map((c) => idOf(c.e)) });
+    }
+    // Every pixel variable as it reads now, for comparing the page with and without its marketing overlays.
+    const now = {};
+    for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) if (el) for (let i = 0; i < el.style.length; i++) { const n = el.style[i]; if (n.startsWith('--') && !n.startsWith('--pv-') && /^-?\d+(\.\d+)?px$/.test(el.style.getPropertyValue(n).trim())) now[where + n] = el.style.getPropertyValue(n).trim(); }
+    return { out, now };
+};
+export async function markMeasuredVars(page) {
+  try {
+    const a = await page.evaluate(MEASURE_VARS);
+    // What the site's own code makes of them once the announcement bar and other marketing overlays are gone, as they
+    // are in the copy: hidden for a moment here, the way the check hides them on the live page. A variable that changes
+    // takes the new reading: measured again where it now matches a part or the window, else the number as written
+    // (Horizon's --header-group-height adds up the bars above the header, 103 px with two of them and 0 without; the
+    // numbers alone also fit "one bar plus the header", which left 60 px in the copy).
+    const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(500);
+    const b = await page.evaluate(MEASURE_VARS);
+    await tag.evaluate((t) => t.remove()).catch(() => {});
+    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(400);
+    const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
+    let out = a.out.filter((x) => !changed.includes(x.o + x.n));
+    for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }
+    // Parts marked for a reading that was dropped keep a mark nothing reads; harmless.
+    await page.evaluate((out) => { if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out)); }, out);
+    return out.length;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
   const c = await page.evaluate((first) => {
@@ -1005,7 +1077,9 @@ export function putRest() {
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
   const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
-  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c] of window.__pvHdrScrollTok) if (all[i] && all[i].classList.contains(c)) { all[i].classList.remove(c); n++; } }
+  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
+    if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
+    else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
   // Squarespace's fixed header "shrink": our header script puts it on as the page scrolls, so the copy is saved without
   // it, as the live page shows it at the top. (On Takamo's phone page the site's code had it on before the scroll pass
   // and even when the page arrived in our browser, so neither saw it change; the live page at the top has none, Dec 8.)
@@ -1357,7 +1431,11 @@ export async function scrollLinked(page) {
 // <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
 // inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
-  const read = () => page.evaluate(() => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean)); });
+  // Not on Squarespace, a state the site's code writes as a data attribute counts too (Horizon's header carries
+  // data-sticky-state="inactive", "active" once the page has scrolled, and its solid background hangs off that: the copy's
+  // header stayed see-through all the way down, measuring K14). It is noted as "@name=value" beside the class names.
+  const attrs = otherPlatform();
+  const read = () => page.evaluate((attrs) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => [...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]); }, attrs);
   const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -1367,9 +1445,14 @@ export async function headerScroll(page) {
   const back = await at(0);
   const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
   const found = [];
+  const cls = (l) => l.filter((c) => c[0] !== '@').join(' ');
+  // An attribute counts when its value at the top is back once the page is back at the top (one that says which way the
+  // page last moved is not a depth).
+  const topVal = (l, c) => { const n = c.slice(0, c.indexOf('=') + 1), t = l.find((x) => x.startsWith(n)); return t === undefined ? null : t.slice(n.length); };
+  const backOk = (i, c) => c[0] !== '@' || (!back[i].includes(c) && topVal(back[i], c) === topVal(top[i], c));
   top.forEach((c0, i) => {
-    if (!back[i] || back[i].join(' ') !== c0.join(' ')) return;
-    const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c)) added.add(c);
+    if (!back[i] || cls(back[i]) !== cls(c0)) return;
+    const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c) && backOk(i, c)) added.add(c);
     for (const c of added) {
       const k = steps.findIndex(([, s]) => (s[i] || []).includes(c));
       if (k < 0 || !steps.slice(k).every(([, s]) => (s[i] || []).includes(c))) continue;
@@ -1381,7 +1464,7 @@ export async function headerScroll(page) {
   // saved with the header as it looks at the top (Takamo's phone copy was saved with "shrink scrollNav", a half-size
   // logo, gap row 132).
   const tok = [];
-  top.forEach((c0, i) => { if (!back[i] || back[i].join(' ') !== c0.join(' ')) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c)) { seen.add(c); tok.push([i, c]); } });
+  top.forEach((c0, i) => { if (!back[i] || cls(back[i]) !== cls(c0)) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c) && backOk(i, c)) { seen.add(c); tok.push([i, c, c[0] === '@' ? topVal(c0, c) : null]); } });
   await page.evaluate((tok) => { window.__pvHdrScrollTok = tok; }, tok);
   const marks = [];
   for (const [i, c, lo0, hi0] of found.slice(0, 12)) {
@@ -2620,6 +2703,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
     if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
+    if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
