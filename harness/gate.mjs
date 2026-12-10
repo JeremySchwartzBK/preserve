@@ -219,6 +219,12 @@ const OWN_CSS_MAX_DIFF = 1;
 // A copy resized to a width should look as it does opened at that width (the scripts re-measure on resize).
 const RESIZE_MAX_DIFF = 2;
 
+// The page's height before and after our own stylesheet: whole pixels, each rounded from a sum of parts that are
+// not. A stock Dawn page measured 4282.53 before and 4282.48 after (three sections a sixtieth of a pixel shorter,
+// from a line height worked out a hair differently) and was held for "4283 -> 4282px" with 0.2% of its picture
+// changed. One pixel either way is that rounding; what a visitor could see is caught by the picture comparison.
+export const ownCssHeightOff = (h) => !!h && Math.abs(h[0] - h[1]) > 1;
+
 export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOutput = '', ownCssReport = null, steadyReport = null }) {
   const reasons = [], notes = [], warnings = [], info = {};
   // Where the check's time goes: each part is marked as it starts, and the seconds per part are kept with the verdict
@@ -272,7 +278,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     const off = [];
     for (const [layout, r] of Object.entries(ownCssReport.layouts || {})) {
       if (r.error) { off.push(`${layout}: ${r.error}`); continue; }
-      if (r.height && r.height[0] !== r.height[1]) off.push(`${layout}: page height ${r.height[0]} -> ${r.height[1]}px`);
+      if (ownCssHeightOff(r.height)) off.push(`${layout}: page height ${r.height[0]} -> ${r.height[1]}px`);
       if (r.diffPct > OWN_CSS_MAX_DIFF) off.push(`${layout}: ${r.diffPct}% of the page looks different`);
       if (r.menuDiffPct > OWN_CSS_MAX_DIFF) off.push(`${layout}: open menu ${r.menuDiffPct}% different`);
       for (const [w, d] of Object.entries(r.widthDiffPct || {})) if (d > OWN_CSS_MAX_DIFF) off.push(`${layout} at ${w}px wide: ${d}% different`);
