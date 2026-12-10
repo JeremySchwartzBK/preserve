@@ -70,6 +70,7 @@
   {"name": "A fade-in that starts low on the first screen is recorded", "file": "test-reveal-first-screen.mjs", "secs": 12},
   {"name": "The still kept for an embedded widget is not counted as a picture", "file": "test-layout-still-not-picture.mjs", "secs": 5},
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
+  {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
   {"name": "A bot check is never saved or compared as the page", "file": "test-bot-wall.mjs", "secs": 4},
   {"name": "Checks hold the copy to the live page in its substitute fonts", "file": "test-font-substitute-ref.mjs", "secs": 9},
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},

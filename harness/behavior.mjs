@@ -203,6 +203,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         const s = getComputedStyle(e);
         const scrolls = e.scrollWidth > e.clientWidth + 40 && /hidden|auto|scroll|clip/.test(s.overflowX);
         if (!scrolls && !re.test(e.className?.toString() || '')) continue;
+        // Not one that is hidden or lies off to the side of the window (a closed menu drawer's list of links): the
+        // drag would land on whatever part of the page is there instead, and be counted for the drawer's block
+        // (a Horizon store's header "moves when dragged", Shopify measuring K6).
+        if (s.visibility === 'hidden' || r.right <= 0 || r.left >= innerWidth) continue;
         // Maps are saved as still pictures on purpose (a live map would call Google), so panning one is not a drag
         // the copy lost (Little Ripper's Google map, Nov 18 showcase re-run).
         if (e.closest(MAPS) || e.querySelector(MAPS)) continue;
