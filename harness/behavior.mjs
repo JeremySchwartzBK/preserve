@@ -15,7 +15,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform } from './lib.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
@@ -68,7 +68,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
-      await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
+      await hideOverlays(page).catch(() => {});
     }
     // Jumps, not smooth scrolling (some sites set it), so a section is measured where the page says it is; and no text
     // selection, which a mouse drag would otherwise paint blue.
@@ -261,7 +261,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       out.reloaded = true;
       await page.goto(url, { waitUntil: 'load', timeout: 90000 });
       await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-      if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {}); }
+      if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
       await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}' }).catch(() => {});
       await page.mouse.move(0, 0);
       const H2 = await page.evaluate(() => document.documentElement.scrollHeight);

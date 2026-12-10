@@ -46,7 +46,11 @@ export function findScrollers(max) {
       // Never one inside a box (a product card's own buttons), one that could send something or open a window, or one with words to read.
       // A button that says whether something is open (aria-expanded) opens it: never an arrow.
       if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
-      if ((b.textContent || '').trim().length > 24 || !hint(b) || !laid(b)) continue;
+      // A back arrow taken out of the layout while its row rests at the start (display none until the row has moved:
+      // Horizon's product rows) still counts when another likely arrow beside it is there. Cranks & Coffee's rows
+      // went forward in the copy and never back (2026-12-10).
+      const twin = () => !!b.parentElement && [...b.parentElement.children].some((s) => s !== b && s.matches('button,[role="button"],a:not([href]),a[href="#"]') && hint(s) && laid(s));
+      if ((b.textContent || '').trim().length > 24 || !hint(b) || !(laid(b) || twin())) continue;
       b.setAttribute('data-pv-scb', n++);
       if (++k >= 28) break;
     }
@@ -273,7 +277,7 @@ var btns=[].filter.call(document.querySelectorAll('[data-pv-scr-by]'),function(b
 function byOf(b){var v=b.getAttribute('data-pv-scr-by');return v.slice(v.indexOf(':')+1)}
 var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-st')||'null')}catch(e){return null}});
 function ends(){var x=tgt!==null?tgt:s.scrollLeft,m=max(),w=m<=1||x<=1?'s':x>=m-1?'e':'a';btns.forEach(function(b,i){var o=sts[i]&&sts[i][w];if(!o)return;
-for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k])}})}
+for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k],'important')}})}
 btns.forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(byOf(b));ends();auto()},true)});
 var st;s.addEventListener('scroll',function(){clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
 addEventListener('load',ends);addEventListener('resize',ends);ends();

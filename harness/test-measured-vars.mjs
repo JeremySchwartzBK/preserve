@@ -46,5 +46,19 @@ try {
   assert.equal(await p2.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '103px', 'the page is left as it was for the rest of the capture');
   await p2.evaluate((s) => { document.querySelectorAll('[id*="announcement-bar"],script').forEach((e) => e.remove()); const x = document.createElement('script'); x.textContent = /<script[^>]*>([\s\S]*)<\/script>/.exec(s)[1]; document.body.appendChild(x); }, MEASURED_VARS_SCRIPT);
   assert.equal(await p2.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '0px');
+  // The same theme as it really behaves (Horizon): the bar going, or a made-up resize event, makes it write 0; a
+  // real change of the window's width makes it write what is left of the group, the header. The copy takes that.
+  const p3 = await (await b.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
+  await p3.setContent(`<!doctype html><body style="margin:0"><div id="header-group"><div id="s-announcement-bar-1" style="height:44px">a</div><header class="header" style="height:66px">logo</header></div>
+<script>var g=document.getElementById('header-group'),w=innerWidth;function set(h){document.body.style.setProperty('--header-group-height',h+'px')}
+function all(){var h=0;[].forEach.call(g.children,function(e){h+=e.offsetHeight});set(h)}all();document.body.style.setProperty('--header-height','66px');
+addEventListener('resize',function(){if(innerWidth!==w){w=innerWidth;all()}else set(0)});var gh=g.offsetHeight;new ResizeObserver(function(){if(g.offsetHeight!==gh){gh=g.offsetHeight;if(gh<110)set(0)}}).observe(g)</script></body>`);
+  await p3.waitForTimeout(200);
+  assert.equal(await p3.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '110px');
+  await markMeasuredVars(p3);
+  const l3 = Object.fromEntries((await p3.evaluate(() => JSON.parse(document.documentElement.getAttribute('data-pv-mvars')))).map((x) => [x.n, x]));
+  const g3 = l3['--header-group-height'];
+  assert.ok(g3 && ((g3.t === 's' && g3.v === '66px') || (g3.t === 'e' && g3.ids.length === 1)), 'the group is what a real resize leaves, the header: ' + JSON.stringify(g3));
+  assert.deepEqual(await p3.evaluate(() => [innerWidth, document.body.style.getPropertyValue('--header-group-height')]), [1200, '110px'], 'the page and the window are left as they were');
   console.log('measured vars: ok');
 } finally { await b.close(); }

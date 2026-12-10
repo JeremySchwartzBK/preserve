@@ -117,6 +117,11 @@ export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
+  // Every platform but Squarespace: a marketing pop-up that takes itself out of the page at the first tap anywhere
+  // (Klaviyo's sign-up form closes on a tap outside it) is not "part of the page" the press replaced. The first
+  // control tried, the phone menu button, was skipped for it on Fjallraven Australia and the copy's phone menu never
+  // opened (Shopify measuring batch e, 2026-12-10). The pop-up is dropped from the copy either way.
+  if (otherPlatform()) await page.evaluate((sel) => { window.__pvOvSel = sel; }, OVERLAY_SELECTORS.join(',')).catch(() => {});
   try { return await recordPresses(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}); }
 }
 async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
@@ -145,7 +150,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
     const list = [], seen = { h: new Set(), c: new Set() };
     const add = (e, k, why) => {
-      if (seen[k].has(e) || list.length >= maxCand || !e.isConnected || e === document.body || e === document.documentElement) return;
+      // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
+      // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
+      // Goondiwindi Cotton's phone menu was never tried (Shopify measuring batch e, 2026-12-10).
+      if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
       if (e.closest(SKIP_IN) || !vis(e)) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
@@ -172,7 +180,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
     // round, 2026-12-09). Every platform but Squarespace for now.
-    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); }
+    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || L.deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
   }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
@@ -241,7 +249,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
     const removed = window.__pvM.removed;
     // Only content counts as taken out: a picture, a drawing, or more than a few words (not a helper element or a tooltip).
-    const big = ([n]) => !n.isConnected && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
+    const ov = window.__pvOvSel, promo = (n, t) => { if (!ov) return false; try { return n.matches(ov) || !!n.querySelector(ov) || !!(t && t.closest && t.closest(ov)); } catch { return false; } };
+    const big = ([n, t]) => !n.isConnected && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
     window.__pvLast = { ch, added, removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
@@ -408,13 +417,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
             const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
             const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
             const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
+            // One that says "close" wins over one that only says "toggle", wherever each sits (every platform but
+            // Squarespace for now): Fjallraven Australia's menu drawer has a currency picker, "popout__toggle", ahead
+            // of its close button, and pressing that opened the picker instead (Shopify measuring batch e, 2026-12-10).
+            let second = null;
             for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
-              if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss|(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
+              const says = /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab);
+              if (!says && !/(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
-              if (top && (top === e || e.contains(top))) { e.setAttribute('data-preserve-close', ''); return { x, y }; }
+              if (top && (top === e || e.contains(top))) { if (shop && !says) { second = second || { e, x, y }; continue; } e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
+            if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
             return null;
           }, [c.i, SHOP]);
           if (btn) { await press(btn); undo.close = await closed(); }
