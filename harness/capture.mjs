@@ -2252,12 +2252,27 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
     }
     return n;
   }).catch(() => 0);
-  const vids = await page.evaluate(() => [...document.querySelectorAll('.sqs-video-background[data-config-url]:not([data-config-video])')].map((e, i) => { e.setAttribute('data-preserve-bgv', String(i)); return e.getAttribute('data-config-url'); })).catch(() => []);
+  // Off Squarespace the designer drops the provider's background player straight into a box (Brandworks' project
+  // slideshow: sixteen Vimeo "background=1" frames, each filling its own box; Webflow round 2, 2026-12-10). The copy
+  // showed white boxes. Such a frame, filling a box that holds nothing else, is a background video like any other.
+  const vids = await page.evaluate((other) => {
+    const boxes = [...document.querySelectorAll('.sqs-video-background[data-config-url]:not([data-config-video])')].map((e) => [e, e.getAttribute('data-config-url')]);
+    if (other) for (const f of document.querySelectorAll('iframe[src]')) {
+      const u = f.getAttribute('src') || '', p = f.parentElement;
+      const bg = /player\.vimeo\.com\/video\/\d+[^#]*[?&]background=1/i.test(u) || (/youtube(-nocookie)?\.com\/embed\//i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]mute=1/.test(u) && /[?&]controls=0/.test(u));
+      if (!bg || !p || [...p.children].some((c) => c !== f && !/^(STYLE|SCRIPT)$/.test(c.tagName)) || !/absolute|fixed/.test(getComputedStyle(f).position)) continue;
+      boxes.push([p, u]);
+    }
+    return boxes.map(([e, u], i) => { e.setAttribute('data-preserve-bgv', String(i)); return u; });
+  }, otherPlatform()).catch(() => []);
+  const stills = new Map();  // one still per video, however many boxes show it (a phone and a desktop box per slide)
   for (let i = 0; i < vids.length; i++) {
     const v = bgVideoId(vids[i] || '');
     if (!v) continue;
     let poster = null, ar = 16 / 9;  // the provider's still, if we can't take our own
-    try {
+    const had = stills.get(v.p + v.id);
+    if (had) ({ poster, ar } = had);
+    else try {
       if (v.p === 'vimeo') {
         const r = await request.get(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${v.id}${v.h ? `/${v.h}` : ''}`)}&width=1920`, { timeout: 20000 });
         if (r.ok()) { const j = await r.json(); poster = j.thumbnail_url || null; if (j.width && j.height) ar = j.width / j.height; }
@@ -2271,13 +2286,14 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       }
     } catch {}
     // Our own frame of the video, saved as the picture the page asks for (the export finds it like any other).
-    const frame = await grabVideoFrame(page, v);
+    const frame = had ? null : await grabVideoFrame(page, v);
     if (frame) {
       const u = `https://preserve.invalid/video-still/${v.p}-${v.id}.jpg`, body = Buffer.from(frame.split(',')[1], 'base64'), file = hash(u);
       fs.writeFileSync(path.join(outDir, 'raw', file), body);
       manifest[u] = { status: 200, ct: 'image/jpeg', file, size: body.length, type: 'image' };
       poster = u;
     }
+    stills.set(v.p + v.id, { poster, ar });
     const ok = await page.evaluate(async ([i, v, poster, ar, own]) => {
       const box = document.querySelector(`[data-preserve-bgv="${i}"]`); if (!box) return false;
       box.removeAttribute('data-preserve-bgv');
@@ -2291,7 +2307,7 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       if (own) { im.src = poster; return true; }  // saved already; nothing to load from there
       await new Promise((res) => { im.onload = im.onerror = res; im.src = poster; setTimeout(res, 15000); });
       return im.naturalWidth > 0;
-    }, [i, v, poster, ar, !!frame]).catch(() => false);
+    }, [i, v, poster, ar, !!frame || (!!had && /^https:\/\/preserve\.invalid\//.test(poster || ''))]).catch(() => false);
     found.videos.push({ ...v, poster: !!poster && ok, frame: !!frame });
   }
   await page.evaluate(() => document.querySelectorAll('[data-preserve-bgv]').forEach((e) => e.removeAttribute('data-preserve-bgv'))).catch(() => {});
