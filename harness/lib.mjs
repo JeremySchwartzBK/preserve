@@ -49,8 +49,20 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  return chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
+  // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
+  // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
+  // Craft a Brew's page reached us with 103 scripts turned into text/lazyload, never run, and its phone menu did
+  // nothing live or in the copy (Flash Speed app, measuring round e, 2026-12-10). The user agent is left as it is.
+  if (otherPlatform()) {
+    const make = browser.newContext.bind(browser);
+    browser.newContext = async (o) => { const ctx = await make(o); await ctx.addInitScript(VISITOR_PLATFORM_INIT).catch(() => {}); return ctx; };
+    browser.newPage = async (o) => { const ctx = await browser.newContext(o); return ctx.newPage(); };
+  }
+  return browser;
 }
+export const VISITOR_PLATFORM_INIT = `(() => { try { const p = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Linux armv81' : 'MacIntel'; Object.defineProperty(Navigator.prototype, 'platform', { get: () => p, configurable: true }); } catch (e) {} })();`;
 
 export async function applyThrottle(page, profile) {
   const cdp = await page.context().newCDPSession(page);
