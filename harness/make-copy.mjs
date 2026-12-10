@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { passwordPage } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
@@ -124,7 +125,7 @@ async function checkUrl(p) {
     const r = await fetch(p.url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
     const html = await r.text();
     const seen = Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
-    return { status: r.status, finalUrl: r.url, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: /sqs-slide-container|squarespace-locked|lock-screen|password-page/i.test(html) && !/<main|<article/i.test(html) };
+    return { status: r.status, finalUrl: r.url, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, r.url, seen) };
   });
   if (p.path === '') job.preflight = pre;
   if (pre.platform && pre.platform !== 'squarespace') process.env.PRESERVE_PLATFORM = pre.platform;

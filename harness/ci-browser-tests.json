@@ -77,6 +77,7 @@
   {"name": "A dots-only carousel is recorded by stepping it with the arrow keys", "file": "test-carousel-keys.mjs", "secs": 30},
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "A row that goes round keeps both arrows and goes round in the copy", "file": "test-scroller-loop.mjs", "secs": 12},
+  {"name": "A product address with lock-screen in it does not turn a store away as password-protected", "file": "test-password-page.mjs", "secs": 3},
   {"name": "Text a site sizes to fill its box keeps filling it at every width", "file": "test-fit-text.mjs", "secs": 6},
   {"name": "Heights a theme measures into style variables are worked out again in the copy", "file": "test-measured-vars.mjs", "secs": 5},
   {"name": "A picture that reports no size but draws is not counted as missing", "file": "test-check-broken-images.mjs", "secs": 4},

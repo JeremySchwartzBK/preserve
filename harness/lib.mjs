@@ -235,6 +235,15 @@ export function markPromos() {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Is the page fetched before copying a lock screen asking for a password? Told by the lock screen's own marks, as
+// whole names: "lock-screen" inside a product's address ("unblock-screen-50ml") turned Ultra Violette's store away
+// as password-protected (its home page, like many themes', has no <main> or <article> either; Shopify measuring
+// K16, 2026-12-10). A Shopify store's lock screen is always at /password, so there the address decides.
+export function passwordPage(html, finalUrl, seen = []) {
+  if (seen.includes('shopify') && !seen.includes('squarespace')) { try { return /\/password\/?$/.test(new URL(finalUrl).pathname); } catch { return false; } }
+  return /(?<![\w-])(?:sqs-slide-container|squarespace-locked|lock-screen|password-page)(?![\w-])/i.test(html) && !/<main|<article/i.test(html);
+}
+
 // A whole-page picture as wide as the window, never wider. Something that sticks out past the right edge for a
 // moment (State of Sage's spaced-out header title, 2026-11-27) made the picture of the live phone page four times
 // as wide as the window; shrunk to the comparison width, the live page then looked a quarter as long as the copy
