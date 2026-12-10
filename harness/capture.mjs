@@ -962,6 +962,51 @@ export async function markMeasuredVars(page) {
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
+// Parts a site keeps unpainted until they come into view (content-visibility: hidden, switched off by the site's own
+// code as the visitor scrolls near). The copy is saved at the top of the page and that code is gone, so they stayed
+// unpainted for good: on Horizon every product card past the first in a row had no picture (Cranks & Coffee, Shopify
+// round 2: the theme sets aria-hidden on a card's slides as its row comes into view, and a rule hides the rest).
+// Scrolls the page through once and marks each such part that painted when it was in view with how it painted then
+// (data-pv-cv "visible" or "auto"); its unpainted neighbours of the same kind (the other slides of that slideshow,
+// which the site paints on a drag or a hover) are left to the browser ("auto"). A part that stays unpainted in view
+// (a closed accordion kept findable, say) is not touched. build.mjs CV_CSS applies the marks. -> how many it marked.
+export async function markShownInView(page) {
+  try {
+    const n = await page.evaluate(() => {
+      let k = 0;
+      for (const e of document.body.querySelectorAll('*')) {
+        if (k >= 3000) break;
+        if (getComputedStyle(e).contentVisibility !== 'hidden') continue;
+        const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+        e.setAttribute('data-pv-cv0', '');
+        k++;
+      }
+      return k;
+    });
+    if (!n) return 0;
+    const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
+    for (let y = 0, i = 0; y < h && i < 80; y += Math.round(vh * 0.7), i++) {
+      await page.evaluate((y) => scrollTo(0, y), y); await sleep(300);
+      await page.evaluate(() => {
+        for (const e of document.querySelectorAll('[data-pv-cv0]')) {
+          const r = e.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= innerHeight || r.height < 2) continue;
+          const v = getComputedStyle(e).contentVisibility;
+          if (v !== 'hidden') { e.removeAttribute('data-pv-cv0'); e.setAttribute('data-pv-cv', v === 'visible' ? 'visible' : 'auto'); }
+        }
+      });
+    }
+    const out = await page.evaluate(() => {
+      const shown = [...document.querySelectorAll('[data-pv-cv]')];
+      for (const e of shown) for (const s of e.parentElement?.children || []) if (s.tagName === e.tagName && s.hasAttribute('data-pv-cv0')) { s.removeAttribute('data-pv-cv0'); s.setAttribute('data-pv-cv', 'auto'); }
+      document.querySelectorAll('[data-pv-cv0]').forEach((e) => e.removeAttribute('data-pv-cv0'));
+      scrollTo(0, 0);
+      return document.querySelectorAll('[data-pv-cv]').length;
+    });
+    await sleep(600);
+    return out;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
   const c = await page.evaluate((first) => {
@@ -2775,6 +2820,7 @@ export async function capture(url, outDir) {
     if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
+    if (otherPlatform() && !ruleOff('shownInView')) (info.shownInView ||= {})[prof] = await markShownInView(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);

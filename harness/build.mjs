@@ -1500,6 +1500,9 @@ addEventListener('pointermove',function(e){if(e.pointerType==='touch')return;px=
 addEventListener('scroll',function(){if(px!==null)q()},{passive:true});
 document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=null;q()}});
 })();</script>`;
+// Parts a site keeps unpainted until they come into view, painted in the copy the way they were when in view
+// (capture.mjs markShownInView).
+export const CV_CSS = '<style id="preserve-cv">[data-pv-cv="visible"]{content-visibility:visible!important}[data-pv-cv="auto"]{content-visibility:auto!important}</style>';
 const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
@@ -1834,6 +1837,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // at the site's width, and one such slide made every card in the row as tall (Linker's press cards, 1,560 px
       // high pictures in 500 px wide cards; Webflow round 1, 2026-12-10). Any height the site sets still wins.
       if ($('img[data-pv-dims]').length) $('head').prepend(DIMS_CSS);
+      if ($('[data-pv-cv]').length) $('head').append(CV_CSS);
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
