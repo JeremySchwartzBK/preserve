@@ -21,5 +21,8 @@ await p.locator('.own .swiper-button-next').click(); await p.waitForTimeout(200)
 assert.equal((await look('own'))[1], -320, '"next" moves on by the first slide and its gap');
 await p.locator('.own .swiper-button-next').click(); await p.waitForTimeout(200);
 assert.equal((await look('own'))[1], -540, 'then by the second, narrower one');
+await p.locator('.own .swiper-button-next').click(); await p.waitForTimeout(200);
+assert.equal((await look('own'))[1], -780, 'and stops when the last slide\'s far edge reaches the row\'s');
+assert.ok(await p.evaluate(() => document.querySelector('.own .swiper-button-next').classList.contains('swiper-button-disabled')), '"next" goes off there');
 await browser.close();
 console.log('swiper-auto: ok');

@@ -356,7 +356,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden') return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
     // What it slides between: pictures, or the slides of a carousel library, which can be words alone (Ela House's
     // "kind words" quotes in a Flickity carousel were left out, so the copy's quotes couldn't be swiped, 2026-11-28).
-    const pics = (e) => e.querySelectorAll('img, .swiper-slide, [data-slide-index], .slide, .list-item, [class*="__slide"], .flickity-slider > *, .slick-slide, .splide__slide, .glide__slide').length;
+    const pics = (e) => e.querySelectorAll('img, .swiper-slide, [data-slide-index], .slide, .list-item, [class*="__slide"], .flickity-slider > *, .slick-slide, .splide__slide, .glide__slide, .w-slide').length;
     const blockOf = (e) => e.closest(BLOCK) || e.parentElement;
     const cand = new Set([...document.querySelectorAll(gSel)]);
     for (const b of document.querySelectorAll(nSel)) { const c = b.closest(gSel); if (c) cand.add(c); }
