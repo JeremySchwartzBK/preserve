@@ -14,7 +14,7 @@
 //              data-pv-scr-items on the element whose children are the items, when that is not the box itself
 //   build    SCROLLER_SCRIPT plays it back with the browser's own smooth scrolling.
 //   check    probeScrollArrows(page): the same finding on the live page and on the copy, for behavior.mjs.
-import { sleep } from './lib.mjs';
+import { sleep, OVERLAY_SELECTORS } from './lib.mjs';
 
 // In the page: the boxes, and the buttons beside them that may be their arrows. Marks them data-pv-scq / data-pv-scb
 // (numbers) and returns their count. A button counts as a likely arrow by its name alone (class, label, attributes);
@@ -140,7 +140,16 @@ export function pressSize({ dx, w, step, end }) {
   return 'f:' + Math.round((dx / (w || 1)) * 1000) / 1000;
 }
 
-export async function recordScrollers(page, { max = 14, watchMs = 6500, drag = true } = {}) {
+// Marketing pop-ups (the copy drops them) are out of the way of the presses and the mouse drag while the rows are tried,
+// the way they are for the slideshow swipe tests (capture.mjs recordGalleries) and the recorded presses (interact.mjs):
+// a sign-up pop-up already marked as one still covered the whole window on Cranks & Coffee, Weingut Fuerst and
+// SoccerMaxx, every drag landed on it, and rows that drag with the mouse on the live store were saved as not draggable
+// (Shopify round 2, 2026-12-10). Hidden, not removed from the layout, so nothing on the page moves.
+export async function recordScrollers(page, opts = {}) {
+  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-scroll-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  try { return await recordScrollersIn(page, opts); } finally { await page.evaluate(() => document.getElementById('pv-scroll-pass')?.remove()).catch(() => {}); }
+}
+async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true } = {}) {
   const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   try {

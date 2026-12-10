@@ -93,5 +93,14 @@ assert.equal(a[key]?.n, 2); assert.equal(b[key]?.n, 2); assert.equal(c[key], und
 const side = (ar) => ({ animated: {}, videos: [], hover: {}, drag: {}, scroll: {}, at: {}, arrows: Object.fromEntries(Object.entries(ar).map(([k, v]) => [k, v.n])) });
 assert.equal(compareBehavior(side(a), side(b), 'desktop')['arrows-lost'].length, 0);
 assert.equal(compareBehavior(side(a), side(c), 'desktop')['arrows-lost'].length, 1);
+
+// A sign-up pop-up already marked as marketing still covers the window while the rows are tried: it is out of the
+// way of the presses and the drag for that time, and back afterwards (Cranks & Coffee's Klaviyo form, Shopify round 2).
+const covered = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await covered.setContent(PAGE + '<div id="pop" data-preserve-promo role="dialog" style="position:fixed;inset:0;z-index:90000;background:rgba(0,0,0,.4)"><form><input type="email"><button>Sign up</button></form></div>');
+const recC = await recordScrollers(covered);
+assert.equal(recC.arrows, 2, `arrows pressed under a marked pop-up (${JSON.stringify(recC)})`);
+assert.equal(recC.drag, 1, 'the row is pulled under a marked pop-up');
+assert.deepEqual(await covered.evaluate(() => [getComputedStyle(document.getElementById('pop')).visibility, !!document.getElementById('pv-scroll-pass')]), ['visible', false], 'the pop-up is as it was afterwards');
 await browser.close();
 console.log('scrollers: ok');
