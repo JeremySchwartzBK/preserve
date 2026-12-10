@@ -1309,8 +1309,8 @@ each();addEventListener('DOMContentLoaded',each);
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
 var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}if(!L||!L.length)return;
 function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
-function fit(){L.forEach(function(b){var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);
-var t=b.o==='b'?document.body:R;if(t)t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
+function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t)return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
+var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
 var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
 if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();

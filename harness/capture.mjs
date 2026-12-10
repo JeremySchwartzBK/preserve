@@ -809,14 +809,13 @@ export async function markFitText(page) {
 // round share, or the height of a part of the page named like it (or two of them added up). The list goes on the
 // root as data-pv-mvars and each part gets data-pv-mv; the build's MEASURED_VARS_SCRIPT works them out again in the
 // copy, where a dropped part counts for nothing. Every platform but Squarespace, whose own sums have their own scripts.
-export async function markMeasuredVars(page) {
-  return page.evaluate(() => {
+const MEASURE_VARS = () => {
     const out = [], sums = [], near = (a, b) => Math.abs(a - b) < 0.6;
     const vh = innerHeight, shares = [1, 0.01, 0.75, 2 / 3, 0.66, 0.5, 1 / 3, 0.33, 0.25, 0.2];
     const words = (n) => n.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^(height|h|size|full|static|initial|desktop|mobile|sticky|theme|js|the|top|bottom)$/.test(w));
     const pool = [...document.querySelectorAll('header,footer,nav,[class*="header" i],[id*="header" i],[class*="announc" i],[id*="announc" i],[class*="ann-" i],[class*="bar" i],[class*="nav" i],[class*="footer" i],[id*="footer" i]')].slice(0, 600)
       .map((e) => ({ e, h: e.getBoundingClientRect().height, name: (e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + e.id).toLowerCase() })).filter((c) => c.h >= 8);
-    let ids = 0; const idOf = (e) => { if (!e.hasAttribute('data-pv-mv')) e.setAttribute('data-pv-mv', String(++ids)); return +e.getAttribute('data-pv-mv'); };
+    let ids = document.querySelectorAll('[data-pv-mv]').length; const idOf = (e) => { if (!e.hasAttribute('data-pv-mv')) e.setAttribute('data-pv-mv', String(++ids)); return +e.getAttribute('data-pv-mv'); };
     for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) {
       if (!el) continue;
       for (let i = 0; i < el.style.length; i++) {
@@ -843,9 +842,31 @@ export async function markMeasuredVars(page) {
       for (const a of fits.slice(0, 60)) { const b = bound.find((c) => c.e !== a.e && near(a.h + c.h, v) && !a.e.contains(c.e) && !c.e.contains(a.e)); if (b) { pair = [a, b]; break; } }
       if (pair) out.push({ n, o: where, t: 'e', ids: pair.map((c) => idOf(c.e)) });
     }
-    if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out));
+    // Every pixel variable as it reads now, for comparing the page with and without its marketing overlays.
+    const now = {};
+    for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) if (el) for (let i = 0; i < el.style.length; i++) { const n = el.style[i]; if (n.startsWith('--') && !n.startsWith('--pv-') && /^-?\d+(\.\d+)?px$/.test(el.style.getPropertyValue(n).trim())) now[where + n] = el.style.getPropertyValue(n).trim(); }
+    return { out, now };
+};
+export async function markMeasuredVars(page) {
+  try {
+    const a = await page.evaluate(MEASURE_VARS);
+    // What the site's own code makes of them once the announcement bar and other marketing overlays are gone, as they
+    // are in the copy: hidden for a moment here, the way the check hides them on the live page. A variable that changes
+    // takes the new reading: measured again where it now matches a part or the window, else the number as written
+    // (Horizon's --header-group-height adds up the bars above the header, 103 px with two of them and 0 without; the
+    // numbers alone also fit "one bar plus the header", which left 60 px in the copy).
+    const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(500);
+    const b = await page.evaluate(MEASURE_VARS);
+    await tag.evaluate((t) => t.remove()).catch(() => {});
+    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(400);
+    const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
+    let out = a.out.filter((x) => !changed.includes(x.o + x.n));
+    for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }
+    // Parts marked for a reading that was dropped keep a mark nothing reads; harmless.
+    await page.evaluate((out) => { if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out)); }, out);
     return out.length;
-  }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
 export async function scrollReveals(page) {

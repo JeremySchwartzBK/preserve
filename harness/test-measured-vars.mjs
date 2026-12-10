@@ -33,5 +33,18 @@ try {
   assert.equal(await v('--window-height'), '600px', 'a change of height alone (a full-page photo, a phone address bar) is left alone');
   await page.setViewportSize({ width: 700, height: 500 }); await page.waitForTimeout(250);
   assert.equal(await v('--window-height'), '500px'); assert.equal(await v('--vh'), '5px'); assert.equal(await v('--one-half'), '250px');
+  // A theme that adds up the bars above its header (Horizon): 103 px with two bars, and the numbers alone also fit "one
+  // bar plus the header". The site's own code is asked: with the bars hidden it writes 0, and the copy takes that.
+  const p2 = await (await b.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  await p2.setContent(`<!doctype html><body style="margin:0"><div id="header-group"><div id="s-announcement-bar-1" style="height:43px">a</div><div id="s-announcement-bar-2" style="height:60px">b</div><header class="header" style="height:60px">logo</header></div>
+<script>function sum(){var h=0;[].forEach.call(document.getElementById('header-group').children,function(e){if(e.tagName!=='HEADER')h+=e.offsetHeight});document.body.style.setProperty('--header-group-height',h+'px');document.body.style.setProperty('--header-height',document.querySelector('header').offsetHeight+'px')}sum();addEventListener('resize',sum)</script></body>`);
+  assert.equal(await p2.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '103px');
+  await markMeasuredVars(p2);
+  const l2 = Object.fromEntries((await p2.evaluate(() => JSON.parse(document.documentElement.getAttribute('data-pv-mvars')))).map((x) => [x.n, x]));
+  assert.deepEqual([l2['--header-group-height'].t, l2['--header-group-height'].v], ['s', '0px'], 'the reading with the bars hidden is the one kept');
+  assert.equal(l2['--header-height'].t, 'e', 'the header height is still measured from the header');
+  assert.equal(await p2.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '103px', 'the page is left as it was for the rest of the capture');
+  await p2.evaluate((s) => { document.querySelectorAll('[id*="announcement-bar"],script').forEach((e) => e.remove()); const x = document.createElement('script'); x.textContent = /<script[^>]*>([\s\S]*)<\/script>/.exec(s)[1]; document.body.appendChild(x); }, MEASURED_VARS_SCRIPT);
+  assert.equal(await p2.evaluate(() => document.body.style.getPropertyValue('--header-group-height')), '0px');
   console.log('measured vars: ok');
 } finally { await b.close(); }
