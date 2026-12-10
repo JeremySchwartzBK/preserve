@@ -293,6 +293,11 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           const drag = async (still = false) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
             const before = await shot(g.i);
+            // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
+            // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
+            // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
+            const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
+            const x0 = await left();
             if (still) await sleep(300);
             // On a phone a visitor swipes with a finger: touch through the browser's own input, as behavior.mjs does. A
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
@@ -308,6 +313,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // Pressing on a tile focuses it: its focus ring changed the picture and read as "drags" (Marine Federal's
             // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
+            if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
             const after = await shot(g.i);
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };

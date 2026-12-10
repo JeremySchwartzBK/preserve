@@ -489,7 +489,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       let keys = !step && !auto && g.classList.contains('slick-slider');
       if (!keys && !step && !auto && anyKeys) {
         const y0 = scrollY;
-        for (const el of [g, ...g.querySelectorAll('[tabindex]')].slice(0, 5)) {
+        for (const el of [...new Set([g, ...g.querySelectorAll('.slick-list'), ...g.querySelectorAll('[tabindex]')])].slice(0, 5)) {
           const a = await settle(); keyEl = el; try { el.focus({ preventScroll: true }); } catch {}
           slickKey(39); await sleep(700);
           if (!same(await settle(), a)) { keys = true; slickKey(37); await sleep(700); await settle(); break; }
