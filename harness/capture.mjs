@@ -41,7 +41,10 @@ export function snapshotDom() {
   }
   // Swiper slideshows: how the site set them up (fade or slide, speed, autoplay, loop), for our slider script.
   let swiperNo = 0;
-  for (const el of document.querySelectorAll('.swiper, .swiper-container')) {
+  // Known by the mark Swiper itself leaves on the element it runs, whatever class the site gave that element
+  // (Kidz N Baby's product rows run on ".swiper-outer": never set up for our slider script, they lay 2,300 px past
+  // the window's edge at other widths and their arrows did nothing; Shopify round 2, 2026-12-10).
+  for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     const w = el.swiper; if (!w || !w.params) continue;
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
     // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
@@ -366,7 +369,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
       const b = blockOf(c), prev = byBlock.get(b);
