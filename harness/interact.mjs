@@ -237,13 +237,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
+    // Only elements new to the page count as added. One that was there before and was only moved (a looping
+    // slideshow takes a slide out and puts it back at the other end while we hover something else) is not the
+    // press's doing: kept as "added", it went back in hidden for good, and Ontario Lacrosse's hero slideshow
+    // turned into an empty blue area two slides out of three (2026-12-10). Revert still puts moved ones back.
+    const fresh = added.filter((n) => window.__pvM.first.get(n) !== 'r');
     const removed = window.__pvM.removed;
     // Only content counts as taken out: a picture, a drawing, or more than a few words (not a helper element or a tooltip).
     const big = ([n]) => !n.isConnected && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
-    window.__pvLast = { ch, added, removed };
+    window.__pvLast = { ch, added, fresh, removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
-    if (!noise) return { n: ch.length, added: added.length, removed: removed.filter(big).length };
+    if (!noise) return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
     const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map() };
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
@@ -255,7 +260,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-    return { n: ch.length, added: added.length, removed: removed.filter(big).length };
+    return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
   }, noise);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
@@ -379,7 +384,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
           // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
           const btn = await page.evaluate(([i, shop]) => {
-            const L = window.__pvLast, roots = [...L.added, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
             // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
             // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Shopify only for now.
@@ -415,7 +420,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
         const ch = window.__pvLast.ch.map(([e, d]) => [id(e), d]);
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));
-        const added = window.__pvLast.added.map((n) => { S.hold.push(n); return S.hold.length - 1; });
+        const added = window.__pvLast.fresh.map((n) => { S.hold.push(n); return S.hold.length - 1; });
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
         return { t: id(t), k: kind, ch, added, tags, close };
       }, [c.i, c.k]);
