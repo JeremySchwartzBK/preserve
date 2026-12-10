@@ -12,6 +12,7 @@
   {"name": "An animated picture too big to convert is kept as it is", "file": "test-server-big-gif.mjs", "secs": 8},
   {"name": "A carousel of words alone is recorded like any other", "file": "test-capture-text-carousel.mjs", "secs": 11},
   {"name": "Webflow's own slider is recorded with its arrows", "file": "test-capture-webflow-slider.mjs", "secs": 12},
+  {"name": "A gallery that builds its pages as it goes is recorded with a few pages built", "file": "test-capture-gallery-builds.mjs", "secs": 40},
   {"name": "A section drawing the site hides off screen is still photographed", "file": "test-capture-canvas-asleep.mjs", "secs": 1},
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},
   {"name": "Animations the browser ties to the scroll play in the copy as on the live page", "file": "test-view-timeline.mjs", "secs": 22},

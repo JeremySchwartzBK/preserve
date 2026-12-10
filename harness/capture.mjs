@@ -380,7 +380,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const insts = (() => { try { return window.Y?.Squarespace?.GalleryManager?.getGalleries?.() || []; } catch { return []; } })();
     const out = [];
     let id = 0;
-    for (const [block, g] of byBlock) {
+    // (A gallery can come round a second time: see "builds its pages" below.)
+    const queue = [...byBlock], built = new Set();
+    for (const [block, g] of queue) {
       // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
       if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
@@ -549,7 +551,26 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         let s = await settle();
         // A click while the slide is still moving can be ignored: give it one more try before calling it the end.
         if (!auto && same(s, states[states.length - 1])) { await sleep(1000); await step(); await sleep(250); s = await settle(); }
-        if (grew()) { res.skip = 'the gallery adds or removes elements as it moves'; break; }
+        if (grew()) {
+          // One that builds its pages as it goes (Elfsight's Instagram feed fetches six more posts at each press of
+          // "next" and keeps them; Antonis, first Webflow round): our stand-in can't fetch, but it can page through
+          // what is there. A few more pages are built, the gallery is walked back to its start, and it is recorded
+          // again from there with those pages in place, stopping where another would be built. Left as it was
+          // before, the copy also rested on the page our own presses had reached, not the first.
+          // Every platform but Squarespace for now.
+          const prev = prevs.find(shown) || prevs[0];
+          if (anyKeys && next && prev && !auto && !inst) {
+            const count = () => growIn.querySelectorAll('*').length;
+            if (!built.has(g)) {
+              built.add(g);
+              for (let j = 0; j < 4; j++) { const c = count(); next.click(); await sleep(1200); if (count() === c) break; }
+              for (let j = 0; j < 20; j++) { const a = snap(); prev.click(); await sleep(1000); if (same(snap(), a)) break; }
+              queue.push([block, g]); res.skip = 'the gallery builds its pages as it moves: recorded again with them built'; break;
+            }
+            if (states.length >= 2) { prev.click(); await sleep(1000); res.stop = 'more pages would be built'; break; }
+          }
+          res.skip = 'the gallery adds or removes elements as it moves'; break;
+        }
         // Back at the start: the same state, or (when something else keeps counting up, like a stacking order) the
         // same classes and state attributes as the first slide after they had changed.
         const now = performance.now(), gap = Math.round(now - tPrev); tPrev = now;
