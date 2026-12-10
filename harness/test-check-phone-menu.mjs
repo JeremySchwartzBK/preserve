@@ -33,10 +33,19 @@ details[open] #drawer{visibility:visible;transform:none}</style>
 <div class="hd"><details class="drawer-container"${works ? '' : ' onclick="event.preventDefault()"'}><summary role="button" aria-label="Menu" aria-controls="drawer"></summary><div id="drawer"><a href="/a">Shop</a></div></details></div><div class="page">Hello</div>`;
 fs.writeFileSync(path.join(dir, 'stock.html'), stock(true));
 fs.writeFileSync(path.join(dir, 'stock-broken.html'), stock(false));
+// Webflow's: the bar scrolls away with the page and the menu drops out of it, so nothing is pinned. The panel isn't
+// showing at all until the tap (Doftek, Webflow round 0). A hero slide swapped in by the same tap is no menu.
+const wf = (how) => `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif;background:#fff}
+.bar{position:absolute;top:0;left:0;right:0;height:70px;background:#fff}.btn{float:right;width:44px;height:44px;margin:12px;background:#fc0}
+.overlay{position:absolute;top:100%;left:0;right:0;display:none;height:900px;background:#0a6}.slide{height:600px;margin-top:70px;background:#246}.slide.b{display:none;background:#642}.page{height:3000px}</style>
+<div class="bar" role="banner"><div class="btn" role="button" aria-label="menu" onclick="${how}"></div><div class="overlay"><a href="/a">Home</a><a href="/b">Work</a><a href="/c">About</a></div></div>
+<div class="slide a"><a href="/a">See</a></div><div class="slide b"><a href="/b">See</a></div><div class="page">Hello</div>`;
+fs.writeFileSync(path.join(dir, 'wf.html'), wf("document.querySelector('.overlay').style.display='block'"));
+fs.writeFileSync(path.join(dir, 'wf-broken.html'), wf("document.querySelector('.slide.a').style.display='none';document.querySelector('.slide.b').style.display='block'"));
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
-  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail']]) {
+  for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail'], ['wf', 'pass'], ['wf-broken', 'fail']]) {
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
   }

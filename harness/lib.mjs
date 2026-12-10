@@ -146,8 +146,18 @@ export function markPromos() {
       if (!root && top && !top.children.length) { const r = top.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) { root = top; sealed.add(top); } }
       if (root) roots.set(root, (roots.get(root) || 0) + 1);
     }
+    // Two things the first rule didn't allow for, both on Art Explora's newsletter pop-up (Webflow round 0, 2026-12-10:
+    // it opens ten seconds in, stayed in the Preserve, and nothing under it could be pressed, the phone menu included):
+    // - spots that land in another pinned layer (a cookie notice across the bottom third) say nothing about this one,
+    //   so they come off the seven it needs (never below four);
+    // - a designer's own pop-up sits inside the page's <main> (Webflow designers wrap the whole page in one). Inside
+    //   <main> it counts only when it has a way to close it, and never on Squarespace, whose pop-ups are known by name.
+    const total = [...roots.values()].reduce((a, b) => a + b, 0);
+    const sqs = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
+    const closer = (e) => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test((c.getAttribute('aria-label') || '') + ' ' + (c.getAttribute('alt') || '') + ' ' + (c.className?.toString?.() || '')));
     for (const [e, hits] of roots) {
-      if (hits < 7 || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
+      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
+      if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
       if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
       const inside = e.querySelectorAll('*').length;

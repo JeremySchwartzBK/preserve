@@ -28,6 +28,27 @@ assert.deepEqual(await marked(`<div id="chat"></div><script>document.getElementB
 // A pinned sign-up box, a third of the phone screen: asks for an email address and can be closed. A sign-up form pinned
 // with no way to close it, and one in the page, are the page's own.
 assert.deepEqual(await marked(`<main><p>Shop</p><form id="inpage"><input type="email"><button>Join</button></form></main><div id="signup" style="position:fixed;left:0;right:0;bottom:0;height:280px;background:#fff"><a href="#" aria-label="close popup">x</a><h2>Get on our email list</h2><p>Be the first to hear about new arrivals.</p><form><input type="email" name="contact[email]"><button>Subscribe</button></form></div><div id="bar" style="position:fixed;left:0;top:0;width:300px;height:120px;background:#eee"><form><input type="email"><button>Join</button></form></div>`), ['signup'], 'a pinned sign-up box with a close button');
+// A designer's own pop-up inside the page's <main>, with a cookie notice across the bottom taking three of the nine
+// spots: marked when it can be closed. A pinned layer inside <main> with no way to close it is the page's own.
+{
+  const POP = (close) => `<div id="pop" style="position:fixed;inset:0;z-index:1000;display:flex"><div style="position:absolute;inset:0;background:rgba(0,0,0,.4)"></div><div style="position:relative;margin:auto;background:#fff;padding:40px">${close}<h2>Newsletter</h2><input type="email"><input type="submit" value="Join"></div></div>`;
+  const COOKIE = `<div id="cookies" style="position:fixed;left:0;right:0;bottom:0;height:300px;z-index:99999;background:#fff">We use cookies. <button>Accept</button><button>Reject</button></div>`;
+  const inMain = async (pop) => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await p.setContent(`<!doctype html><style>body{margin:0}</style><main><div><button>Menu</button></div><h1>Foundation</h1>${'<p>Art for everyone.</p>'.repeat(40)}${pop}</main>${COOKIE}`);
+    await p.evaluate(markPromos);
+    const ids = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id).sort());
+    await p.close(); return ids;
+  };
+  assert.deepEqual(await inMain(POP('<img class="close-pop-up-image" alt="close" width="20" height="20">')), ['cookies', 'pop'], 'a pop-up inside <main> that can be closed, under a cookie notice');
+  assert.deepEqual(await inMain(POP('')), ['cookies'], 'a pinned layer inside <main> with no way to close it stays');
+  // The same pop-up on a Squarespace page is left to the rules that know Squarespace's pop-ups by name.
+  const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0}</style><div id="siteWrapper"><main>${'<p>Story</p>'.repeat(40)}${POP('<img class="close-pop-up-image" alt="close">').replace('rgba(0,0,0,.4)', 'transparent')}</main></div>`);
+  await p.evaluate(markPromos);
+  assert.equal(await p.evaluate(() => document.querySelectorAll('[data-preserve-promo]').length), 0, 'not on Squarespace');
+  await p.close();
+}
 // A marked pop-up whose own style attribute outranks every stylesheet is hidden through that attribute.
 {
   const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
