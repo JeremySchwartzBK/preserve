@@ -1291,6 +1291,19 @@ function each(){document.querySelectorAll('img[data-pv-dims]').forEach(function(
 each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
+// The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
+// share of the window's height, or the heights of the marked parts added up. A part the copy dropped (an announcement
+// bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens and
+// when the window changes, not as the header shrinks on scroll.
+export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
+var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}if(!L||!L.length)return;
+function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
+function fit(){L.forEach(function(b){var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);
+var t=b.o==='b'?document.body:R;if(t)t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
+var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
+})();</script>`;
+
 // Text a site's own code sized in pixels to fill its box, on any platform (capture.mjs markFitText, data-pv-fittext
 // "s:<part>" of its own box or "p:<part>" of its parent's): kept filling that part of the box at every width and in
 // whatever font the copy draws it with.
@@ -1808,6 +1821,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
+      if ($('[data-pv-mvars]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }
     $('body').append(REPLICA_SCRIPT);

@@ -75,6 +75,7 @@
   {"name": "A dots-only carousel is recorded by stepping it with the arrow keys", "file": "test-carousel-keys.mjs", "secs": 30},
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "Text a site sizes to fill its box keeps filling it at every width", "file": "test-fit-text.mjs", "secs": 6},
+  {"name": "Heights a theme measures into style variables are worked out again in the copy", "file": "test-measured-vars.mjs", "secs": 5},
   {"name": "A picture that reports no size but draws is not counted as missing", "file": "test-check-broken-images.mjs", "secs": 4},
   {"name": "Saving the page never writes a size on a picture where that changes its box", "file": "test-snapshot-dims.mjs", "secs": 4},
   {"name": "A page height one pixel off after our stylesheet is rounding, not a miss", "file": "test-gate-own-css-height.mjs", "secs": 2},

@@ -800,6 +800,54 @@ export async function markFitText(page) {
   }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Sizes a site's code measures and writes on the page as style variables: the window's height (or a share of it), the
+// header's height, the announcement bar's. A theme's hero is then "the window less the bar and the header". The copy
+// kept the numbers as written for the capture window, with the bar that the copy drops still counted (Lachenaie's
+// hero stopped 48 px short of the window's foot on phone and desktop, Shopify round 2), and for any other window the
+// hero kept the capture window's height. Marked here by what they are, with nothing known of the theme: a variable
+// written on the page's root or body in pixels, named for a height, whose number is the window's height times a
+// round share, or the height of a part of the page named like it (or two of them added up). The list goes on the
+// root as data-pv-mvars and each part gets data-pv-mv; the build's MEASURED_VARS_SCRIPT works them out again in the
+// copy, where a dropped part counts for nothing. Every platform but Squarespace, whose own sums have their own scripts.
+export async function markMeasuredVars(page) {
+  return page.evaluate(() => {
+    const out = [], sums = [], near = (a, b) => Math.abs(a - b) < 0.6;
+    const vh = innerHeight, shares = [1, 0.01, 0.75, 2 / 3, 0.66, 0.5, 1 / 3, 0.33, 0.25, 0.2];
+    const words = (n) => n.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^(height|h|size|full|static|initial|desktop|mobile|sticky|theme|js|the|top|bottom)$/.test(w));
+    const pool = [...document.querySelectorAll('header,footer,nav,[class*="header" i],[id*="header" i],[class*="announc" i],[id*="announc" i],[class*="ann-" i],[class*="bar" i],[class*="nav" i],[class*="footer" i],[id*="footer" i]')].slice(0, 600)
+      .map((e) => ({ e, h: e.getBoundingClientRect().height, name: (e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + e.id).toLowerCase() })).filter((c) => c.h >= 8);
+    let ids = 0; const idOf = (e) => { if (!e.hasAttribute('data-pv-mv')) e.setAttribute('data-pv-mv', String(++ids)); return +e.getAttribute('data-pv-mv'); };
+    for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) {
+      if (!el) continue;
+      for (let i = 0; i < el.style.length; i++) {
+        const n = el.style[i]; if (!n.startsWith('--') || n.startsWith('--pv-')) continue;
+        const raw = el.style.getPropertyValue(n).trim(), m = /^(\d+(?:\.\d+)?)px$/.exec(raw); if (!m) continue;
+        const v = +m[1]; if (!(v >= 4)) continue;
+        const partish = /header|announc|\bann\b|nav|bar|footer|dock/.test(n.toLowerCase().replace(/[_-]+/g, ' '));
+        if (!partish && /height|vh|screen|window|viewport|full|half|third|quarter|fifth|inner/i.test(n)) {
+          const f = shares.find((x) => Math.abs(vh * x - v) < (x === 0.01 ? 0.011 : 0.6));
+          if (f) { out.push({ n, o: where, t: 'w', f: +(v / vh).toFixed(5) }); continue; }
+        }
+        if (!partish || !/height|size|_h\b|-h\b/i.test(n)) continue;
+        const ws = words(n), fits = pool.filter((c) => ws.some((w) => c.name.includes(w)));
+        const one = fits.find((c) => near(c.h, v));
+        if (one) { out.push({ n, o: where, t: 'e', ids: [idOf(one.e)] }); continue; }
+        sums.push({ n, where, v, fits });
+      }
+    }
+    // Two parts added up (a header group = the bar and the header): one named like the variable, the other a part
+    // some other variable already measures, neither inside the other.
+    const bound = pool.filter((c) => c.e.hasAttribute('data-pv-mv'));
+    for (const { n, where, v, fits } of sums) {
+      let pair = null;
+      for (const a of fits.slice(0, 60)) { const b = bound.find((c) => c.e !== a.e && near(a.h + c.h, v) && !a.e.contains(c.e) && !c.e.contains(a.e)); if (b) { pair = [a, b]; break; } }
+      if (pair) out.push({ n, o: where, t: 'e', ids: pair.map((c) => idOf(c.e)) });
+    }
+    if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out));
+    return out.length;
+  }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
   const c = await page.evaluate((first) => {
@@ -2546,6 +2594,7 @@ export async function capture(url, outDir) {
     if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
+    if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
