@@ -2,7 +2,7 @@
 // middle, where the logo "goes to another page"), and the drawer it opens counts as closed when the page is back as
 // it was, even though a slideshow behind it has moved on: the close button inside a drawer that was in the page all
 // along is found. Little Howdy, Detour Coffee and Tote Label had no working phone menu in their copies (first Shopify
-// round, 2026-12-09). Shopify only for now: on other platforms the recorder behaves as before.
+// round, 2026-12-09). Every platform but Squarespace for now: on other platforms the recorder behaves as before.
 // Usage: node test-acts-phone-menu-box.mjs
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';

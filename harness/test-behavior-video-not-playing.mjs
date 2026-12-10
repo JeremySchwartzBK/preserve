@@ -1,5 +1,5 @@
 // A video that plays in plain sight on the live page and doesn't play in the same part of the copy is a finding (Besame
-// Cosmetics' hero video, saved as an unplayable slice, 2026-12-09). Shopify only for now (PRESERVE_PLATFORM).
+// Cosmetics' hero video, saved as an unplayable slice, 2026-12-09). Every platform but Squarespace for now (PRESERVE_PLATFORM).
 // Usage: node test-behavior-video-not-playing.mjs
 import assert from 'node:assert/strict';
 import { compareBehavior } from './behavior.mjs';

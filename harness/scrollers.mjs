@@ -36,7 +36,7 @@ export function findScrollers(max) {
     e.setAttribute('data-pv-scq', boxes.length); boxes.push(e);
     if (boxes.length >= max) break;
   }
-  const HINT = /next|prev|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
+  const HINT = /next|prev(?!iew)|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
   const hint = (b) => HINT.test([...b.attributes].filter((a) => !/^(style|href|src|data-pv-)/.test(a.name)).map((a) => a.name + ' ' + (a.value.length < 200 ? a.value : '')).join(' '));
   let n = 0;
   const roots = new Set(boxes.map((e) => e.closest(BLOCK) || e.parentElement?.parentElement || e.parentElement));
@@ -44,7 +44,8 @@ export function findScrollers(max) {
     let k = 0;
     for (const b of root.querySelectorAll('button,[role="button"],a:not([href]),a[href="#"]')) {
       // Never one inside a box (a product card's own buttons), one that could send something or open a window, or one with words to read.
-      if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
+      // A button that says whether something is open (aria-expanded) opens it: never an arrow.
+      if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
       if ((b.textContent || '').trim().length > 24 || !hint(b) || !laid(b)) continue;
       b.setAttribute('data-pv-scb', n++);
       if (++k >= 12) break;

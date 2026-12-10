@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -163,12 +163,23 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
 export async function loadPlaceholders(page) {
   return page.evaluate(async () => {
     const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (i.dataset.src || i.dataset.image));
+    const blanks = new Set();
     for (const i of todo) {
       // Its loader picks a size from the image's box; a box 0 wide (sized by its own pixels) would get the 100 px one.
       if (i.getBoundingClientRect().width > 0) try { window.ImageLoader?.load(i, { load: true }); } catch {}
       if (i.getAttribute('src')) continue;
       const u = i.dataset.src || i.dataset.image, w = +(/^(\d+)x/.exec(i.dataset.imageDimensions || '') || [])[1] || 1500;
       const fmt = [500, 750, 1000, 1500].find((f) => f >= w) || 1500;
+      // An address with a blank for the width (lazysizes: "..._{width}x.jpg", the widths on offer in data-widths) is not
+      // a file until the blank is filled: the smallest width on offer that covers the picture's box on this screen.
+      // Little Howdy's product pictures further along a phone row were asked for by the blank address and came back
+      // as nothing (Shopify round 1; five stores in the November prototype).
+      const BLANK = /\{width\}|%7Bwidth%7D/i;
+      if (BLANK.test(u)) {
+        let ws = []; try { ws = JSON.parse(i.dataset.widths || '[]').map(Number).filter((x) => x > 0).sort((p, q) => p - q); } catch {}
+        const need = (i.getBoundingClientRect().width || (i.parentElement ? i.parentElement.getBoundingClientRect().width : 0)) * (window.devicePixelRatio || 1) || 1080;
+        i.src = u.replace(BLANK, String(ws.find((x) => x >= need) || ws[ws.length - 1] || Math.round(Math.min(need, 2048)))); blanks.add(i); continue;
+      }
       i.src = /squarespace-cdn\.com/.test(u) && !/[?&]format=/.test(u) ? u + (u.includes('?') ? '&' : '?') + `format=${fmt}w` : u;
     }
     await Promise.race([
@@ -177,6 +188,12 @@ export async function loadPlaceholders(page) {
     ]);
     // Loaded by hand, the image keeps the hidden look the loader gives unloaded ones: mark it loaded the same way.
     for (const i of todo) if (i.naturalWidth) { i.setAttribute('data-load', 'true'); if (document.querySelector('img.loaded')) i.classList.add('loaded'); }
+    // lazysizes marks a picture it has loaded by swapping one class for another, and themes fade the picture in on it.
+    for (const i of blanks) if (i.naturalWidth) for (const c of [...i.classList]) {
+      // ... or under the theme's own name for it (Prestige: Image--lazyLoad / Image--lazyLoaded), when the page uses the pair.
+      if (!/lazy-?load$/i.test(c)) continue;
+      if (c === 'lazyload' || document.getElementsByClassName(c + 'ed').length) { i.classList.remove(c); i.classList.add(c + 'ed'); }
+    }
     return { tried: todo.length, loaded: todo.filter((i) => i.naturalWidth).length };
   }).catch(() => ({ tried: 0, loaded: 0 }));
 }
@@ -721,21 +738,24 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
 // the top (a one-time reveal; ones that come and go are scrollShown's). Pieces other stand-ins play (entrance classes,
 // block animations, galleries, scrolling text) are left to them. build.mjs REVEAL_SCRIPT plays the same animation at the
 // same point.
+// A piece that starts in the lower part of the first screen and is still hidden there waits for the first scroll like
+// the ones below it (Little Howdy's opening text, 858 px down a 900 px window, faded in on the live page and sat still
+// in the copy; Shopify round 1). Every platform but Squarespace for now, where only pieces below the first screen count.
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(() => {
+  const c = await page.evaluate((first) => {
     const vh = innerHeight, own = 'header, [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
       if (k >= 300) break;
-      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh || r.width < 8 || r.height < 8) continue;
+      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || r.width < 8 || r.height < 8) continue;
       const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
-  });
+  }, otherPlatform() ? 0.6 : 1);
   if (!c.k) return 0;
   const step = Math.max(40, Math.round(c.vh / 8));
   const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
@@ -763,6 +783,9 @@ export async function scrollReveals(page) {
     };
     const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
+    // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
+    // starts in that same frame would look as if it had started before we began.
+    await frame();
     for (let y = step; y <= Math.min(H, last) + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
@@ -2439,6 +2462,8 @@ export async function capture(url, outDir) {
     let resp = await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch((e) => { info.errors.push(String(e.message).split('\n')[0]); return null; });
     if (resp) await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => info.errors.push(`${prof}: network never went idle (continued after 20 s)`));
     if (!resp) { await ctx.close(); continue; }
+    // Never a bot check saved as the page: waited out, tried again, and if it stays the capture stops with the reason.
+    if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
     info.finalUrl = page.url();
     info.status = resp.status();
     const home = new URL(page.url()); let left = null;
@@ -2465,10 +2490,10 @@ export async function capture(url, outDir) {
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
-    // (scrollers.mjs). Shopify only for now: turned on for every platform once a Squarespace site check is run.
-    if (process.env.PRESERVE_PLATFORM === 'shopify' && !ruleOff('playedVideos')) (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0);
-    if (process.env.PRESERVE_PLATFORM === 'shopify' && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
-    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : process.env.PRESERVE_PLATFORM === 'shopify' ? { allMs: 240000 } : {});
+    // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
+    if (otherPlatform() && !ruleOff('playedVideos')) (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0);
+    if (otherPlatform() && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
+    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);

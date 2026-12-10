@@ -6,7 +6,7 @@
 // Usage: node test-promos-blocking.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { markPromos } from './lib.mjs';
+import { markPromos, OVERLAY_HIDE_CSS } from './lib.mjs';
 
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 const marked = async (body) => {
@@ -25,6 +25,20 @@ assert.deepEqual(await marked(`<div id="bakery" style="position:fixed;left:0;rig
 // Built inside a sealed component: the component itself is an empty box 0 pixels tall, its pinned layer is out of reach.
 assert.deepEqual(await marked(`<div id="sealed"></div><script>document.getElementById('sealed').attachShadow({ mode: 'closed' }).innerHTML = '<div style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5)"><form style="position:absolute;inset:15% 8%;background:#fff"><input><button>Join</button></form></div>';</script>`), ['sealed'], 'a pop-up inside a sealed component');
 assert.deepEqual(await marked(`<div id="chat"></div><script>document.getElementById('chat').attachShadow({ mode: 'closed' }).innerHTML = '<button style="position:fixed;right:10px;bottom:10px;width:60px;height:60px">Chat</button>';</script>`), [], 'a sealed chat button in a corner');
+// A pinned sign-up box, a third of the phone screen: asks for an email address and can be closed. A sign-up form pinned
+// with no way to close it, and one in the page, are the page's own.
+assert.deepEqual(await marked(`<main><p>Shop</p><form id="inpage"><input type="email"><button>Join</button></form></main><div id="signup" style="position:fixed;left:0;right:0;bottom:0;height:280px;background:#fff"><a href="#" aria-label="close popup">x</a><h2>Get on our email list</h2><p>Be the first to hear about new arrivals.</p><form><input type="email" name="contact[email]"><button>Subscribe</button></form></div><div id="bar" style="position:fixed;left:0;top:0;width:300px;height:120px;background:#eee"><form><input type="email"><button>Join</button></form></div>`), ['signup'], 'a pinned sign-up box with a close button');
+// A marked pop-up whose own style attribute outranks every stylesheet is hidden through that attribute.
+{
+  const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0}</style><main><button id="menu" style="margin:380px 150px">Menu</button></main><div id="form" style="all: initial !important;"></div><script>document.getElementById('form').attachShadow({ mode: 'closed' }).innerHTML = '<div style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5)"><form style="position:absolute;inset:15% 8%;background:#fff"><input><button>Join</button></form></div>';</script>`);
+  const top = () => p.evaluate(() => document.elementFromPoint(195, 400).id);
+  assert.equal(await top(), 'form', 'the pop-up takes the tap');
+  await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  assert.equal(await p.evaluate(markPromos), 1);
+  assert.equal(await top(), 'menu', 'hidden once marked: the page takes the tap again');
+  await p.close();
+}
 // A page built inside one pinned box that scrolls: the layer holds the page's own landmarks.
 {
   const p = await browser.newPage({ viewport: { width: 390, height: 800 } });

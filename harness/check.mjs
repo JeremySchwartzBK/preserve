@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 
 
 
@@ -298,7 +298,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
             // while the theme's own mouse dragging (kept for desktop) is what the mouse found on the live page (first
             // Shopify round, 2026-12-09). Shopify only until a Squarespace site check.
-            else if (profileName === 'mobile' && process.env.PRESERVE_PLATFORM === 'shopify') {
+            else if (profileName === 'mobile' && otherPlatform()) {
               const cdp = await ctx.newCDPSession(page), pt = (x) => [{ x, y: box.y }];
               await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(box.x + box.w * 0.3) });
               for (let k = 1; k <= 10; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(box.x + box.w * (0.3 - 0.06 * k)) }); await sleep(25); }
@@ -626,7 +626,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     if (await markMenuButton(false)) {
       const btn = page.locator('[data-pv-menu-btn]').first();
       // Which pinned parts already cover a good part of the screen, so a menu panel that comes in with the tap shows as new.
-      const shown = (mark) => { let fresh = false; for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && getComputedStyle(f).position !== 'fixed') f = f.parentElement; if (!f) continue; if (mark) e.setAttribute('data-pv-shown', ''); else if (!e.hasAttribute('data-pv-shown')) fresh = true; } return fresh; };
+      const shown = (mark) => { let fresh = false; for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && !/^(fixed|sticky)$/.test(getComputedStyle(f).position)) f = f.parentElement; if (!f) continue; if (mark) e.setAttribute('data-pv-shown', ''); else if (!e.hasAttribute('data-pv-shown')) fresh = true; } return fresh; };
       await page.evaluate(shown, true);
       // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
       // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
@@ -644,7 +644,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       // Any other menu by what it does: a phone menu covers a good part of the screen when it opens.
       if (out.mobileMenu === 'fail') {
         // A pinned panel covering at least a quarter of the screen that wasn't there before the tap (Lantern's menu slides
-        // in from the side). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
+        // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
+        // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
         if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
       }
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));

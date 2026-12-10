@@ -15,7 +15,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
@@ -219,6 +219,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const idle = changed(a, b, box);
       await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       const cy = box.y + box.h / 2;
+      // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
+      // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
+      const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
+      const x0 = await left();
       if (profileName === 'mobile') {
         // A swipe on a phone: touch events through the browser's own input, as a finger would.
         const cdp = await ctx.newCDPSession(page);
@@ -233,12 +237,13 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await sleep(1000);
       const c = await shot(page);
       out.drag[strips[i].blockId] = { idle: r3(idle), dragged: r3(changed(b, c, box)) }; remember(strips[i]);
+      if (await left() !== x0) { out.drag[strips[i].blockId].pan = true; await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); }
       await page.mouse.move(0, 0);
     }
 
     // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
-    // and the rows it moves are counted (scrollers.mjs). Shopify only for now, like the capture's side of it.
-    if (process.env.PRESERVE_PLATFORM === 'shopify') {
+    // and the rows it moves are counted (scrollers.mjs). Every platform but Squarespace for now, like the capture's side of it.
+    if (otherPlatform()) {
       const ar = await probeScrollArrows(page);
       for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
     }
@@ -336,8 +341,8 @@ export function compareBehavior(live, copy, layout) {
   for (const v of copy.videos || []) if (v.playing && v.hiddenBy && !(live.videos || []).some((l) => l.at?.blockId === v.at?.blockId && l.hiddenBy)) lost['video-hidden'].push({ at: v.at, detail: `a video plays under a picture (${v.hiddenBy}) in ${v.at.blockId}` });
   // A video that plays in plain sight on the live page, where no video plays in the same part of the copy (Besame
   // Cosmetics' hero video was saved as an unplayable slice of its file and showed an empty banner, 2026-12-09).
-  // Shopify only for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
-  if (process.env.PRESERVE_PLATFORM === 'shopify') for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
+  // Every platform but Squarespace for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
+  if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
     && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
   if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {
@@ -346,7 +351,7 @@ export function compareBehavior(live, copy, layout) {
   }
   for (const [k, g] of Object.entries(live.drag || {})) {
     const c = copy.drag?.[k];
-    if (g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
+    if (!g.pan && g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
   }
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {

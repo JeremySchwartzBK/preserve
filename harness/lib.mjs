@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
+// Rules built on Shopify stores that know nothing of Shopify (rows the browser scrolls, carousels under wider names,
+// phone menus, videos a script starts): on for every platform but Squarespace, where each waits for a site check.
+// make-copy.mjs sets PRESERVE_PLATFORM for a page that isn't Squarespace's.
+export function otherPlatform() { const p = process.env.PRESERVE_PLATFORM; return !!p && p !== 'squarespace'; }
+
 export const PROFILES = {
   // DevTools "Slow 4G": 150ms RTT, 1.6 Mbps down, 750 kbps up, plus 4x CPU slowdown (mid-range phone).
   mobile: {
@@ -177,6 +182,7 @@ export function markPromos() {
       try { b.click(); } catch {}
     }
   }
+  const SQS = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
@@ -194,10 +200,21 @@ export function markPromos() {
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
     if (text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && e.querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    const closeBtn = () => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
+    // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
+    // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
+    // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
+    if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     if (r.width * r.height > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
-    const closeBtn = [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
-    if (!closeBtn) continue;
+    if (!closeBtn()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
+  // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
+  // every press at capture (Shopify round 1). Its own attribute is the one place that can hide it.
+  for (const e of document.querySelectorAll('[data-preserve-promo]')) {
+    const st = e.style; if (!st) continue;
+    if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
   }
   return n;
 }
@@ -221,13 +238,39 @@ export async function fullPageShot(page, opts = {}) {
 // The page a widget shows when its host's bot check stops our browser (Vercel's "Failed to verify your browser ... Security
 // Checkpoint", Cloudflare's "Just a moment...").
 export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
+
+// A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
+// Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
+// compared as the store's phone page (measuring batch a, K1). In the page: true while a wall is what is showing.
+export function isBotWall() {
+  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required/i;
+  const text = (document.body ? document.body.innerText || '' : '').trim();
+  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"]');
+  return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
+}
+// Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
+// when the wall is still there: the caller must not save or compare what is on the page.
+export async function pastBotWall(page, url, { waits = [8000, 20000, 45000] } = {}) {
+  const wall = () => page.evaluate(isBotWall).catch(() => false);
+  if (!(await wall())) return true;
+  for (let i = 0; i < waits.length; i++) {
+    await sleep(waits[i]);
+    if (!(await wall())) { await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); return true; }
+    if (i === waits.length - 1) break;
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => null);
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    if (!(await wall())) return true;
+  }
+  return false;
+}
+export const BOT_WALL_MESSAGE = 'the site showed our browser a bot check instead of its page ("verify you are human"); nothing was copied';
 // The page itself is never a gallery, even when its own class names say "carousel" (One Mag and Caylon Hackwith's
 // site settings, 58-site run m7 2026-11-30): taken as one, every moving thing made it "play by itself".
 // Shopify themes name their arrows and carousels every which way (slider__button--next, carousel__navigation-button--forward,
 // <slideshow-component>): there a button counts as an arrow by any such name, and a box as a carousel by "slider" too.
 // What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
-// Shopify only for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
-const SHOP = process.env.PRESERVE_PLATFORM === 'shopify';
+// Every platform but Squarespace for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
+const SHOP = otherPlatform();
 const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i]';
 const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i]';
 const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';

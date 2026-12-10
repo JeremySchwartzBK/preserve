@@ -5,10 +5,29 @@
 //
 // `saved(address)` answers whether the capture holds a file for an address.
 
+// A list of sizes taken apart the way a browser does it: an address runs to the next space, then its size runs to the
+// next comma. Splitting on "comma, space" missed lists written with no space after the comma, which is how Shopify's
+// stock theme writes its collection and product cards ("...&width=165 165w,//host/...&width=330 330w"): only the first
+// address was pointed at its saved file and nine pictures on Blank Wardrobe came out empty (measuring batch a).
+export function srcsetParts(v) {
+  const s = String(v || ''), out = []; let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    if (i >= s.length) break;
+    let j = i; while (j < s.length && !/\s/.test(s[j])) j++;
+    let url = s.slice(i, j), size = '';
+    if (/,+$/.test(url)) url = url.replace(/,+$/, '');
+    else { let k = j; while (k < s.length && s[k] !== ',') k++; size = s.slice(j, k).trim(); j = k; }
+    if (url) out.push(size ? `${url} ${size}` : url);
+    i = j + 1;
+  }
+  return out;
+}
+
 // A list of sizes with the ones we have no file for left out ('' when none is left).
 export async function sizesWithFiles(srcset, saved) {
   const keep = [];
-  for (const c of String(srcset || '').split(/,\s+/)) { const u = c.trim().split(/\s+/)[0]; if (u && await saved(u)) keep.push(c.trim()); }
+  for (const c of srcsetParts(srcset)) { const u = c.trim().split(/\s+/)[0]; if (u && await saved(u)) keep.push(c.trim()); }
   return keep.join(', ');
 }
 

@@ -12,7 +12,9 @@ assert.equal(pressSize({ dx: -450, w: 900, step: 300, end: false }), 'f:-0.5');
 assert.equal(pressSize({ dx: 300, w: 900, step: 0, end: true }), 'f:1');
 
 // The "theme": a custom element with unnamed arrow buttons (the back one hidden at the start), a mouse drag, and a
-// slideshow that moves on by itself. A product card's own button and a newsletter form's must never be pressed.
+// slideshow that moves on by itself. A product card's own button and a newsletter form's must never be pressed, nor
+// a button that opens something: Lindsay Letters' "View Frame Styles" (class frame-preview-link) was pressed as a
+// likely "prev" arrow and its window stayed open over the phone page for the rest of the capture (Shopify round 1).
 const PAGE = `<!doctype html><style>body{margin:0;font:16px sans-serif}
 .row{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}
 .row>*{flex:0 0 200px;height:200px;background:#ccd;scroll-snap-align:start}
@@ -23,13 +25,14 @@ const PAGE = `<!doctype html><style>body{margin:0;font:16px sans-serif}
 <div style="height:500px"></div>
 <div class="shopify-section" id="shopify-section-products"><product-row>
   <button class="arrow arrow--prev" id="prev" hidden-by-theme>&lt;</button><button class="arrow arrow--next" id="next">&gt;</button>
+  <button class="link frame-preview-link" id="frames" aria-controls="frames-window" aria-expanded="false">Frames</button><button class="open-left-panel" id="panel" aria-expanded="false">Sizes</button>
   <div class="row" id="row">${Array.from({ length: 10 }, (_, i) => `<div><a href="/p${i}">Product ${i}</a><button class="card-button--next-day" id="card${i}">Add</button></div>`).join('')}</div>
 </product-row></div>
 <div class="shopify-section" id="shopify-section-news"><form><button class="arrow-submit" id="send">Go</button></form></div>
 <div style="height:900px"></div>
 <script>
 window.pressed = [];
-for (const b of document.querySelectorAll('[id^=card],#send')) b.addEventListener('click', (e) => { e.preventDefault(); window.pressed.push(b.id); });
+for (const b of document.querySelectorAll('[id^=card],#send,#frames,#panel')) b.addEventListener('click', (e) => { e.preventDefault(); window.pressed.push(b.id); });
 const row = document.getElementById('row'), prev = document.getElementById('prev'), next = document.getElementById('next');
 next.onclick = () => row.scrollBy({ left: 660, behavior: 'smooth' }); prev.onclick = () => row.scrollBy({ left: -660, behavior: 'smooth' });
 row.addEventListener('scroll', () => { prev.toggleAttribute('hidden-by-theme', row.scrollLeft < 2); next.disabled = row.scrollLeft > row.scrollWidth - row.clientWidth - 2; });
@@ -45,7 +48,7 @@ const rec = await recordScrollers(live);
 assert.equal(rec.arrows, 2, `both arrows found (${JSON.stringify(rec)})`);
 assert.equal(rec.drag, 1, 'the row follows a held mouse; the slideshow does not');
 assert.equal(rec.auto, 1, 'the slideshow moves by itself');
-assert.deepEqual(await live.evaluate(() => window.pressed), [], 'no card or form button was pressed');
+assert.deepEqual(await live.evaluate(() => window.pressed), [], 'no card or form button was pressed, nor one that opens a window ("preview" is not "prev")');
 assert.equal(await live.evaluate(() => document.getElementById('row').scrollLeft), 0, 'the row is back at its start');
 const marks = await live.evaluate(() => ({ row: JSON.parse(document.getElementById('row').getAttribute('data-pv-scr')), show: JSON.parse(document.getElementById('show').getAttribute('data-pv-scr')), next: document.getElementById('next').getAttribute('data-pv-scr-by'), prev: document.getElementById('prev').getAttribute('data-pv-scr-by'), prevSt: JSON.parse(document.getElementById('prev').getAttribute('data-pv-scr-st')), nextSt: JSON.parse(document.getElementById('next').getAttribute('data-pv-scr-st')), left: document.querySelectorAll('[data-pv-scq],[data-pv-scb]').length }));
 assert.equal(marks.row.drag, 1); assert.equal(marks.show.auto, 2000); assert.equal(marks.show.autoBy, 'n:1');
