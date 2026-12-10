@@ -15,7 +15,7 @@ try {
     assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${host} hidden`);
   }
   // Named by class or attribute (CookieYes, Osano, Finsweet Cookie Consent on Webflow sites).
-  for (const open of ['<div class="cky-consent-container"', '<div class="cc-window"', '<div fs-cc="banner"']) {
+  for (const open of ['<div class="cky-consent-container"', '<div class="cc-window"', '<div fs-cc="banner"', '<div fs-consent-element="banner"']) {
     await p.setContent(`<!doctype html><body style="margin:0;height:2000px;background:#123"><h1>Site</h1>${open} style="position:fixed;left:10px;right:10px;bottom:10px;height:300px;background:#fff">Cookies</div></body>`);
     assert.notEqual(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${open} shows before`);
     await p.addStyleTag({ content: OVERLAY_HIDE_CSS });

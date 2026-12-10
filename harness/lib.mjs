@@ -77,7 +77,7 @@ export const OVERLAY_SELECTORS = [
   '#usercentrics-root', '#usercentrics-cmp-ui', '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#iubenda-cs-banner',
   // More of the same, met on Webflow sites (round 1, 2026-12-10: Salesboat's CookieScript sheet covered a third of the
   // phone copy): CookieScript, Finsweet Cookie Consent, CookieYes, Complianz, Osano's cookieconsent, Termly.
-  '#cookiescript_injected_wrapper', '#cookiescript_injected', '#cookiescript_badge', '[fs-cc="banner"]', '[fs-cc="preferences"]', '[fs-cc="manager"]',
+  '#cookiescript_injected_wrapper', '#cookiescript_injected', '#cookiescript_badge', '[fs-cc="banner"]', '[fs-cc="preferences"]', '[fs-cc="manager"]', '[fs-consent-element="banner"]', '[fs-consent-element="preferences"]', '[fs-consent-element="internal-component"]',
   '.cky-consent-container', '.cky-overlay', '.cky-btn-revisit-wrapper', '#cmplz-cookiebanner-container', '.cc-window', '.cc-revoke', '#termly-code-snippet-support',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
