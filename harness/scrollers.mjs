@@ -48,7 +48,7 @@ export function findScrollers(max) {
       if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
       if ((b.textContent || '').trim().length > 24 || !hint(b) || !laid(b)) continue;
       b.setAttribute('data-pv-scb', n++);
-      if (++k >= 12) break;
+      if (++k >= 28) break;
     }
   }
   return { boxes: boxes.length, buttons: n };
@@ -57,7 +57,7 @@ export function findScrollers(max) {
 // Presses each likely arrow and reads which box moved and how far. Returns [{ box, button, dx, w, step, end }]: dx in
 // pixels, w the box's width, step the distance from one item to the next (0 when unknown), end when the press
 // reached the row's end (so dx may be shorter than a full press). Every box is put back where it was.
-async function pressArrows(page, autos = []) {
+export async function pressArrows(page, autos = []) {
   return page.evaluate(async (autos) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -75,19 +75,23 @@ async function pressArrows(page, autos = []) {
     const stop = (e) => { if (e.target.closest?.('a[href]')) e.preventDefault(); };
     addEventListener('click', stop, true);
     const found = [], home = at(), looks = new Map(btns.map((b) => [b, { s: look(b) }]));
+    // Its row is one in its own part of the page that set off as it was pressed (a slideshow elsewhere, or one
+    // moving on its own timer a moment later, is not its doing). Read twice in the first moments and given a second
+    // look once it rests: a row that goes round (Horizon's product pictures) slides a little way past its start,
+    // stands still for a moment, then jumps to its far end.
+    const hit = async (b) => {
+      const root = b.closest(BLOCK) || document.body;
+      const xa = at(); b.click(); await sleep(120); const xm = at(); await sleep(180); const xe = at(); let x1 = await rest();
+      await sleep(220); const xl = at(); if (xl.some((x, i) => Math.abs(x - x1[i]) > 0.5)) x1 = await rest();
+      let best = -1; x1.forEach((x, i) => { if (Math.abs(x - xa[i]) > 8 && (Math.abs(xe[i] - xa[i]) > 2 || Math.abs(xm[i] - xa[i]) > 2) && root.contains(boxes[i]) && (best < 0 || Math.abs(x - xa[i]) > Math.abs(x1[best] - xa[best]))) best = i; });
+      return [best, x1];
+    };
     const press = async (b, sign) => {
       const x0 = await rest();
       b.scrollIntoView({ block: 'center', inline: 'nearest' }); await sleep(150);
-      // Its row is one in its own part of the page that set off as it was pressed (a slideshow elsewhere, or one
-      // moving on its own timer a moment later, is not its doing). One that also moves by itself must answer twice.
-      const root = b.closest(BLOCK) || document.body;
-      const hit = async () => {
-        const xa = at(); b.click(); await sleep(300); const xe = at(), x1 = await rest();
-        let best = -1; x1.forEach((x, i) => { if (Math.abs(x - xa[i]) > 8 && Math.abs(xe[i] - xa[i]) > 2 && root.contains(boxes[i]) && (best < 0 || Math.abs(x - xa[i]) > Math.abs(x1[best] - xa[best]))) best = i; });
-        return [best, x1];
-      };
-      let [best, x1] = await hit();
-      if (best >= 0 && autos.includes(best)) { const first = x1[best] - x0[best]; put(boxes[best], x0[best]); await sleep(150); const [again, x2] = await hit(); if (again !== best || Math.sign(x2[best] - x0[best]) !== Math.sign(first)) { if (again >= 0) put(boxes[again], x0[again]); return false; } x1 = x2; }
+      // One that also moves by itself must answer twice.
+      let [best, x1] = await hit(b);
+      if (best >= 0 && autos.includes(best)) { const first = x1[best] - x0[best]; put(boxes[best], x0[best]); await sleep(150); const [again, x2] = await hit(b); if (again !== best || Math.sign(x2[best] - x0[best]) !== Math.sign(first)) { if (again >= 0) put(boxes[again], x0[again]); return false; } x1 = x2; }
       if (best < 0) return false;
       const e = boxes[best], dx = x1[best] - x0[best];
       if (sign && Math.sign(dx) !== sign) { put(e, x0[best]); return false; }
@@ -96,7 +100,21 @@ async function pressArrows(page, autos = []) {
     };
     try {
       // Forward arrows first: every box rests at its start, where a back arrow has nothing to do.
-      for (const b of btns) { if (!can(b)) continue; if (await press(b, 0)) { const f = found[found.length - 1]; put(boxes[f.box], home[f.box]); await sleep(150); } }
+      for (const b of btns) {
+        if (!can(b)) continue; if (!await press(b, 0)) continue;
+        const f = found[found.length - 1], e = boxes[f.box];
+        // A press that took the row from its start straight to its far end is pressed once more there. Back at the
+        // start: the row goes round. A step back from the end: the row goes round and this is its back arrow, which
+        // went round the start (Horizon's product pictures; saved as a jump of four forward, the copy's back arrow
+        // went nowhere after one press, and the forward one was never found: both stores held for lost arrows).
+        if (f.dx > 0 && e.scrollLeft - f.dx <= 1 && e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 && !autos.includes(f.box) && can(b)) {
+          const xa = e.scrollLeft, [again, x2] = await hit(b);
+          if (again === f.box && x2[f.box] <= 1) f.loop = true;
+          else if (again === f.box && x2[f.box] < xa - 8) { f.loop = true; f.dx = Math.round((x2[f.box] - xa) * 10) / 10; f.end = false; }
+          else if (again >= 0) put(boxes[again], home[again]);
+        }
+        put(e, home[f.box]); await sleep(150);
+      }
       // Then the back arrows: each box that has a forward arrow is moved on by it, and the rest are pressed there.
       const fwd = new Map(); for (const f of found) if (f.dx > 0 && !fwd.has(f.box)) fwd.set(f.box, f);
       const left = btns.filter((b) => !found.some((f) => f.button === +b.getAttribute('data-pv-scb')));
@@ -210,7 +228,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true }
       boxes.forEach((e) => {
         const i = +e.getAttribute('data-pv-scq'), mine = marks.filter((m) => m.box === i), a = autos.find(([k]) => k === i);
         if (!mine.length && !drags.includes(i) && !a) return;
-        const cfg = { id }; if (drags.includes(i)) cfg.drag = 1; if (a) Object.assign(cfg, a[1]);
+        const cfg = { id }; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]);
         e.setAttribute('data-pv-scr', JSON.stringify(cfg));
         let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
         if (p !== e) p.setAttribute('data-pv-scr-items', id);
@@ -250,7 +268,7 @@ function step(){var k=[].filter.call(holder.children,function(e){return e.getBou
 function size(by){var p=String(by).split(':'),v=parseFloat(p[1])||0;return p[0]==='n'?v*step():v*s.clientWidth}
 function to(x){x=Math.max(0,Math.min(max(),x));tgt=x;clearTimeout(tt);tt=setTimeout(function(){tgt=null},700);
 try{s.scrollTo({left:x,behavior:reduce||window.__pvStill?'auto':'smooth'})}catch(e){s.scrollLeft=x}}
-function go(by){to((tgt!==null?tgt:s.scrollLeft)+size(by))}
+function go(by){var x=tgt!==null?tgt:s.scrollLeft,d=size(by),m=max();if(c.loop&&d>0&&x>=m-2)return to(0);if(c.loop&&d<0&&x<=2)return to(m);to(x+d)}
 var btns=[].filter.call(document.querySelectorAll('[data-pv-scr-by]'),function(b){return b.getAttribute('data-pv-scr-by').split(':')[0]===String(c.id)});
 function byOf(b){var v=b.getAttribute('data-pv-scr-by');return v.slice(v.indexOf(':')+1)}
 var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-st')||'null')}catch(e){return null}});
