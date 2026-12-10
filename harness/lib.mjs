@@ -163,7 +163,12 @@ export function markPromos() {
       if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
-      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
+      // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
+      // window-sized layer within it): the taps above landed in it all the same. Consentmo's cookie sheet
+      // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
+      // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
+      // Not on Squarespace until a site check there.
+      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       if (inside > Math.max(80, all * 0.25)) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
