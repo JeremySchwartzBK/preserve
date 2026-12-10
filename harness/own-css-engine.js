@@ -171,10 +171,26 @@
   // corners on desktop (2026-12-05). It showed only in the copying service's browser, which writes that rule's
   // border-top after its corners where a newer one writes border-width.
   const cornerKept = (name, k) => /^border-/.test(name) && !/radius/.test(name) && /-radius$/.test(k);
+  // Longhands a shorthand sets whose names don't begin with its own. A longhand a later shorthand has overruled is
+  // dead, and must not come back: SoccerMaxx's menu had "column-gap: var(--header-nav-gap)" overruled by a more
+  // specific "gap: 0"; both were written out, harmless at the width captured, but where the variable changes at
+  // another width only "column-gap" was written again, after the "gap", and the menu wrapped onto two lines
+  // (own-stylesheet-mismatch, 7% at 1280 px, Shopify round 2, 2026-12-10).
+  const SH_ALSO = {
+    gap: ['row-gap', 'column-gap'], 'grid-gap': ['row-gap', 'column-gap', 'grid-row-gap', 'grid-column-gap'],
+    inset: ['top', 'right', 'bottom', 'left'], font: ['line-height'], columns: ['column-width', 'column-count'],
+    'flex-flow': ['flex-direction', 'flex-wrap'],
+    'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
+    'border-width': ['border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width'],
+    'border-style': ['border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style'],
+    'border-color': ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'],
+    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+  };
   function cascade(list) {
     const m = new Map(), imp = new Map();
     for (const r of list) for (const [name, v, important] of r.ds) {
       const tgt = important ? imp : m;
+      if (SH_ALSO[name]) for (const k of SH_ALSO[name]) tgt.delete(k);
       for (const k of [...tgt.keys()]) if (k.startsWith(name + '-') && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
       tgt.delete(name); tgt.set(name, v);
     }

@@ -18,6 +18,7 @@ await page.setContent(`<style>
 .cap{transform-origin:0 0} .cap{transform:rotate(-90deg)}
 .box{height:var(--h);width:12.5px;transform:scale(1.23456789)}
 .grad{--y:#fecb00;--s:#fff4df;background-image:linear-gradient(1deg,var(--y)99%,var(--s)99%);margin:0 var(--m,4px)var(--m,4px)}
+.g ul{column-gap:20px} .g ul.w{gap:0} .g2{gap:0} .g2{row-gap:7px}
 .esc{line-height:1.6} @media (min-width:1280px){.xl\\:esc-lg{line-height:1.7}} .menu ul a{line-height:1.5} .top-\\[2px\\]{top:2px} p.pos{top:5px}
 .card{border-top-left-radius:30px;border-bottom-left-radius:30px} .card{border-top:5px solid red;border-bottom:5px solid red;border-left:5px solid red}
 </style>
@@ -29,6 +30,7 @@ await page.setContent(`<style>
 <div class=box data-pz=6 style="--h:104.19861042664037px">f</div>
 <div class=card data-pz=7>g</div>
 <div class=grad data-pz=8>h</div>
+<div class=g><ul class=w data-pz=11 style="display:flex"><li>k</li></ul></div><div class=g2 data-pz=12 style="display:flex">l</div>
 <div class=menu><ul><a class="esc xl:esc-lg" data-pz=9>i</a></ul></div><p class="pos top-[2px]" data-pz=10 style="position:relative">j</p>`);
 await page.addScriptTag({ content: ENGINE });
 const cap = await page.evaluate(() => window.__oc.capture());
@@ -55,5 +57,8 @@ assert.ok(await page.evaluate((v) => CSS.supports('background-image', v), get(8,
 // An escaped sign in a class name (".xl\\:esc-lg", ".top-\\[2px\\]") is part of the name: such a rule weighs one class.
 assert.equal(get(9, 'line-height'), '1.5', 'a rule with two more type names outweighs one class with an escaped colon');
 assert.equal(get(10, 'top'), '5px', 'escaped brackets are not an attribute test');
+// A longhand overruled by a later shorthand of another name ("gap" over "column-gap") is not written out; one written after it is.
+assert.equal(get(11, 'column-gap'), undefined, 'the overruled column-gap is gone'); assert.ok(/^0(px)?$/.test(get(11, 'gap') || ''), 'gap stays: ' + get(11, 'gap'));
+assert.equal(get(12, 'row-gap'), '7px', 'a longhand after the shorthand stays');
 await b.close();
 console.log('own-css cascade: ok');
