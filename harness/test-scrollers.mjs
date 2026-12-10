@@ -102,5 +102,14 @@ const recC = await recordScrollers(covered);
 assert.equal(recC.arrows, 2, `arrows pressed under a marked pop-up (${JSON.stringify(recC)})`);
 assert.equal(recC.drag, 1, 'the row is pulled under a marked pop-up');
 assert.deepEqual(await covered.evaluate(() => [getComputedStyle(document.getElementById('pop')).visibility, !!document.getElementById('pv-scroll-pass')]), ['visible', false], 'the pop-up is as it was afterwards');
+
+// A back arrow the theme takes out of the layout while the row rests at its start (Horizon's product rows: display
+// none until the row has moved) is found beside its forward arrow. Cranks & Coffee's rows went forward in the copy
+// and never back (2026-12-10).
+const gone = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await gone.setContent(PAGE.replace('.arrow[hidden-by-theme]{visibility:hidden}', '.arrow[hidden-by-theme]{display:none}'));
+const recG = await recordScrollers(gone);
+assert.equal(recG.arrows, 2, `a back arrow that is display none at the start is found (${JSON.stringify(recG)})`);
+assert.equal(await gone.evaluate(() => document.getElementById('prev').getAttribute('data-pv-scr-by')), recG.list.find((x) => x.drag).id + ':n:-3');
 await browser.close();
 console.log('scrollers: ok');
