@@ -28,6 +28,12 @@ await swipe(320, 70);
 assert.equal(await shown(), 1, 'a swipe to the left shows the next slide');
 await swipe(70, 320);
 assert.equal(await shown(), 0, 'a swipe to the right goes back');
+// A finger swipe ends with no click: an arrow tapped right after it must still work (its tap did nothing once after a
+// swipe on Kintsugi Health's quotes, Dec 10). Clicked from script, since the reel's arrows don't show on a phone.
+await swipe(320, 70);
+assert.equal(await shown(), 1, 'swiped to the second slide');
+await page.evaluate(() => document.querySelector('[data-pv-gal-next]').click()); await page.waitForTimeout(1200);
+assert.equal(await shown(), 2, 'an arrow pressed right after a swipe moves on');
 await page.setContent(`<div id="pop" style="display:block !important;position:fixed;inset:0;background:red"></div>`);
 const hidden = await page.evaluate((css) => { const p = document.getElementById('pop'); p.className = 'x'; const st = document.createElement('style'); st.textContent = css.replace(/^[^{]*/, '#pop'); document.head.appendChild(st); const s = getComputedStyle(p); return s.display === 'none' || s.visibility === 'hidden'; }, OVERLAY_HIDE_CSS);
 assert.ok(hidden, 'a pop-up with its own display:block!important is hidden');

@@ -75,6 +75,10 @@ export const OVERLAY_SELECTORS = [
   // 2026-12-08: over the live phone page in the check's reference picture, the copy rightly without it, so the copy
   // was held for a first screen that differed by 18%).
   '#usercentrics-root', '#usercentrics-cmp-ui', '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#iubenda-cs-banner',
+  // Consent services' own helper frames, which their code keeps out of sight: saved without that code they stood at
+  // the foot of the page as two empty boxes, and the copy ran a few hundred taller than the live page (Karriere PVS
+  // and Curia with Cookiebot, Webflow round 2, 2026-12-10). The named ones are the consent standards' locator frames.
+  'iframe.CybotCookiebotHiddenIframe', 'iframe.CybotCookiebotOffscreenIframe', 'iframe[name="__uspapiLocator"]', 'iframe[name="__tcfapiLocator"]', 'iframe[name="__gppLocator"]',
   // More of the same, met on Webflow sites (round 1, 2026-12-10: Salesboat's CookieScript sheet covered a third of the
   // phone copy): CookieScript, Finsweet Cookie Consent, CookieYes, Complianz, Osano's cookieconsent, Termly.
   '#cookiescript_injected_wrapper', '#cookiescript_injected', '#cookiescript_badge', '[fs-cc="banner"]', '[fs-cc="preferences"]', '[fs-cc="manager"]', '[fs-consent-element="banner"]', '[fs-consent-element="preferences"]', '[fs-consent-element="internal-component"]',

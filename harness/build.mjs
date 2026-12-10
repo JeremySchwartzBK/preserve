@@ -482,7 +482,10 @@ var up=function(e){if(!d0)return;var d=d0;d0=null;if(!d.on)return;var dx=e.type=
 if(Math.abs(dx)<=20)n=0;var to=lim(Math.round(d.p)+(dx<0?n:-n));
 run(to,Math.max(250,Math.min(600,250+0.4*Math.abs(off(to)-off(pos)))),out3);auto()};
 g.addEventListener('pointerup',up,true);g.addEventListener('pointercancel',up,true);
-g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
+// The click that ends a mouse drag is swallowed. A finger swipe ends with no click, so the flag was still up when the
+// visitor next tapped an arrow and that tap did nothing (Kintsugi Health's quotes on a phone, 2026-12-10): a click on
+// the gallery's own arrows is never the end of a drag (a drag can't start on them), so it always goes through.
+g.addEventListener('click',function(e){if(drag){drag=false;if(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]'))return;e.preventDefault();e.stopImmediatePropagation()}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
 // A strip that doesn't follow the finger but moves on a slide once a swipe is let go (capture.mjs strip.swipe):
@@ -491,7 +494,7 @@ else if(S.swipe){var w0=null;g.addEventListener('pointerdown',function(e){if(e.b
 g.addEventListener('pointermove',function(e){if(w0&&Math.abs(e.clientX-w0.x)>8)drag=true},true);
 g.addEventListener('pointerup',function(e){if(!w0)return;var dx=e.clientX-w0.x,dy=e.clientY-w0.y;w0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){step(dx<0?1:-1);auto()}},true);
 g.addEventListener('pointercancel',function(){w0=null},true);
-g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
+g.addEventListener('click',function(e){if(drag){drag=false;if(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]'))return;e.preventDefault();e.stopImmediatePropagation()}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
 g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos=S.cur[0];shown=0;paint();return}if(S.cur[i]!=null)pos=S.cur[i];shown=i;put(i,skip);paint()};
@@ -1201,6 +1204,33 @@ ev.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});try{hist
 // When the site's own code still runs in the copy and already moves it (Colour Brave's cursor plugin, Dec 5: both moved
 // it, so the dot sat off the pointer), ours steps aside: on the first move it checks whether the follower moved by
 // itself and, if so, leaves it to the site's code.
+// Numbers the site's own code counts up or rewrites when the page opens (capture.mjs noteCountedNumbers). Where the copy
+// keeps code of the site's, the number starts as the page was sent, for that code to count again as on the live page.
+// Should nothing have touched it four seconds after it came into view, it is given the text the capture saw.
+const NUM_SCRIPT = `<script id="preserve-numbers">(function(){
+[].forEach.call(document.querySelectorAll('[data-pv-num]'),function(el){
+var end=el.getAttribute('data-pv-num'),t0=el.textContent,done=false,timer=null,io;
+var mo=new MutationObserver(function(){if(el.textContent!==t0){done=true;mo.disconnect();io&&io.disconnect();clearTimeout(timer)}});
+mo.observe(el,{childList:true,characterData:true,subtree:true});
+io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting&&!timer&&!done)timer=setTimeout(function(){io.disconnect();if(!done&&el.textContent===t0){mo.disconnect();el.textContent=end}},4000)})});
+io.observe(el)})})()</script>`;
+// -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
+// with a value had not counted yet: it gets no saved text to fall back on.
+export function countedNumbers($) {
+  const marked = $('[data-pv-num0]'); if (!marked.length) return 0;
+  const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  const dg = (t) => t.replace(/\D/g, ''); let n = 0;
+  marked.each((_, el) => {
+    const e = $(el), t0 = e.attr('data-pv-num0'), end = e.text().trim(); e.removeAttr('data-pv-num0');
+    if (!runs) return;
+    // Written into the innermost box where the number sits in a chain of single boxes, so those keep their looks.
+    let at = e; while (at.children().length === 1 && at.text().trim() === at.children().first().text().trim()) at = at.children().first();
+    if (at.children().length) return;
+    at.text(t0); n++; if (dg(t0) === dg(end) || /[1-9]/.test(end)) e.attr('data-pv-num', end);
+  });
+  if ($('[data-pv-num]').length) $('body').append(NUM_SCRIPT);
+  return n;
+}
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -1807,6 +1837,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
+      countedNumbers($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);

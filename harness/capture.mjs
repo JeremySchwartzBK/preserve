@@ -42,6 +42,43 @@ export function noteSwipers() {
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
+// A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
+// script split into one box per word inside its paragraph (SplitType's "div.word") came back as an empty paragraph
+// followed by loose boxes, one word to a line, and the section stood 1,800 tall where the live one is 860
+// (MerchantXporter's "advantage" text, Webflow round 2, 2026-12-10). Such boxes are saved as spans that keep their
+// class, their style and the way they were laid out, so the paragraph still holds its words. Other platforms only for now.
+export function keepInParagraphs() {
+  let n = 0;
+  for (const p of document.querySelectorAll('p')) for (const d of [...p.querySelectorAll('div')]) {
+    const s = document.createElement('span'), disp = getComputedStyle(d).display;
+    for (const a of [...d.attributes]) s.setAttribute(a.name, a.value);
+    if (!d.style.display) s.style.display = disp;
+    while (d.firstChild) s.appendChild(d.firstChild);
+    d.replaceWith(s); n++;
+  }
+  return n;
+}
+
+// A number the site's own code rewrites when the page opens: a figure that counts up to its value, or one written
+// again with separators ("8000" in the page as sent, "8.000" once counted). The copy keeps that code, and run a second
+// time on the finished text it read "8.000" as 8 and left "8,0" (Curia Consulting's figures, Webflow round 2,
+// 2026-12-10). The number as the page was sent is noted on the element, for the build to start the copy from.
+// Paired by tag and first class name, in page order, only where the page still has as many such numbers as it was sent with.
+export function noteCountedNumbers(html) {
+  const isNum = (t) => t.length <= 16 && /^[+\-\u2212~<>\u2248]?\s*\d[\d.,\s\u00a0'\u2019]*\s*[%+kKmMxX]?\+?$/.test(t);
+  const key = (e) => e.tagName + '.' + (typeof e.className === 'string' ? e.className.trim().split(/\s+/)[0] : '');
+  // The outermost element whose whole text is the number: the code may rewrite what is inside it (Curia's "<p>8000</p>"
+  // inside the counted box became bare text).
+  const holders = (root) => { const m = new Map(); for (const e of root.querySelectorAll('body *')) { if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TEXTAREA|SELECT|SVG)$/i.test(e.tagName) || e.closest('svg,script,style,noscript,template,select')) continue; const t = e.textContent.trim(); if (!isNum(t) || (e.parentElement && e.parentElement.textContent.trim() === t)) continue; const k = key(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); } return m; };
+  const was = holders(new DOMParser().parseFromString(html, 'text/html')), now = holders(document);
+  let n = 0;
+  for (const [k, a] of was) {
+    const b = now.get(k); if (!b || b.length !== a.length) continue;
+    a.forEach((e, i) => { const t0 = e.textContent.trim(), t1 = b[i].textContent.trim(); if (t0 !== t1) { b[i].setAttribute('data-pv-num0', t0); n++; } });
+  }
+  return n;
+}
+
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -2249,12 +2286,27 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
     }
     return n;
   }).catch(() => 0);
-  const vids = await page.evaluate(() => [...document.querySelectorAll('.sqs-video-background[data-config-url]:not([data-config-video])')].map((e, i) => { e.setAttribute('data-preserve-bgv', String(i)); return e.getAttribute('data-config-url'); })).catch(() => []);
+  // Off Squarespace the designer drops the provider's background player straight into a box (Brandworks' project
+  // slideshow: sixteen Vimeo "background=1" frames, each filling its own box; Webflow round 2, 2026-12-10). The copy
+  // showed white boxes. Such a frame, filling a box that holds nothing else, is a background video like any other.
+  const vids = await page.evaluate((other) => {
+    const boxes = [...document.querySelectorAll('.sqs-video-background[data-config-url]:not([data-config-video])')].map((e) => [e, e.getAttribute('data-config-url')]);
+    if (other) for (const f of document.querySelectorAll('iframe[src]')) {
+      const u = f.getAttribute('src') || '', p = f.parentElement;
+      const bg = /player\.vimeo\.com\/video\/\d+[^#]*[?&]background=1/i.test(u) || (/player\.vimeo\.com\/video\/\d+/i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]controls=0/.test(u)) || (/youtube(-nocookie)?\.com\/embed\//i.test(u) && /[?&]autoplay=1/.test(u) && /[?&]mute=1/.test(u) && /[?&]controls=0/.test(u));
+      if (!bg || !p || [...p.children].some((c) => c !== f && !/^(STYLE|SCRIPT)$/.test(c.tagName)) || !/absolute|fixed/.test(getComputedStyle(f).position)) continue;
+      boxes.push([p, u]);
+    }
+    return boxes.map(([e, u], i) => { e.setAttribute('data-preserve-bgv', String(i)); return u; });
+  }, otherPlatform()).catch(() => []);
+  const stills = new Map();  // one still per video, however many boxes show it (a phone and a desktop box per slide)
   for (let i = 0; i < vids.length; i++) {
     const v = bgVideoId(vids[i] || '');
     if (!v) continue;
     let poster = null, ar = 16 / 9;  // the provider's still, if we can't take our own
-    try {
+    const had = stills.get(v.p + v.id);
+    if (had) ({ poster, ar } = had);
+    else try {
       if (v.p === 'vimeo') {
         const r = await request.get(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${v.id}${v.h ? `/${v.h}` : ''}`)}&width=1920`, { timeout: 20000 });
         if (r.ok()) { const j = await r.json(); poster = j.thumbnail_url || null; if (j.width && j.height) ar = j.width / j.height; }
@@ -2268,13 +2320,14 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       }
     } catch {}
     // Our own frame of the video, saved as the picture the page asks for (the export finds it like any other).
-    const frame = await grabVideoFrame(page, v);
+    const frame = had ? null : await grabVideoFrame(page, v);
     if (frame) {
       const u = `https://preserve.invalid/video-still/${v.p}-${v.id}.jpg`, body = Buffer.from(frame.split(',')[1], 'base64'), file = hash(u);
       fs.writeFileSync(path.join(outDir, 'raw', file), body);
       manifest[u] = { status: 200, ct: 'image/jpeg', file, size: body.length, type: 'image' };
       poster = u;
     }
+    stills.set(v.p + v.id, { poster, ar });
     const ok = await page.evaluate(async ([i, v, poster, ar, own]) => {
       const box = document.querySelector(`[data-preserve-bgv="${i}"]`); if (!box) return false;
       box.removeAttribute('data-preserve-bgv');
@@ -2288,7 +2341,7 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       if (own) { im.src = poster; return true; }  // saved already; nothing to load from there
       await new Promise((res) => { im.onload = im.onerror = res; im.src = poster; setTimeout(res, 15000); });
       return im.naturalWidth > 0;
-    }, [i, v, poster, ar, !!frame]).catch(() => false);
+    }, [i, v, poster, ar, !!frame || (!!had && /^https:\/\/preserve\.invalid\//.test(poster || ''))]).catch(() => false);
     found.videos.push({ ...v, poster: !!poster && ok, frame: !!frame });
   }
   await page.evaluate(() => document.querySelectorAll('[data-preserve-bgv]').forEach((e) => e.removeAttribute('data-preserve-bgv'))).catch(() => {});
@@ -2702,6 +2755,7 @@ export async function capture(url, outDir) {
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
+    const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
@@ -2796,7 +2850,8 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
+    if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
     await sleep(300);
