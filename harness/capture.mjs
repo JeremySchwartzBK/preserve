@@ -189,10 +189,21 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
 }
 
 export async function loadPlaceholders(page) {
-  return page.evaluate(async () => {
-    const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (i.dataset.src || i.dataset.image));
+  return page.evaluate(async (wide) => {
+    // Every platform but Squarespace: the address may wait under any "data-...src" name, with its sizes under
+    // "data-...srcset" (Symmetry's data-manual-src / data-manual-srcset: fifteen pictures on Goondiwindi Cotton had
+    // no file in either layout and were blank on phones; Shopify measuring K15, 2026-12-10).
+    const other = (i, re) => (wide ? ([...i.attributes].find((a) => re.test(a.name) && /^\s*((https?:)?\/\/|\/)\S/.test(a.value)) || {}).value || '' : '');
+    const srcOf = (i) => i.dataset.src || i.dataset.image || other(i, /^data-[\w-]*src$/);
+    const todo = [...document.images].filter((i) => !i.getAttribute('src') && !i.getAttribute('srcset') && (srcOf(i) || other(i, /^data-[\w-]*srcset$/)));
     const blanks = new Set();
     for (const i of todo) {
+      if (!i.dataset.src && !i.dataset.image) {
+        const set = other(i, /^data-[\w-]*srcset$/), u = other(i, /^data-[\w-]*src$/);
+        if (set && !/\{width\}|%7Bwidth%7D/i.test(set)) { if (!i.getAttribute('sizes')) { const w = i.getBoundingClientRect().width || (i.parentElement ? i.parentElement.getBoundingClientRect().width : 0); if (w > 0) i.sizes = Math.round(w) + 'px'; } i.srcset = set; }
+        if (u) i.src = u;
+        continue;
+      }
       // Its loader picks a size from the image's box; a box 0 wide (sized by its own pixels) would get the 100 px one.
       if (i.getBoundingClientRect().width > 0) try { window.ImageLoader?.load(i, { load: true }); } catch {}
       if (i.getAttribute('src')) continue;
@@ -223,7 +234,7 @@ export async function loadPlaceholders(page) {
       if (c === 'lazyload' || document.getElementsByClassName(c + 'ed').length) { i.classList.remove(c); i.classList.add(c + 'ed'); }
     }
     return { tried: todo.length, loaded: todo.filter((i) => i.naturalWidth).length };
-  }).catch(() => ({ tried: 0, loaded: 0 }));
+  }, otherPlatform()).catch(() => ({ tried: 0, loaded: 0 }));
 }
 
 // Galleries, carousels and slideshows (known limitation 9; Jeremy 2026-10-28: "make that fix"). A copy has none of
@@ -894,11 +905,17 @@ export async function markMeasuredVars(page) {
     // takes the new reading: measured again where it now matches a part or the window, else the number as written
     // (Horizon's --header-group-height adds up the bars above the header, 103 px with two of them and 0 without; the
     // numbers alone also fit "one bar plus the header", which left 60 px in the copy).
+    // The window really changes width for a moment (one pixel wider and back), as it does for any visitor who turns a
+    // phone or drags a window: Horizon answers a made-up resize event, and the bar going, with 0 for its header group,
+    // and a real resize with the header's own height. With a see-through header the hero is pulled up by that number,
+    // so 0 left a white band with the white logo and menu on it (IE Galleryz, measuring K18, 2026-12-10).
+    const vp = page.viewportSize();
+    const nudge = async () => { if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); } else await page.evaluate(() => dispatchEvent(new Event('resize'))); };
     const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
-    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(500);
+    await nudge(); await sleep(500);
     const b = await page.evaluate(MEASURE_VARS);
     await tag.evaluate((t) => t.remove()).catch(() => {});
-    await page.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(400);
+    await nudge(); await sleep(400);
     const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
     let out = a.out.filter((x) => !changed.includes(x.o + x.n));
     for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }

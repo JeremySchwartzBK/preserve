@@ -102,5 +102,24 @@ const recC = await recordScrollers(covered);
 assert.equal(recC.arrows, 2, `arrows pressed under a marked pop-up (${JSON.stringify(recC)})`);
 assert.equal(recC.drag, 1, 'the row is pulled under a marked pop-up');
 assert.deepEqual(await covered.evaluate(() => [getComputedStyle(document.getElementById('pop')).visibility, !!document.getElementById('pv-scroll-pass')]), ['visible', false], 'the pop-up is as it was afterwards');
+
+// A back arrow the theme takes out of the layout while the row rests at its start (Horizon's product rows: display
+// none until the row has moved) is found beside its forward arrow. Cranks & Coffee's rows went forward in the copy
+// and never back (2026-12-10).
+const gone = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await gone.setContent(PAGE.replace('.arrow[hidden-by-theme]{visibility:hidden}', '.arrow[hidden-by-theme]{display:none}'));
+const recG = await recordScrollers(gone);
+assert.equal(recG.arrows, 2, `a back arrow that is display none at the start is found (${JSON.stringify(recG)})`);
+assert.equal(await gone.evaluate(() => document.getElementById('prev').getAttribute('data-pv-scr-by')), recG.list.find((x) => x.drag).id + ':n:-3');
+// In its copy the arrow's look at each point beats the page's own rules, also one marked important (our stylesheet
+// writes the captured state's rules that way: the back arrow showed at the row's end and took no press).
+const goneHtml = (await gone.evaluate(() => { for (const s of document.querySelectorAll('script')) s.remove(); return '<!doctype html>' + document.documentElement.outerHTML; })).replace('.arrow[hidden-by-theme]{display:none}', '.arrow[hidden-by-theme]{display:none!important}');
+const goneCopy = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await goneCopy.setContent(goneHtml.replace('</body>', SCROLLER_SCRIPT + '</body>'));
+await goneCopy.evaluate(() => document.getElementById('row').scrollIntoView({ block: 'center' }));
+await goneCopy.click('#next'); await goneCopy.waitForTimeout(900);
+assert.equal(await goneCopy.evaluate(() => Math.round(document.getElementById('row').scrollLeft)), 660);
+await goneCopy.click('#prev', { timeout: 3000 }); await goneCopy.waitForTimeout(900);
+assert.equal(await goneCopy.evaluate(() => Math.round(document.getElementById('row').scrollLeft)), 0, 'the back arrow works in the copy');
 await browser.close();
 console.log('scrollers: ok');

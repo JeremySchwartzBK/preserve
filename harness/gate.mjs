@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, pastBotWall } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -76,7 +76,7 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
     for (let y = 0; y < h + vh; y += Math.round(vh * 0.6)) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); }
     await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
     await page.evaluate(markPromos).catch(() => 0);
-    await page.addStyleTag({ content: OVERLAY_HIDE_CSS }); await sleep(300);
+    await hideOverlays(page); await sleep(300);
   };
   // Fonts the copy shows a substitute for (an Adobe or licensed font the owner hasn't supplied yet): the copy is held to
   // a picture of the live page in those same substitutes (live-sub-*), since which font shows is the owner's choice in

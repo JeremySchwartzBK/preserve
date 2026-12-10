@@ -111,6 +111,9 @@ export const OVERLAY_SELECTORS = [
   // Prototype Shopify adapter (PRESERVE_PLATFORM=shopify): theme announcement bars and email-signup / chat apps.
   ...(process.env.PRESERVE_PLATFORM === 'shopify' ? [
     '.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]',
+    // Any section named for announcements that is not one of the page template's own (the header group's or a fixed
+    // one: Fjallraven Australia's #shopify-section-announcement, Spence's "...__announcement" in group-header).
+    '.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])',
     '[class*="omnisend-form"]', '[id*="omnisend"]', '.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
     '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
@@ -120,6 +123,16 @@ export const OVERLAY_SELECTORS = [
 // the element (inKind's offer drawer, borrachito, Nov 30) beats a style sheet's display:none!important, and was in every
 // picture of the live phone page the copy was compared with.
 export const OVERLAY_HIDE_CSS = OVERLAY_SELECTORS.join(',') + '{display:none!important;visibility:hidden!important}';
+// Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
+// window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
+// as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
+// white band under a see-through header, and only a real resize with the right number. The check's live picture had
+// that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+export async function hideOverlays(page) {
+  await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  const vp = otherPlatform() && page.viewportSize();
+  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+}
 
 // Run in the page before saving it: marks marketing promotions pinned to the window that aren't part of the design.
 // Two kinds: a layer over the whole window that dims the page (a modal popup or age check), and a small fixed element
@@ -163,7 +176,12 @@ export function markPromos() {
       if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
-      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || s.pointerEvents === 'none') continue;
+      // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
+      // window-sized layer within it): the taps above landed in it all the same. Consentmo's cookie sheet
+      // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
+      // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
+      // Not on Squarespace until a site check there.
+      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       if (inside > Math.max(80, all * 0.25)) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
@@ -235,6 +253,15 @@ export function markPromos() {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Is the page fetched before copying a lock screen asking for a password? Told by the lock screen's own marks, as
+// whole names: "lock-screen" inside a product's address ("unblock-screen-50ml") turned Ultra Violette's store away
+// as password-protected (its home page, like many themes', has no <main> or <article> either; Shopify measuring
+// K16, 2026-12-10). A Shopify store's lock screen is always at /password, so there the address decides.
+export function passwordPage(html, finalUrl, seen = []) {
+  if (seen.includes('shopify') && !seen.includes('squarespace')) { try { return /\/password\/?$/.test(new URL(finalUrl).pathname); } catch { return false; } }
+  return /(?<![\w-])(?:sqs-slide-container|squarespace-locked|lock-screen|password-page)(?![\w-])/i.test(html) && !/<main|<article/i.test(html);
+}
+
 // A whole-page picture as wide as the window, never wider. Something that sticks out past the right edge for a
 // moment (State of Sage's spaced-out header title, 2026-11-27) made the picture of the live phone page four times
 // as wide as the window; shrunk to the comparison width, the live page then looked a quarter as long as the copy
@@ -256,10 +283,13 @@ export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|chec
 // A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
 // Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
 // compared as the store's phone page (measuring batch a, K1). In the page: true while a wall is what is showing.
+// The same for a store that turns our visit away by where it comes from (the Blockify app's "403" and "currently we
+// are not available in your country" pages: Vintouch Jewels was saved as that page, and Sofas UK compared against it
+// at other widths; Shopify round 2, 2026-12-10).
 export function isBotWall() {
-  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required/i;
+  const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required|not available in your (?:country|region|location)/i;
   const text = (document.body ? document.body.innerText || '' : '').trim();
-  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"]');
+  const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#blockify---container');
   return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
