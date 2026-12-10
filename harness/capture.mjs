@@ -42,6 +42,24 @@ export function noteSwipers() {
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
+// A number the site's own code rewrites when the page opens: a figure that counts up to its value, or one written
+// again with separators ("8000" in the page as sent, "8.000" once counted). The copy keeps that code, and run a second
+// time on the finished text it read "8.000" as 8 and left "8,0" (Curia Consulting's figures, Webflow round 2,
+// 2026-12-10). The number as the page was sent is noted on the element, for the build to start the copy from.
+// Paired by tag and first class name, in page order, only where the page still has as many of them as it was sent with.
+export function noteCountedNumbers(html) {
+  const isNum = (t) => t.length <= 16 && /^[+\-\u2212~<>\u2248]?\s*\d[\d.,\s\u00a0'\u2019]*\s*[%+kKmMxX]?\+?$/.test(t);
+  const key = (e) => e.tagName + '.' + (typeof e.className === 'string' ? e.className.trim().split(/\s+/)[0] : '');
+  const leaves = (root) => { const m = new Map(); for (const e of root.querySelectorAll('body *')) { if (e.children.length || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TEXTAREA)$/.test(e.tagName)) continue; const k = key(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); } return m; };
+  const was = leaves(new DOMParser().parseFromString(html, 'text/html')), now = leaves(document);
+  let n = 0;
+  for (const [k, a] of was) {
+    const b = now.get(k); if (!b || b.length !== a.length) continue;
+    a.forEach((e, i) => { const t0 = e.textContent.trim(), t1 = b[i].textContent.trim(); if (t0 !== t1 && isNum(t0) && isNum(t1)) { b[i].setAttribute('data-pv-num0', t0); n++; } });
+  }
+  return n;
+}
+
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -2685,6 +2703,7 @@ export async function capture(url, outDir) {
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
+    const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
@@ -2779,6 +2798,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
+    if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await page.addStyleTag({ content: OVERLAY_HIDE_CSS });

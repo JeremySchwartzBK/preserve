@@ -1204,6 +1204,30 @@ ev.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});try{hist
 // When the site's own code still runs in the copy and already moves it (Colour Brave's cursor plugin, Dec 5: both moved
 // it, so the dot sat off the pointer), ours steps aside: on the first move it checks whether the follower moved by
 // itself and, if so, leaves it to the site's code.
+// Numbers the site's own code counts up or rewrites when the page opens (capture.mjs noteCountedNumbers). Where the copy
+// keeps code of the site's, the number starts as the page was sent, for that code to count again as on the live page.
+// Should nothing have touched it four seconds after it came into view, it is given the text the capture saw.
+const NUM_SCRIPT = `<script id="preserve-numbers">(function(){
+[].forEach.call(document.querySelectorAll('[data-pv-num]'),function(el){
+var end=el.getAttribute('data-pv-num'),t0=el.textContent,done=false,timer=null,io;
+var mo=new MutationObserver(function(){if(el.textContent!==t0){done=true;mo.disconnect();io&&io.disconnect();clearTimeout(timer)}});
+mo.observe(el,{childList:true,characterData:true,subtree:true});
+io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting&&!timer&&!done)timer=setTimeout(function(){io.disconnect();if(!done&&el.textContent===t0){mo.disconnect();el.textContent=end}},4000)})});
+io.observe(el)})})()</script>`;
+// -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
+// with a value had not counted yet: it gets no saved text to fall back on.
+export function countedNumbers($) {
+  const marked = $('[data-pv-num0]'); if (!marked.length) return 0;
+  const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  const dg = (t) => t.replace(/\D/g, ''); let n = 0;
+  marked.each((_, el) => {
+    const e = $(el), t0 = e.attr('data-pv-num0'), end = e.text().trim(); e.removeAttr('data-pv-num0');
+    if (!runs || e.children().length) return;
+    e.text(t0); n++; if (dg(t0) === dg(end) || /[1-9]/.test(end)) e.attr('data-pv-num', end);
+  });
+  if ($('[data-pv-num]').length) $('body').append(NUM_SCRIPT);
+  return n;
+}
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -1810,6 +1834,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
+      countedNumbers($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
