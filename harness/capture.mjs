@@ -1611,20 +1611,23 @@ export function motionKind(pts) {
 // by as much as the mouse did. For the hidden ones, hover each block to find the one that shows it. Each is marked with
 // what our stand-in (build.mjs POINTER_SCRIPT) needs: where it sits relative to the pointer, the block that shows it,
 // and whether the arrow is hidden there. Desktop only: phones have no pointer.
-async function pointerFollowers(page) {
-  const n = await page.evaluate(() => {
+export async function pointerFollowers(page) {
+  const other = otherPlatform();
+  const n = await page.evaluate((other) => {
     let k = 0;
     for (const el of document.body.querySelectorAll('*')) {
       const cs = getComputedStyle(el);
       if (cs.pointerEvents !== 'none') continue;
       const par = el.parentElement && getComputedStyle(el.parentElement);
       const onPage = cs.position === 'absolute' && (!el.offsetParent || el.offsetParent === document.body || el.offsetParent === document.documentElement) && (!par || par.position === 'static');
-      if (cs.position !== 'fixed' && !onPage && !(cs.position === 'absolute' && par && par.position === 'fixed' && par.pointerEvents === 'none')) continue;
+      // (Webflow's own pattern: a fixed layer that ignores the pointer, with the follower as a plain child moved by a
+      // transform; the layer is hidden until the pointer is over one section. Brandworks, first Webflow round, Dec 10.)
+      if (cs.position !== 'fixed' && !onPage && !((cs.position === 'absolute' || (other && /^(static|relative)$/.test(cs.position))) && par && par.position === 'fixed' && par.pointerEvents === 'none')) continue;
       if (el.querySelectorAll('*').length > 30 || el.textContent.trim().length > 60) continue;
       el.setAttribute('data-preserve-fc', String(k++));
     }
     return k;
-  }).catch(() => 0);
+  }, other).catch(() => 0);
   if (!n) return [];
   const snap = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-fc]')].map((e) => {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
@@ -1643,31 +1646,57 @@ async function pointerFollowers(page) {
     const a = s1.find((x) => x.k === b.k);
     if (moved(a, b, 400, 200)) found.push({ k: b.k, t: 'page', dx: Math.round(b.x - 700), dy: Math.round(b.y - 500), cx: Math.round(b.x + b.w / 2 - 700), cy: Math.round(b.y + b.h / 2 - 500), cur: await cursorAt(700, 500) === 'none' ? 'none' : '' });
   }
+  // (Other platforms: one that shows only over a section passes for page-wide when both spots above fell inside that
+  // section. Page-wide means it is still there in a far corner; otherwise it is looked for block by block below.)
+  if (other && found.length) {
+    await page.mouse.move(60, 60, { steps: 6 }); await sleep(1000);
+    const s3 = await snap();
+    for (const f of [...found]) { const c = s3.find((x) => x.k === f.k); if (!c || !c.vis) { found.splice(found.indexOf(f), 1); const o = s2.find((x) => x.k === f.k); if (o) o.vis = false; } }
+  }
   // Only over a block: hover each block and see which hidden follower appears and moves with the pointer.
   const hidden = s2.filter((x) => !x.vis && !found.some((f) => f.k === x.k)).map((x) => x.k);
   if (hidden.length) {
-    const blocks = await page.evaluate(() => {
-      const bs = [...document.querySelectorAll('.sqs-block[id], .fe-block[id], [id^="block-"]')].slice(0, 200);
+    const blocks = await page.evaluate((other) => {
+      // On other platforms: the parts of the page where the site hides the arrow (the outermost of each), then its sections.
+      const noArrow = other ? [...document.body.querySelectorAll('*')].filter((e) => getComputedStyle(e).cursor === 'none' && (!e.parentElement || getComputedStyle(e.parentElement).cursor !== 'none')).slice(0, 40) : [];
+      const bs = [...new Set([...noArrow, ...document.querySelectorAll('.sqs-block[id], .fe-block[id], [id^="block-"]' + (other ? ', section, main > div' : ''))])].slice(0, 200);
       bs.forEach((b, i) => b.setAttribute('data-preserve-pb', String(i)));
       return bs.length;
-    });
+    }, other);
     for (let i = 0; i < blocks && hidden.length; i++) {
       // Sites often scroll smoothly: jump, then measure once the page has settled.
       const ok = await page.evaluate((i) => { const b = document.querySelector(`[data-preserve-pb="${i}"]`); if (!b) return false; b.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; }, i);
       if (!ok) continue;
       await sleep(150);
-      const box = await page.evaluate((i) => { const r = document.querySelector(`[data-preserve-pb="${i}"]`).getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.top >= 0 && r.bottom <= innerHeight + r.height ? { x: r.left + r.width / 2, y: Math.max(10, Math.min(innerHeight - 30, r.top + r.height / 2)) } : null; }, i);
+      // (On other platforms a block can be taller than the window: the middle of the part in view will do.)
+      const box = await page.evaluate(([i, other]) => { const r = document.querySelector(`[data-preserve-pb="${i}"]`).getBoundingClientRect(); if (other) { const t = Math.max(r.top, 0), b = Math.min(r.bottom, innerHeight), l = Math.max(r.left, 0), rt = Math.min(r.right, innerWidth); return rt - l > 20 && b - t > 60 ? { x: (l + rt) / 2, y: Math.min(innerHeight - 45, (t + b) / 2) } : null; } return r.width > 20 && r.height > 20 && r.top >= 0 && r.bottom <= innerHeight + r.height ? { x: r.left + r.width / 2, y: Math.max(10, Math.min(innerHeight - 30, r.top + r.height / 2)) } : null; }, [i, other]);
       if (!box) continue;
-      await page.mouse.move(box.x, box.y, { steps: 2 }); await sleep(120);
+      // (Other platforms' followers glide to the pointer and fade in: give them time to arrive.)
+      await page.mouse.move(box.x, box.y, { steps: 2 }); await sleep(other ? 900 : 120);
       const a = await snap();
       if (!a.some((x) => x.vis && hidden.includes(x.k))) continue;
-      await page.mouse.move(box.x + 30, box.y + 15, { steps: 4 }); await sleep(250);
+      await page.mouse.move(box.x + 30, box.y + 15, { steps: 4 }); await sleep(other ? 900 : 250);
       const b = await snap();
       for (const k of [...hidden]) {
         const p = a.find((x) => x.k === k), q = b.find((x) => x.k === k);
-        if (!moved(p, q, 30, 15)) continue;
-        found.push({ k, t: 'block', b: i, dx: Math.round(q.x - box.x - 30), dy: Math.round(q.y - box.y - 15), cur: await cursorAt(box.x + 30, box.y + 15) === 'none' ? 'none' : '' });
+          if (!moved(p, q, 30, 15)) continue;
+        const f = { k, t: 'block', b: i, like: other, dx: Math.round(q.x - box.x - 30), dy: Math.round(q.y - box.y - 15), cur: await cursorAt(box.x + 30, box.y + 15) === 'none' ? 'none' : '' };
+        found.push(f);
         hidden.splice(hidden.indexOf(k), 1);
+        // Some travel less than the pointer does (Brandworks' circle crosses three quarters of the window while the
+        // pointer crosses all of it): two spots well apart inside the block give how far it goes for the pointer's move.
+        if (other) {
+          const span = await page.evaluate((i) => { const r = document.querySelector(`[data-preserve-pb="${i}"]`).getBoundingClientRect(); const l = Math.max(r.left, 0), rt = Math.min(r.right, innerWidth), t = Math.max(r.top, 0), bt = Math.min(r.bottom, innerHeight); return { x1: l + (rt - l) * 0.15, x2: l + (rt - l) * 0.85, y1: t + (bt - t) * 0.25, y2: t + (bt - t) * 0.75 }; }, i).catch(() => null);
+          if (span && span.x2 - span.x1 >= 100) {
+            await page.mouse.move(span.x1, span.y1, { steps: 4 }); await sleep(1100); const p1 = (await snap()).find((x) => x.k === k);
+            await page.mouse.move(span.x2, span.y2, { steps: 8 }); await sleep(1100); const p2 = (await snap()).find((x) => x.k === k);
+            if (p1 && p2 && p1.vis && p2.vis) {
+              const ax = (p2.x - p1.x) / (span.x2 - span.x1), ay = span.y2 - span.y1 >= 60 ? (p2.y - p1.y) / (span.y2 - span.y1) : 1;
+              if (ax > 0.3 && ax < 1.5 && Math.abs(ax - 1) > 0.06) { f.ax = Math.round(ax * 1000) / 1000; f.bx = Math.round(p2.x - f.ax * span.x2); }
+              if (ay > 0.3 && ay < 1.5 && Math.abs(ay - 1) > 0.06) { f.ay = Math.round(ay * 1000) / 1000; f.by = Math.round(p2.y - f.ay * span.y2); }
+            }
+          }
+        }
       }
     }
   }
@@ -1698,13 +1727,21 @@ async function pointerFollowers(page) {
       const e = document.querySelector(`[data-preserve-fc="${f.k}"]`); if (!e) continue;
       const c = { dx: f.dx, dy: f.dy, cur: f.cur, ...(f.cx != null ? { cx: f.cx, cy: f.cy } : {}) };
       if (getComputedStyle(e).position === 'absolute' && getComputedStyle(e.parentElement).position === 'static') c.pg = 1;
+      // The layer around it is what the site shows and hides: ours does the same.
+      if (/^(static|relative)$/.test(getComputedStyle(e).position) && getComputedStyle(e.parentElement).position === 'fixed') c.wrap = 1;
+      if (f.ax != null) { c.ax = f.ax; c.bx = f.bx; } if (f.ay != null) { c.ay = f.ay; c.by = f.by; }
       if (f.rest && f.link) {
         c.hov = { w: f.rest.w, h: f.rest.h, bg: f.rest.bg, lw: f.link.w, lh: f.link.h, lbg: f.link.bg };
         // Classes the owner's code adds over a link (Naughty Nancy's dot gets "active" and its stylesheet doubles it).
         const had = new Set(String(f.rest.cls || '').split(/\s+/)), add = String(f.link.cls || '').split(/\s+/).filter((x) => x && !had.has(x));
         if (add.length) c.hov.add = add.slice(0, 4);
       }
-      if (f.t === 'block') { const b = document.querySelector(`[data-preserve-pb="${f.b}"]`); if (!b) continue; b.setAttribute('data-pv-ptrig', String(f.k)); c.on = String(f.k); }
+      if (f.t === 'block') {
+        const b = document.querySelector(`[data-preserve-pb="${f.b}"]`); if (!b) continue; b.setAttribute('data-pv-ptrig', String(f.k)); c.on = String(f.k);
+        // One follower often serves a row of like boxes (Brandworks' dot over each of 16 project pictures): the
+        // others of the same kind show it too.
+        if (f.like && b.className) for (const o of document.querySelectorAll('[data-preserve-pb]')) if (o !== b && o.tagName === b.tagName && o.className === b.className && !o.hasAttribute('data-pv-ptrig')) o.setAttribute('data-pv-ptrig', String(f.k));
+      }
       e.setAttribute('data-pv-pointer', JSON.stringify(c));
     }
     document.querySelectorAll('[data-preserve-fc]').forEach((e) => e.removeAttribute('data-preserve-fc'));

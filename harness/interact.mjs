@@ -227,11 +227,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
   });
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
-  const stop = (noise) => page.evaluate((noise) => {
+  const stop = (noise) => page.evaluate(([noise, other]) => {
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
     const ch = [];
     for (const [e, o] of window.__pvM.at) {
-      if (!e.isConnected || (noise && e.hasAttribute('data-preserve-noise'))) continue;
+      // (What follows the pointer moves because our press moved the pointer, not because of the press: its place is
+      // the pointer stand-in's to set. Brandworks' menu button "moved" the circle that follows the mouse.)
+      if (!e.isConnected || (other && e.hasAttribute('data-pv-pointer')) || (noise && e.hasAttribute('data-preserve-noise'))) continue;
       const d = {}; for (const a in o) { const nv = e.getAttribute(a); if (nv !== o[a]) d[a] = [o[a], nv]; }
       if (Object.keys(d).length) ch.push([e, d]);
     }
@@ -256,7 +258,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
     return { n: ch.length, added: added.length, removed: removed.filter(big).length };
-  }, noise);
+  }, [noise, SHOP]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
   // Every change our presses made is remembered too, with how the page was before the first of them: a carousel's own
