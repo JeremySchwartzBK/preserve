@@ -7,17 +7,17 @@ import { chromium } from 'playwright';
 import { snapshotDom } from './capture.mjs';
 import { SLIDER_SCRIPT } from './build.mjs';
 
-const PAGE = `<!doctype html><style>body{margin:0}.swiper{width:800px;overflow:hidden}.swiper-wrapper{display:flex}.swiper-slide{flex:0 0 auto;width:395px;height:200px;margin-right:10px;background:#ccd}
+const PAGE = `<!doctype html><style>body{margin:0}.swiper-outer{width:800px;overflow:hidden}.swiper-wrapper{display:flex}.swiper-slide{flex:0 0 auto;width:395px;height:200px;margin-right:10px;background:#ccd}
 .nav{width:40px;height:40px}.nav.swiper-button-disabled{opacity:.3;pointer-events:none}</style>
-<div class="carousel swiper swiper-initialized swiper-horizontal"><div class="swiper-wrapper">${Array.from({ length: 6 }, (_, i) => `<div class="swiper-slide${i ? '' : ' swiper-slide-active'}">${i}</div>`).join('')}</div></div>
+<div class="carousel swiper-outer swiper-initialized swiper-horizontal"><div class="swiper-wrapper">${Array.from({ length: 6 }, (_, i) => `<div class="swiper-slide${i ? '' : ' swiper-slide-active'}">${i}</div>`).join('')}</div></div>
 <button class="nav nav--back swiper-button-disabled" id="back" disabled>&lt;</button><button class="nav nav--forward" id="fwd">&gt;</button>
-<script>const el = document.querySelector('.swiper'); el.swiper = { params: { effect: 'slide', speed: 0, slidesPerView: 2, spaceBetween: 10 }, navigation: { nextEl: document.getElementById('fwd'), prevEl: [document.getElementById('back')] } };</script>`;
+<script>const el = document.querySelector('.swiper-outer'); el.swiper = { params: { effect: 'slide', speed: 0, slidesPerView: 2, spaceBetween: 10 }, navigation: { nextEl: document.getElementById('fwd'), prevEl: [document.getElementById('back')] } };</script>`;
 
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 const live = await browser.newPage({ viewport: { width: 1000, height: 600 } });
 await live.setContent(PAGE);
 await live.evaluate(snapshotDom);
-const cfg = JSON.parse(await live.getAttribute('.swiper', 'data-pv-swiper'));
+const cfg = JSON.parse(await live.getAttribute('.swiper-outer', 'data-pv-swiper'));
 assert.equal(await live.getAttribute('#fwd', 'data-pv-swiper-next'), String(cfg.id));
 assert.equal(await live.getAttribute('#back', 'data-pv-swiper-prev'), String(cfg.id));
 assert.deepEqual(cfg.off, { opacity: ['0.3', '1'], 'pointer-events': ['none', 'auto'] });
