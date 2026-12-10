@@ -17,6 +17,7 @@ await page.setContent(`<style>
 @container card (max-width: 900px){.body{order:2}}
 .cap{transform-origin:0 0} .cap{transform:rotate(-90deg)}
 .box{height:var(--h);width:12.5px;transform:scale(1.23456789)}
+.grad{--y:#fecb00;--s:#fff4df;background-image:linear-gradient(1deg,var(--y)99%,var(--s)99%);margin:0 var(--m,4px)var(--m,4px)}
 .card{border-top-left-radius:30px;border-bottom-left-radius:30px} .card{border-top:5px solid red;border-bottom:5px solid red;border-left:5px solid red}
 </style>
 <div class=wide><div class=body data-pz=1>a</div></div>
@@ -25,7 +26,8 @@ await page.setContent(`<style>
 <div class=body data-pz=4>d</div>
 <div class=cap data-pz=5>e</div>
 <div class=box data-pz=6 style="--h:104.19861042664037px">f</div>
-<div class=card data-pz=7>g</div>`);
+<div class=card data-pz=7>g</div>
+<div class=grad data-pz=8>h</div>`);
 await page.addScriptTag({ content: ENGINE });
 const cap = await page.evaluate(() => window.__oc.capture());
 const get = (pz, prop) => (cap[pz][''] || []).find(([k]) => k === prop)?.[1];
@@ -45,5 +47,8 @@ assert.ok(/^scale\(1\.2345\d+\)$/.test(get(6, 'transform') || ''), 'only lengths
 assert.equal(get(7, 'border-top-left-radius'), '30px', 'border-top must not wipe out border-top-left-radius');
 assert.equal(get(7, 'border-bottom-left-radius'), '30px', 'border-bottom must not wipe out border-bottom-left-radius');
 assert.ok(/^5px solid/.test(get(7, 'border-top') || ''), 'the side itself still applies');
+// A variable's value stays a word of its own when the stylesheet is written without spaces (Webflow's are).
+assert.ok(/#fecb00 99%,\s*#fff4df 99%/.test(get(8, 'background-image') || ''), 'a value is not run into what follows it: ' + get(8, 'background-image'));
+assert.ok(await page.evaluate((v) => CSS.supports('background-image', v), get(8, 'background-image')), 'and the browser takes the result');
 await b.close();
 console.log('own-css cascade: ok');

@@ -202,10 +202,14 @@
   function resolveVars(el, pseudo, v) {
     let cs = null;
     for (let g = 0; g < 500 && v.includes('var('); g++) {
-      v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/, (_, n, fb) => {
+      v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/, (m, n, fb, at, all) => {
         cs = cs || getComputedStyle(el, pseudo || null);
         const x = cs.getPropertyValue(n).trim();
-        return x || (fb || '').trim() || 'unset';
+        // A value stays a word of its own. Webflow's stylesheets are written without the space ("var(--yellow)99%"),
+        // and the value run into its neighbour ("#fecb0099%") is no value at all: the browser threw the whole
+        // declaration away, and a section lost its background (Innovators Uncensored, Webflow round 0, 2026-12-10).
+        const before = all[at - 1], after = all[at + m.length];
+        return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb || '').trim() || 'unset') + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
       });
     }
     return v;
