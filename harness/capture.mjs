@@ -338,8 +338,8 @@ async function swipeTests(page, out) {
   }
 }
 
-async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0 } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs]) => {
+async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -480,8 +480,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // A slick carousel with no arrows that is only ever dragged (SuperCLEAN's Google reviews row, gap 131): stepped
       // with slick's own arrow keys (slick, jQuery or React, moves a slide on the left and right keys), so its path is
       // recorded like any other and the copy's drag follows it.
-      const slickKey = (code) => { const e = new KeyboardEvent('keydown', { key: code === 39 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }); Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); (g.querySelector('.slick-list') || g).dispatchEvent(e); };
-      const keys = !step && !auto && g.classList.contains('slick-slider');
+      // Any other carousel with no arrows and no timer (Flickity testimonials with dots only, Besame Cosmetics, Shopify
+      // round 2): most answer the left and right keys too, on themselves or on a part of theirs that takes the
+      // keyboard, some only while that part has it. Each is tried once; the one that changes the slides is used, and
+      // the slides are put back. Every platform but Squarespace for now.
+      let keyEl = g.querySelector('.slick-list') || g;
+      const slickKey = (code) => { const e = new KeyboardEvent('keydown', { key: code === 39 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }); Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); keyEl.dispatchEvent(e); };
+      let keys = !step && !auto && g.classList.contains('slick-slider');
+      if (!keys && !step && !auto && anyKeys) {
+        const y0 = scrollY;
+        for (const el of [g, ...g.querySelectorAll('[tabindex]')].slice(0, 5)) {
+          const a = await settle(); keyEl = el; try { el.focus({ preventScroll: true }); } catch {}
+          slickKey(39); await sleep(700);
+          if (!same(await settle(), a)) { keys = true; slickKey(37); await sleep(700); await settle(); break; }
+        }
+        if (!keys) { keyEl = g; try { document.activeElement?.blur?.(); } catch {} }
+        if (scrollY !== y0) scrollTo(0, y0);
+      }
       if (keys) step = async () => { slickKey(39); await sleep(700); };
       res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : 'none';
       if (!step) continue;
@@ -724,7 +739,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       res.moving = moving.length; res.id = id++;
     }
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
