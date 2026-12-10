@@ -148,6 +148,9 @@ async function layoutCss(base, stage, layout, report) {
     await page.addScriptTag({ content: ENGINE });
     report.collected = await page.evaluate(() => window.__oc.collect());
     const rest = await page.evaluate(() => window.__oc.capture());
+    // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
+    // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
+    const present = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
 
     // Width: one capture inside each range of widths the stylesheets distinguish (within this layout's widths).
     const [lo, hi] = RANGE[layout];
@@ -659,11 +662,39 @@ async function layoutCss(base, stage, layout, report) {
     // Hints to fetch stylesheets later (rel=prefetch as=style, how Shopify themes queue their section styles): ours replaces them.
     $('link[rel~=prefetch][as=style]').remove();
     $('noscript').filter((_, el) => /stylesheet/.test($(el).html() || '')).remove();
+    // An element the owner's code had taken out before we measured still sits in the saved page, and without a look it
+    // falls back to the browser's own (Linker's press carousel: six saved end slides drew their pictures full size and
+    // made every card in the row 1,280 px tall; Webflow round 1, 2026-12-10). It takes the look of a twin beside it: a
+    // sibling that was measured, built from the same tags all the way down, the one sharing most class names and carrying
+    // fewest others (a mark such as "active" is a look of its own), with the same slide number where slides carry one. Each part inside takes the look of the part in the same place.
+    const twin = {};
+    {
+      const at = new Map(list.map((el, i) => [el, i]));
+      const inside = (el) => [el, ...$(el).find('*').toArray().filter((x) => at.has(x))];
+      const shape = (el) => inside(el).map((x) => x.tagName).join(' ');
+      const names = (el) => new Set(($(el).attr('class') || '').split(/\s+/).filter(Boolean));
+      list.forEach((el, i) => {
+        if (present.has(i) || twin[i] !== undefined || !el.parent || !at.has(el.parent) || !present.has(at.get(el.parent))) return;
+        const sh = shape(el), mine = names(el), no = $(el).attr('data-swiper-slide-index');
+        let best = null, score = -1;
+        for (const s of $(el.parent).children().toArray()) {
+          if (s === el || !at.has(s) || !present.has(at.get(s)) || s.tagName !== el.tagName || shape(s) !== sh) continue;
+          const theirs = names(s), both = [...theirs].filter((c) => mine.has(c)).length;
+          const sc = both - (theirs.size - both) / 2 + (no !== undefined && $(s).attr('data-swiper-slide-index') === no ? 100 : 0);
+          if (sc > score) { score = sc; best = s; }
+        }
+        if (!best) return;
+        const a = inside(el), b = inside(best);
+        a.forEach((x, k) => { twin[at.get(x)] = at.get(b[k]); });
+      });
+      if (Object.keys(twin).length) report.twins = Object.keys(twin).length;
+    }
     list.forEach((el, i) => {
       const e = $(el);
       const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).map(rename);
-      if (classOf[i]) cls.push(classOf[i]);
-      if (unique.has(i)) cls.push('u' + i);
+      const j = twin[i] ?? i;
+      if (classOf[j]) cls.push(classOf[j]);
+      if (unique.has(j)) cls.push('u' + j);
       if (cls.length) e.attr('class', cls.join(' ')); else e.removeAttr('class');
       if (inline[i] !== undefined) e.attr('style', inline[i]);
       if (OWN_FORMS && /(calc|min|max|clamp)\(/i.test(e.attr('style') || '')) e.attr('style', serStyle(e.attr('style')));
