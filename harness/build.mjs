@@ -271,6 +271,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // carries .swiper), this stand-in steps aside for that carousel and puts back the look names it had swapped, so the two
 // never both move it or disagree about which slide is the one in view. For such a carousel our stylesheet writes the
 // looks of Swiper's marks as rules (own-css.mjs, data-pv-states), so no look names are swapped at all.
+// A drag swallows the click that ends it (so a dragged card's link is not followed), and only that one: when no click
+// came (the pointer let go over another card), the next press of an arrow inside the carousel was swallowed instead
+// and did nothing (Lachenaie's product row, Shopify round 2). An arrow's aria-disabled follows the row's ends too.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -315,7 +318,7 @@ clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
-function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
@@ -323,9 +326,9 @@ var dn=null,moved=false;sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
-function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
+function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
-sw.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
+sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
 var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay)}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});

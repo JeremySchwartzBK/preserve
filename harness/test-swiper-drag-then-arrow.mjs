@@ -1,0 +1,30 @@
+// A Swiper row with its arrows inside it: after a drag, the first press of "next" moves the row (it was swallowed as
+// "the click that ends the drag" and did nothing), and an arrow's aria-disabled follows the row's ends
+// (Lachenaie's product row, Shopify round 2). Usage: node test-swiper-drag-then-arrow.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { SLIDER_SCRIPT } from './build.mjs';
+
+const PAGE = `<!doctype html><style>body{margin:0}.swiper{width:800px;position:relative}.swiper-wrapper{display:flex}.swiper-slide{flex:0 0 auto;width:395px;height:200px;margin-right:10px;background:#ccd}
+.arrow{position:absolute;top:-0px;width:40px;height:40px;background:#333;z-index:2}.swiper-button-next{right:0}.swiper-button-prev{right:50px}</style>
+<div class="swiper swiper-initialized swiper-horizontal" data-pv-swiper='{"id":0,"effect":"slide","speed":0,"loop":false,"autoplay":0,"spv":2,"gap":10}'><div class="swiper-wrapper">${Array.from({ length: 6 }, (_, i) => `<div class="swiper-slide${i ? '' : ' swiper-slide-active'}"><a href="/p${i}">card ${i}</a></div>`).join('')}</div>
+<div class="arrow swiper-button-prev swiper-button-disabled" role="button" aria-disabled="true" data-pv-swiper-prev="0"></div><div class="arrow swiper-button-next" role="button" aria-disabled="false" data-pv-swiper-next="0"></div></div>${SLIDER_SCRIPT}`;
+
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+try {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  await page.setContent(PAGE);
+  const x = () => page.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('.swiper-wrapper')).transform).m41));
+  const dis = (c) => page.getAttribute('.' + c, 'aria-disabled');
+  // Drag from one card to another: the pointer lets go over a different card.
+  await page.mouse.move(600, 120); await page.mouse.down(); await page.mouse.move(250, 120, { steps: 8 }); await page.mouse.up();
+  await page.waitForTimeout(250);
+  assert.equal(await x(), -405, 'the drag moves the row one card');
+  assert.equal(await dis('swiper-button-prev'), 'false', 'the back arrow says it can be pressed now');
+  await page.click('.swiper-button-next'); await page.waitForTimeout(200);
+  assert.equal(await x(), -810, 'the first press of next after a drag moves the row');
+  for (let k = 0; k < 4; k++) await page.evaluate(() => document.querySelector('.swiper-button-next').click());
+  await page.waitForTimeout(200);
+  assert.equal(await x(), -1620); assert.equal(await dis('swiper-button-next'), 'true', 'and next says so at the end');
+  console.log('swiper drag then arrow: ok');
+} finally { await browser.close(); }
