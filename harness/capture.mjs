@@ -42,6 +42,23 @@ export function noteSwipers() {
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
+// A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
+// script split into one box per word inside its paragraph (SplitType's "div.word") came back as an empty paragraph
+// followed by loose boxes, one word to a line, and the section stood 1,800 tall where the live one is 860
+// (MerchantXporter's "advantage" text, Webflow round 2, 2026-12-10). Such boxes are saved as spans that keep their
+// class, their style and the way they were laid out, so the paragraph still holds its words. Other platforms only for now.
+export function keepInParagraphs() {
+  let n = 0;
+  for (const p of document.querySelectorAll('p')) for (const d of [...p.querySelectorAll('div')]) {
+    const s = document.createElement('span'), disp = getComputedStyle(d).display;
+    for (const a of [...d.attributes]) s.setAttribute(a.name, a.value);
+    if (!d.style.display) s.style.display = disp;
+    while (d.firstChild) s.appendChild(d.firstChild);
+    d.replaceWith(s); n++;
+  }
+  return n;
+}
+
 // A number the site's own code rewrites when the page opens: a figure that counts up to its value, or one written
 // again with separators ("8000" in the page as sent, "8.000" once counted). The copy keeps that code, and run a second
 // time on the finished text it read "8.000" as 8 and left "8,0" (Curia Consulting's figures, Webflow round 2,
@@ -2817,7 +2834,7 @@ export async function capture(url, outDir) {
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
     await sleep(300);

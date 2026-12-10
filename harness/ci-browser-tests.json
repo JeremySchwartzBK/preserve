@@ -13,6 +13,7 @@
   {"name": "A carousel of words alone is recorded like any other", "file": "test-capture-text-carousel.mjs", "secs": 11},
   {"name": "Webflow's own slider is recorded with its arrows", "file": "test-capture-webflow-slider.mjs", "secs": 12},
   {"name": "A gallery that builds its pages as it goes is recorded with a few pages built", "file": "test-capture-gallery-builds.mjs", "secs": 40},
+  {"name": "Words a script boxed inside a paragraph stay in the paragraph when the page is saved", "file": "test-capture-box-in-paragraph.mjs", "secs": 30},
   {"name": "A provider background player dropped straight into a box is kept as a background video", "file": "test-bgvideo-frame-box.mjs", "secs": 30},
   {"name": "A figure the site counts up starts from the number as sent, so it counts to the same text again", "file": "test-counted-numbers.mjs", "secs": 30},
   {"name": "A carousel its add-on shuts down before the page is saved keeps its setup", "file": "test-capture-swiper-shut.mjs", "secs": 5},
