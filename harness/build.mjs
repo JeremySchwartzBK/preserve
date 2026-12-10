@@ -51,18 +51,34 @@ requestAnimationFrame(function(){requestAnimationFrame(function(){figs.forEach(f
 // Will Myers' mega menu (a Squarespace plugin): live, each panel is as wide as the page's client area and its section
 // 100vw, so the panel shows the site's styled scrollbar along its bottom; the panel is as tall as the open section at the
 // current width. The capture froze both at 1440 (Field Theory's Shop menu, Jeremy's review 2026-11-30).
+// The plugin's "inset" layout is narrower than the page: the panel is its own maximum width, never more than the page
+// less a margin each side (4% by default), and the box holding it sits that margin in. Ontario Lacrosse's panels are
+// 1,325 of 1,440 wide; stretched to the page, the buttons in them were pushed right and widened past the white panel
+// (Jeremy, 2026-12-10). Inset panels keep the width the capture saw at the capture width (CW, set by the build) and
+// scale with the page at others. The small arrow under the open menu's name is shown under that name, as live.
 const MEGAMENU_SCRIPT = `<script id="preserve-megamenu">(function(){
+var CW=1440;
 // Mega menu panels: like the live site, each panel is as wide as the page's client area (viewport minus the
 // page scrollbar) while its section is 100vw, so the panel scrolls sideways and shows the site's styled
 // (red) scrollbar along its bottom edge. Panel height follows the open panel's section at the current width.
 var m=document.querySelector('.wm-mega-menu');if(!m)return;var w=m.querySelector('.mega-menu-wrapper');if(!w)return;
 function items(){return [].slice.call(m.querySelectorAll('.mega-menu-item'))}
-function fitW(){var cw=document.documentElement.clientWidth;items().forEach(function(i){i.style.width=cw+'px'})}
+var inset=m.getAttribute('data-layout')==='inset',w0=0,x0=0,mx=parseFloat(w.style.transform.replace(/^.*translateX\\(([-0-9.]+)px\\).*$/,'$1'));
+items().forEach(function(i){var v=parseFloat(i.style.width);if(v>w0)w0=v});if(!(w0>0))inset=false;if(!isNaN(mx))x0=mx;
+var r0=inset?Math.max(0,(1-w0/CW)/2):0;
+function fitW(){var cw=document.documentElement.clientWidth;
+if(!inset){items().forEach(function(i){i.style.width=cw+'px'});return}
+var mid=Math.abs(x0-(CW-w0)/2)<2,n=cw===CW?w0:mid?cw*(1-2*r0):w0*cw/CW,x=mid?(cw-n)/2:x0*cw/CW;
+items().forEach(function(i){i.style.width=n+'px'});w.style.width=n+'px';w.style.transform='translateX('+x+'px)'}
+var ar=m.querySelector('.mega-menu-arrow');
+function fitA(){if(!ar)return;var a=m.classList.contains('open')&&m.querySelector('.mega-menu-item.active');var l=a&&a.id&&document.querySelector('[aria-controls="'+a.id+'"]');
+if(!l||!l.getBoundingClientRect().width){ar.style.opacity='0';return}var q=l.getBoundingClientRect(),p=ar.offsetParent,pl=p?p.getBoundingClientRect().left:0;
+ar.style.transition='opacity .2s';ar.style.left=(q.left+q.width/2-pl-ar.offsetWidth/2)+'px';ar.style.opacity='1'}
 function fitH(){var a=m.classList.contains('open')&&m.querySelector('.mega-menu-item.active');var s=a&&a.querySelector('section');
 if(!s){w.style.removeProperty('height');items().forEach(function(i){i.style.removeProperty('height')});return}
 var h=Math.round(s.getBoundingClientRect().height)+'px';w.style.height=h;items().forEach(function(i){i.style.height=h});m.style.setProperty('--active-menu-height',h)}
 function fit(){fitW();fitH()}
-new MutationObserver(fitH).observe(m,{attributes:true,attributeFilter:['class','data-active-menu'],subtree:true});
+new MutationObserver(function(){fitH();fitA()}).observe(m,{attributes:true,attributeFilter:['class','data-active-menu'],subtree:true});
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
 })();</script>`;
@@ -552,6 +568,8 @@ restart();
 // underline: a 97 px box round a 564 px stroke, which then ran to the window's edge): its drawn size is the stroke's own.
 // A marker sits a quarter of its stroke's width in from the ends of its words, as Squarespace places it (Her Healing
 // Hub, Dec 7 audit: 3 to 4 px at a 13.5 px stroke), measured from the words themselves, not the spaces where lines wrap.
+// A block hidden when the page loads (a caption on a slideshow's later slide, Ontario Lacrosse 2026-12-10) has no size to
+// measure then, so its shapes are placed again whenever a block holding shapes changes size, as when its slide shows.
 const SHAPES_SCRIPT = `<script id="preserve-shapes">(function(){
 var RING=/circle|oval|ellipse|box|rect|bracket|bubble|cloud/i;
 function rects(el){var out=[],w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),t,r=document.createRange(),re=/\\S+/g,m;while(t=w.nextNode()){re.lastIndex=0;while(m=re.exec(t.nodeValue)){r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);[].push.apply(out,[].slice.call(r.getClientRects()))}}return out.length?out:[].slice.call(el.getClientRects())}
@@ -583,6 +601,8 @@ grp.forEach(function(n,i){var l=ls[i];if(!l){n.style.display='none';return}n.sty
 var w=l.ring?l.right-l.left:Math.max(0,l.right-l.left-2*k),h=l.height,top=l.top;
 n.style.fontSize=fs+'px';n.style.left=(l.ring?l.left:l.left+k)+'px';n.style.top=top+'px';n.style.width=w+'px';n.style.height=h+'px';draw(n,shape,fs,w,h)})})})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(place,60)});
+if(window.ResizeObserver){var seen=new WeakMap(),ro=new ResizeObserver(function(es){var go=0;es.forEach(function(e){var w=Math.round(e.contentRect.width),h=Math.round(e.contentRect.height),k=w+'x'+h;if(seen.get(e.target)!==k){seen.set(e.target,k);go=1}});if(go){clearTimeout(t);t=setTimeout(place,30)}});
+document.querySelectorAll('.TextShape-node').forEach(function(n){if(n.parentElement)ro.observe(n.parentElement)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(place);addEventListener('load',place);place();
 })();</script>`;
 
@@ -1796,7 +1816,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
-      if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT);
+      if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT.replace('var CW=1440;', `var CW=${PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width};`));
       if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       if ($('svg.sqs-shape').filter((_, e) => !!$(e).attr('viewBox')).length) $('body').append(SHAPE_FIT_SCRIPT);
       $('body').append(MENU_SCRIPT);
