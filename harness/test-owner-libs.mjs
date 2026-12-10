@@ -19,6 +19,9 @@ const files = {
   // A library whose own promise fails on the stand-in page after the script has returned must not end the build.
   'https://cdn.jsdelivr.net/npm/late@1/late.min.js': ['late', 'var Late=function(){};(async function(){return new URL("x")})();'],
 };
+// Webflow serves GSAP and its add-ons from its own files host; a site's other files there are not libraries.
+files['https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js'] = ['st', 'var ScrollTrigger=function(){};ScrollTrigger.create=function(){};'];
+files['https://cdn.prod.website-files.com/64aa/js/webflow.abc.js'] = ['wf', 'var Webflow={push(){}};'];
 const manifest = {};
 for (const [u, [f, t]] of Object.entries(files)) { fs.writeFileSync(path.join(dir, 'raw', f), t); manifest[u] = { status: 200, ct: 'application/javascript', file: f, type: 'script' }; }
 fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
@@ -39,6 +42,12 @@ assert.deepEqual(libs(page(`var VanillaTilt={init(){}};VanillaTilt.init([]);`)),
 assert.deepEqual(libs(page(`document.querySelectorAll('#card').forEach((e)=>e.remove());`)), [], 'code that calls no library keeps none');
 assert.deepEqual(libs(page(`document.getElementById('card').style.transform='scale(1.1) blur(2px)'; // VanillaTilt.init() later`)), [], 'names in strings and comments are not calls');
 
+// An add-on the code only hands over by name (gsap.registerPlugin(ScrollTrigger)) is kept, from Webflow's host too.
+{
+  const wf = (owner) => `<html><head><script src="https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js"></script><script src="https://cdn.prod.website-files.com/64aa/js/webflow.abc.js"></script></head><body><div id="card">Card</div><script>${owner}</script></body></html>`;
+  assert.deepEqual(libs(wf(`document.addEventListener('DOMContentLoaded',()=>{gsap.registerPlugin(ScrollTrigger);Webflow.push(()=>{})});`)), ['https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js'], 'the add-on is kept, the platform\'s own script is not');
+  assert.deepEqual(libs(wf(`document.getElementById('card').addEventListener('click',(Event)=>{});`)), [], 'a name the code declares or never hands over keeps nothing');
+}
 // Built: the library stays in place (the copy serves the capture's file), the owner code after it is kept.
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `rendered-${l}.html`), page(OWNER));
 fs.writeFileSync(path.join(dir, 'capture-info.json'), JSON.stringify({ url: 'https://www.site.com/', finalUrl: 'https://www.site.com/' }));

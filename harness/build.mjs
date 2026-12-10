@@ -1492,7 +1492,9 @@ export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-img
 // its file, when the capture saved it and it puts on the page a name the kept owner code uses without defining it.
 // Plugin code (jsdelivr's /gh/ builds of Squarespace plugins), jQuery (build.mjs brings its own) and plugins we stand
 // in for are never kept.
-const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net)$/;
+// Webflow serves GSAP and its add-ons itself, from its files host under /gsap/ (10 of 30 sites in Webflow round 0);
+// the same library as cdnjs's copy, so the same rule. Nothing else on that host is a library.
+const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|cdn\.prod\.website-files\.com)$/;
 const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
 const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
 // The names a library puts on the page, found by running it against a stand-in page that answers every question
@@ -1522,13 +1524,17 @@ export function ownerLibs($, siteDir) {
     const declared = new Set([...code.matchAll(/\b(?:var|let|const|function|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
     for (const m of code.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_][\w$]{2,})\s*[.(]/g)) if (!declared.has(m[1])) used.add(m[1]);
     for (const m of code.matchAll(/(?<![\w$.])window\.([A-Za-z_][\w$]{2,})(?!\s*=[^=])/g)) used.add(m[1]);
+    // A name handed over as it is: gsap.registerPlugin(ScrollTrigger, SplitText). Katapult Ocean's code did only that
+    // with ScrollTrigger before its first call, the add-on was dropped, and the code stopped at "ScrollTrigger is not
+    // defined" (Webflow round 0, 2026-12-10).
+    for (const m of code.matchAll(/[(,]\s*([A-Z][\w$]{2,})\s*(?=[,)])/g)) if (!declared.has(m[1])) used.add(m[1]);
   }
   for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
   if (!used.size) return keep;
   for (const el of $('script[src]').toArray()) {
     let abs; try { abs = new URL($(el).attr('src'), 'https://x/').href; } catch { continue; }
     const u = new URL(abs);
-    if (!LIB_HOSTS.test(u.host) || LIB_SKIP.test(abs) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/'))) continue;
+    if (!LIB_HOSTS.test(u.host) || LIB_SKIP.test(abs) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/')) || (u.host === 'cdn.prod.website-files.com' && !u.pathname.startsWith('/gsap/'))) continue;
     const e = manifest[abs];
     if (!e || e.status !== 200 || !e.file) continue;
     let text; try { text = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); } catch { continue; }
