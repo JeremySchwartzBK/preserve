@@ -32,7 +32,11 @@
 
   // Selector specificity [ids, classes, types].
   function spec(sel) {
-    let a = 0, b = 0, c = 0, s = sel;
+    // An escaped character is part of a name, never a sign: ".xl\\:text-lg" is one class, not a class and a
+    // pseudo-class, and ".top-\\[10px\\]" holds no attribute test (SoccerMaxx's menu links took the line height of
+    // ".xl\\:text-lg" over ".mega-menu__nav ul a", every menu grew, and the page came out 36 px taller: held for
+    // own-stylesheet-mismatch, Shopify round 2, 2026-12-10).
+    let a = 0, b = 0, c = 0, s = sel.replace(/\\(?:[0-9a-fA-F]{1,6}\s?|[\s\S])/g, 'x');
     s = s.replace(/:(not|is|has|matches|-webkit-any)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g, (_, fn, inner) => {
       let best = [0, 0, 0];
       for (const x of splitTop(inner, ',')) { const t = spec(x); if (t[0] > best[0] || (t[0] === best[0] && (t[1] > best[1] || (t[1] === best[1] && t[2] > best[2])))) best = t; }
