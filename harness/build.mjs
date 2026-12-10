@@ -482,7 +482,10 @@ var up=function(e){if(!d0)return;var d=d0;d0=null;if(!d.on)return;var dx=e.type=
 if(Math.abs(dx)<=20)n=0;var to=lim(Math.round(d.p)+(dx<0?n:-n));
 run(to,Math.max(250,Math.min(600,250+0.4*Math.abs(off(to)-off(pos)))),out3);auto()};
 g.addEventListener('pointerup',up,true);g.addEventListener('pointercancel',up,true);
-g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
+// The click that ends a mouse drag is swallowed. A finger swipe ends with no click, so the flag was still up when the
+// visitor next tapped an arrow and that tap did nothing (Kintsugi Health's quotes on a phone, 2026-12-10): a click on
+// the gallery's own arrows is never the end of a drag (a drag can't start on them), so it always goes through.
+g.addEventListener('click',function(e){if(drag){drag=false;if(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]'))return;e.preventDefault();e.stopImmediatePropagation()}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
 // A strip that doesn't follow the finger but moves on a slide once a swipe is let go (capture.mjs strip.swipe):
@@ -491,7 +494,7 @@ else if(S.swipe){var w0=null;g.addEventListener('pointerdown',function(e){if(e.b
 g.addEventListener('pointermove',function(e){if(w0&&Math.abs(e.clientX-w0.x)>8)drag=true},true);
 g.addEventListener('pointerup',function(e){if(!w0)return;var dx=e.clientX-w0.x,dy=e.clientY-w0.y;w0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){step(dx<0?1:-1);auto()}},true);
 g.addEventListener('pointercancel',function(){w0=null},true);
-g.addEventListener('click',function(e){if(drag){e.preventDefault();e.stopImmediatePropagation();drag=false}},true);
+g.addEventListener('click',function(e){if(drag){drag=false;if(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]'))return;e.preventDefault();e.stopImmediatePropagation()}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
 g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos=S.cur[0];shown=0;paint();return}if(S.cur[i]!=null)pos=S.cur[i];shown=i;put(i,skip);paint()};
