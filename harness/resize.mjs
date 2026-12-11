@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 export const WIDTHS = { desktop: [1024], mobile: [360] };
@@ -118,6 +118,12 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     // otherwise each photo catches them at a different moment and the pages read as different (Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => null);
     if (!copy) { await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }); await sleep(300); }
+    // With its bars gone the live page is given what any visitor's window gives it sooner or later, a real change of
+    // width (one pixel wider and back), as the capture does before it reads measured heights (markMeasuredVars):
+    // Horizon answers the bar going with a header-group height of 0 and a real resize with the header's own height,
+    // so the live photo's top band stood 60 px taller than the copy's at 360 wide and matched at the capture width
+    // (My Cedar and Stone, held by this alone, 2026-12-11). Other platforms only.
+    if (!copy && otherPlatform()) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(500); } }
     // Anything pinned to the window other than the header (chat bubbles, cookie and promo bars that came late) is left
     // out of both pictures: the width comparison is about the page.
     await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (getComputedStyle(e).position === 'fixed' && !e.closest('header,#header,.header')) e.style.setProperty('visibility', 'hidden', 'important'); })).catch(() => 0);

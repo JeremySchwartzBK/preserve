@@ -32,6 +32,29 @@ export function markPlayedVideos() {
   return n;
 }
 
+// A video the site starts only once it is in the window, and that needs a moment to load first, gets that moment: the
+// capture scrolls past faster than a visitor does. Each silent video that has not played and is shown is brought to
+// the middle of the window and waited on for up to three seconds, so the rule above finds it has played (Lindsay
+// Letters' second video, 5,300 px down the phone page: it plays for a visitor who reaches it and stood still in the
+// copy, "a video that plays on the live page doesn't play"; Shopify round 3, 2026-12-11). At most six videos; the
+// page is left scrolled where it was.
+export async function visitSilentVideos(page) {
+  return page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const y0 = scrollY; let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) {
+      if (seen >= 6) break;
+      if (v.hasAttribute('autoplay') || (v.played && v.played.length) || !(v.muted || v.volume === 0)) continue;
+      const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+      seen++; v.scrollIntoView({ block: 'center' });
+      for (let ms = 0; ms < 3000 && !v.played.length; ms += 250) await sleep(250);
+      if (v.played.length) n++;
+    }
+    if (seen) scrollTo(0, y0);
+    return n;
+  }).catch(() => 0);
+}
+
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -39,7 +62,7 @@ export function markPlayedVideos() {
 export function noteSwipers() {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -146,7 +169,17 @@ export function snapshotDom() {
     // Autoplay as the site set it up, not whether it is running now: a touch during capture stops it on phones
     // (Studiomama's hero, 2026-11-23, then stayed static in the phone Preserve).
     const p = w.params, a = p.autoplay, ap = a && (a === true || a.enabled !== false) && (a.delay || a === true) ? a.delay || 3000 : 0;
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}) }));
+    // How many slides it shows, and the space between them, at each window width the site set it up for (Swiper's
+    // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
+    // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
+    // four; Shopify round 3, 2026-12-11). Every platform but Squarespace for now (known here by noteSwipers running).
+    let bp = null;
+    if (window.__pvSwiperNote) try {
+      const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : v === 'auto' ? null : '-');
+      const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
+      if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+    } catch {}
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}) }));
   }
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
@@ -880,6 +913,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // The inline style for each step, one list per element marked data-pv-gal-mark.
       if (markCh.length) timed.mark = markCh.map((k) => marks.map((m) => ren(m[k])));
       if (pickAt) timed.pick = pickAt;
+      // A track its slider laid out in pixels (Slick writes each slide's width and the track's width and shift for the
+      // window it was set up in): the width of the box it slides in is noted, and the copy's player scales by it.
+      // Other platforms only for now (the flag is set there alone).
+      if (window.__pvSwiperNote) { const px = (e) => /(^|;)\s*width:\s*[\d.]+px/.test(e.getAttribute('style') || '');
+        const tr = moving.map((i) => els[i]).find((e) => px(e) && /transform:[^;]*px/.test(e.getAttribute('style') || '') && e.parentElement && [...e.children].filter(px).length > 1);
+        const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
@@ -2988,7 +3027,7 @@ export async function capture(url, outDir) {
     const y0 = await page.evaluate(() => scrollY);
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
-    if (otherPlatform() && !ruleOff('playedVideos')) (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0);
+    if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
     if (otherPlatform() && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.

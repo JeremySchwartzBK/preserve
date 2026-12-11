@@ -301,13 +301,19 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // filled slides, so it never moves on to a blank stretch.
 // A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
 // happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
+// How many slides show, and the space between them, follow the window widths the site set the carousel up for
+// (data-pv-swiper "bp", from Swiper's breakpoints: capture.mjs), worked out afresh each time the row is laid out.
 // The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
 // can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
 // 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
-function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)a=e;else if(!isA(e)&&!b)b=e});
+// The look of the slide on show against the others, as our stylesheet's own class names on each: only between
+// slides of one kind. Lachenaie's row opens on a card of another kind (the collection's picture, then product
+// cards): its own class went to whichever product card came on show, whose picture box fell to nothing.
+function kind(e){return e.tagName+' '+[].filter.call(e.classList,function(c){return !own(c)&&!/^u[0-9a-z]+$/.test(c)&&!/^swiper-(slide|pagination-bullet)-/.test(c)}).sort().join(' ')}
+function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)a=e});list.forEach(function(e){if(a&&!isA(e)&&!b&&kind(e)===kind(a))b=e});
 var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),off:z(b)}}
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
@@ -330,6 +336,8 @@ function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
 if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
+// A counter ("3 / 7") beside or inside the row follows the slide on show.
+var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll('[data-pv-swiper]').length<2?root.querySelector('.swiper-pagination-current'):null);
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false;
@@ -337,7 +345,11 @@ function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(tim
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-sw.clientWidth)}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
-function draw(anim){if(gone())return;var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
+function bpNow(){var b=cfg.bp;if(!b||fade)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
+b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2]}});
+if(typeof v==='number'){spv=v;auto=false}else auto=true;
+if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginRight)e.style.marginRight=g+'px'})}}
+function draw(anim){if(gone())return;bpNow();var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto)e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
@@ -346,6 +358,7 @@ var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-nex
 if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
+if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')})}
 var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
@@ -425,17 +438,23 @@ var allC=els.map(function(e,j){var o={};steps.forEach(function(st){(st[j][0]||''
 allA=els.map(function(e,j){var o={};steps.forEach(function(st){for(var k in kv(st[j][2]))o[k]=1});return o});
 function cls(e,j,c){var now=c.split(/\\s+/);
 allC[j].forEach(function(x){if(now.indexOf(x)<0)e.classList.remove(ren(x))});now.forEach(function(x){if(x)e.classList.add(ren(x))})}
-function scale(css){var k=g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
-return css.replace(/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
+// A track of slides the slider's own code laid out in pixels (Slick: each slide's width and the track's shift written
+// for the window of the capture; cfg.sw is the width of the box the track slides in, noted by the capture on its
+// parent): widths and shifts follow that box, the slider's own copies of the end slides included. Detour Coffee's
+// hero kept 1,400 px slides in a 1,024 px window (Shopify round 3).
+var trk=cfg.sw?g.querySelector('[data-pv-gal-track="'+cfg.id+'"]'):null,clone=[];if(trk&&!trk.parentElement)trk=null;
+if(trk)[].forEach.call(trk.children,function(c){var s=c.getAttribute('style')||'';if(els.indexOf(c)<0&&/width\\s*:\\s*[\\d.]+px/.test(s))clone.push([c,s])});
+function scale(css){var k=trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
+return css.replace(trk?/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right|width)\\s*:[^;]*/g:/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
 var cur=0;(function(){for(var i=0;i<n;i++){var ok=true,any=false;for(var j=0;j<els.length&&ok;j++){if(!els[j])continue;var o=kv(steps[i][j][2]);for(var k in o){any=true;if(els[j].getAttribute(k)!==o[k]){ok=false;break}}}if(ok&&any){cur=i;return}}})();var cur0=cur;
 function decl(css){var o={};(css||'').split(';').forEach(function(d){var k=d.indexOf(':');if(k>0)o[d.slice(0,k).trim().toLowerCase()]=d.slice(k+1).trim()});return o}
 var first=steps[0].map(function(s){return decl(s[1])});
 function put(i,skip){steps[i].forEach(function(s,j){var e=els[j];if(!e||(skip&&skip[j]))return;cls(e,j,s[0]);
-e.setAttribute('style',base[j]);if(!base[j])e.removeAttribute('style');
+e.setAttribute('style',trk?scale(base[j]):base[j]);if(!base[j])e.removeAttribute('style');
 if(i){var to=decl(scale(s[1]||''));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
 var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);
-});order(i);fitH();lab(i)}
+});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1]))});order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
@@ -544,7 +563,13 @@ g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur
 var dt=cfg.dt||null;function wait(i){return dt?dt[i]||cfg.auto:cfg.auto}var dmax=dt?Math.max.apply(null,dt):0;function major(i){return !dt||dt[i]>=dmax/2}
 var timer=null,sub=null;function restart(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;
 timer=setTimeout(function tick(){if(!document.hidden)go(cur+1,1);timer=setTimeout(tick,wait((cur+1)%n))},wait((cur+1)%n))}
+// Steps that differ only in a style variable the site's code keeps counting (a progress line's --intervalTime, read
+// twice per slide on Maiden Home) are one slide: an arrow or a swipe goes on to the next one that differs, and going
+// back lands on that slide's first step.
+var kin=steps.map(function(st){return JSON.stringify(st).replace(/--[\\w-]+:[^;"]*;?/g,'')});
 function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
+if(kin[i]===kin[cur]&&i!==cur){var k=0;while(kin[i]===kin[cur]&&k++<n)i=(i+(d>0?1:n-1))%n;if(kin[i]===kin[cur])i=(cur+(d>0?1:n-1))%n}
+if(d<0){var k2=0;while(kin[(i-1+n)%n]===kin[i]&&(i-1+n)%n!==cur&&k2++<n)i=(i-1+n)%n}
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
 function bind(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();slide(d);restart()},true)})}
 bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
@@ -562,13 +587,17 @@ pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){e
 var sx=null,sy=0,moved=false;
 g.addEventListener('pointerdown',function(e){if(e.button)return;sx=e.clientX;sy=e.clientY;moved=false},true);
 g.addEventListener('pointermove',function(e){if(sx!==null&&Math.abs(e.clientX-sx)>8)moved=true},true);
-g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;
+// The click a drag ends with is swallowed (above), but a drag that ends over another element than it began on
+// brings no click at all, and the next real one was swallowed in its place: the first press of an arrow after a
+// drag did nothing (Lachenaie's reviews carousel, "next does nothing" in the check; Shopify round 3).
+g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
 g.addEventListener('pointercancel',function(){sx=null},true);
 g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
-var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur)draw(cur,false)},60)});
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
+if(trk)draw(cur,false);
 restart();
 });
 })();</script>`;

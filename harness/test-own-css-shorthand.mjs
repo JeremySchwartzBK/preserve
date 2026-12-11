@@ -10,6 +10,8 @@
 // them empty, so the animation was gone and the hero stayed at its zoomed-in start.
 // And a property whose name only begins like another's is no longhand of it (Penny Skateboards' icons:
 // stroke-width:var(--w); stroke:currentColor lost the width, and the icons came out a fifth as heavy).
+// And a hint that names a stylesheet file under a made-up kind (rel=preload as="stylesheet", Ciele Athletics) goes
+// with the stylesheets, and its file with it.
 // Usage: node test-own-css-shorthand.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +22,7 @@ import { launch } from './lib.mjs';
 
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvocs-'));
 fs.mkdirSync(path.join(stage, 'a'));
-const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:16px sans-serif;background:#fff}
+const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link href="a/t.css" as="stylesheet" type="text/css" rel="preload"><style>body{margin:0;font:16px sans-serif;background:#fff}
 .note p{margin:1rem 0;background:#c33}.note p:last-child{margin-bottom:0}
 @media (max-width:363px){.note p{margin:14px 0}}
 .box{border:3px solid #333;border-bottom:0}
@@ -36,6 +38,7 @@ const page = `<!doctype html><html><head><meta name="viewport" content="width=de
 <nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div><svg class="ico" width="30" height="30" viewBox="0 0 64 64"><path d="M7 15h51M7 32h43"></path></svg>
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
+fs.writeFileSync(path.join(stage, 'a', 't.css'), '.unused{color:red}');
 const orig = path.join(stage, 'orig.html'); fs.writeFileSync(orig, page);
 const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { sw: s(document.querySelector('.ico path')).strokeWidth, fo: s(document.querySelector('.ico path')).fillOpacity, mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth, gap: s(document.querySelector('.menu')).columnGap, hero: s(document.querySelector('.hero')).transform, tr: s(document.querySelector('.hero')).transitionDuration, pad: s(document.querySelector('.hero')).paddingLeft + ' ' + s(document.querySelector('.hero')).paddingTop }; });
 const b = await launch();
@@ -50,6 +53,8 @@ for (const w of [340, 390]) {
   assert.deepEqual(await look(p), want[w], `at ${w} wide`);
   await p.close();
 }
+assert.ok(!/<link\b/.test(fs.readFileSync(path.join(stage, 'mobile.html'), 'utf8')), 'no hint to a stylesheet is left');
+assert.ok(!fs.existsSync(path.join(stage, 'a', 't.css')), 'its file is gone');
 await b.close();
 console.log('own-css shorthand: ok');
 process.exit(0);
