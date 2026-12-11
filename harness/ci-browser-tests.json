@@ -90,6 +90,7 @@
   {"name": "Text a site sizes to fill its box keeps filling it at every width", "file": "test-fit-text.mjs", "secs": 6},
   {"name": "Heights a theme measures into style variables are worked out again in the copy", "file": "test-measured-vars.mjs", "secs": 5},
   {"name": "Parts a site paints only once in view are painted in the copy", "file": "test-shown-in-view.mjs", "secs": 5},
+  {"name": "Marks a part carries only while it is in the window are kept", "file": "test-in-view-states.mjs", "secs": 8},
   {"name": "A picture cut off by its own card is not a blank slide", "file": "test-check-gallery-clipped-picture.mjs", "secs": 20},
   {"name": "A stylesheet on the site's own host has its full addresses pointed at the saved files", "file": "test-server-own-stylesheet.mjs", "secs": 5},
   {"name": "A value its variables make invalid is written as the browser treats it", "file": "test-own-css-invalid-var.mjs", "secs": 5},

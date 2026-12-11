@@ -1906,6 +1906,11 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // high pictures in 500 px wide cards; Webflow round 1, 2026-12-10). Any height the site sets still wins.
       if ($('img[data-pv-dims]').length) $('head').prepend(DIMS_CSS);
       if ($('[data-pv-cv]').length) $('head').append(CV_CSS);
+      // Marks a part carries only while it is in the window (capture.mjs markInViewStates): written in, since the
+      // site's code that would put them back as a visitor scrolls is not in the copy.
+      // (Not inside a carousel we replay: its slides' marks are the player's to set. Girlfriend Collective's press
+      // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
+      $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); } catch {} $(el).removeAttr('data-pv-iv'); });
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);

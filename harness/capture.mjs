@@ -1047,6 +1047,68 @@ export async function markShownInView(page) {
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
+// A mark the site's own code puts on a part while it is in the window and takes off again when it scrolls out (an
+// attribute or a class name), with rules that hang on it. Saved from the top of the page, every part further down is
+// caught without its mark, for good: the code that would put it back is not in the copy. Horizon, Shopify's own theme
+// family, lets a row of products be swiped only while its carousel carries "in-viewport"; Light It Up's product row
+// swiped on the live phone page and sat locked in the copy (Shopify round 3, 2026-12-11). A visitor only ever sees
+// such a part in the window, so the copy keeps it as it is there: the page is scrolled through once, each part's
+// marks that are on every time it is in the window and off when it is far outside are noted (data-pv-iv), and the
+// build writes them in. Parts whose arrival we replay (data-pv-reveal) are left alone. Not Squarespace for now.
+export async function markInViewStates(page) {
+  try {
+    await page.evaluate(() => {
+      const T = window.__pvIv = new Map();
+      const note = (e, key) => { if (T.size >= 600 && !T.has(e)) return; let o = T.get(e); if (!o) T.set(e, o = {}); o[key] ||= { inOn: 0, inOff: 0, farOn: 0, farOff: 0, v: '' }; };
+      window.__pvIvMo = new MutationObserver((ms) => {
+        for (const m of ms) {
+          const e = m.target, a = m.attributeName; if (!a || a === 'style' || /^data-pv-/.test(a) || /^(src|srcset|sizes|loading|href)$/.test(a)) continue;
+          if (a === 'class') { const o = new Set((m.oldValue || '').split(/\s+/).filter(Boolean)), n = new Set(e.classList); for (const x of n) if (!o.has(x)) note(e, 'c:' + x); for (const x of o) if (!n.has(x)) note(e, 'c:' + x); }
+          else if ((m.oldValue === null) !== !e.hasAttribute(a)) note(e, 'a:' + a);
+        }
+      });
+      window.__pvIvMo.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true });
+    });
+    const sample = () => page.evaluate(() => {
+      const vh = innerHeight;
+      for (const [e, o] of window.__pvIv) {
+        if (!e.isConnected) continue;
+        const r = e.getBoundingClientRect(); if (r.height < 2 || r.width < 2) continue;
+        const pos = r.bottom > 0 && r.top < vh ? 'in' : r.bottom < -vh || r.top > 2 * vh ? 'far' : '';
+        if (!pos) continue;
+        for (const k in o) {
+          const on = k[0] === 'c' ? e.classList.contains(k.slice(2)) : e.hasAttribute(k.slice(2));
+          o[k][pos + (on ? 'On' : 'Off')]++;
+          if (on && pos === 'in' && k[0] === 'a') o[k].v = e.getAttribute(k.slice(2)) || '';
+        }
+      }
+    });
+    const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
+    for (let y = 0, i = 0; y < h && i < 60; y += Math.round(vh * 0.7), i++) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); await sample(); }
+    await page.evaluate(() => scrollTo(0, 0)); await sleep(500); await sample();
+    return await page.evaluate(() => {
+      window.__pvIvMo.disconnect();
+      let n = 0;
+      for (const [e, o] of window.__pvIv) {
+        if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+        const a = {}, c = [];
+        for (const k in o) { const t = o[k]; if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
+        if (!c.length && !Object.keys(a).length) continue;
+        e.setAttribute('data-pv-iv', JSON.stringify({ a, c })); n++;
+      }
+      // Its like off to the side of the window (the cards further along a row, each with a carousel of its own, which
+      // come into the window only when the row is swiped) are kept the same way.
+      for (const e of [...document.querySelectorAll('[data-pv-iv]')]) for (const s of document.getElementsByTagName(e.tagName)) {
+        if (s.hasAttribute('data-pv-iv') || s.className !== e.className || s.closest('[data-pv-reveal]')) continue;
+        const r = s.getBoundingClientRect(); if (r.width < 2 || (r.left < innerWidth && r.right > 0)) continue;
+        s.setAttribute('data-pv-iv', e.getAttribute('data-pv-iv')); n++;
+      }
+      delete window.__pvIv; delete window.__pvIvMo;
+      return n;
+    });
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
   const c = await page.evaluate((first) => {
@@ -2910,6 +2972,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
     if (otherPlatform() && !ruleOff('shownInView')) (info.shownInView ||= {})[prof] = await markShownInView(page);
+    if (otherPlatform() && !ruleOff('inViewStates')) (info.inViewStates ||= {})[prof] = await markInViewStates(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
     // Back to where the page was scrolled: the header's look (shrunk or not) is saved with the page.
     const y0 = await page.evaluate(() => scrollY);
