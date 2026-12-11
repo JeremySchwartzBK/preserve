@@ -26,7 +26,11 @@ UK_POST = re.compile(r'\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b')
 CA_POST = re.compile(r'\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b')
 AU_CITY = re.compile(r'\b((?:[A-Z][\w\'-]*\s){0,2}[A-Z][\w\'-]*)(,?\s+)(NSW|VIC|QLD|SA|WA|TAS|ACT|NT)(,?\s+)(\d{4})\b')
 # European streets: "Körnerstr. 19", "Prinsengracht 263", "12 rue de Rivoli", "Via Roma 5"
-EU_STREET = re.compile(r'\b[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)e|weg|gasse|platz|allee|damm|laan|straat|gracht|kade|gade|vej|gatan|vägen)\s*\d+[a-z]?\b'
+# A street named in two words keeps both in the match ("Landstr. Hauptstr. 13", "Landstraßer Hauptstraße 13",
+# "Berliner Straße 5"), and so does a stair and door after the house number, as Austrian addresses write them
+# ("13/3/36"): otherwise half the street name and the door number stayed in the copy (tailg.at, 2026-12-11).
+EU_STREET = re.compile(r'\b(?:[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)er)\s+)?[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)e|weg|gasse|platz|allee|damm|laan|straat|gracht|kade|gade|vej|gatan|vägen)\s*\d+[a-z]?(?:/\d+){0,3}\b'
+                       r'|\b[\wÀ-ſ-]+er\s+(?:str\.|stra(?:ss|ß)e)\s*\d+[a-z]?(?:/\d+){0,3}\b'
                        r'|\b\d{1,4}[a-z]?,?\s+(?:rue|avenue|av\.|boulevard|bd|place|chemin|allée|quai|impasse)\s+(?:de\s+la\s+|des\s+|du\s+|de\s+l\'|de\s+|d\')?[\wÀ-ſ\'-]+(?:\s+[\wÀ-ſ\'-]+){0,3}'
                        r'|\b(?:via|viale|piazza|corso|calle|avenida|plaza|paseo|rua|carrer)\s+(?:[\wÀ-ſ\'-]+\s+){1,4}\d{1,4}\b', re.I)
 NL_CITY = re.compile(r'\b\d{4}\s?[A-Z]{2}\s+[A-ZÀ-Þ][\wÀ-ſ-]+\b')
