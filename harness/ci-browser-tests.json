@@ -197,6 +197,7 @@
   {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
   {"name": "After a drag, the first press of a Swiper row's arrow still moves it", "file": "test-swiper-drag-then-arrow.mjs", "secs": 5},
   {"name": "A Swiper row is laid out again when its own box changes width", "file": "test-swiper-box-resize.mjs", "secs": 5},
+  {"name": "A Swiper row follows the slide counts the site set for each window width", "file": "test-swiper-breakpoints.mjs", "secs": 5},
   {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
   {"name": "A press that swaps part of the page for something else leaves the page whole", "file": "test-acts-swap-restored.mjs", "secs": 6},
   {"name": "Closing a recorded state undoes only what opening it changed", "file": "test-acts-undo-only-done.mjs", "secs": 4},

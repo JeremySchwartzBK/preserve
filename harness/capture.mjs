@@ -62,7 +62,7 @@ export async function visitSilentVideos(page) {
 export function noteSwipers() {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -169,7 +169,17 @@ export function snapshotDom() {
     // Autoplay as the site set it up, not whether it is running now: a touch during capture stops it on phones
     // (Studiomama's hero, 2026-11-23, then stayed static in the phone Preserve).
     const p = w.params, a = p.autoplay, ap = a && (a === true || a.enabled !== false) && (a.delay || a === true) ? a.delay || 3000 : 0;
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}) }));
+    // How many slides it shows, and the space between them, at each window width the site set it up for (Swiper's
+    // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
+    // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
+    // four; Shopify round 3, 2026-12-11). Every platform but Squarespace for now (known here by noteSwipers running).
+    let bp = null;
+    if (window.__pvSwiperNote) try {
+      const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : v === 'auto' ? null : '-');
+      const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
+      if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+    } catch {}
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}) }));
   }
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture

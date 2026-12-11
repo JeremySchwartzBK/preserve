@@ -301,6 +301,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // filled slides, so it never moves on to a blank stretch.
 // A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
 // happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
+// How many slides show, and the space between them, follow the window widths the site set the carousel up for
+// (data-pv-swiper "bp", from Swiper's breakpoints: capture.mjs), worked out afresh each time the row is laid out.
 // The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
 // can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
 // 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
@@ -337,7 +339,11 @@ function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(tim
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-sw.clientWidth)}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
-function draw(anim){if(gone())return;var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
+function bpNow(){var b=cfg.bp;if(!b||fade)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
+b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2]}});
+if(typeof v==='number'){spv=v;auto=false}else auto=true;
+if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginRight)e.style.marginRight=g+'px'})}}
+function draw(anim){if(gone())return;bpNow();var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto)e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
