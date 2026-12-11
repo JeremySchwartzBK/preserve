@@ -2587,20 +2587,40 @@ export async function shadowStills(page, outDir, prof, info) {
   for (let i = 0; i < n; i++) {
     const el = await page.$(`[data-preserve-still="${i}"]`);
     if (!el) continue;
-    await el.scrollIntoViewIfNeeded().catch(() => {}); await sleep(600);
+    await el.scrollIntoViewIfNeeded().catch(() => {});
+    // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
+    // opens lands in the photo (see below). Parked in the corner first, on other platforms.
+    if (otherPlatform()) await page.mouse.move(0, 0).catch(() => {});
+    await sleep(600);
     // Fixed headers and badges that don't contain the widget would otherwise land in the photo, and so would marketing
     // pop-ups (the copy drops them). Faded out rather than made invisible: a pop-up's inner box that sets its own
     // visibility showed through and landed in a refinement's photo (chelsey arce's newsletter pop-up, 2026-11-17).
-    await page.evaluate(([i, sel]) => {
+    await page.evaluate(([i, sel, other]) => {
       const w = document.querySelector(`[data-preserve-still="${i}"]`);
       const hide = (e) => { if (e.hasAttribute('data-preserve-hid') || e.contains(w)) return; e.setAttribute('data-preserve-hid', e.style.getPropertyValue('opacity') + '|' + e.style.getPropertyPriority('opacity')); e.style.setProperty('opacity', '0', 'important'); };
       for (const e of document.querySelectorAll(sel)) hide(e);
       for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed') hide(e);
-    }, [i, OVERLAY_SELECTORS.join(',')]);
+      // On other platforms also: a header that sticks to the top of the window while the page scrolls is over the
+      // widget just as a fixed one is, with whatever menu panel hangs from it, and a widget's own floating part (a
+      // video app's pop-out player, pinned to the window from inside its shadow root) is not in the widget's place in
+      // the page. Goondiwindi Cotton's video carousel was saved as a photo with the store's open "Sale" menu and the
+      // app's docked mini player in it, and the check passed the copy (measuring thread, 2026-12-11).
+      if (other) {
+        const wr = w.getBoundingClientRect();
+        for (const e of document.querySelectorAll('body *')) {
+          if (getComputedStyle(e).position !== 'sticky' || e.contains(w) || w.contains(e)) continue;
+          const r = e.getBoundingClientRect(); let bottom = r.bottom;
+          for (const c of e.querySelectorAll('*')) { const cs = getComputedStyle(c); if (cs.position === 'absolute' && cs.visibility !== 'hidden' && cs.display !== 'none') bottom = Math.max(bottom, c.getBoundingClientRect().bottom); }
+          if (r.width > 0 && r.height > 0 && r.top < wr.bottom && bottom > wr.top && r.left < wr.right && r.right > wr.left) hide(e);
+        }
+        const inShadow = (root) => { for (const e of root.querySelectorAll('*')) { if (getComputedStyle(e).position === 'fixed') { if (!e.hasAttribute('data-preserve-hid')) { e.setAttribute('data-preserve-hid', e.style.getPropertyValue('opacity') + '|' + e.style.getPropertyPriority('opacity')); e.style.setProperty('opacity', '0', 'important'); (window.__pvShadowHid ||= []).push(e); } } else if (e.shadowRoot) inShadow(e.shadowRoot); } };
+        for (const e of document.querySelectorAll('body *')) if (e.shadowRoot) inShadow(e.shadowRoot);
+      }
+    }, [i, OVERLAY_SELECTORS.join(','), otherPlatform()]);
     const box = await el.boundingBox();
     const file = `${prof}-${i}.png`;
     const ok = box && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: 15000 }).then(() => true, () => false);
-    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-hid]')) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } });
+    await page.evaluate(() => { for (const e of [...document.querySelectorAll('[data-preserve-hid]'), ...(window.__pvShadowHid || [])]) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } window.__pvShadowHid = []; });
     await el.evaluate((e, f) => { if (f) e.setAttribute('data-preserve-still', f); else e.removeAttribute('data-preserve-still'); }, ok ? file : null);
     if (ok) info.shadowStills[file] = { tag: await el.evaluate((e) => e.tagName.toLowerCase()), w: Math.round(box.width), h: Math.round(box.height) };
   }
