@@ -146,6 +146,47 @@ export const OVERLAY_SELECTORS = [
 // the element (inKind's offer drawer, borrachito, Nov 30) beats a style sheet's display:none!important, and was in every
 // picture of the live phone page the copy was compared with.
 export const OVERLAY_HIDE_CSS = OVERLAY_SELECTORS.join(',') + '{display:none!important;visibility:hidden!important}';
+// A pop-up that locks the page while it is open (Attentive's text sign-up on Lindsay Letters, 2026-12-11: ten seconds
+// after arrival it writes overflow hidden, position absolute and inset 0 on <html> and <body> through their style
+// attributes; the phone page then could not scroll for the whole capture, nothing below the first screen was
+// recorded as a visitor sees it, the header was saved in its scrolled look and the lock itself was saved, since the
+// page was already locked when capture noted how it arrived). We set the pop-up aside, so its lock goes with it: while
+// a known or marked pop-up covers at least half the window, style properties on <html> and <body> that stop the
+// page scrolling are taken off, each one only if the page stays free without it. Classes are left alone (the site's
+// own). Watches the two style attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
+// sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
+export function unlockPromoLock(sel) {
+  const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
+  const promoOpen = () => {
+    let list = []; try { list = [...document.querySelectorAll(sel + ',[data-preserve-promo]')]; } catch { list = [...document.querySelectorAll('[data-preserve-promo]')]; }
+    const need = innerWidth * innerHeight * 0.5;
+    for (const e of list) for (const x of [e, ...e.querySelectorAll('iframe, div')].slice(0, 40)) {
+      if (getComputedStyle(x).display === 'none') { if (x === e && /display:\s*none\s*!important/.test(e.getAttribute('style') || '') && e.hasAttribute('data-preserve-promo')) return true; continue; }
+      const r = x.getBoundingClientRect(); if (Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) >= need) return true;
+    }
+    return false;
+  };
+  const once = () => {
+    if (!rootLocked() || !promoOpen()) return 0;
+    const undo = [];
+    for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
+      const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
+      if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
+    }
+    for (const [off] of undo) off();
+    if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
+    let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
+    return n;
+  };
+  const n = once();
+  if (window.__pvPromoLockOn !== document.body) {
+    window.__pvPromoLockOn = document.body;
+    let runs = 0, busy = false;
+    const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style'] });
+  }
+  return n;
+}
 // Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
 // window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
