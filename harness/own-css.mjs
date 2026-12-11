@@ -735,6 +735,10 @@ async function layoutCss(base, stage, layout, report) {
     $('link[rel~=stylesheet], link[rel=preload][as=style], style').remove();
     // Hints to fetch stylesheets later (rel=prefetch as=style, how Shopify themes queue their section styles): ours replaces them.
     $('link[rel~=prefetch][as=style]').remove();
+    // And any other hint that names a stylesheet file, whatever it calls it (a theme's rel=preload as="stylesheet", a
+    // value browsers don't know, so the hint never did anything): left in, the file stayed in the copy with it and the
+    // copy was held for a stylesheet of the site's being left (Ciele Athletics, Shopify measuring, 2026-12-11).
+    $('link[rel~=preload], link[rel~=prefetch]').filter((_, el) => /\.css(\?|#|$)/i.test($(el).attr('href') || '') || /^style/i.test($(el).attr('as') || '')).remove();
     $('noscript').filter((_, el) => /stylesheet/.test($(el).html() || '')).remove();
     // An element the owner's code had taken out before we measured still sits in the saved page, and without a look it
     // falls back to the browser's own (Linker's press carousel: six saved end slides drew their pictures full size and

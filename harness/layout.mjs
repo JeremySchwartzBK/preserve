@@ -142,7 +142,11 @@ const measure = () => {
         // draws inside a custom element instead (Shopify's "Follow on Shop" button), the live page shows no picture
         // there, and the still measured against the block's next picture, a 38 px payment icon (stock Dawn footers,
         // Shopify measuring K8).
-        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push([Math.round(q.width), Math.round(q.height)]);
+        // A picture that is turned (or kept turning: Detour Coffee's "rotating-image" badge) covers a box that depends
+        // on the angle of the moment, 312 px in the copy and 248 on the live page for the same 248 px picture: its
+        // own laid-out size is compared instead (Shopify round 3).
+        const turned = (() => { for (let a = p; a && a !== el.parentElement; a = a.parentElement) { const m = /^matrix\(([^)]+)\)/.exec(getComputedStyle(a).transform || ''); if (m) { const v = m[1].split(',').map(Number); if (Math.abs(v[1]) > 0.01 || Math.abs(v[2]) > 0.01) return true; } } return false; })();
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(turned && p.offsetWidth > 0 ? [Math.round(p.offsetWidth), Math.round(p.offsetHeight)] : [Math.round(q.width), Math.round(q.height)]);
         paint.push(box(q));
       }
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);

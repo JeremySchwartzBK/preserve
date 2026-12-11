@@ -100,9 +100,10 @@ function splitChange(attr, ov, nv) {
 }
 
 // Share of pixels that changed between b and c but not between a and b (what moves by itself doesn't count).
-function changedPixels(a, b, c) {
+function changedPixels(a, b, c, skip = []) {
   let n = 0;
   for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
+    if (skip.length && skip.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) continue;
     const i = (y * c.width + x) * 4;
     const d = (p, q) => Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]);
     if (d(b, c) > PX && d(a, b) <= PX) n++;
@@ -292,7 +293,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected) { try { p.insertBefore(n, next && next.parentNode === p ? next : null); } catch {} }
     };
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
-    if (window.__pvLast) for (const [e, d] of window.__pvLast.ch) for (const a in d) note(e, a, d[a][0], d[a][1]);
+    if (window.__pvLast) for (const [e, d] of window.__pvLast.ch.concat(window.__pvLast.rest || [])) for (const a in d) note(e, a, d[a][0], d[a][1]);
     if (U) {
       window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null;
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
@@ -300,7 +301,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       back(U.removed);
     }
     const L = window.__pvLast; if (!L) return;
-    for (const [e, d] of L.ch) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
+    for (const [e, d] of L.ch.concat(L.rest || [])) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
     for (const n of L.added) if (n.isConnected) n.remove();
     back(L.removed || []);
   });
@@ -371,11 +372,23 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const e of moving) e.setAttribute('data-preserve-noise', '');
       for (const e of M.at.keys()) { const g = e.closest && e.closest('svg'); if (g && svgs.has(g)) e.setAttribute('data-preserve-noise', ''); }
     }).catch(() => {});
+    // Neither does a slideshow that plays by itself and happened to move on around the press (its slides' tabindex
+    // and aria marks change with every step): on Detour Coffee the whole header box became "a press" whose only
+    // changes were the hero's, and every link in the header, the search icon first, lost its "snapshot" note
+    // (Shopify round 3). Other platforms only.
+    // Where such a slideshow stands in the window is left out of "what changed on screen" too.
+    const selfMoved = !SHOP ? [] : await page.evaluate(() => {
+      const M = window.__pvM; if (!M || !M.at.size) return [];
+      const plays = new Map(), auto = (g) => { if (!plays.has(g)) { let v = false; try { v = JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch {} plays.set(g, v); } return plays.get(g); };
+      const hit = new Set();
+      for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) { e.setAttribute('data-preserve-noise', ''); hit.add(g); } }
+      return [...hit].map((g) => { const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    }).catch(() => []);
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
-    const seen = changedPixels(a, b, cshot);
+    const seen = changedPixels(a, b, cshot, selfMoved);
     if (left) skip('goes to another page');
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
@@ -398,12 +411,33 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo)) back++; }
       return was >= 2 && back >= was * 0.8;
     }).catch(() => false);
-    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot()) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
+    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot(), selfMoved) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
         // One that stays changed once the pointer has gone isn't a hover effect we can tell apart from noise: left out.
         if (!undo.leave) { skip('hover that does not undo'); keep = false; }
+        // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
+        // on the page changed on its own timer while the pointer rested here is not: hovering a product card on
+        // Lachenaie was recorded as hiding a text panel, switching a tab and shifting a strip of logos two sections
+        // away, and did all that in the copy. A change outside the hovered part's own section that has not gone back
+        // (and is not inside something that has, such as a menu panel's lazily loaded pictures) is left out of the
+        // state, still put back with the rest; a hover with nothing left is not kept. Other platforms only.
+        else if (SHOP) {
+          const rep = await page.evaluate((i) => {
+            const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return null;
+            const home = t.closest('.shopify-section[id],section,header,footer,nav,[data-section-id],[id^="block-"],.sqs-block,[data-block-id]'); if (!home) return null;
+            const root = (e) => e === document.body || e === document.documentElement;
+            const undone = ([e, d]) => Object.keys(d).every((a) => e.getAttribute(a) === d[a][0]);
+            const good = L.ch.filter((x) => root(x[0]) || x[0].contains(t) || home.contains(x[0]) || undone(x));
+            const holders = [...good.map((x) => x[0]).filter((e) => !root(e) && !e.contains(t)), ...L.fresh];
+            const rest = L.ch.filter((x) => !good.includes(x) && !holders.some((h) => h.contains(x[0])));
+            if (!rest.length) return { lost: 0 };
+            L.ch = L.ch.filter((x) => !rest.includes(x)); L.rest = rest;
+            return { left: L.ch.length, lost: rest.length, added: L.fresh.length };
+          }, c.i).catch(() => null);
+          if (rep && rep.lost) { out.notUndone = (out.notUndone || 0) + rep.lost; if (!rep.left && !rep.added) { skip('hover changes elsewhere that do not undo'); keep = false; } }
+        }
       }
       else {
         const q = await where(c.i);
