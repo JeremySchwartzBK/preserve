@@ -1116,6 +1116,17 @@ function fixSharedAdds($) {
   } catch {}
 }
 
+// A press recorded on a carousel's own arrow (a Swiper's, marked data-pv-swiper-next / -prev at capture) is the
+// carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
+// state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
+// tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+export function dropCarouselArrowActs($) {
+  const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
+  const keep = D.filter((d) => !(d.k === 'c' && (d.t || []).some((id) => $(`[data-pv-at="${id}"]`).is('[data-pv-swiper-next],[data-pv-swiper-prev]'))));
+  if (keep.length !== D.length) el.text(JSON.stringify(keep));
+  return D.length - keep.length;
+}
+
 // Clicks and hovers that plugins drive (capture.mjs via interact.mjs: script#preserve-acts-data, elements numbered
 // data-pv-at, ones a plugin added kept hidden by an inline display:none, their own display in data-pv-hide). Each state is the plugin's own changes (class names,
 // attributes, inline style properties, added elements shown), made on the same gesture and undone the way live undid
@@ -1890,6 +1901,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {
+        dropCarouselArrowActs($);
         fixSharedAdds($);
         $('body').append(ACT_SCRIPT);
       }
