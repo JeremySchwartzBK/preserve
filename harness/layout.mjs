@@ -146,7 +146,9 @@ const measure = () => {
         // on the angle of the moment, 312 px in the copy and 248 on the live page for the same 248 px picture: its
         // own laid-out size is compared instead (Shopify round 3).
         const turned = (() => { for (let a = p; a && a !== el.parentElement; a = a.parentElement) { const m = /^matrix\(([^)]+)\)/.exec(getComputedStyle(a).transform || ''); if (m) { const v = m[1].split(',').map(Number); if (Math.abs(v[1]) > 0.01 || Math.abs(v[2]) > 0.01) return true; } } return false; })();
-        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(turned && p.offsetWidth > 0 ? [Math.round(p.offsetWidth), Math.round(p.offsetHeight)] : [Math.round(q.width), Math.round(q.height)]);
+        // A drawing (svg) has no offset size; its worked-out width and height are the same thing.
+        const laid = turned ? (p.offsetWidth > 0 ? [p.offsetWidth, p.offsetHeight] : [parseFloat(getComputedStyle(p).width), parseFloat(getComputedStyle(p).height)]) : null;
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(laid && laid[0] > 0 && laid[1] > 0 ? [Math.round(laid[0]), Math.round(laid[1])] : [Math.round(q.width), Math.round(q.height)]);
         paint.push(box(q));
       }
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
