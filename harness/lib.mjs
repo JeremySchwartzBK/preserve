@@ -479,3 +479,12 @@ export const cssUnescape = (u) => String(u).replace(/\\(.)/g, '$1');
 export function cssUrlRefs(css) {
   return [...String(css).matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|((?:[^'")\s\\]|\\.)(?:[^'")\\]|\\.)*))\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 }
+
+// What a step that stopped had to say: the error's own message when it threw one (the lines after it only say where in
+// our code), else its last lines. A capture stopped by a bot check read "at async capbuild.mjs:11:106", a crash, with
+// the reason ("the site showed our browser a bot check") cut off above it (measuring thread, 2026-12-11).
+export function lastWords(text) {
+  const lines = String(text).trim().split('\n');
+  const i = lines.findIndex((l) => /^\s*(Uncaught )?\w*Error: /.test(l));
+  return (i >= 0 ? [lines[i].trim(), ...lines.slice(i + 1).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(0, 1).map((l) => l.trim())] : lines.slice(-3)).join(' | ').slice(0, 400);
+}
