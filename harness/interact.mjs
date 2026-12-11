@@ -100,9 +100,10 @@ function splitChange(attr, ov, nv) {
 }
 
 // Share of pixels that changed between b and c but not between a and b (what moves by itself doesn't count).
-function changedPixels(a, b, c) {
+function changedPixels(a, b, c, skip = []) {
   let n = 0;
   for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
+    if (skip.length && skip.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) continue;
     const i = (y * c.width + x) * 4;
     const d = (p, q) => Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]);
     if (d(b, c) > PX && d(a, b) <= PX) n++;
@@ -375,16 +376,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // and aria marks change with every step): on Detour Coffee the whole header box became "a press" whose only
     // changes were the hero's, and every link in the header, the search icon first, lost its "snapshot" note
     // (Shopify round 3). Other platforms only.
-    if (SHOP) await page.evaluate(() => {
-      const M = window.__pvM; if (!M || !M.at.size) return;
+    // Where such a slideshow stands in the window is left out of "what changed on screen" too.
+    const selfMoved = !SHOP ? [] : await page.evaluate(() => {
+      const M = window.__pvM; if (!M || !M.at.size) return [];
       const plays = new Map(), auto = (g) => { if (!plays.has(g)) { let v = false; try { v = JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch {} plays.set(g, v); } return plays.get(g); };
-      for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) e.setAttribute('data-preserve-noise', ''); }
-    }).catch(() => {});
+      const hit = new Set();
+      for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) { e.setAttribute('data-preserve-noise', ''); hit.add(g); } }
+      return [...hit].map((g) => { const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    }).catch(() => []);
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
-    const seen = changedPixels(a, b, cshot);
+    const seen = changedPixels(a, b, cshot, selfMoved);
     if (left) skip('goes to another page');
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
@@ -407,7 +411,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo)) back++; }
       return was >= 2 && back >= was * 0.8;
     }).catch(() => false);
-    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot()) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
+    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot(), selfMoved) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();

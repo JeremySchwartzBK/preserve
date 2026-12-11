@@ -7,16 +7,17 @@ import { launch, sleep } from './lib.mjs';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
 
-// The slideshow steps a moment after any press anywhere (standing in for its timer landing on the press).
+// The slideshow steps a moment after any press anywhere (standing in for its timer landing on the press). Like
+// Detour's theme, a press on the header also writes aria-expanded="false" on a closed panel: nothing to see.
 const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}
 #hdr{height:70px;background:#343;cursor:pointer}#hdr a{color:#fd3}#panel{display:none;height:100px;background:#3a6}#panel.open{display:block}
-#tog{width:120px;height:44px}.slide{height:300px;display:none}.slide[tabindex="0"]{display:block}</style></head><body>
+#tog{width:120px;height:44px}.slide{height:60px;width:400px;display:none}.slide[tabindex="0"]{display:block}</style></head><body>
 <div id="hdr"><a id="lnk" href="/search">Search</a></div>
 <button id="tog">More</button><div id="panel">Hello there</div>
 <div id="show" data-pv-gal='{"id":0,"auto":8000,"steps":[]}'>${[0, 1, 2].map((j) => `<div class="slide" tabindex="${j ? -1 : 0}" style="background:hsl(${j * 90},50%,60%)">Slide ${j + 1}</div>`).join('')}</div>
 <script>
 document.getElementById('tog').addEventListener('click', function () { document.getElementById('panel').classList.toggle('open'); });
-document.getElementById('hdr').addEventListener('click', function () {});
+document.getElementById('hdr').addEventListener('click', function () { document.getElementById('panel').setAttribute('aria-expanded', 'false'); });
 var i = 0, sl = [].slice.call(document.querySelectorAll('.slide'));
 addEventListener('pointerdown', function () { setTimeout(function () { i = (i + 1) % 3; sl.forEach(function (e, j) { e.setAttribute('tabindex', j === i ? '0' : '-1'); }); }, 150); }, true);
 </script></body></html>`;
