@@ -219,7 +219,7 @@
     return out;
   }
 
-  function resolveVars(el, pseudo, v) {
+  function resolveVars(el, pseudo, v, prop) {
     let cs = null;
     for (let g = 0; g < 500 && v.includes('var('); g++) {
       v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/, (m, n, fb, at, all) => {
@@ -232,6 +232,12 @@
         return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb || '').trim() || 'unset') + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
       });
     }
+    // A value the variables make into no value at all ("rgb(#0d1e35)" from a colour variable a theme wraps in rgb()):
+    // the browser, which only finds out once the variable is filled in, treats the declaration as "unset": the
+    // inherited value, or the starting one. Written out filled in, it is thrown away as it is read instead, and
+    // whatever the browser gives that kind of element shows: Goondiwindi Cotton's account, search and cart icons took
+    // the page's dark blue on the live page and a link's bright blue in the copy (Shopify round 2, 2026-12-11).
+    if (prop && !prop.startsWith('--') && !v.includes('var(') && CSS.supports(prop, 'unset') && !CSS.supports(prop, v)) return 'unset';
     return v;
   }
 
@@ -257,7 +263,7 @@
       const res = {};
       for (const ps in o) {
         const d = cascade(o[ps].sort(cmpNormal));
-        if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v) : v), i]);
+        if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v, k) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
     }
@@ -307,7 +313,7 @@
         const o = {};
         for (const r of all) { let ok = false; try { ok = e.matches(r.sel); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
         const res = {};
-        for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v) : v, i]); }
+        for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v, k) : v, i]); }
         out[e.getAttribute('data-pz')] = res;
       }
       return out;
@@ -326,7 +332,7 @@
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
       const ds = decls(e.style);
-      out[e.getAttribute('data-pz')] = ds.map(([k, v, i]) => `${k}:${v.includes('var(') ? resolveVars(e, '', v) : v}${i ? '!important' : ''}`).join(';');
+      out[e.getAttribute('data-pz')] = ds.map(([k, v, i]) => `${k}:${v.includes('var(') ? resolveVars(e, '', v, k) : v}${i ? '!important' : ''}`).join(';');
     }
     return out;
   }
@@ -337,7 +343,7 @@
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
       const o = {};
-      for (const [k, v, i] of decls(e.style)) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v);
+      for (const [k, v, i] of decls(e.style)) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v, k);
       if (Object.keys(o).length) out[e.getAttribute('data-pz')] = o;
     }
     return out;
