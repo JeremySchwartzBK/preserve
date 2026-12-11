@@ -63,6 +63,7 @@
   {"name": "The check's whole-page picture of a copy is taken from the top", "file": "test-check-full-top.mjs", "secs": 15},
   {"name": "The scroll check judges a header by itself, not by what shows through it", "file": "test-behavior-header-backdrop.mjs", "secs": 165},
   {"name": "The size check leaves effect backgrounds out on both sides", "file": "test-resize-fx-background.mjs", "secs": 28},
+  {"name": "The other-widths check leaves a self-playing Swiper out of the comparison", "file": "test-resize-swiper-autoplay.mjs", "secs": 60},
   {"name": "Scrolling text keeps its size and shows every word when some were hidden at capture", "file": "test-build-marquee-hidden.mjs", "secs": 1},
   {"name": "Scrolling text set to pause on hover stops under the mouse", "file": "test-marquee-hover-pause.mjs", "secs": 3},
   {"name": "A fixed header switches and comes back the way the live one does", "file": "test-header-scroll.mjs", "secs": 4},

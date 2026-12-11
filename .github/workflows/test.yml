@@ -89,6 +89,9 @@ jobs:
       - name: A stand-in email never outgrows the owner's address
         working-directory: harness
         run: python3 test-pii-email.py
+      - name: Two-word street names and stair/door numbers are replaced whole
+        working-directory: harness
+        run: python3 test-pii-street.py
       - name: A substitute font's capitals take the original's room
         working-directory: harness
         run: python3 test-fit-capitals.py

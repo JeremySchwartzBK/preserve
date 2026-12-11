@@ -21,6 +21,8 @@ assert.deepEqual(await marked(`<div id="frame" style="position:fixed;inset:0;z-i
 assert.deepEqual(await marked(`<div id="hero" style="position:fixed;inset:0;z-index:0;background:#234"><a href="/shop">Shop now</a></div>`), [], 'a pinned hero under the page');
 assert.deepEqual(await marked(`<div id="ghost" style="position:fixed;inset:0;z-index:9999;pointer-events:none"><button style="pointer-events:auto;position:absolute;right:10px;bottom:10px">Chat</button></div>`), [], 'a see-through layer taps pass through');
 assert.deepEqual(await marked(`<div id="cookies" style="position:fixed;left:0;right:0;bottom:0;height:240px;background:#f6efeb">We use cookies, pixels and other technologies to personalize your experience. <button>Accept</button><button>Decline</button></div>`), ['cookies'], 'a cookie notice');
+// The same notice in another language (tailg.at's own German box, 2026-12-11: kept in the copy on both layouts).
+assert.deepEqual(await marked(`<div id="cookies" style="position:fixed;left:0;bottom:0;width:320px;height:240px;background:#fff">Diese Webseite verwendet Cookies. <button>Alle akzeptieren</button><button>Alle ablehnen</button></div>`), ['cookies'], 'a cookie notice in German');
 assert.deepEqual(await marked(`<div id="bakery" style="position:fixed;left:0;right:0;bottom:0;height:80px;background:#fff">Fresh cookies every morning <a href="/order">Order</a></div>`), [], 'a bar that only mentions cookies');
 // A dialog laid out with a header and a footer of its own (Trustoo's sign-up pop-up on Eastern Coffee Roasters); a
 // pinned layer holding a header that is not inside a dialog is part of the page and stays.
