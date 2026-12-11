@@ -1530,7 +1530,10 @@ export async function scrollLinked(page) {
     for (const e of window.__pvSL) {
       if (!e.isConnected || k >= 60) continue;
       if (e.hasAttribute('data-pv-view')) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]')) continue;
+      // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
+      // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
+      // (two cards that fade in as they come up stayed hidden on a phone copy, Webflow held-back run, 2026-12-11).
+      { const own = e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); if (own && own !== document.documentElement && own !== document.body) continue; }
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-sl', String(k++));
     }
