@@ -1919,8 +1919,13 @@ export async function timedMotion(page, { hover = true } = {}) {
     if (!kind) continue;
     const p = kind.k === 'r' ? 360 : await page.evaluate(([s, ax]) => {
       // Where the items start over: the first child that looks like the first one.
-      const e = document.querySelector(s), kids = [...e.children]; if (kids.length < 2) return 0;
-      const sig = (c) => c.tagName + '|' + c.textContent.replace(/\s+/g, ' ').trim() + '|' + [...c.querySelectorAll('img')].map((im) => (im.currentSrc || im.src || '').split('?')[0]).join(',');
+      // The items may sit one or two boxes down (Zalcore's client logos, a Webflow interaction moving a wrapper whose
+      // only child is the list of logos, each a bare picture; held-back run 2, 2026-12-11: no repeat found, so the
+      // strip was saved frozen where it stood, far enough along that the phone's band was empty).
+      const e = document.querySelector(s); let kids = [...e.children];
+      for (let d = 0; d < 3 && kids.length === 1; d++) kids = [...kids[0].children];
+      if (kids.length < 2) return 0;
+      const sig = (c) => c.tagName + '|' + c.textContent.replace(/\s+/g, ' ').trim() + '|' + (c.tagName === 'IMG' ? [c] : [...c.querySelectorAll('img')]).map((im) => (im.currentSrc || im.src || '').split('?')[0]).join(',');
       const s0 = sig(kids[0]);
       for (let j = 1; j < kids.length; j++) if (sig(kids[j]) === s0) {
         const a = kids[0].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
@@ -1928,7 +1933,25 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
       return 0;
     }, [sel, kind.k]);
-    if (!(p > 0)) continue;
+    let p2 = p;
+    // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
+    // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
+    // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
+    if (!(p2 > 0) && kind.k !== 'r') {
+      const ix = kind.k === 'x' ? 4 : 5, t0 = Date.now(); let prev = null;
+      while (Date.now() - t0 < 40000) {
+        const cur = await read();
+        if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
+          const from = prev.m[ix] + kind.v * (cur.t - prev.t) / 2000, to = cur.m[ix];
+          if (Math.abs(Math.max(from, to)) < 16) p2 = Math.round(Math.abs(to - from));
+          break;
+        }
+        if (cur.m.length === 6) prev = cur;
+        await sleep(60);
+      }
+      if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2);
+    }
+    if (!(p2 > 0)) continue;
     let hp = 0;
     if (hover) {
       const box = await page.locator(sel).boundingBox().catch(() => null);
@@ -1952,7 +1975,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p, hp }]);
+    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp }]);
     kept++;
   }
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });

@@ -164,6 +164,7 @@
   {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6},
   {"name": "Tour & Talent starts as a \"Take the design tour\" button, open only where its owner wants, never on phones", "file": "test-tour-start.mjs", "secs": 6},
   {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25},
+  {"name": "A strip that runs its length and jumps back is recorded as moving", "file": "test-tm-jump-back.mjs", "secs": 40},
   {"name": "A newsletter form switches to its tighter look at the same width as live", "file": "test-newsletter-fit.mjs", "secs": 40},
   {"name": "A row that slides sideways inside a sticky section follows the scroll as live", "file": "test-htrack.mjs", "secs": 35},
   {"name": "A video block meant to be watched keeps its sound and plays from its poster on a click", "file": "test-video-watch.mjs", "secs": 30},
