@@ -292,7 +292,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected) { try { p.insertBefore(n, next && next.parentNode === p ? next : null); } catch {} }
     };
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
-    if (window.__pvLast) for (const [e, d] of window.__pvLast.ch) for (const a in d) note(e, a, d[a][0], d[a][1]);
+    if (window.__pvLast) for (const [e, d] of window.__pvLast.ch.concat(window.__pvLast.rest || [])) for (const a in d) note(e, a, d[a][0], d[a][1]);
     if (U) {
       window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null;
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
@@ -300,7 +300,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       back(U.removed);
     }
     const L = window.__pvLast; if (!L) return;
-    for (const [e, d] of L.ch) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
+    for (const [e, d] of L.ch.concat(L.rest || [])) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
     for (const n of L.added) if (n.isConnected) n.remove();
     back(L.removed || []);
   });
@@ -413,6 +413,27 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
         // One that stays changed once the pointer has gone isn't a hover effect we can tell apart from noise: left out.
         if (!undo.leave) { skip('hover that does not undo'); keep = false; }
+        // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
+        // on the page changed on its own timer while the pointer rested here is not: hovering a product card on
+        // Lachenaie was recorded as hiding a text panel, switching a tab and shifting a strip of logos two sections
+        // away, and did all that in the copy. A change outside the hovered part's own section that has not gone back
+        // (and is not inside something that has, such as a menu panel's lazily loaded pictures) is left out of the
+        // state, still put back with the rest; a hover with nothing left is not kept. Other platforms only.
+        else if (SHOP) {
+          const rep = await page.evaluate((i) => {
+            const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return null;
+            const home = t.closest('.shopify-section[id],section,header,footer,nav,[data-section-id],[id^="block-"],.sqs-block,[data-block-id]'); if (!home) return null;
+            const root = (e) => e === document.body || e === document.documentElement;
+            const undone = ([e, d]) => Object.keys(d).every((a) => e.getAttribute(a) === d[a][0]);
+            const good = L.ch.filter((x) => root(x[0]) || x[0].contains(t) || home.contains(x[0]) || undone(x));
+            const holders = [...good.map((x) => x[0]).filter((e) => !root(e) && !e.contains(t)), ...L.fresh];
+            const rest = L.ch.filter((x) => !good.includes(x) && !holders.some((h) => h.contains(x[0])));
+            if (!rest.length) return { lost: 0 };
+            L.ch = L.ch.filter((x) => !rest.includes(x)); L.rest = rest;
+            return { left: L.ch.length, lost: rest.length, added: L.fresh.length };
+          }, c.i).catch(() => null);
+          if (rep && rep.lost) { out.notUndone = (out.notUndone || 0) + rep.lost; if (!rep.left && !rep.added) { skip('hover changes elsewhere that do not undo'); keep = false; } }
+        }
       }
       else {
         const q = await where(c.i);

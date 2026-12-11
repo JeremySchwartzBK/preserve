@@ -587,7 +587,10 @@ pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){e
 var sx=null,sy=0,moved=false;
 g.addEventListener('pointerdown',function(e){if(e.button)return;sx=e.clientX;sy=e.clientY;moved=false},true);
 g.addEventListener('pointermove',function(e){if(sx!==null&&Math.abs(e.clientX-sx)>8)moved=true},true);
-g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;
+// The click a drag ends with is swallowed (above), but a drag that ends over another element than it began on
+// brings no click at all, and the next real one was swallowed in its place: the first press of an arrow after a
+// drag did nothing (Lachenaie's reviews carousel, "next does nothing" in the check; Shopify round 3).
+g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
 g.addEventListener('pointercancel',function(){sx=null},true);
 g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);

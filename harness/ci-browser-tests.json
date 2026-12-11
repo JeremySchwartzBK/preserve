@@ -189,6 +189,7 @@
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A self-playing slideshow moving on around a press is not the press's doing", "file": "test-acts-slideshow-noise.mjs", "secs": 30},
+  {"name": "A hover is not given what moved on its own timer elsewhere on the page", "file": "test-acts-hover-elsewhere.mjs", "secs": 30},
   {"name": "A row that a drag pages to its end is stepped back before its next arrow is judged", "file": "test-gallery-row-end.mjs", "secs": 30},
   {"name": "A next arrow taken off the page at the last slide is stepped back before it is judged", "file": "test-gallery-next-gone.mjs", "secs": 30},
   {"name": "A highlight drawn behind words isn't compared as a picture", "file": "test-layout-text-highlight.mjs", "secs": 8},
