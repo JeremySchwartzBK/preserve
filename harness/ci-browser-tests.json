@@ -1,4 +1,5 @@
 [
+  {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 60},
   {"name": "Our own stylesheet's cascade", "file": "test-own-css-cascade.mjs", "secs": 57},
   {"name": "Clicks and hovers plugins drive, recorded and replayed", "file": "test-acts.mjs", "secs": 16},
   {"name": "A carousel our taps moved, that moves itself back there later, is saved where it started", "file": "test-acts-carousel-state.mjs", "secs": 9},

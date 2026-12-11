@@ -10,6 +10,8 @@
 //                                            stored copy, so they are kept from the record.
 //   node score-check.mjs --rerun --add-behavior ...   only the behavior probes, added to the recorded findings
 //   node score-check.mjs --rerun --add-layout ...     only the part-by-part comparison (layout.mjs), added likewise
+//   node score-check.mjs --rerun --add-controls [--base dir] ...   only the control presses (controls.mjs), added to the
+//                                            record, or to the findings of an earlier --rerun left in dir
 //   node score-check.mjs --report <dir>      score the verdicts a --rerun left in <dir> again (no browsers)
 //
 // Counts: a MISS is a case with a problem the check passed (or shipped with a note); a FALSE HOLD is a case Jeremy
@@ -21,12 +23,14 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { HIDDEN } from '../app/review-messages.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(fs.readFileSync(path.join(HERE, 'check-cases.json'), 'utf8')).cases;
 
 // The kind of problem each finding names. Pixel findings say something differs, not what: they count as vague.
 export const KIND = {
+  'control-does-nothing': 'behavior', 'control-moves-differently': 'behavior', 'control-missing': 'behavior', 'buy-button-no-note': 'behavior', 'control-looks-different': 'content',
   'widget-frozen': 'behavior', 'gallery-does-not-advance': 'behavior', 'gallery-dots-broken': 'behavior', 'gallery-drag-broken': 'behavior', 'pointer-missing': 'behavior', 'gallery-does-not-autoplay': 'behavior', 'phone-menu-broken': 'behavior',
   'dropdown-broken': 'behavior', 'blocks-stay-invisible': 'behavior', 'replica-notice-missing': 'behavior',
   'motion-lost': 'behavior', 'video-hidden': 'behavior', 'video-not-playing': 'behavior', 'animation-flattened': 'behavior', 'hover-effect-lost': 'behavior', 'drag-lost': 'behavior', 'arrows-lost': 'behavior', 'scroll-effect-lost': 'behavior',
@@ -44,7 +48,9 @@ export function score(cases, verdictOf) {
   for (const c of cases) {
     const v = verdictOf(c);
     if (!v) continue;
-    const held = v.result === 'fail', codes = v.codes || [];
+    // Held = the person is shown something: a copy failed only on findings the review hides (other window sizes, our
+    // own leftovers; app/review-messages.js HIDDEN) counts as ready, as the runner does (Bowen Island Kayaking, Dec 8).
+    const codes = v.codes || [], held = v.result === 'fail' && (!codes.length || codes.some((k) => !HIDDEN.has(k)));
     const kinds = new Set(codes.flatMap((k) => KIND[k] || 'other'));
     let outcome;
     if (c.truth === 'ok') outcome = held ? 'false-hold' : 'right';
@@ -141,10 +147,36 @@ async function addLayout(c, copyDir) {
   return { result: codes.length ? 'fail' : c.recorded.result, codes, reasons: found };
 }
 
+// --add-controls: only the control presses (controls.mjs) run, both layouts; findings added to the record, or to an
+// earlier full re-run's findings (SCORE_BASE: its --work dir), to see what the control check adds to a given check.
+async function addControls(c, copyDir) {
+  const { serve } = await import('./gate.mjs');
+  const { probeControls, compareControls } = await import('./controls.mjs');
+  const { launch } = await import('./lib.mjs');
+  const srv = await serve(path.dirname(copyDir)), b = await launch();
+  const found = [];
+  try {
+    for (const l of ['desktop', 'mobile']) {
+      const live = await probeControls(b, c.url, l);
+      const copy = await probeControls(b, `http://127.0.0.1:${srv.address().port}/${c.copy}/${l}`, l, { isCopy: true });
+      for (const [code, list] of Object.entries(compareControls(live, copy, l))) if (list.length) found.push({ code, detail: list.map((x) => x.detail).join('; ') });
+    }
+  } finally { await b.close(); srv.close(); }
+  let base = c.recorded || { result: 'pass', codes: [] };
+  if (process.env.SCORE_BASE) try { base = JSON.parse(fs.readFileSync(path.join(process.env.SCORE_BASE, c.case, 'rescore.json'), 'utf8')); } catch { /* none: the record */ }
+  const codes = [...new Set([...(base.codes || []), ...found.map((f) => f.code)])];
+  return { result: found.length ? 'fail' : base.result, codes, reasons: found };
+}
+
 export async function runOne(c, work) {
   const { copyDir, siteDir } = await fetchCase(c, work);
   if (process.env.SCORE_ADD_LAYOUT === '1') {
     const out = { case: c.case, copy: c.copy, ...(await addLayout(c, copyDir)), at: new Date().toISOString() };
+    fs.writeFileSync(path.join(work, c.case, 'rescore.json'), JSON.stringify(out, null, 1));
+    return out;
+  }
+  if (process.env.SCORE_ADD_CONTROLS === '1') {
+    const out = { case: c.case, copy: c.copy, ...(await addControls(c, copyDir)), at: new Date().toISOString() };
     fs.writeFileSync(path.join(work, c.case, 'rescore.json'), JSON.stringify(out, null, 1));
     return out;
   }
@@ -178,7 +210,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     fs.mkdirSync(work, { recursive: true });
     if (args.includes('--rerun')) {
       // Load time is not a fidelity check, and it is the slowest part: left out here.
-      const env = { ...process.env, PRESERVE_LOAD_CHECK: '0', ...(args.includes('--add-behavior') ? { SCORE_ADD_BEHAVIOR: '1' } : {}), ...(args.includes('--add-layout') ? { SCORE_ADD_LAYOUT: '1' } : {}) };
+      const env = { ...process.env, PRESERVE_LOAD_CHECK: '0', ...(args.includes('--add-behavior') ? { SCORE_ADD_BEHAVIOR: '1' } : {}), ...(args.includes('--add-layout') ? { SCORE_ADD_LAYOUT: '1' } : {}), ...(args.includes('--add-controls') ? { SCORE_ADD_CONTROLS: '1', ...(opt('--base') ? { SCORE_BASE: path.resolve(opt('--base')) } : {}) } : {}) };
       const queue = [...cases]; const jobs = +opt('--jobs', 3);
       await Promise.all(Array.from({ length: jobs }, async () => {
         for (let c; (c = queue.shift());) {

@@ -43,7 +43,10 @@ export const PROFILES = {
 PROFILES['mobile-4g'].context = PROFILES.mobile.context;
 
 export async function launch() {
-  const proxy = process.env.HTTPS_PROXY
+  // PRESERVE_BROWSER_ENV_PROXY=1 leaves the proxy to the browser's own reading of the environment: on a test machine
+  // whose proxy, given explicitly, kept Elfsight's reviews widget from loading (Claude's cloud container, 2026-12-11;
+  // the runner has no proxy).
+  const proxy = process.env.HTTPS_PROXY && process.env.PRESERVE_BROWSER_ENV_PROXY !== '1'
     ? { server: process.env.HTTPS_PROXY, bypass: '<-loopback>,localhost,127.0.0.1' }
     : undefined;
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
