@@ -1576,7 +1576,8 @@ export async function scrollLinked(page) {
         // that straightens as you scroll, saved part-way and lying over the headline; held-back run 2, 2026-12-11).
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
-      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
+      // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
+      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || r.height < 8) continue;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
