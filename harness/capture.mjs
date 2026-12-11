@@ -1016,6 +1016,82 @@ const MEASURE_VARS = () => {
     for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) if (el) for (let i = 0; i < el.style.length; i++) { const n = el.style[i]; if (n.startsWith('--') && !n.startsWith('--pv-') && /^-?\d+(\.\d+)?px$/.test(el.style.getPropertyValue(n).trim())) now[where + n] = el.style.getPropertyValue(n).trim(); }
     return { out, now };
 };
+// A header a site's own code rearranges as the window narrows: "do the menu links still fit beside the logo?" is
+// worked out in script, which marks the header (an attribute, a class) so that its rules fold the links into a menu
+// button. No media rule says where, so the copy kept the wide header at every desktop width and its links ran off
+// the window's edge (Reverie Hats at 1024 wide, 73 px past the edge with the search and cart pushed out, where the
+// live page shows the button; the switch comes between 1300 and 1150, so laptop windows were affected; 2026-12-11).
+// Read off the live page with nothing known of the theme: the window is narrowed in steps and the classes and
+// attributes of the header's parts (and of the page's root and body) are compared with how they arrived; each
+// switch is pinned down to a pixel or two by halving, and kept only when the page takes it back at the capture
+// width. A part is marked data-pv-ws [[widest window the switch holds for, [[name, value or null] | ["+"|"-", class]]]]
+// (narrowest first), and the build's WIDTH_STATES_SCRIPT plays the switches in the copy. Desktop layout, every
+// platform but Squarespace. -> how many parts were marked.
+const WS_SNAP = (skipSel) => {
+  const out = {}; let n = document.querySelectorAll('[data-pv-wsc]').length;
+  const roots = [document.documentElement, document.body, ...document.querySelectorAll('header, [role="banner"], nav, [class*="header" i], [id*="header" i]')];
+  // Not the parts of a carousel or of a bar or pop-up the copy drops: they change by the clock, not by the width.
+  let skip = '[data-pv-gal],[data-pv-swiper],[data-pv-scr],[data-preserve-promo]'; try { document.querySelector(skip + ',' + skipSel); skip += ',' + skipSel; } catch {}
+  const seen = new Set(); let k = 0;
+  const take = (e) => {
+    if (seen.has(e) || k >= 2500) return; seen.add(e); k++;
+    if (!e.hasAttribute('data-pv-wsc')) e.setAttribute('data-pv-wsc', String(++n));
+    const a = {};
+    for (const at of e.attributes) { if (/^(style|id|href|src|srcset|sizes|value|class|data-pv-|data-preserve|data-pz)/.test(at.name) || at.value.length > 80) continue; a[at.name] = at.value; }
+    out[e.getAttribute('data-pv-wsc')] = { c: (e.getAttribute('class') || '').split(/\s+/).filter(Boolean).sort().join(' '), a };
+  };
+  for (const r of roots) {
+    if (!r || r.closest(skip)) continue;
+    take(r);
+    if (r !== document.documentElement && r !== document.body) for (const e of r.querySelectorAll('*')) if (!e.closest(skip + ',svg')) take(e);
+  }
+  return out;
+};
+const wsDiff = (a, b) => {
+  const d = {};
+  for (const id in a) {
+    const x = a[id], y = b[id]; if (!y) continue; const ops = [];
+    if (x.c !== y.c) { const xs = new Set(x.c.split(' ').filter(Boolean)), ys = new Set(y.c.split(' ').filter(Boolean)); for (const t of ys) if (!xs.has(t)) ops.push(['+', t]); for (const t of xs) if (!ys.has(t)) ops.push(['-', t]); }
+    for (const k of new Set([...Object.keys(x.a), ...Object.keys(y.a)])) if (x.a[k] !== y.a[k]) ops.push([k, y.a[k] === undefined ? null : y.a[k]]);
+    if (ops.length) d[id] = ops;
+  }
+  return d;
+};
+export async function widthStates(page, { lo = 1000, step = 90 } = {}) {
+  const vp = page.viewportSize(); if (!vp || vp.width - lo < step) return 0;
+  const sel = OVERLAY_SELECTORS.join(',');
+  try {
+    const base = await page.evaluate(WS_SNAP, sel);
+    // Parts that change while the window stands still (a ticker, a countdown) are not switched by the width.
+    await sleep(700); const idle = wsDiff(base, await page.evaluate(WS_SNAP, sel));
+    const calm = (d) => { for (const id in idle) delete d[id]; return d; }, sig = (d) => JSON.stringify(d);
+    const at = async (w) => { await page.setViewportSize({ width: w, height: vp.height }).catch(() => {}); await sleep(450); return calm(wsDiff(base, await page.evaluate(WS_SNAP, sel))); };
+    const found = []; // [widest width it holds for, diff from base]
+    let pw = vp.width, pd = {};
+    for (let w = vp.width - step; ; w = Math.max(lo, w - step)) {
+      const d = await at(w);
+      if (sig(d) !== sig(pd)) {
+        let a = w, z = pw; // differs at a, as before at z
+        while (z - a > 2) { const m = (a + z) >> 1; if (sig(await at(m)) === sig(d)) a = m; else z = m; }
+        found.push([a, d]);
+      }
+      pw = w; pd = d;
+      if (w <= lo) break;
+    }
+    const back = await at(vp.width);
+    await sleep(300);
+    // Per part: its switches, narrowest first; a part the page did not put back as it was is left alone, and so is
+    // everything when the header changed wholesale (rebuilt, not switched).
+    const per = {}, parts = new Set();
+    for (const [, d] of found) for (const id in d) if (!back[id]) parts.add(id);
+    for (const id of parts) { const l = found.map(([w, d]) => [w, d[id] || []]).sort((a, b) => a[0] - b[0]); per[id] = l.filter((x, i) => i === l.length - 1 ? x[1].length : JSON.stringify(x[1]) !== JSON.stringify(l[i + 1][1])); }
+    const ids = Object.keys(per);
+    const n = ids.length > 40 ? 0 : await page.evaluate((per) => { let n = 0; for (const id in per) { const e = document.querySelector(`[data-pv-wsc="${id}"]`); if (e) { e.setAttribute('data-pv-ws', JSON.stringify(per[id].sort((a, b) => a[0] - b[0]))); n++; } } return n; }, per);
+    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-wsc]')) e.removeAttribute('data-pv-wsc'); }).catch(() => {});
+    return n;
+  } catch (e) { await page.setViewportSize(vp).catch(() => {}); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-wsc]')) e.removeAttribute('data-pv-wsc'); }).catch(() => {}); return { error: String(e.message).split('\n')[0] }; }
+}
+
 // Heights a site's code writes straight on a part, in pixels, from the window's height: a hero "as tall as the window
 // less the announcement bar". The copy kept the number for the capture window with the dropped bar still counted
 // (Little Howdy's hero stopped 42 px short of the window's foot, and kept that height in any other window; 2026-12-11).
@@ -3068,6 +3144,8 @@ export async function capture(url, outDir) {
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
+    // The header's switches as the window narrows, read before anything else touches the page (widthStates).
+    if (otherPlatform() && prof === 'desktop' && !ruleOff('widthStates')) { const n = await widthStates(page); if (n) (info.widthStates ||= {})[prof] = n; }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);

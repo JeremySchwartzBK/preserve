@@ -190,10 +190,10 @@ async function layoutCss(base, stage, layout, report) {
     // rule (The Dial, Nov 19: the newsletter form stacks under a 340px box, about a 380px window, but the copy kept
     // the side-by-side form from 390px all the way down to 321px). Find those window widths by trying them.
     // Our own scripts can switch a class as a box crosses a width too (build.mjs NEWSLETTER_FIT_SCRIPT, marked
-    // data-pv-wfit): the same search finds where.
-    const hasC = await page.evaluate(() => window.__oc.hasContainerRules()), hasFit = await page.evaluate(() => !!document.querySelector('[data-pv-wfit]'));
+    // data-pv-wfit): the same search finds where. So can the header switches recorded from the live page (data-pv-ws).
+    const hasC = await page.evaluate(() => window.__oc.hasContainerRules()), hasFit = await page.evaluate(() => !!document.querySelector('[data-pv-wfit],[data-pv-ws]'));
     if (hasC || hasFit) {
-      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate((hasC) => (hasC ? window.__oc.containerSig() : '') + '|' + [...document.querySelectorAll('[data-pv-wfit]')].map((e) => e.className).join('|'), hasC); };
+      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate((hasC) => (hasC ? window.__oc.containerSig() : '') + '|' + [...document.querySelectorAll('[data-pv-wfit]')].map((e) => e.className).join('|') + '|' + [...document.querySelectorAll('[data-pv-ws]')].map((e) => [...e.attributes].filter((a) => a.name !== 'style' && a.name !== 'data-pv-ws').map((a) => a.name + '=' + a.value).join(',')).join('|'), hasC); };
       let pw = lo, ps = await sigAt(lo);
       for (let w = lo + 16; ; w = Math.min(hi, w + 16)) {
         const s = await sigAt(w);
@@ -786,6 +786,8 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
+    // The class names a header switches as the window narrows (capture.mjs widthStates), renamed likewise.
+    $('[data-pv-ws]').each((_, el) => { try { $(el).attr('data-pv-ws', JSON.stringify(JSON.parse($(el).attr('data-pv-ws')).map(([w, ops]) => [w, ops.map((o) => (o[0] === '+' || o[0] === '-' ? [o[0], rename(o[1])] : o))]))); } catch {} });
     $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' ? c : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();

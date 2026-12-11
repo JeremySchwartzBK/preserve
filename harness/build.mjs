@@ -1252,6 +1252,20 @@ var k=t.indexOf('='),a=t.slice(1,k),on=t.slice(k+1);if(c[2]===undefined)c[2]=p[0
 if(y>=c[1])p[0].setAttribute(a,on);else if(p[0].getAttribute(a)===on){if(c[2]===null)p[0].removeAttribute(a);else p[0].setAttribute(a,c[2])}})})}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;
 
+// A header its site's code rearranges as the window narrows (capture.mjs widthStates, data-pv-ws on each part): the
+// switch recorded for the narrowest window that still holds is on, the look the page was saved with otherwise. Runs
+// at once on a resize, so our stylesheet step (own-css.mjs), which searches for the widths where marked parts change,
+// sees it too.
+export const WIDTH_STATES_SCRIPT = `<script id="preserve-width-states">(function(){
+var E=[];[].forEach.call(document.querySelectorAll('[data-pv-ws]'),function(e){try{E.push({e:e,l:JSON.parse(e.getAttribute('data-pv-ws')),u:[]})}catch(x){}});
+if(!E.length)return;
+function f(){var w=innerWidth;E.forEach(function(p){var e=p.e,t=null,i;for(i=0;i<p.l.length;i++)if(w<=p.l[i][0]){t=p.l[i];break}
+if(p.t===t)return;p.t=t;p.u.reverse().forEach(function(u){u()});p.u=[];if(!t)return;
+t[1].forEach(function(o){if(o[0]==='+'){if(!e.classList.contains(o[1])){e.classList.add(o[1]);p.u.push(function(){e.classList.remove(o[1])})}}
+else if(o[0]==='-'){if(e.classList.contains(o[1])){e.classList.remove(o[1]);p.u.push(function(){e.classList.add(o[1])})}}
+else{var had=e.hasAttribute(o[0]),v=e.getAttribute(o[0]);if(o[1]===null)e.removeAttribute(o[0]);else e.setAttribute(o[0],o[1]);p.u.push(function(){if(had)e.setAttribute(o[0],v);else e.removeAttribute(o[0])})}})})}
+addEventListener('resize',f);f()})();</script>`;
+
 // Navigation that follows the scroll (capture.mjs scrollSpy; ilovecreatives' index dots, manual review 2026-12-03):
 // each marked element (data-pv-spy) takes the class names it had on the live page at this point of the scroll. Its
 // switches are tied to the page's sections (data-pv-spyt, in order): each one so many window heights after a section
@@ -1950,6 +1964,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
+      if ($('[data-pv-ws]').length) $('body').append(WIDTH_STATES_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
