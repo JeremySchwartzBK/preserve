@@ -73,6 +73,7 @@
   {"name": "Taps are put back to how the page was when recording began", "file": "test-acts-menu-base.mjs", "secs": 5},
   {"name": "Own stylesheet renames classes in markup kept inside attributes", "file": "test-own-css-attr-markup.mjs", "secs": 28},
   {"name": "Resize check allows what the live page moves by itself", "file": "test-resize-live-varies.mjs", "secs": 78},
+  {"name": "The other-widths comparison photographs the live page once it has settled after a real resize", "file": "test-resize-live-settles.mjs", "secs": 60},
   {"name": "inKind's desktop offer is a marketing overlay", "file": "test-overlay-inkind-desktop.mjs", "secs": 3},
   {"name": "Owner code that loads its own files runs in the copy", "file": "test-owner-files.mjs", "secs": 106},
   {"name": "Hints about the live site are left out of the copy", "file": "test-build-hint-links.mjs", "secs": 2},
