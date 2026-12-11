@@ -1555,9 +1555,12 @@ export async function scrollLinked(page) {
         if (t === 'matrix(1, 0, 0, 1, 0, 0)' && cs.transform === 'none') t = 'none';
       }
     }
-    return [t, Math.round(+cs.opacity * 1000) / 1000];
+    // A blur that clears as the piece comes up (Kelly's service cards, 2026-12-11: shown by the recorded fade but left
+    // blurred for good). Only a plain blur is read; any other filter stays as saved.
+    const bl = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
+    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0];
   }));
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01;
+  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -1616,10 +1619,11 @@ export async function scrollLinked(page) {
       const top = anchor(e), pts = [];
       const tr = track(e, i, top);
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
+      const blur = samples.some((s) => s[i][2] > 0);
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
-        if (last && last[1] === v[0] && last[2] === v[1] && next && next[0] === v[0] && next[1] === v[1]) return;
-        pts.push([Math.round(y - top), v[0], v[1]]); });
+        if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0)) return;
+        pts.push(blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
