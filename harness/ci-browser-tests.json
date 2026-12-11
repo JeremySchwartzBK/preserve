@@ -88,6 +88,7 @@
   {"name": "A picture cut off by its own card is not a blank slide", "file": "test-check-gallery-clipped-picture.mjs", "secs": 20},
   {"name": "A stylesheet on the site's own host has its full addresses pointed at the saved files", "file": "test-server-own-stylesheet.mjs", "secs": 5},
   {"name": "A value its variables make invalid is written as the browser treats it", "file": "test-own-css-invalid-var.mjs", "secs": 5},
+  {"name": "The scroll check leaves parts pinned over a section out of its pictures", "file": "test-behavior-scroll-pinned.mjs", "secs": 40},
   {"name": "A picture that reports no size but draws is not counted as missing", "file": "test-check-broken-images.mjs", "secs": 4},
   {"name": "Saving the page never writes a size on a picture where that changes its box", "file": "test-snapshot-dims.mjs", "secs": 4},
   {"name": "A page height one pixel off after our stylesheet is rounding, not a miss", "file": "test-gate-own-css-height.mjs", "secs": 2},
