@@ -1600,9 +1600,14 @@ export async function scrollLinked(page) {
     // A blur that clears as the piece comes up (Kelly's service cards, 2026-12-11: shown by the recorded fade but left
     // blurred for good). Only a plain blur is read; any other filter stays as saved.
     const bl = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
-    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0];
+    // A width the site's code writes on the piece itself as the page scrolls (aPear's pinned text panel, half the
+    // window at the top and closing to nothing as its wall of pictures takes over; saved part-way, so the wall lay
+    // over the headline; held-back run 2, 2026-12-11). Read as written, in per cent or pixels; -1 when none is.
+    const iw = e.style.width, wd = /^-?[\d.]+(%|px)$/.test(iw) ? Math.round(parseFloat(iw) * 100) / 100 : -1;
+    if (wd >= 0) e.setAttribute('data-preserve-slw', iw.endsWith('%') ? '%' : 'px');
+    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd];
   }));
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1;
+  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -1630,12 +1635,12 @@ export async function scrollLinked(page) {
     for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
     // A smoothed piece stops a little short of its place, from below going down and from above coming up: the
     // further it travels, the more room it gets (a twentieth of its whole travel).
-    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !(x[0] !== 'none' && r[0] !== 'none' && near(x[0], r[0], Math.max(3, travel(i) * 0.05)))) once.add(i); });
+    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !close(x, r, Math.max(3, travel(i) * 0.05), 0.03)) once.add(i); });
   }
   // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
-  function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number), a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
+  function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
   function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
-  function close(v, w, tp, tm) { return v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1; }
+  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp; }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {
@@ -1670,13 +1675,18 @@ export async function scrollLinked(page) {
       const tr = track(e, i, top);
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       const blur = samples.some((s) => s[i][2] > 0);
+      // A fifth value, the written width, only for a piece whose width changes down the page.
+      const wide = samples.every((s) => s[i][3] >= 0) && samples.some((s) => Math.abs(s[i][3] - samples[0][i][3]) > 0.05);
+      const wv = (v) => (wide ? v[3] : 0);
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
-        if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0)) return;
-        pts.push(blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
+        if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
+        pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[3]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
+      if (wide) e.setAttribute('data-pv-scroll-w', e.getAttribute('data-preserve-slw') || '%');
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
+    document.querySelectorAll('[data-preserve-slw]').forEach((e) => e.removeAttribute('data-preserve-slw'));
     scrollTo(0, 0);
   }, [keep, ys, samples]);
   await sleep(600);
