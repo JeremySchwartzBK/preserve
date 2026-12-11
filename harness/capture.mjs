@@ -913,6 +913,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // The inline style for each step, one list per element marked data-pv-gal-mark.
       if (markCh.length) timed.mark = markCh.map((k) => marks.map((m) => ren(m[k])));
       if (pickAt) timed.pick = pickAt;
+      // A track its slider laid out in pixels (Slick writes each slide's width and the track's width and shift for the
+      // window it was set up in): the width of the box it slides in is noted, and the copy's player scales by it.
+      // Other platforms only for now (the flag is set there alone).
+      if (window.__pvSwiperNote) { const px = (e) => /(^|;)\s*width:\s*[\d.]+px/.test(e.getAttribute('style') || '');
+        const tr = moving.map((i) => els[i]).find((e) => px(e) && /transform:[^;]*px/.test(e.getAttribute('style') || '') && e.parentElement && [...e.children].filter(px).length > 1);
+        const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);

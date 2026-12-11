@@ -431,17 +431,23 @@ var allC=els.map(function(e,j){var o={};steps.forEach(function(st){(st[j][0]||''
 allA=els.map(function(e,j){var o={};steps.forEach(function(st){for(var k in kv(st[j][2]))o[k]=1});return o});
 function cls(e,j,c){var now=c.split(/\\s+/);
 allC[j].forEach(function(x){if(now.indexOf(x)<0)e.classList.remove(ren(x))});now.forEach(function(x){if(x)e.classList.add(ren(x))})}
-function scale(css){var k=g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
-return css.replace(/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
+// A track of slides the slider's own code laid out in pixels (Slick: each slide's width and the track's shift written
+// for the window of the capture; cfg.sw is the width of the box the track slides in, noted by the capture on its
+// parent): widths and shifts follow that box, the slider's own copies of the end slides included. Detour Coffee's
+// hero kept 1,400 px slides in a 1,024 px window (Shopify round 3).
+var trk=cfg.sw?g.querySelector('[data-pv-gal-track="'+cfg.id+'"]'):null,clone=[];if(trk&&!trk.parentElement)trk=null;
+if(trk)[].forEach.call(trk.children,function(c){var s=c.getAttribute('style')||'';if(els.indexOf(c)<0&&/width\\s*:\\s*[\\d.]+px/.test(s))clone.push([c,s])});
+function scale(css){var k=trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
+return css.replace(trk?/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right|width)\\s*:[^;]*/g:/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
 var cur=0;(function(){for(var i=0;i<n;i++){var ok=true,any=false;for(var j=0;j<els.length&&ok;j++){if(!els[j])continue;var o=kv(steps[i][j][2]);for(var k in o){any=true;if(els[j].getAttribute(k)!==o[k]){ok=false;break}}}if(ok&&any){cur=i;return}}})();var cur0=cur;
 function decl(css){var o={};(css||'').split(';').forEach(function(d){var k=d.indexOf(':');if(k>0)o[d.slice(0,k).trim().toLowerCase()]=d.slice(k+1).trim()});return o}
 var first=steps[0].map(function(s){return decl(s[1])});
 function put(i,skip){steps[i].forEach(function(s,j){var e=els[j];if(!e||(skip&&skip[j]))return;cls(e,j,s[0]);
-e.setAttribute('style',base[j]);if(!base[j])e.removeAttribute('style');
+e.setAttribute('style',trk?scale(base[j]):base[j]);if(!base[j])e.removeAttribute('style');
 if(i){var to=decl(scale(s[1]||''));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
 var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);
-});order(i);fitH();lab(i)}
+});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1]))});order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
@@ -580,7 +586,8 @@ g.addEventListener('pointercancel',function(){sx=null},true);
 g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
-var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur)draw(cur,false)},60)});
+var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
+if(trk)draw(cur,false);
 restart();
 });
 })();</script>`;

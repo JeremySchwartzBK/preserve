@@ -87,6 +87,7 @@
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "A row that goes round keeps both arrows and goes round in the copy", "file": "test-scroller-loop.mjs", "secs": 12},
   {"name": "A swipe or arrow skips steps of the same slide that differ only in a counting style variable", "file": "test-gallery-alike-steps.mjs", "secs": 25},
+  {"name": "A slider track laid out in pixels follows its box in a narrower window", "file": "test-gallery-px-track.mjs", "secs": 25},
   {"name": "A row arrow the theme folds away at the row's ends is folded away in the copy", "file": "test-scroller-arrow-fade.mjs", "secs": 12},
   {"name": "A product address with lock-screen in it does not turn a store away as password-protected", "file": "test-password-page.mjs", "secs": 3},
   {"name": "A picture whose address waits under another data name gets its file", "file": "test-capture-manual-src.mjs", "secs": 5},
