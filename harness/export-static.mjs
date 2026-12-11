@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -486,11 +486,7 @@ for (const layout of ['desktop', 'mobile']) {
     const follow = $(el).attr('data-preserve-follow'), liquid = $(el).attr('data-preserve-liquid');
     const fx = $(el).attr('data-preserve-fx');
     const ptr = $(el).attr('data-pv-pointer');
-    // Laid over its section (the usual background effect): fill it at any width, not the capture width's pixels.
-    const cbox = ($(el).attr('data-preserve-cbox') || '').split(',').map(Number);
-    const fill = ptr || !/position\s*:\s*absolute/.test(style) ? ''
-      : cbox.length === 4 && cbox.every(Number.isFinite) ? `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%`
-      : ';left:0;top:0;width:100%;height:100%';
+    const fill = canvasStillFill(style, $(el).attr('data-preserve-cbox'), ptr);
     $(el).replaceWith(`<img src="a/${name}" alt="" decoding="async" loading="lazy"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1"${fx ? ` data-pv-fx="${fx.replace(/[^a-z-]/g, '')}"` : ''}${follow ? ` data-pv-follow="${follow.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${liquid ? ` data-pv-liquid="${liquid.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${ptr ? ` data-pv-pointer="${ptr.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}>`);
     stills.push({ layout, src: 'canvas', replaced: true });
   }

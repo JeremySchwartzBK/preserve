@@ -40,6 +40,7 @@
   {"name": "A custom cursor isn't taken for blocks reacting to the mouse", "file": "test-behavior-cursor.mjs", "secs": 56},
   {"name": "A section background that fades in with the scroll is replayed with the scroll, not popped on", "file": "test-capture-backdrop.mjs", "secs": 36},
   {"name": "Scroll effects are recorded on a page whose smooth scrolling names the page itself as scrolling", "file": "test-scroll-linked-lenis.mjs", "secs": 30},
+  {"name": "The picture of a canvas centred over its section stands where the canvas stood", "file": "test-canvas-still-centred.mjs", "secs": 20},
   {"name": "A shape block stretches with its block at other window widths", "file": "test-capture-shapes.mjs", "secs": 1},
   {"name": "Highlighted words saved with no shape drawn get one, placed once their block shows", "file": "test-capture-text-shapes.mjs", "secs": 2},
   {"name": "A heading over a slideshow's stacked pictures isn't called moved off them", "file": "test-layout-stacked.mjs", "secs": 11},

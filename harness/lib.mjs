@@ -280,6 +280,21 @@ export function markPromos() {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Where the picture of a canvas drawing goes (export-static.mjs: the canvas's own style is carried over, this is added
+// to it). Laid over its section (the usual background effect) it fills the box the canvas had, at any width, not the
+// capture width's pixels. That box (data-preserve-cbox, in percent of the parent) was measured where the canvas stood on
+// screen, after any shift its own style gives it ("top: 50%; left: 50%; transform: translate(-50%, -50%)", the usual
+// way to centre a canvas over its section): left in place, the shift moved the picture a second time, half its size up
+// and to the left, so a hero drawn on a canvas showed only its lower right corner on desktop and nothing on a phone
+// (Mobility Lab, Webflow held-back run, 2026-12-11). A plain shift is taken off; any other transform stays.
+export function canvasStillFill(style, cboxAttr, ptr) {
+  if (ptr || !/position\s*:\s*absolute/.test(style || '')) return '';
+  const cbox = (cboxAttr || '').split(',').map(Number);
+  if (!(cbox.length === 4 && cbox.every(Number.isFinite))) return ';left:0;top:0;width:100%;height:100%';
+  const shift = /(^|;)\s*transform\s*:\s*(translate(3d|X|Y)?\([^()]*\)\s*)+(;|$)/i.test(style);
+  return `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%${shift ? ';transform:none' : ''}`;
+}
+
 // Is the page fetched before copying a lock screen asking for a password? Told by the lock screen's own marks, as
 // whole names: "lock-screen" inside a product's address ("unblock-screen-50ml") turned Ultra Violette's store away
 // as password-protected (its home page, like many themes', has no <main> or <article> either; Shopify measuring
