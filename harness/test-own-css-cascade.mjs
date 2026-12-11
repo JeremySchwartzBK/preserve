@@ -20,6 +20,7 @@ await page.setContent(`<style>
 .grad{--y:#fecb00;--s:#fff4df;background-image:linear-gradient(1deg,var(--y)99%,var(--s)99%);margin:0 var(--m,4px)var(--m,4px)}
 .g ul{column-gap:20px} .g ul.w{gap:0} .g2{gap:0} .g2{row-gap:7px}
 .esc{line-height:1.6} @media (min-width:1280px){.xl\\:esc-lg{line-height:1.7}} .menu ul a{line-height:1.5} .top-\\[2px\\]{top:2px} p.pos{top:5px}
+.sp{--sp\\<deleted\\|variable-d5\\>:32px} .sp{padding-top:var(--sp\\<deleted\\|variable-d5\\>)}
 .card{border-top-left-radius:30px;border-bottom-left-radius:30px} .card{border-top:5px solid red;border-bottom:5px solid red;border-left:5px solid red}
 </style>
 <div class=wide><div class=body data-pz=1>a</div></div>
@@ -31,7 +32,7 @@ await page.setContent(`<style>
 <div class=card data-pz=7>g</div>
 <div class=grad data-pz=8>h</div>
 <div class=g><ul class=w data-pz=11 style="display:flex"><li>k</li></ul></div><div class=g2 data-pz=12 style="display:flex">l</div>
-<div class=menu><ul><a class="esc xl:esc-lg" data-pz=9>i</a></ul></div><p class="pos top-[2px]" data-pz=10 style="position:relative">j</p>`);
+<div class=menu><ul><a class="esc xl:esc-lg" data-pz=9>i</a></ul></div><p class="pos top-[2px]" data-pz=10 style="position:relative">j</p><div class=sp data-pz=13>m</div>`);
 await page.addScriptTag({ content: ENGINE });
 const cap = await page.evaluate(() => window.__oc.capture());
 const get = (pz, prop) => (cap[pz][''] || []).find(([k]) => k === prop)?.[1];
@@ -61,4 +62,6 @@ assert.equal(get(10, 'top'), '5px', 'escaped brackets are not an attribute test'
 assert.equal(get(11, 'column-gap'), undefined, 'the overruled column-gap is gone'); assert.ok(/^0(px)?$/.test(get(11, 'gap') || ''), 'gap stays: ' + get(11, 'gap'));
 assert.equal(get(12, 'row-gap'), '7px', 'a longhand after the shorthand stays');
 await b.close();
+// A variable whose name holds escaped signs (Webflow's "\\<deleted\\|variable-…\\>") is read like any other.
+assert.equal(get(13, 'padding-top'), '32px', 'a variable with escaped signs in its name gives its value: ' + get(13, 'padding-top'));
 console.log('own-css cascade: ok');

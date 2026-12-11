@@ -2703,6 +2703,55 @@ export function fitShapes() {
   return n;
 }
 
+// Text highlights drawn as shapes (a white marker behind a slideshow's captions, Ontario Lacrosse, 2026-12-10):
+// Squarespace's script draws one shape per highlighted phrase from the block's settings (a script tag listing each
+// highlight's shape, colour and thickness), and redraws a block's shapes when it changes size, taking the old ones out
+// first. A block caught mid-redraw, or hidden in a slideshow at that moment, was saved with no shapes, so two of the
+// three captions lost their white box. Each highlighted phrase with no shape in its block gets one here, copied from a
+// shape the page drew for the same highlight elsewhere, or else made from the block's settings as Squarespace does;
+// the copy then places it on the words' lines (build.mjs SHAPES_SCRIPT). Run in the page before it is saved.
+export function restoreTextShapes() {
+  let n = 0;
+  const drawn = new Map();
+  for (const s of document.querySelectorAll('.TextShape-node[data-text-attribute-id]')) if (!drawn.has(s.dataset.textAttributeId)) drawn.set(s.dataset.textAttributeId, s);
+  for (const props of document.querySelectorAll('script.TextAttributes-props')) {
+    // Squarespace puts the shapes beside the text box or one level up (Sisu Bar's waves sit in the block's content box):
+    // a block with any shape drawn is left alone.
+    const box = props.parentElement, blk = props.closest('.sqs-block, [id^="block-"]') || box;
+    if (!box || blk.querySelector('.TextShape-node')) continue;
+    let defs; try { defs = JSON.parse(props.textContent); } catch { continue; }
+    if (!Array.isArray(defs)) continue;
+    const byId = new Map(defs.filter((d) => d && d.id && d.shape).map((d) => [d.id, d]));
+    for (const sp of box.querySelectorAll('[class*="text-highlight"][data-text-attribute-id]')) {
+      const id = sp.getAttribute('data-text-attribute-id'), d = byId.get(id);
+      if (!d) continue;
+      let node;
+      const like = drawn.get(id);
+      if (like) {
+        node = like.cloneNode(true);
+        for (const x of [...node.querySelectorAll('.TextShape-node')]) x.remove();
+      } else {
+        const c = d.color || {}, pc = c.sitePaletteColor;
+        const stroke = c.type === 'SITE_PALETTE_COLOR' && pc && pc.colorName ? `hsla(var(--${pc.colorName}-hsl),${pc.alphaModifier ?? 1})` : '';
+        if (!stroke) continue;
+        const fs = parseFloat(getComputedStyle(sp).fontSize) || 16, th = d.thickness || { unit: 'px', value: 1 }, cap = d.linecap || 'square';
+        node = document.createElement('div');
+        node.className = 'TextShape-node';
+        Object.assign(node.dataset, { textAttributeId: id, shape: d.shape, fontSize: String(Math.round(fs)), isFront: String(!!d.isFront) });
+        node.setAttribute('style', `font-size: ${fs}px; --stroke: ${stroke}; --stroke-width: ${th.value}${th.unit}; --stroke-linecap: ${cap}; --stroke-linejoin: ${cap === 'round' ? 'round' : 'bevel'}; --blend: none; opacity: 1; transform: scale(1);`);
+        node.innerHTML = '<svg><path d="M 0,0"></path></svg>';
+      }
+      node.setAttribute('data-index', '0');
+      node.style.display = '';
+      const r = sp.getBoundingClientRect(), br = box.getBoundingClientRect();
+      if (r.width > 0) Object.assign(node.style, { left: `${r.left - br.left}px`, top: `${r.top - br.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      box.appendChild(node);
+      n++;
+    }
+  }
+  return n;
+}
+
 // Other addresses that are this same page. Squarespace serves the home page at "/" and at its own address ("/home"), and
 // a link into the page is often written with the second: reBuild Workshop's down arrow over the hero points at
 // /home#Video. In the copy every other address shows the "snapshot" notice, so the arrow did nothing (2026-12-01). Each
@@ -2890,6 +2939,7 @@ export async function capture(url, outDir) {
     // box (Xanadu's signup form, in the footer) scrolls the page to itself, which left the reference pictures of the
     // live page showing the footer, so every comparison of the first screen failed.
     await page.evaluate(fitShapes).catch(() => 0);
+    if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
