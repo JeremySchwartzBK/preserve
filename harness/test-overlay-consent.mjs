@@ -21,6 +21,11 @@ try {
     await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
     assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${open} hidden`);
   }
+  // Finsweet Consent Pro: the sheet sits in a shadow root under a host that is named only by an attribute (Katapult, Dec 11).
+  await p.setContent(`<!doctype html><body style="margin:0;height:2000px;background:#123"><h1>Site</h1><script>var d=document.createElement('div');d.setAttribute('fs-consent-element','root');d.style.display='contents';var r=d.attachShadow({mode:'open'});r.innerHTML='<div style="position:fixed;left:10px;right:10px;bottom:10px;height:300px;background:#fff">Accept</div>';document.body.appendChild(d)</script></body>`);
+  assert.notEqual(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', 'the Consent Pro sheet shows before');
+  await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', 'and is hidden after');
   // Cookiebot's helper frames at the foot of the page take no room in the copy (Karriere PVS, Curia; Dec 10).
   await p.setContent(`<!doctype html><body style="margin:0"><div style="height:500px"></div><iframe class="CybotCookiebotHiddenIframe" name="__uspapiLocator"></iframe><iframe class="CybotCookiebotOffscreenIframe"></iframe></body>`);
   assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) > 600, 'the helper frames add to the page before');
