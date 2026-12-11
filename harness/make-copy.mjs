@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { passwordPage } from './lib.mjs';
+import { passwordPage, lastWords } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
@@ -61,7 +61,7 @@ function run(cmd, argv, timeoutMs) {
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
     const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error(`${path.basename(argv[0])} timed out after ${timeoutMs / 1000}s`)); }, timeoutMs);
-    p.on('close', (code) => { clearTimeout(t); code === 0 ? resolve(out) : reject(new Error(`${path.basename(argv[0])} exited ${code}: ${(err || out).trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`)); });
+    p.on('close', (code) => { clearTimeout(t); code === 0 ? resolve(out) : reject(new Error(`${path.basename(argv[0])} exited ${code}: ${lastWords(err || out)}`)); });
   });
 }
 // Steps that run for an inner page say which page (job.steps[].page); the submitted page's steps look as before.

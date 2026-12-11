@@ -49,8 +49,20 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  return chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
+  // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
+  // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
+  // Craft a Brew's page reached us with 103 scripts turned into text/lazyload, never run, and its phone menu did
+  // nothing live or in the copy (Flash Speed app, measuring round e, 2026-12-10). The user agent is left as it is.
+  if (otherPlatform()) {
+    const make = browser.newContext.bind(browser);
+    browser.newContext = async (o) => { const ctx = await make(o); await ctx.addInitScript(VISITOR_PLATFORM_INIT).catch(() => {}); return ctx; };
+    browser.newPage = async (o) => { const ctx = await browser.newContext(o); return ctx.newPage(); };
+  }
+  return browser;
 }
+export const VISITOR_PLATFORM_INIT = `(() => { try { const p = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Linux armv81' : 'MacIntel'; Object.defineProperty(Navigator.prototype, 'platform', { get: () => p, configurable: true }); } catch (e) {} })();`;
 
 export async function applyThrottle(page, profile) {
   const cdp = await page.context().newCDPSession(page);
@@ -180,7 +192,11 @@ export function markPromos() {
     const sqs = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
     const closer = (e) => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test((c.getAttribute('aria-label') || '') + ' ' + (c.getAttribute('alt') || '') + ' ' + (c.className?.toString?.() || '')));
     for (const [e, hits] of roots) {
-      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
+      // The page's own landmarks, that is: a pop-up's dialog may be laid out with a header and a footer of its own
+      // (Trustoo's sign-up pop-up, which opens on the first scroll: it stayed in Eastern Coffee Roasters' copy on both
+      // sizes and the phone menu under it never opened; measuring thread, 2026-12-11). Not on Squarespace until a site check.
+      const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
+      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
       // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
@@ -469,4 +485,13 @@ export const copyOnly = (ctx, seen = null) => ctx.route('**/*', (r) => {
 export const cssUnescape = (u) => String(u).replace(/\\(.)/g, '$1');
 export function cssUrlRefs(css) {
   return [...String(css).matchAll(/url\(\s*(?:"([^"]+)"|'([^']+)'|((?:[^'")\s\\]|\\.)(?:[^'")\\]|\\.)*))\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+}
+
+// What a step that stopped had to say: the error's own message when it threw one (the lines after it only say where in
+// our code), else its last lines. A capture stopped by a bot check read "at async capbuild.mjs:11:106", a crash, with
+// the reason ("the site showed our browser a bot check") cut off above it (measuring thread, 2026-12-11).
+export function lastWords(text) {
+  const lines = String(text).trim().split('\n');
+  const i = lines.findIndex((l) => /^\s*(Uncaught )?\w*Error: /.test(l));
+  return (i >= 0 ? [lines[i].trim(), ...lines.slice(i + 1).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(0, 1).map((l) => l.trim())] : lines.slice(-3)).join(' | ').slice(0, 400);
 }

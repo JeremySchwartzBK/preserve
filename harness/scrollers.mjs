@@ -29,7 +29,11 @@ export function findScrollers(max) {
   for (const e of document.querySelectorAll('body *')) {
     if (e.scrollWidth <= e.clientWidth + 40) continue;
     const r = e.getBoundingClientRect(); if (r.width < 200 || r.height < 60) continue;
-    if (!/auto|scroll/.test(getComputedStyle(e).overflowX) || !shown(e)) continue;
+    // Also a box that hides what overflows but snaps like a scrolling one: the theme moves it itself, by its arrows
+    // and a pull (Horizon's collection list on a wide window, its product rows on phones: overflow-x hidden with
+    // scroll-snap-type set; Light It Up's row followed a pull on the live page and not in the copy, 2026-12-10).
+    const cs = getComputedStyle(e);
+    if (!(/auto|scroll/.test(cs.overflowX) || (cs.overflowX === 'hidden' && cs.scrollSnapType && cs.scrollSnapType !== 'none')) || !shown(e)) continue;
     // Not a gallery our own player already plays, not a table or code listing that is merely too wide, not a menu.
     if (e.closest('[data-pv-gal],nav,[role="menu"],pre,table') || e.querySelector('[data-pv-gal]') || e.matches('pre,table,textarea')) continue;
     if (e.querySelectorAll(':scope > *, :scope > * > *').length < 2) continue;
@@ -232,7 +236,8 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true }
       boxes.forEach((e) => {
         const i = +e.getAttribute('data-pv-scq'), mine = marks.filter((m) => m.box === i), a = autos.find(([k]) => k === i);
         if (!mine.length && !drags.includes(i) && !a) return;
-        const cfg = { id }; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]);
+        // A box that hides what overflows (the theme moved it itself): in the copy a finger scrolls it as a scrolling box.
+        const cfg = { id }; if (getComputedStyle(e).overflowX === 'hidden') cfg.clip = 1; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]);
         e.setAttribute('data-pv-scr', JSON.stringify(cfg));
         let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
         if (p !== e) p.setAttribute('data-pv-scr-items', id);
@@ -267,6 +272,7 @@ export const SCROLLER_SCRIPT = `<script id="preserve-scrollers">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-scr]'),function(s){var c;try{c=JSON.parse(s.getAttribute('data-pv-scr'))}catch(e){return}
 var holder=document.querySelector('[data-pv-scr-items="'+c.id+'"]')||s,tgt=null,tt=null,held=null,pulled=false;
+if(c.clip&&window.matchMedia&&matchMedia('(pointer: coarse)').matches){s.style.setProperty('overflow-x','auto','important');s.style.setProperty('scrollbar-width','none')}
 function max(){return Math.max(0,s.scrollWidth-s.clientWidth)}
 function step(){var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return s.clientWidth;var d=k[1].getBoundingClientRect().left-k[0].getBoundingClientRect().left;return d>8?d:s.clientWidth}
 function size(by){var p=String(by).split(':'),v=parseFloat(p[1])||0;return p[0]==='n'?v*step():v*s.clientWidth}

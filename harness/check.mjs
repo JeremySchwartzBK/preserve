@@ -227,7 +227,17 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           const gr = g.getBoundingClientRect();
           return [...g.querySelectorAll('img')].filter((im) => {
             const r = im.getBoundingClientRect();
-            const w = Math.min(r.right, gr.right, innerWidth) - Math.max(r.left, gr.left, 0), h = Math.min(r.bottom, gr.bottom, innerHeight) - Math.max(r.top, gr.top, 0);
+            // What shows of it: inside the gallery, the window, and every box on the way up that cuts off what overflows.
+            // A card's second picture waits beside the first, cut off by the card, and the browser rightly never loads
+            // it until it slides in (Cranks & Coffee's product rows on a phone, Shopify round 2).
+            let l = Math.max(r.left, gr.left, 0), t = Math.max(r.top, gr.top, 0), rt = Math.min(r.right, gr.right, innerWidth), b = Math.min(r.bottom, gr.bottom, innerHeight);
+            for (let a = im.parentElement; a && a !== g; a = a.parentElement) {
+              const s = getComputedStyle(a); if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+              const c = a.getBoundingClientRect();
+              if (s.overflowX !== 'visible') { l = Math.max(l, c.left); rt = Math.min(rt, c.right); }
+              if (s.overflowY !== 'visible') { t = Math.max(t, c.top); b = Math.min(b, c.bottom); }
+            }
+            const w = rt - l, h = b - t;
             if (w < 40 || h < 40) return false;
             for (let a = im; a && a !== g.parentElement; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.1) return false; }
             return !(im.currentSrc || im.getAttribute('src')) || !im.complete || im.naturalWidth === 0;
