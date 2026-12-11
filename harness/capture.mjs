@@ -478,7 +478,16 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     let id = 0;
     // (A gallery can come round a second time: see "builds its pages" below.)
     const queue = [...byBlock], built = new Set();
+    // While a carousel is stepped with the keyboard it keeps the keyboard: a pop-up we have hidden can still be
+    // guarding it, and takes it straight back the moment anything else on the page is given it (Besame Cosmetics'
+    // phone page: a sign-up pop-up's guard left its reviews carousel, which answers the arrow keys only while it has
+    // the keyboard, unrecorded, so swiping it did nothing in the copy; Shopify round 3, 2026-12-11). The guard never
+    // hears that the carousel was given it.
+    let keyHolder = null;
+    const keepKeys = (e) => { if (keyHolder && e.target instanceof Node && keyHolder.contains(e.target)) e.stopImmediatePropagation(); };
+    if (anyKeys) { addEventListener('focusin', keepKeys, true); addEventListener('focus', keepKeys, true); }
     for (const [block, g] of queue) {
+      keyHolder = null;
       // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
       if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
@@ -604,7 +613,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const slickKey = (code) => { const e = new KeyboardEvent('keydown', { key: code === 39 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }); Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); keyEl.dispatchEvent(e); };
       let keys = !step && !auto && g.classList.contains('slick-slider');
       if (!keys && !step && !auto && anyKeys) {
-        const y0 = scrollY;
+        const y0 = scrollY; keyHolder = g;
         for (const el of [...new Set([g, ...g.querySelectorAll('.slick-list'), ...g.querySelectorAll('[tabindex]')])].slice(0, 5)) {
           const a = await settle(); keyEl = el; try { el.focus({ preventScroll: true }); } catch {}
           slickKey(39); await sleep(700);
@@ -873,6 +882,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
       res.moving = moving.length; res.id = id++;
     }
+    keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
   }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
