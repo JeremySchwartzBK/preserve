@@ -664,15 +664,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // before, the copy also rested on the page our own presses had reached, not the first.
           // Every platform but Squarespace for now.
           const prev = prevs.find(shown) || prevs[0];
-          if (anyKeys && next && prev && !auto && !inst) {
+          // The same for a carousel stepped with the keys (a slick row that puts each slide's picture in as it comes
+          // up: Little Howdy's phone rows went unrecorded, and swiping them did nothing in the copy; Shopify round 3).
+          if (anyKeys && ((next && prev) || keys) && !auto && !inst) {
             const count = () => growIn.querySelectorAll('*').length;
+            const fwd = () => (next && prev ? next.click() : slickKey(39)), back = () => (next && prev ? prev.click() : slickKey(37));
             if (!built.has(g)) {
               built.add(g);
-              for (let j = 0; j < 4; j++) { const c = count(); next.click(); await sleep(1200); if (count() === c) break; }
-              for (let j = 0; j < 20; j++) { const a = snap(); prev.click(); await sleep(1000); if (same(snap(), a)) break; }
+              for (let j = 0, still = 0; j < (next && prev ? 4 : 16) && still < (next && prev ? 1 : 2); j++) { const c = count(); fwd(); await sleep(1200); still = count() === c ? still + 1 : 0; }
+              for (let j = 0; j < 20; j++) { const a = snap(); back(); await sleep(1000); if (same(snap(), a)) break; }
               queue.push([block, g]); res.skip = 'the gallery builds its pages as it moves: recorded again with them built'; break;
             }
-            if (states.length >= 2) { prev.click(); await sleep(1000); res.stop = 'more pages would be built'; break; }
+            if (states.length >= 2) { back(); await sleep(1000); res.stop = 'more pages would be built'; break; }
           }
           res.skip = 'the gallery adds or removes elements as it moves'; break;
         }
