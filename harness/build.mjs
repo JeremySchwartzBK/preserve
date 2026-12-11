@@ -341,8 +341,8 @@ function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA()
 if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
-var dn=null,moved=false;sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+var dn=null,moved=false;if(!cfg.noTouch)sw.style.touchAction='pan-y';
+sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
@@ -1520,6 +1520,9 @@ addEventListener('pointermove',function(e){if(e.pointerType==='touch')return;px=
 addEventListener('scroll',function(){if(px!==null)q()},{passive:true});
 document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=null;q()}});
 })();</script>`;
+// Parts a site keeps unpainted until they come into view, painted in the copy the way they were when in view
+// (capture.mjs markShownInView).
+export const CV_CSS = '<style id="preserve-cv">[data-pv-cv="visible"]{content-visibility:visible!important}[data-pv-cv="auto"]{content-visibility:auto!important}</style>';
 const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
@@ -1854,6 +1857,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // at the site's width, and one such slide made every card in the row as tall (Linker's press cards, 1,560 px
       // high pictures in 500 px wide cards; Webflow round 1, 2026-12-10). Any height the site sets still wins.
       if ($('img[data-pv-dims]').length) $('head').prepend(DIMS_CSS);
+      if ($('[data-pv-cv]').length) $('head').append(CV_CSS);
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);

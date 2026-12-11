@@ -292,6 +292,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       return list;
     }, MAX_SECTIONS);
     const d = Math.round(vh * 0.25);
+    // Parts pinned to the window or sticking to its top (found once, a little way down the page, where they show).
+    await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(400);
+    await page.evaluate(() => {
+      let n = 0;
+      for (const e of document.body.querySelectorAll('*')) {
+        if (n >= 40) break;
+        const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
+        const r = e.getBoundingClientRect(); if (r.width < 40 || r.height < 10 || r.bottom <= 0 || r.top >= innerHeight) continue;
+        if (p === 'sticky' && r.top > 4) continue; // sticking somewhere, but not held at the top now
+        e.setAttribute('data-pv-pinned', ''); n++;
+      }
+    }).catch(() => 0);
     for (const k of units) {
       const isHead = k === 'el:header';
       // Start with the section's top a little below the top of the screen (the header from the top of the page).
@@ -310,13 +322,24 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         const st = document.createElement('style'); st.id = 'pv-head-back'; st.textContent = 'html,body{background:#f0f!important;background-image:none!important}'; document.head.appendChild(st);
       });
       // Fixed and sticky things (the header over every section) hidden while a section is pictured.
-      if (!isHead) await page.evaluate(() => { for (const e of document.querySelectorAll('header,#header,.header')) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } });
+      // By how they are placed as well as by name: Goondiwindi Cotton's header is a "page-header" in a pinned box, so it
+      // stayed, slid over the top of each section between the two pictures, and a 257 px strip of Instagram pictures
+      // read as changing with the scroll on one side and not the other (Shopify round 2). Pinned parts inside the
+      // section itself are part of what is pictured and stay.
+      if (!isHead) await page.evaluate((k) => {
+        const unit = document.querySelector(`[data-pv-unit="${k}"]`);
+        const pinned = [...document.querySelectorAll('[data-pv-pinned]')].filter((e) => !e.contains(unit) && !unit.contains(e));
+        // By a style sheet that reaches every part inside too: a menu that says "visible" for itself stays in sight
+        // when only the header around it is hidden (the copy of that same header: our stylesheet spells it out).
+        if (!document.getElementById('pv-pin-hide')) { const st = document.createElement('style'); st.id = 'pv-pin-hide'; st.textContent = '[data-pv-hid],[data-pv-hid] *{visibility:hidden!important;transition:none!important}'; document.head.appendChild(st); }
+        for (const e of new Set([...document.querySelectorAll('header,#header,.header'), ...pinned])) e.setAttribute('data-pv-hid', '');
+      }, k);
       const r1 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
       const a = await shot(page); await sleep(500); const a2 = await shot(page);
       await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1 + (isHead ? Math.round(vh * 0.6) : d)); await sleep(800);
       const r2 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
       const b = await shot(page);
-      await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
+      await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) e.removeAttribute('data-pv-hid'); });
       if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
       const dy = Math.round(r2.top - r1.top), dx = Math.round(r2.left - r1.left);

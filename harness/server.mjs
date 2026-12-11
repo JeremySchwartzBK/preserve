@@ -170,6 +170,21 @@ export function startServer(siteDir, port, variants) {
       const entry = lookup(siteOrigin + url.pathname + url.search);
       if (entry && !/html/.test(entry.ct)) {
         let body = fs.readFileSync(path.join(siteDir, 'raw', entry.file));
+        // A stylesheet on the site's own host names files by full address too, the same as one on any other host:
+        // Woonhero's theme settings stylesheet gives its fonts as "//woonhero.nl/cdn/fonts/...", which stayed as written,
+        // so the copy had neither its text font nor its icon font: no menu button, account, cart or search icons on a
+        // phone (Shopify round 2, 2026-12-10). Other hosts are placed under the build that asked (the page it came from).
+        if (/css/.test(entry.ct) || /\.css$/.test(url.pathname)) {
+          let from = null; try { const v = new URL(req.headers.referer).pathname.split('/')[1]; if (variants[v]) from = v; } catch {}
+          const key = `${from}:/${url.pathname}${url.search}`;
+          let t = cache.get(key);
+          if (!t) {
+            t = rewriteUrls(body.toString('utf8'), from, from ? hosts : [], siteHost);
+            if (from && variants[from].transformText) t = variants[from].transformText(t, entry.ct, siteOrigin + url.pathname + url.search);
+            t = Buffer.from(t); cache.set(key, t);
+          }
+          body = t;
+        }
         return send(req, res, 200, entry.ct, body);
       }
       misses.push(`${variant || '-'} ${req.method} ${url.pathname}${url.search}`.slice(0, 200));

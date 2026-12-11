@@ -121,5 +121,18 @@ await goneCopy.click('#next'); await goneCopy.waitForTimeout(900);
 assert.equal(await goneCopy.evaluate(() => Math.round(document.getElementById('row').scrollLeft)), 660);
 await goneCopy.click('#prev', { timeout: 3000 }); await goneCopy.waitForTimeout(900);
 assert.equal(await goneCopy.evaluate(() => Math.round(document.getElementById('row').scrollLeft)), 0, 'the back arrow works in the copy');
+
+// A row that hides what overflows but snaps like a scrolling one (the theme moves it itself: Horizon's collection
+// list; Light It Up, 2026-12-10) is a row too. In the copy a finger scrolls it as a scrolling box.
+const clipped = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await clipped.setContent(PAGE.replace('.row{display:flex;gap:20px;overflow-x:auto;', '.row{display:flex;gap:20px;overflow-x:hidden;'));
+const recH = await recordScrollers(clipped);
+const rowH = recH.list.find((x) => x.drag);
+assert.ok(rowH && rowH.clip === 1 && rowH.arrows.length === 2, `a clipped row that snaps is recorded with its arrows and pull (${JSON.stringify(recH)})`);
+const clipHtml = await clipped.evaluate(() => { for (const s of document.querySelectorAll('script')) s.remove(); return '<!doctype html>' + document.documentElement.outerHTML; });
+const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+const clipCopy = await phoneCtx.newPage();
+await clipCopy.setContent(clipHtml.replace('</body>', SCROLLER_SCRIPT + '</body>'));
+assert.equal(await clipCopy.evaluate(() => getComputedStyle(document.getElementById('row')).overflowX), 'auto', 'a finger can scroll it in the copy');
 await browser.close();
 console.log('scrollers: ok');
