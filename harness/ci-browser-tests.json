@@ -197,6 +197,7 @@
   {"name": "A Swiper row is laid out again when its own box changes width", "file": "test-swiper-box-resize.mjs", "secs": 5},
   {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
   {"name": "A press that swaps part of the page for something else leaves the page whole", "file": "test-acts-swap-restored.mjs", "secs": 6},
+  {"name": "Closing a recorded state undoes only what opening it changed", "file": "test-acts-undo-only-done.mjs", "secs": 4},
   {"name": "A window the check's own tests opened is closed before the scroll test", "file": "test-behavior-opened-window.mjs", "secs": 25},
   {"name": "A phone menu button inside a header box that listens for it is pressed and closes again", "file": "test-acts-phone-menu-box.mjs", "secs": 25},
   {"name": "A pop-up that leaves the page at the first tap does not get the phone menu button skipped", "file": "test-acts-popup-leaves.mjs", "secs": 25},
