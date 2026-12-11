@@ -78,7 +78,7 @@ export async function pressArrows(page, autos = []) {
     const itemsOf = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; return p; };
     const stepOf = (e) => { const k = [...itemsOf(e).children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
     // How the site shows an arrow (hidden or switched off at the row's ends), read with the row in three places.
-    const look = (b) => { const c = getComputedStyle(b); return { visibility: c.visibility, display: c.display, 'pointer-events': c.pointerEvents, disabled: b.disabled ? '1' : '', 'aria-disabled': b.getAttribute('aria-disabled') || '' }; };
+    const look = (b) => { const c = getComputedStyle(b); return { visibility: c.visibility, display: c.display, 'pointer-events': c.pointerEvents, opacity: +c.opacity < 0.05 ? '0' : '', width: c.width === '0px' ? '0px' : '', disabled: b.disabled ? '1' : '', 'aria-disabled': b.getAttribute('aria-disabled') || '' }; };
     const can = (b) => { const l = look(b); return l.visibility !== 'hidden' && l.display !== 'none' && l['pointer-events'] !== 'none' && !l.disabled && l['aria-disabled'] !== 'true'; };
     const stop = (e) => { if (e.target.closest?.('a[href]')) e.preventDefault(); };
     addEventListener('click', stop, true);
