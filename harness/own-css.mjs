@@ -637,6 +637,28 @@ async function layoutCss(base, stage, layout, report) {
       if (kept.length) css += kept.join('\n') + '\n';
       report.ownerMarkRules = kept.length;
     }
+    // Boxes the owner's code makes inside a text it splits into lines (build.mjs splitText: the copy starts such a text
+    // as the page was sent and the kept code splits it in front of every visitor): they never get our classes, so the
+    // site's rules that reach them are kept as written, held to the inside of those texts (Greater Studio's line
+    // boxes lost their pulled-up bottom margin, Webflow round 2, 2026-12-11).
+    if (!ruleOff('splitBoxes')) {
+      const kept = await page.evaluate(() => {
+        const made = [...document.querySelectorAll('[data-pv-split] *')].filter((e) => !e.hasAttribute('data-pz'));
+        if (!made.length) return [];
+        const out = [];
+        const walk = (rs, wrap) => { for (const r of rs) {
+          if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
+          if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
+          if (r.constructor.name !== 'CSSStyleRule' || /::|:(before|after)\b/.test(r.selectorText) || /url\(/.test(r.cssText) || !r.style.cssText) continue;
+          let hit = false; try { hit = made.some((e) => e.matches(r.selectorText)); } catch {}
+          if (hit) out.push(wrap(`:is(${r.selectorText}):is([data-pv-split] *){${r.style.cssText}}`));
+        } };
+        for (const s of document.styleSheets) { if (s.ownerNode && /^(pv-|preserve)/.test(s.ownerNode.id || '')) continue; let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
+        return out.slice(0, 300);
+      }).catch(() => []);
+      if (kept.length) css += kept.join('\n') + '\n';
+      report.splitBoxRules = kept.length;
+    }
     // Page-wide custom properties the owner's code names (Strong Sites' picture sequence
     // sizes its drawing with var(--seq-scale), set on :root by the site's stylesheet, gap row 123): our classes never
     // carry them, so they're kept on :root with the values the page had.

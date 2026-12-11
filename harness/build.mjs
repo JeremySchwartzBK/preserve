@@ -1275,6 +1275,20 @@ export function countedNumbers($) {
   if ($('[data-pv-num]').length) $('body').append(NUM_SCRIPT);
   return n;
 }
+// Text the site's own code splits into lines when the page opens (capture.mjs noteSplitText). Where the copy keeps code
+// of the site's, the text starts as the page was sent, for that code to split once as on the live page. The boxes the
+// code then makes get the site's own rules (own-css.mjs, "splitBoxes"). -> how many texts were set back.
+export function splitText($) {
+  const marked = $('[data-pv-split0]'); if (!marked.length) return 0;
+  const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  let n = 0;
+  marked.each((_, el) => {
+    const e = $(el), sent = e.attr('data-pv-split0'); e.removeAttr('data-pv-split0');
+    if (!runs) return;
+    e.html(sent); e.attr('data-pv-split', ''); n++;
+  });
+  return n;
+}
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -1882,6 +1896,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       countedNumbers($);
+      splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);

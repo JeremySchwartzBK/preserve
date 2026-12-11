@@ -79,6 +79,36 @@ export function noteCountedNumbers(html) {
   return n;
 }
 
+// Text the site's own code splits into lines, words or letters when the page opens (SplitType, GSAP SplitText, hand
+// written): the copy keeps that code, and run a second time on its own output it wrapped every line in a second line
+// box, which then took the look meant for the first (Greater Studio's headings and intro, 11% of the desktop page
+// different; Webflow round 2, 2026-12-10). The element's inside as the page was sent is noted on it, for the build to
+// start the copy from. Only plain text elements: words and simple inline marks as sent, the same words now, and more
+// boxes around them. Paired by tag, first class name and the words themselves.
+export function noteSplitText(html) {
+  const key = (e) => e.tagName + '.' + (typeof e.className === 'string' ? e.className.trim().split(/\s+/)[0] : '');
+  const words = (e) => e.textContent.replace(/\s+/g, '');
+  const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TEXTAREA|SELECT|SVG|HTML|HEAD|BODY)$/i;
+  const each = function* (root) { for (const e of root.querySelectorAll('body *')) if (!SKIP.test(e.tagName) && !e.closest('svg,script,style,noscript,template,select')) yield e; };
+  const plain = (e) => [...e.querySelectorAll('*')].every((c) => /^(SPAN|STRONG|EM|B|I|U|P|BR|SUP|SUB|SMALL|MARK)$/.test(c.tagName) && ![...c.attributes].some((a) => /^(href|src|on)/i.test(a.name)));
+  const tags = (x) => { const c = {}; for (const d of x.querySelectorAll('*')) c[d.tagName] = (c[d.tagName] || 0) + 1; return c; };
+  // Known by its tag, first class name and words: the same text may stand in the page more often now than as sent
+  // (a row of cards the site's code copies to go round).
+  const was = new Map();
+  for (const e of each(new DOMParser().parseFromString(html, 'text/html'))) { const w = words(e); if (!w || w.length > 2000 || !plain(e)) continue; const k = key(e) + '|' + w; if (!was.has(k)) was.set(k, e); }
+  let n = 0;
+  for (const l of each(document)) {
+    const w = words(l); if (!w || w.length > 2000) continue;
+    const e = was.get(key(l) + '|' + w); if (!e || l.closest('[data-pv-split0]')) continue;
+    // What was added is boxes only.
+    const t0 = tags(e), t1 = tags(l); let extra = 0, ok = true;
+    for (const t of Object.keys({ ...t0, ...t1 })) { const d = (t1[t] || 0) - (t0[t] || 0); if (d < 0 || (d > 0 && !/^(DIV|SPAN)$/.test(t))) { ok = false; break; } extra += d; }
+    if (!ok || !extra) continue;
+    l.setAttribute('data-pv-split0', e.innerHTML); n++;
+  }
+  return n;
+}
+
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -2901,6 +2931,7 @@ export async function capture(url, outDir) {
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
+    if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
