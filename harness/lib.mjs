@@ -189,7 +189,11 @@ export function markPromos() {
     const sqs = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
     const closer = (e) => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test((c.getAttribute('aria-label') || '') + ' ' + (c.getAttribute('alt') || '') + ' ' + (c.className?.toString?.() || '')));
     for (const [e, hits] of roots) {
-      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('header,main,nav,footer')) continue;
+      // The page's own landmarks, that is: a pop-up's dialog may be laid out with a header and a footer of its own
+      // (Trustoo's sign-up pop-up, which opens on the first scroll: it stayed in Eastern Coffee Roasters' copy on both
+      // sizes and the phone menu under it never opened; measuring thread, 2026-12-11). Not on Squarespace until a site check.
+      const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
+      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
       // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
