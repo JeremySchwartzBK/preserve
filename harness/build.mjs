@@ -1430,7 +1430,8 @@ each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
 // The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
-// share of the window's height, or the heights of the marked parts added up. A part the copy dropped (an announcement
+// share of the window's height, or the heights of the marked parts added up. So are heights written on a part itself
+// from the window's height (data-pv-mh "height:share:less", capture.mjs MEASURE_HEIGHTS). A part the copy dropped (an announcement
 // bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens, when
 // a marked part changes size (a header whose font arrives late was measured 17 px too tall and never again, and our
 // stylesheet was written with that number for one of its states) and when the window's width changes, not when only
@@ -1438,10 +1439,11 @@ each();addEventListener('DOMContentLoaded',each);
 // phone's address bar sliding away would make a hero jump, and a full-page photo resizes the window for a moment, which
 // put our stylesheet's before and after pictures 7% apart on Lachenaie's phone page.
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
-var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}if(!L||!L.length)return;
+var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}L=L||[];var H=[].slice.call(document.querySelectorAll('[data-pv-mh]'));if(!L.length&&!H.length)return;
 function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
 function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t)return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
-var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
+var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')});
+H.forEach(function(e){e.getAttribute('data-pv-mh').split(';').forEach(function(x){var a=x.split(':'),v=innerHeight*a[1]-a[2];if(v>0)e.style.setProperty(a[0],(Math.round(v*100)/100)+'px')})})}
 var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
 if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
@@ -1984,7 +1986,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
-      if ($('[data-pv-mvars]').length) $('body').append(MEASURED_VARS_SCRIPT);
+      if ($('[data-pv-mvars],[data-pv-mh]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }
     $('body').append(REPLICA_SCRIPT);

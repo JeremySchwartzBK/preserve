@@ -1016,6 +1016,24 @@ const MEASURE_VARS = () => {
     for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) if (el) for (let i = 0; i < el.style.length; i++) { const n = el.style[i]; if (n.startsWith('--') && !n.startsWith('--pv-') && /^-?\d+(\.\d+)?px$/.test(el.style.getPropertyValue(n).trim())) now[where + n] = el.style.getPropertyValue(n).trim(); }
     return { out, now };
 };
+// Heights a site's code writes straight on a part, in pixels, from the window's height: a hero "as tall as the window
+// less the announcement bar". The copy kept the number for the capture window with the dropped bar still counted
+// (Little Howdy's hero stopped 42 px short of the window's foot, and kept that height in any other window; 2026-12-11).
+// Lists the candidates (a pixel height or min-height in a part's own style, between 0.4 and 1.05 windows tall, at
+// least half the window wide) with their numbers now; markMeasuredVars reads them at two window heights.
+const MEASURE_HEIGHTS = () => {
+  const out = {}; let n = document.querySelectorAll('[data-pv-mhc]').length;
+  for (const e of document.querySelectorAll('body [style*="height"]')) {
+    if (Object.keys(out).length >= 40) break;
+    for (const p of ['height', 'min-height']) {
+      const m = /^(\d+(?:\.\d+)?)px$/.exec(e.style.getPropertyValue(p).trim()); if (!m) continue;
+      const v = +m[1]; if (v < innerHeight * 0.4 && !e.hasAttribute('data-pv-mhc')) continue;
+      if (!e.hasAttribute('data-pv-mhc')) { if (v > innerHeight * 1.05 || e.getBoundingClientRect().width < innerWidth * 0.5) continue; e.setAttribute('data-pv-mhc', String(++n)); }
+      out[e.getAttribute('data-pv-mhc') + '|' + p] = v;
+    }
+  }
+  return out;
+};
 export async function markMeasuredVars(page) {
   try {
     const a = await page.evaluate(MEASURE_VARS);
@@ -1033,6 +1051,20 @@ export async function markMeasuredVars(page) {
     const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
     await nudge(); await sleep(500);
     const b = await page.evaluate(MEASURE_VARS);
+    // Written heights, with the overlays still hidden: read now and with the window 100 px taller. One that grows with
+    // the window by a round share of those 100 px is "that share of the window, less what is left over" (the header,
+    // say; a hidden bar leaves nothing). MEASURED_VARS_SCRIPT writes it again in the copy for the visitor's window.
+    const marks = [];
+    const h1 = vp ? await page.evaluate(MEASURE_HEIGHTS).catch(() => ({})) : {};
+    if (Object.keys(h1).length) {
+      await page.setViewportSize({ width: vp.width, height: vp.height + 100 }).catch(() => {}); await sleep(500);
+      const h2 = await page.evaluate(MEASURE_HEIGHTS).catch(() => ({}));
+      for (const [k, v] of Object.entries(h1)) {
+        const d = (h2[k] ?? v) - v, f = [1, 0.75, 0.5].find((x) => Math.abs(d - 100 * x) < 1.5); if (!f) continue;
+        const off = Math.round((vp.height * f - v) * 100) / 100; if (off < -1.5 || off > vp.height * 0.5) continue;
+        marks.push([k.split('|')[0], k.split('|')[1], f, Math.max(0, off)]);
+      }
+    }
     await tag.evaluate((t) => t.remove()).catch(() => {});
     await nudge(); await sleep(400);
     const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
@@ -1040,7 +1072,11 @@ export async function markMeasuredVars(page) {
     for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }
     // Parts marked for a reading that was dropped keep a mark nothing reads; harmless.
     await page.evaluate((out) => { if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out)); }, out);
-    return out.length;
+    await page.evaluate((marks) => {
+      for (const [id, p, f, off] of marks) { const e = document.querySelector(`[data-pv-mhc="${id}"]`); if (e) e.setAttribute('data-pv-mh', [e.getAttribute('data-pv-mh'), `${p}:${f}:${off}`].filter(Boolean).join(';')); }
+      for (const e of document.querySelectorAll('[data-pv-mhc]')) e.removeAttribute('data-pv-mhc');
+    }, marks).catch(() => {});
+    return out.length + marks.length;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
