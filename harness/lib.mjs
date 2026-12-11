@@ -98,6 +98,10 @@ export const OVERLAY_SELECTORS = [
   // (Katapult's sheet lay over the live reference at other widths, which then read as the copy differing; 2026-12-11).
   '[fs-consent-element="root"]',
   '.cky-consent-container', '.cky-overlay', '.cky-btn-revisit-wrapper', '#cmplz-cookiebanner-container', '.cc-window', '.cc-revoke', '#termly-code-snippet-support',
+  // HubSpot's cookie sheet (the older bar and the newer banner) and Hotjar's survey and feedback boxes, which their
+  // services add to the page's body (Webflow held-back run, 2026-12-11: Carbon Crusher's HubSpot sheet covered the top
+  // of the phone copy and its menu button; Adsecura's Hotjar "Feedback" tab stayed pinned to the phone copy).
+  '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
   // as a promo (markPromos below).
