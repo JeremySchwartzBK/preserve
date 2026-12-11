@@ -371,6 +371,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const e of moving) e.setAttribute('data-preserve-noise', '');
       for (const e of M.at.keys()) { const g = e.closest && e.closest('svg'); if (g && svgs.has(g)) e.setAttribute('data-preserve-noise', ''); }
     }).catch(() => {});
+    // Neither does a slideshow that plays by itself and happened to move on around the press (its slides' tabindex
+    // and aria marks change with every step): on Detour Coffee the whole header box became "a press" whose only
+    // changes were the hero's, and every link in the header, the search icon first, lost its "snapshot" note
+    // (Shopify round 3). Other platforms only.
+    if (SHOP) await page.evaluate(() => {
+      const M = window.__pvM; if (!M || !M.at.size) return;
+      const plays = new Map(), auto = (g) => { if (!plays.has(g)) { let v = false; try { v = JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch {} plays.set(g, v); } return plays.get(g); };
+      for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) e.setAttribute('data-preserve-noise', ''); }
+    }).catch(() => {});
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
