@@ -186,12 +186,27 @@
     'border-color': ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'],
     'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
   };
+  // What a shorthand sets is asked of the browser, not guessed from names: "stroke" is no shorthand, yet as a name
+  // "stroke-width" begins with it, so a theme's "stroke-width: var(--iconWeight); stroke: currentColor" lost its
+  // width, and Penny Skateboards' menu, search and cart icons were drawn a fifth as heavy as on the live page (Shopify
+  // round 3, 2026-12-11; the same goes for fill and fill-opacity, clip and clip-path, content and content-visibility,
+  // color and color-scheme). A name the browser doesn't know keeps the old rule of names.
+  const LONGHANDS = new Map();
+  function longhands(name) {
+    if (!LONGHANDS.has(name)) {
+      const st = document.createElement('div').style;
+      st.setProperty(name, 'initial');
+      LONGHANDS.set(name, st.length ? new Set([...st].filter((k) => k !== name)) : null);
+    }
+    return LONGHANDS.get(name);
+  }
   function cascade(list) {
     const m = new Map(), imp = new Map();
     for (const r of list) for (const [name, v, important] of r.ds) {
       const tgt = important ? imp : m;
       if (SH_ALSO[name]) for (const k of SH_ALSO[name]) tgt.delete(k);
-      for (const k of [...tgt.keys()]) if (k.startsWith(name + '-') && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
+      const ls = longhands(name);
+      for (const k of [...tgt.keys()]) if ((ls ? ls.has(k) : k.startsWith(name + '-')) && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
       tgt.delete(name); tgt.set(name, v);
     }
     for (const k of imp.keys()) m.delete(k);

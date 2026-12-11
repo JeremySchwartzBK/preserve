@@ -8,6 +8,8 @@
 // And a shorthand written with var() and followed by one of its own longhands (Girlfriend Collective's hero:
 // animation:var(--d) var(--e) zoomOut; animation-fill-mode:forwards) keeps its other values: the browser lists
 // them empty, so the animation was gone and the hero stayed at its zoomed-in start.
+// And a property whose name only begins like another's is no longhand of it (Penny Skateboards' icons:
+// stroke-width:var(--w); stroke:currentColor lost the width, and the icons came out a fifth as heavy).
 // Usage: node test-own-css-shorthand.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,20 +27,21 @@ const page = `<!doctype html><html><head><meta name="viewport" content="width=de
 @media (max-width:363px){.box{border:5px solid #333}}
 .menu{display:flex;gap:10px 20px}.menu a{display:block;width:40px;height:20px;background:#36c}
 @media (min-width:380px){.menu{column-gap:40px}}
+.ico path{fill-opacity:.5;stroke-width:var(--w);stroke:currentColor;fill:none}:root{--w:5px}
 :root{--d:.01s;--e:linear;--pad:12px;--t:.4s}
 .hero{transition:opacity var(--t) linear;transition-delay:0s}
 .hero{width:100px;height:60px;background:#693;transform:scale(1.2);animation:var(--d) var(--e) zoomOut;animation-fill-mode:forwards;padding:var(--pad);padding-top:0}
 @keyframes zoomOut{0%{transform:scale(1.2)}to{transform:scale(1)}}</style></head><body>
 <div class="note"><p>one</p><p>two</p></div><div class="box">x</div><p>after</p>
-<nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div>
+<nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div><svg class="ico" width="30" height="30" viewBox="0 0 64 64"><path d="M7 15h51M7 32h43"></path></svg>
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
 const orig = path.join(stage, 'orig.html'); fs.writeFileSync(orig, page);
-const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth, gap: s(document.querySelector('.menu')).columnGap, hero: s(document.querySelector('.hero')).transform, tr: s(document.querySelector('.hero')).transitionDuration, pad: s(document.querySelector('.hero')).paddingLeft + ' ' + s(document.querySelector('.hero')).paddingTop }; });
+const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { sw: s(document.querySelector('.ico path')).strokeWidth, fo: s(document.querySelector('.ico path')).fillOpacity, mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth, gap: s(document.querySelector('.menu')).columnGap, hero: s(document.querySelector('.hero')).transform, tr: s(document.querySelector('.hero')).transitionDuration, pad: s(document.querySelector('.hero')).paddingLeft + ' ' + s(document.querySelector('.hero')).paddingTop }; });
 const b = await launch();
 const want = {};
 for (const w of [340, 390]) { const p = await b.newPage({ viewport: { width: w, height: 600 } }); await p.goto('file://' + orig); await p.waitForTimeout(300); want[w] = await look(p); await p.close(); }
-assert.equal(want[340].gap, '20px'); assert.equal(want[390].gap, '40px'); assert.equal(want[390].hero, 'matrix(1, 0, 0, 1, 0, 0)'); assert.equal(want[390].pad, '12px 0px'); assert.equal(want[390].tr, '0.4s');
+assert.equal(want[340].gap, '20px'); assert.equal(want[390].sw, '5px'); assert.equal(want[390].fo, '0.5'); assert.equal(want[390].gap, '40px'); assert.equal(want[390].hero, 'matrix(1, 0, 0, 1, 0, 0)'); assert.equal(want[390].pad, '12px 0px'); assert.equal(want[390].tr, '0.4s');
 const r = await ownCss(stage);
 for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
 for (const w of [340, 390]) {
