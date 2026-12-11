@@ -1,7 +1,10 @@
 // A carousel with dots only (no arrows, no timer) that a visitor drags, and that answers the left and right keys only
 // while its own focusable part has the keyboard (Flickity: Besame Cosmetics' reviews row, Shopify round 2). The
 // recorder finds that part, steps the carousel with the keys and puts it back, so the copy's drag has a path to
-// follow. Every platform but Squarespace for now. Usage: node test-carousel-keys.mjs
+// follow. Every platform but Squarespace for now.
+// And with a pop-up on the page whose guard takes the keyboard back whenever anything outside it is given it (the
+// sign-up pop-up on Besame's phone page, hidden by us but still guarding: the carousel went unrecorded there).
+// Usage: node test-carousel-keys.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch } = await import('./lib.mjs');
@@ -14,12 +17,14 @@ var v=document.querySelector('.view'),t=v.querySelector('.track'),i=0;
 function go(n){i=(n+4)%4;t.style.transform='translateX('+(-1200*i)+'px)'}
 v.addEventListener('keydown',function(e){if(document.activeElement!==v)return;if(e.keyCode===39)go(i+1);if(e.keyCode===37)go(i-1)});
 var x0=null;v.addEventListener('pointerdown',function(e){x0=e.clientX});addEventListener('pointerup',function(e){if(x0!==null&&e.clientX-x0<-40)go(i+1);x0=null});
-</script></body></html>`;
+</script><div id="pop" tabindex="-1" aria-modal="true" style="position:fixed;left:0;top:0;width:10px;height:10px;opacity:0"></div>
+<script>window.guard=function(){var pop=document.getElementById('pop');document.addEventListener('focusin',function(e){if(!pop.contains(e.target))pop.focus()})}</script></body></html>`;
 const b = await launch();
 try {
-  const rec = async (anyKeys) => {
+  const rec = async (anyKeys, guard) => {
     const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
     await p.setContent(html);
+    if (guard) await p.evaluate(() => window.guard());
     const r = (await recordGalleries(p, { watchMs: 1500, ...(anyKeys ? {} : { anyKeys: false }) })).find((x) => x.kind === 'reviews-slider');
     const at = await p.evaluate(() => document.querySelector('.track').style.transform);
     await p.close(); return [r, at];
@@ -31,5 +36,7 @@ try {
   assert.equal(r.swipe, true, 'a swipe moves it');
   assert.equal(at, 'translateX(0px)', 'put back on its first slide');
   assert.equal((await rec(false))[0].how, 'none', 'without the rule it has no way to move');
+  const [g] = await rec(true, true);
+  assert.equal(g.how, 'keys', 'recorded although a pop-up guards the keyboard'); assert.ok(g.steps >= 4, `steps ${g.steps}`);
   console.log('carousel keys: ok');
 } finally { await b.close(); }

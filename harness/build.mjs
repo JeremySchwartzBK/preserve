@@ -301,6 +301,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // filled slides, so it never moves on to a blank stretch.
 // A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
 // happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
+// The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
+// can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
+// 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -364,6 +367,7 @@ sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-but
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
 var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay)}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
+if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
 draw(false);restart();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(false)});
 addEventListener('load',function(){draw(false)});document.addEventListener('DOMContentLoaded',gone);
@@ -1153,12 +1157,18 @@ const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
 var on=[];
+// Closing undoes only the class names opening really changed: a name the press took away on the live page but the
+// saved page never carried (Maiden Home's header lost "scrolled-past-header" when a menu opened, recorded part way
+// down the page) was handed to the header when the menu closed, and stayed. Our stylesheet, showing each menu in
+// turn, then tied the open menu's look, a page dimmer 99,100 screens tall, to the header NOT carrying that name: true
+// for every visitor, so the page came out 891,900 px tall and could not be photographed (Shopify measuring, K17).
 // One state closing undoes its changes; states still open then make theirs again (a mega menu's links each have a
 // state with the same open menu and page dimmer: leaving one link for the next must not close what the next opened).
 function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
 function put(i,v,fade){var d=D[i];
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
-if(c.c){var a=v?c.c[0]:c.c[1],r=v?c.c[1]:c.c[0];a.forEach(function(x){e.classList.add(x)});r.forEach(function(x){e.classList.remove(x)})}
+if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
+else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0];if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}}
 // An added element stays while another open state also adds it (a mega menu's page dimmer, shared by every link's
@@ -1896,6 +1906,11 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // high pictures in 500 px wide cards; Webflow round 1, 2026-12-10). Any height the site sets still wins.
       if ($('img[data-pv-dims]').length) $('head').prepend(DIMS_CSS);
       if ($('[data-pv-cv]').length) $('head').append(CV_CSS);
+      // Marks a part carries only while it is in the window (capture.mjs markInViewStates): written in, since the
+      // site's code that would put them back as a visitor scrolls is not in the copy.
+      // (Not inside a carousel we replay: its slides' marks are the player's to set. Girlfriend Collective's press
+      // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
+      $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); } catch {} $(el).removeAttr('data-pv-iv'); });
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
