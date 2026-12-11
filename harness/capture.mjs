@@ -2670,8 +2670,10 @@ export function restoreTextShapes() {
   const drawn = new Map();
   for (const s of document.querySelectorAll('.TextShape-node[data-text-attribute-id]')) if (!drawn.has(s.dataset.textAttributeId)) drawn.set(s.dataset.textAttributeId, s);
   for (const props of document.querySelectorAll('script.TextAttributes-props')) {
-    const box = props.parentElement;
-    if (!box || [...box.children].some((c) => c.classList.contains('TextShape-node'))) continue;
+    // Squarespace puts the shapes beside the text box or one level up (Sisu Bar's waves sit in the block's content box):
+    // a block with any shape drawn is left alone.
+    const box = props.parentElement, blk = props.closest('.sqs-block, [id^="block-"]') || box;
+    if (!box || blk.querySelector('.TextShape-node')) continue;
     let defs; try { defs = JSON.parse(props.textContent); } catch { continue; }
     if (!Array.isArray(defs)) continue;
     const byId = new Map(defs.filter((d) => d && d.id && d.shape).map((d) => [d.id, d]));
