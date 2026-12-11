@@ -1572,7 +1572,10 @@ export async function scrollLinked(page) {
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
       // (two cards that fade in as they come up stayed hidden on a phone copy, Webflow held-back run, 2026-12-11).
-      { const own = e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); if (own && own !== document.documentElement && own !== document.body) continue; }
+      { const own = e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); // Nor a <header> used for a whole hero section, taller than the window (aPear's tilted wall of project shots
+        // that straightens as you scroll, saved part-way and lying over the headline; held-back run 2, 2026-12-11).
+        const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
+        if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-sl', String(k++));
     }
@@ -1607,13 +1610,16 @@ export async function scrollLinked(page) {
   const t0 = Date.now();
   const samples = [], timed = new Set();
   for (const y of ys) {
-    if (Date.now() - t0 > 150000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
+    if (Date.now() - t0 > 240000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
     // Smoothed effects ease into place over a second or so: wait for it to settle.
     let a = await read(), b = a;
-    for (let t = 0; t < 10; t++) { await sleep(250); b = await read(); if (b.every((v, i) => same(v, a[i]))) break; a = b; }
+    // Heavily smoothed ones creep the last little way for seconds (aPear's wall of project shots, a Webflow interaction
+    // with smoothing: still a hair off after three seconds, so it read as moving by itself and was left frozen):
+    // within half a pixel of the last look counts as settled, and a creep of under three is not a timer.
+    for (let t = 0; t < 20; t++) { await sleep(250); b = await read(); if (b.every((v, i) => same(v, a[i]) || close(v, a[i], 0.6, 0.003))) break; a = b; }
     const c = await read(); await sleep(250); const d = await read();
-    c.forEach((v, i) => { if (!same(v, d[i])) timed.add(i); });
+    c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) timed.add(i); });
     samples.push(d);
   }
   // Coming back up: the same look at the same place, or it isn't tied to the scroll.
@@ -1621,10 +1627,15 @@ export async function scrollLinked(page) {
   for (let j = ys.length - 1; j >= 0; j -= 3) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(250);
     let v = await read();
-    for (let t = 0; t < 10; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]))) break; v = w; }
-    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !(x[0] !== 'none' && r[0] !== 'none' && near(x[0], r[0]))) once.add(i); });
+    for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
+    // A smoothed piece stops a little short of its place, from below going down and from above coming up: the
+    // further it travels, the more room it gets (a twentieth of its whole travel).
+    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !(x[0] !== 'none' && r[0] !== 'none' && near(x[0], r[0], Math.max(3, travel(i) * 0.05)))) once.add(i); });
   }
-  function near(m1, m2) { const a = (m1.match(/-?[\d.e-]+/g) || []).map(Number), b = (m2.match(/-?[\d.e-]+/g) || []).map(Number); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < (i >= a.length - 2 ? 3 : 0.03)); }
+  // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
+  function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number), a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
+  function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
+  function close(v, w, tp, tm) { return v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1; }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {

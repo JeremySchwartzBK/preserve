@@ -1044,7 +1044,7 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 // shrinking through the middle. Still for visitors who ask for less motion.
 const SCROLL_FX_SCRIPT = `<script id="preserve-scroll-fx">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-function dec(m){if(!m||m==='none')return{x:0,y:0,r:0,sx:1,sy:1};var v=(m.match(/-?[\\d.e-]+/g)||[]).map(Number);if(v.length!==6)return{raw:m};
+function dec(m){if(!m||m==='none')return{x:0,y:0,r:0,sx:1,sy:1};var v=(m.slice(m.indexOf('(')+1).match(/-?[\\d.e-]+/g)||[]).map(Number);if(v.length===16)return{m3:v};if(v.length!==6)return{raw:m};
 var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c)/(sx||1);return{x:v[4],y:v[5],r:r,sx:sx,sy:sy}}
 var items=[];
 [].forEach.call(document.querySelectorAll('[data-pv-scroll]'),function(e){var pts;try{pts=JSON.parse(e.getAttribute('data-pv-scroll'))}catch(x){return}if(!pts||pts.length<2)return;
@@ -1053,11 +1053,13 @@ var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(
 items.push({e:e,p:pts,hb:pts.some(function(p){return p.b>0}),base:st?st.parentElement||st:e.parentElement||e})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
+function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r);return[t.sx*c,t.sx*n,0,0,-t.sy*n,t.sy*c,0,0,0,0,1,0,t.x,t.y,0,1]}
 function look(it){var top=it.base.getBoundingClientRect().top+scrollY,s=scrollY-top,p=it.p,i=0;
 if(s<=p[0].y)return p[0];if(s>=p[p.length-1].y)return p[p.length-1];while(i<p.length-2&&p[i+1].y<s)i++;
 var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);if(A.t.raw!=null||B.t.raw!=null)return k<0.5?A:B;
+if(A.t.m3||B.t.m3){var ma=m3(A.t),mb=m3(B.t);return{t:{m3:ma.map(function(v,j){return lerp(v,mb[j],k)})},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k)}}
 return{t:{x:lerp(A.t.x,B.t.x,k),y:lerp(A.t.y,B.t.y,k),r:lerp(A.t.r,B.t.r,k),sx:lerp(A.t.sx,B.t.sx,k),sy:lerp(A.t.sy,B.t.sy,k)},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k)}}
-function css(t){return t.raw!=null?t.raw:'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
+function css(t){return t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){return+v.toFixed(5)}).join(',')+')':'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
 var raf=0;function paint(){raf=0;items.forEach(function(it){var l=look(it);it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important')})}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
