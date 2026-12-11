@@ -296,6 +296,11 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // Arrows the site never handed to Swiper (an add-on's own buttons that call Swiper from its code, dropped in the copy):
 // a control labelled next or previous beside the carousel, within a box that holds no other carousel, is taken as its
 // arrow (Dé Gé Courtage's Elfsight reviews row: its arrows did nothing; Webflow round 2, 2026-12-11).
+// Slides that hold nothing to show (an add-on that fills in only the few slides around the one in view, the rest left
+// as empty placeholders: the same reviews row had 9 of its 100 slides filled when saved) are no stops: the row is the
+// filled slides, so it never moves on to a blank stretch.
+// A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
+// happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -304,7 +309,10 @@ var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),of
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
 var wr=sw.querySelector('.swiper-wrapper');if(!wr||sw.classList.contains('swiper-vertical'))return;
-var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});var n=sl.length;if(n<2)return;
+var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});
+var full=sl.filter(function(e){if(e.textContent.trim()||e.querySelector('img,picture,video,svg,canvas,iframe,object,embed'))return true;return[e].concat([].slice.call(e.querySelectorAll('*'))).some(function(x){return getComputedStyle(x).backgroundImage.indexOf('url(')>=0})});
+if(full.length>=2&&full.length<sl.length){sl.forEach(function(e){if(full.indexOf(e)<0)e.style.setProperty('display','none','important')});sl=full}
+var n=sl.length;if(n<2)return;
 var cfg={};try{cfg=JSON.parse(sw.getAttribute('data-pv-swiper')||'{}')}catch(e){}
 var fade=cfg.effect?cfg.effect==='fade':sw.classList.contains('swiper-fade');
 var W0=sw.clientWidth,w0=sl[0].getBoundingClientRect().width;
@@ -316,6 +324,7 @@ var cur=0;sl.forEach(function(e,i){if(e.classList.contains('swiper-slide-active'
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
 function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].className)}
 function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
+if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
