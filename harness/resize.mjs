@@ -151,7 +151,11 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           // first slide here while the live one has moved on, or is between slides (Ela House, 2026-11-28: a different
           // photo read as 14% of the first screen differing). Their place and size still count, as does everything else;
           // the slides themselves are compared at the capture width, where the live page is photographed on the same slide.
+          // A Swiper that plays by itself is the same case, here with the copy keeping time with the live one and the two
+          // pictures landing either side of a change (De Bildung Academie's fading hero, a slide every 6.5 s: copy and live
+          // moved on within a second of each other, and the first screen read as 58% different; Webflow, 2026-12-11).
           const timed = await fresh.page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].filter((g) => { try { return JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch { return false; } })
+            .concat([...document.querySelectorAll('[data-pv-swiper]')].filter((g) => { try { return !!JSON.parse(g.getAttribute('data-pv-swiper')).autoplay; } catch { return false; } }))
             .map((g) => { const r = g.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0)).catch(() => []);
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
