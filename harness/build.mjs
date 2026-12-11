@@ -301,6 +301,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // filled slides, so it never moves on to a blank stretch.
 // A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
 // happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
+// The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
+// can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
+// 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -364,6 +367,7 @@ sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-but
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
 var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay)}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
+if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
 draw(false);restart();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(false)});
 addEventListener('load',function(){draw(false)});document.addEventListener('DOMContentLoaded',gone);
