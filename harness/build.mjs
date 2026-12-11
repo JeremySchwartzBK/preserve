@@ -293,6 +293,14 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // A drag swallows the click that ends it (so a dragged card's link is not followed), and only that one: when no click
 // came (the pointer let go over another card), the next press of an arrow inside the carousel was swallowed instead
 // and did nothing (Lachenaie's product row, Shopify round 2). An arrow's aria-disabled follows the row's ends too.
+// Arrows the site never handed to Swiper (an add-on's own buttons that call Swiper from its code, dropped in the copy):
+// a control labelled next or previous beside the carousel, within a box that holds no other carousel, is taken as its
+// arrow (Dé Gé Courtage's Elfsight reviews row: its arrows did nothing; Webflow round 2, 2026-12-11).
+// Slides that hold nothing to show (an add-on that fills in only the few slides around the one in view, the rest left
+// as empty placeholders: the same reviews row had 9 of its 100 slides filled when saved) are no stops: the row is the
+// filled slides, so it never moves on to a blank stretch.
+// A carousel that plays by itself opens on its first slide, as it does for a visitor arriving, not on the slide that
+// happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -301,7 +309,10 @@ var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),of
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
 var wr=sw.querySelector('.swiper-wrapper');if(!wr||sw.classList.contains('swiper-vertical'))return;
-var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});var n=sl.length;if(n<2)return;
+var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});
+var full=sl.filter(function(e){if(e.textContent.trim()||e.querySelector('img,picture,video,svg,canvas,iframe,object,embed'))return true;return[e].concat([].slice.call(e.querySelectorAll('*'))).some(function(x){return getComputedStyle(x).backgroundImage.indexOf('url(')>=0})});
+if(full.length>=2&&full.length<sl.length){sl.forEach(function(e){if(full.indexOf(e)<0)e.style.setProperty('display','none','important')});sl=full}
+var n=sl.length;if(n<2)return;
 var cfg={};try{cfg=JSON.parse(sw.getAttribute('data-pv-swiper')||'{}')}catch(e){}
 var fade=cfg.effect?cfg.effect==='fade':sw.classList.contains('swiper-fade');
 var W0=sw.clientWidth,w0=sl[0].getBoundingClientRect().width;
@@ -313,6 +324,7 @@ var cur=0;sl.forEach(function(e,i){if(e.classList.contains('swiper-slide-active'
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
 function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].className)}
 function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
+if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
@@ -336,7 +348,8 @@ var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-sp
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
-var nb=mine('data-pv-swiper-next')||find('.swiper-button-next'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev');
+function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=a.querySelector(sel);if(e)return e}return null}
+var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
 function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
@@ -1116,6 +1129,17 @@ function fixSharedAdds($) {
   } catch {}
 }
 
+// A press recorded on a carousel's own arrow (a Swiper's, marked data-pv-swiper-next / -prev at capture) is the
+// carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
+// state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
+// tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+export function dropCarouselArrowActs($) {
+  const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
+  const keep = D.filter((d) => !(d.k === 'c' && (d.t || []).some((id) => $(`[data-pv-at="${id}"]`).is('[data-pv-swiper-next],[data-pv-swiper-prev]'))));
+  if (keep.length !== D.length) el.text(JSON.stringify(keep));
+  return D.length - keep.length;
+}
+
 // Clicks and hovers that plugins drive (capture.mjs via interact.mjs: script#preserve-acts-data, elements numbered
 // data-pv-at, ones a plugin added kept hidden by an inline display:none, their own display in data-pv-hide). Each state is the plugin's own changes (class names,
 // attributes, inline style properties, added elements shown), made on the same gesture and undone the way live undid
@@ -1249,6 +1273,20 @@ export function countedNumbers($) {
     at.text(t0); n++; if (dg(t0) === dg(end) || /[1-9]/.test(end)) e.attr('data-pv-num', end);
   });
   if ($('[data-pv-num]').length) $('body').append(NUM_SCRIPT);
+  return n;
+}
+// Text the site's own code splits into lines when the page opens (capture.mjs noteSplitText). Where the copy keeps code
+// of the site's, the text starts as the page was sent, for that code to split once as on the live page. The boxes the
+// code then makes get the site's own rules (own-css.mjs, "splitBoxes"). -> how many texts were set back.
+export function splitText($) {
+  const marked = $('[data-pv-split0]'); if (!marked.length) return 0;
+  const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  let n = 0;
+  marked.each((_, el) => {
+    const e = $(el), sent = e.attr('data-pv-split0'); e.removeAttr('data-pv-split0');
+    if (!runs) return;
+    e.html(sent); e.attr('data-pv-split', ''); n++;
+  });
   return n;
 }
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
@@ -1862,6 +1900,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       countedNumbers($);
+      splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
@@ -1894,6 +1933,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {
+        dropCarouselArrowActs($);
         fixSharedAdds($);
         $('body').append(ACT_SCRIPT);
       }
