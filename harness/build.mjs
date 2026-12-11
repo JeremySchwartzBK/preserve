@@ -550,7 +550,13 @@ g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur
 var dt=cfg.dt||null;function wait(i){return dt?dt[i]||cfg.auto:cfg.auto}var dmax=dt?Math.max.apply(null,dt):0;function major(i){return !dt||dt[i]>=dmax/2}
 var timer=null,sub=null;function restart(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;
 timer=setTimeout(function tick(){if(!document.hidden)go(cur+1,1);timer=setTimeout(tick,wait((cur+1)%n))},wait((cur+1)%n))}
+// Steps that differ only in a style variable the site's code keeps counting (a progress line's --intervalTime, read
+// twice per slide on Maiden Home) are one slide: an arrow or a swipe goes on to the next one that differs, and going
+// back lands on that slide's first step.
+var kin=steps.map(function(st){return JSON.stringify(st).replace(/--[\\w-]+:[^;"]*;?/g,'')});
 function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
+if(kin[i]===kin[cur]&&i!==cur){var k=0;while(kin[i]===kin[cur]&&k++<n)i=(i+(d>0?1:n-1))%n;if(kin[i]===kin[cur])i=(cur+(d>0?1:n-1))%n}
+if(d<0){var k2=0;while(kin[(i-1+n)%n]===kin[i]&&(i-1+n)%n!==cur&&k2++<n)i=(i-1+n)%n}
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
 function bind(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();slide(d);restart()},true)})}
 bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
