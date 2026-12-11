@@ -242,7 +242,7 @@ export function markPromos() {
     }
   }
   const SQS = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
-  const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage/i;
+  const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage|akzeptier|ablehn|zustimm|einverstanden|datenschutz|refuser|aceptar|rechazar|accetta|rifiuta|weiger|akkoord|toestaan|godkänn|afvis|tillad/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]')) continue;
