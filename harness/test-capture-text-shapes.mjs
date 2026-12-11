@@ -12,12 +12,14 @@ const props = (id) => `<script class="TextAttributes-props" type="application/js
 const block = (bid, id, drawn) => `<div class="c" id="${bid}">${props(id)}<div class="t"><h2><span class="sqsrte-text-highlight" data-text-attribute-id="${id}">Caption ${bid} goes here</span></h2></div>${drawn ? `<div class="TextShape-node" data-text-attribute-id="${id}" data-shape="marker" data-index="0" style="font-size: 30px; --stroke: hsla(var(--lightAccent-hsl),1); --stroke-width: 1em; left: 0px; top: 0px; width: 200px; height: 36px;"><svg><path d="M 0,20 c 50,0 100,0 200,0"></path></svg></div>` : ''}</div>`;
 const page = `<style>:root{--lightAccent-hsl:0,0%,100%}body{margin:0;font:30px/36px sans-serif;background:#24c}.c{position:relative;width:500px;margin:20px}h2{margin:0;font-size:30px}
 .TextShape-node{position:absolute;z-index:-1;pointer-events:none}.TextShape-node svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.TextShape-node path{fill:none;stroke:var(--stroke);stroke-width:var(--stroke-width)}.t{position:relative;z-index:1}</style>
-${block('a', 'h1', true)}${block('b', 'h1', false)}<div id="hid" style="display:none">${block('c', 'h2', false)}</div>`;
+${block('a', 'h1', true)}${block('b', 'h1', false)}<div id="hid" style="display:none">${block('c', 'h2', false)}</div>
+<div class="sqs-block" id="block-d"><div class="bc"><div class="c" id="d">${props('h1')}<div class="t"><h2><span class="sqsrte-text-highlight" data-text-attribute-id="h1">Drawn one level up</span></h2></div></div><div class="TextShape-node" data-text-attribute-id="h1" data-shape="marker" data-index="0"><svg><path d="M 0,0"></path></svg></div></div></div>`;
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1000, height: 800 } });
   await p.setContent(page);
-  assert.equal(await p.evaluate(restoreTextShapes), 2, 'a shape added for each caption that had none');
+  assert.equal(await p.evaluate(restoreTextShapes), 2, 'a shape added for each caption that had none, none where the block drew one a level up');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#block-d .TextShape-node').length), 1, 'the block whose shape sits a level up keeps just that one');
   assert.equal(await p.evaluate(restoreTextShapes), 0, 'run again, nothing more added');
   const st = await p.evaluate(() => ({ b: document.querySelector('#b .TextShape-node').getAttribute('style'), c: document.querySelector('#c .TextShape-node').getAttribute('style') }));
   assert.match(st.b, /--stroke: hsla\(var\(--lightAccent-hsl\),1\)/, 'copied from the shape drawn for the same highlight');
