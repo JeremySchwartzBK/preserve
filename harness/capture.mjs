@@ -32,6 +32,29 @@ export function markPlayedVideos() {
   return n;
 }
 
+// A video the site starts only once it is in the window, and that needs a moment to load first, gets that moment: the
+// capture scrolls past faster than a visitor does. Each silent video that has not played and is shown is brought to
+// the middle of the window and waited on for up to three seconds, so the rule above finds it has played (Lindsay
+// Letters' second video, 5,300 px down the phone page: it plays for a visitor who reaches it and stood still in the
+// copy, "a video that plays on the live page doesn't play"; Shopify round 3, 2026-12-11). At most six videos; the
+// page is left scrolled where it was.
+export async function visitSilentVideos(page) {
+  return page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const y0 = scrollY; let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) {
+      if (seen >= 6) break;
+      if (v.hasAttribute('autoplay') || (v.played && v.played.length) || !(v.muted || v.volume === 0)) continue;
+      const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+      seen++; v.scrollIntoView({ block: 'center' });
+      for (let ms = 0; ms < 3000 && !v.played.length; ms += 250) await sleep(250);
+      if (v.played.length) n++;
+    }
+    if (seen) scrollTo(0, y0);
+    return n;
+  }).catch(() => 0);
+}
+
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -2981,7 +3004,7 @@ export async function capture(url, outDir) {
     const y0 = await page.evaluate(() => scrollY);
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
-    if (otherPlatform() && !ruleOff('playedVideos')) (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0);
+    if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
     if (otherPlatform() && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
