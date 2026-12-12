@@ -55,6 +55,34 @@ export async function visitSilentVideos(page) {
   }).catch(() => 0);
 }
 
+// A silent film that plays by itself and has no "loop" of its own can still go round on the live page: the site's code
+// starts it again when it ends (The Landmark Project's two background films: both played once in the copy and stood
+// still, "moves by itself on the live page but stays still", 2026-12-12). Each such film that is shown is taken to just
+// before its end, and what the page does next is watched: one that is running again from earlier on gets "loop" in
+// the copy. One that stays ended is set back where it was. At most six films. Returns how many go round.
+export async function markRestartedVideos(page) {
+  return page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const y0 = scrollY; let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) {
+      if (seen >= 6) break;
+      if (v.loop || v.controls || !(v.muted || v.volume === 0) || !v.played || !v.played.length) continue;
+      const r = v.getBoundingClientRect(), D = v.duration; if (r.width < 2 || r.height < 2 || !(D > 1.5) || !isFinite(D)) continue;
+      seen++; v.scrollIntoView({ block: 'center' });
+      for (let ms = 0; ms < 1500 && (v.paused || v.ended); ms += 100) await sleep(100);
+      if (v.paused || v.ended) continue;
+      const t0 = v.currentTime;
+      try { v.currentTime = D - 0.4; } catch { continue; }
+      let there = false, again = false;
+      for (let ms = 0; ms < 3000 && !there; ms += 50) { await sleep(50); there = !v.seeking && (v.ended || v.currentTime >= D - 1); }
+      for (let ms = 0; there && ms < 4000; ms += 100) { await sleep(100); if (!v.ended && !v.seeking && !v.paused && v.currentTime < D - 1) { again = true; break; } }
+      if (again) { v.setAttribute('loop', ''); v.setAttribute('data-pv-again', ''); n++; } else { try { v.currentTime = Math.min(t0, D - 1); const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch {} }
+    }
+    if (seen) scrollTo(0, y0);
+    return n;
+  }).catch(() => 0);
+}
+
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -3497,6 +3525,7 @@ export async function capture(url, outDir) {
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
     if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
+    if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
     if (otherPlatform() && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.

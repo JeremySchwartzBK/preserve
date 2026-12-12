@@ -497,7 +497,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // just reach into a cell's edge on the live page (an address line longer than the stand-in that replaces it in
       // the copy) are no sign of a part gone missing (Haddonfield Chiropractic, 2026-12-12).
       const core = (bl) => (isCopy ? bl : { ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
-      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || shown(shots[2], core(bl)); out.__shownAt[bl.key] ||= bl.at; }
+      // A cell mostly under a playing video shows something whatever the frame looks like (calm water in a film is as
+      // even as an empty spot; The Landmark Project, 2026-12-12).
+      const underVideo = (bl) => vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)); out.__shownAt[bl.key] ||= bl.at; }
       for (const bl of cells) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
