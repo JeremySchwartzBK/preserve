@@ -402,7 +402,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + q.width + '/' + q.opacity + '/' + q.clipPath + ';'; }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, c.transform + c.translate + c.top + c.left + c.clipPath]);
+        // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
+        // each child then read as moving by itself.
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
       }
       return [...m].map(([k, v]) => [k, v]);
     }, below).then((a) => new Map(a)).catch(() => new Map());
@@ -543,12 +545,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // seems to have come in, so most screens are not scrolled twice.
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
       const linked = new Set();
-      if (cand.length && i) {
-        const q = Math.round(vh / 4);
-        await page.mouse.wheel(0, -q); await sleep(260); const D = await looks(0.3);
-        await page.mouse.wheel(0, q); await sleep(260); const E = await looks(0.3);
+      if (cand.length) {
+        // On the first screen the page is at its top, so there the quarter screen is down and back up.
+        const q = Math.round(vh / 4) * (i ? 1 : -1);
+        // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
+        // had moved made every such part seem to stay put.
+        const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
+        await page.mouse.wheel(0, -q); await reach(y0 - q); const D = await looks(0.3);
+        await page.mouse.wheel(0, q); await reach(y0); const E = await looks(0.3);
         const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
-        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && d[6] !== b[6] && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
       }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k)) continue;
