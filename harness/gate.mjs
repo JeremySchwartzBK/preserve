@@ -410,6 +410,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
             lost = lost.filter((k) => has(live2.__entrances || {}, k) && !has(copy3.__entrances || {}, k));
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
+          // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
+          const blank = (S, k) => S && S[k] === false;
+          let empty = Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && blank(copyM.__shown, k));
+          if (empty.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
+          }
+          info.motion[prof].blankOnScroll = empty.length;
+          if (empty.length) { layoutSpots['missing-on-scroll'] = empty.slice(0, 3).map((k) => liveM.__shownAt?.[k] || { blockId: k }); fail('missing-on-scroll', L(`${empty.length} part(s) of the page show up as you scroll on the live page but stay empty in the copy`), 5); }
           if (lost.length) { const spots = lost.map((k) => liveE[k].at); layoutSpots['entrance-missing'] = spots.slice(0, 3); fail('entrance-missing', L(`${lost.length} part(s) ${[...new Set(lost.map((k) => liveE[k].how))].join(' / ')} in as you scroll on the live page but are simply there in the copy`), 5); }
         }
         if (frozen.length) { layoutSpots['widget-frozen'] = frozen.slice(0, 3); fail('widget-frozen', L(`${frozen.length} part(s) move by themselves on the live page but stay still: ${frozen.map((f) => f.blockId).slice(0, 3).join(', ')}`), 5); }

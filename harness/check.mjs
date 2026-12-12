@@ -389,8 +389,29 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = {};
+    // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
+    // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
+    // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
+    const looks = () => page.evaluate(() => {
+      const m = new Map(), vw = innerWidth, vh = innerHeight; let n = 0;
+      for (const e of document.body.getElementsByTagName('*')) {
+        if (n > 4000) break;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
+        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
+        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky') continue;
+        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + q.width + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
+        // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, c.transform + c.translate + c.top + c.left + c.clipPath]);
+      }
+      return [...m].map(([k, v]) => [k, v]);
+    }).then((a) => new Map(a)).catch(() => new Map());
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    // The first moments too: how the first screen looks just as the page's content is ready, against once it has
+    // settled (an opening animation the copy lost opens finished).
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
+    const A0 = await looks();
+    await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
     await page.mouse.move(0, 0);
@@ -467,6 +488,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       };
       for (const id of await videoBlocks()) overVideo.add(id);
       const vids = await videoBoxes();
+      // Whether each cell shows anything once settled, scrolled to with the wheel: text that comes in as the visitor
+      // scrolls and never does in the copy leaves a cell blank there (BetterPet Pro, 2026-12-12).
+      const shown = (a, bl) => { let n = 0, s1 = 0, s2 = 0; for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 3) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 3) { const k = (y * a.width + x) * 4, v = a.data[k] * 0.3 + a.data[k + 1] * 0.59 + a.data[k + 2] * 0.11; n++; s1 += v; s2 += v * v; } return n > 0 && Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2)) > 6; };
+      out.__shown ||= {};
+      out.__shownAt ||= {};
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || shown(shots[2], bl); out.__shownAt[bl.key] ||= bl.at; }
       for (const bl of cells) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
@@ -480,32 +507,18 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
-    // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
-    // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
-    // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const looks = () => page.evaluate(() => {
-      const m = new Map(), vw = innerWidth, vh = innerHeight; let n = 0;
-      for (const e of document.body.getElementsByTagName('*')) {
-        if (n > 4000) break;
-        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
-        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
-        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky') continue;
-        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + q.width + '/' + q.opacity + '/' + q.clipPath + ';'; }
-        e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
-        // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, c.transform + c.translate + c.top + c.left + c.clipPath]);
-      }
-      return [...m].map(([k, v]) => [k, v]);
-    }).then((a) => new Map(a)).catch(() => new Map());
     const entrances = {};
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
-      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(120);
-      const A = i ? await looks() : null;
+      // Scrolled the way a visitor does, with the wheel, a quarter of a screen at a time: some sites bring parts in only
+      // on wheel scrolling, and jumping straight there showed them (BetterPet Pro's text by the wavy line, 2026-12-12).
+      if (i) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); } await sleep(150); const at = await page.evaluate(() => scrollY); if (Math.abs(at - i * vh) > vh / 3) await page.evaluate((y) => scrollTo(0, y), i * vh); }
+      await sleep(120);
+      const A = i ? await looks() : A0;
       await sleep(i < 3 ? 2380 : 1380);
-      const B = i ? await looks() : null;
+      const B = await looks();
       await watch();
-      if (!A) continue;
+      if (!A || !A.size) continue;
       // What changed between the two, and not again since (that would be something moving by itself).
       const C = await looks(), ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
