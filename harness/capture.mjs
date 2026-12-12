@@ -3450,6 +3450,11 @@ export async function capture(url, outDir) {
   const manifest = {}; // url -> { status, ct, file, size, type }
   const browser = await launch();
   const info = { url, finalUrl: null, inlineScripts: [], scripts: [], errors: [] };
+  // When each recorder's result arrived, in seconds from the start (stepAt in capture-info.json): where a slow capture
+  // spends its time. Written out as it goes too (capture-steps.json), so a capture stopped at its time limit still says.
+  const stepAt = {}, stepT0 = Date.now();
+  const stepTick = setInterval(() => { let fresh = false; for (const k in info) { const v = info[k]; if (!v || typeof v !== 'object' || Array.isArray(v)) continue; for (const p of ['desktop', 'mobile']) if (p in v && !(`${k}:${p}` in stepAt)) { stepAt[`${k}:${p}`] = Math.round((Date.now() - stepT0) / 1000); fresh = true; } } if (fresh) try { fs.writeFileSync(path.join(outDir, 'capture-steps.json'), JSON.stringify(stepAt)); } catch {} }, 500);
+  stepTick.unref();
   // Fetches made outside the page (original images, videos). Made up front so videos can start converting early.
   const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
   const videos = new Map();
@@ -3659,6 +3664,7 @@ export async function capture(url, outDir) {
   info.wholeFiles = await wholeFiles(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
+  clearInterval(stepTick); info.stepAt = stepAt;
   fs.writeFileSync(path.join(outDir, 'capture-info.json'), JSON.stringify(info, null, 1));
   return { manifest, info };
 }
