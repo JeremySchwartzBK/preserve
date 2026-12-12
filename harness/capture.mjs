@@ -2564,16 +2564,18 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
     await sleep(900);
     await page.evaluate((sel) => {
       const g = document.querySelector(sel), W = window.__pvSc;
-      const R = W.rec = { t0: performance.now(), els: [], ix: new Map(), churn: 0, attrs: 0 };
+      const R = W.rec = { t0: performance.now(), els: [], ix: new Map(), churn: 0, attrs: 0, an: {} };
       const leaf = (e) => e.childNodes.length > 0 && [...e.childNodes].every((n) => n.nodeType === 3);
       const all = [g, ...g.querySelectorAll('*')].slice(0, 2500);
       // How each part stood when the watch began.
       for (const e of all) { e.__pvS0 = e.getAttribute('style') || ''; if (leaf(e) || !e.childNodes.length) e.__pvX0 = e.textContent; }
-      const of = (e) => { let o = R.ix.get(e); if (!o) { o = { e, s0: e.__pvS0, x0: e.__pvX0, s: [], x: [] }; if (o.s0 === undefined) o.s0 = ''; R.ix.set(e, o); R.els.push(o); } return o; };
+      const of = (e) => { let o = R.ix.get(e); if (!o) { o = { e, s0: e.__pvS0, x0: e.__pvX0, s: [], x: [], g: {}, g0: {} }; if (o.s0 === undefined) o.s0 = ''; R.ix.set(e, o); R.els.push(o); } return o; };
       R.mo = new MutationObserver((ms) => { const t = performance.now() - R.t0; for (const m of ms) {
         if (m.type === 'attributes') {
           if (m.attributeName === 'style') { const e = m.target; if (W.skip(e)) continue; const v = e.getAttribute('style') || '', o = of(e), l = o.s.length ? o.s[o.s.length - 1][1] : o.s0; if (v !== l) o.s.push([t, v]); }
-          else if (!/^(data-pv|data-preserve|aria-|tabindex|id$|title$)/.test(m.attributeName) && m.target.getAttribute(m.attributeName) !== m.oldValue) R.attrs++;
+          // A drawing's own attributes (a circle's place and size, a path's shape) are kept like written styles.
+          else if (m.target instanceof SVGElement && !/^(class$|data-|aria-|tabindex$|id$|href$|xlink:)/.test(m.attributeName)) { const e = m.target; if (W.skip(e)) continue; const a = m.attributeName, v = e.getAttribute(a), o = of(e), L = (o.g[a] ||= []); if (!L.length) o.g0[a] = m.oldValue; const l = L.length ? L[L.length - 1][1] : m.oldValue; if (v !== l) L.push([t, v]); }
+          else if (!/^(data-pv|data-preserve|aria-|tabindex|id$|title$)/.test(m.attributeName) && m.target.getAttribute(m.attributeName) !== m.oldValue) { R.attrs++; const k = m.target.tagName.toLowerCase() + '@' + m.attributeName; R.an[k] = (R.an[k] || 0) + 1; }
           continue;
         }
         if (m.type === 'childList' && !W.textOnly(m)) { if ([...m.addedNodes, ...m.removedNodes].some((n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName))) R.churn++; continue; }
@@ -2585,7 +2587,7 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
       // When do its doings repeat? Bursts (a part changing again after a pause) must come round one period later,
       // and the box must look the same one period apart at moments when nothing is changing.
       W.period = () => {
-        const now = performance.now() - R.t0, ev = (o) => o.s.concat(o.x).map((x) => x[0]).sort((a, b) => a - b);
+        const now = performance.now() - R.t0, ev = (o) => o.s.concat(o.x, ...Object.values(o.g)).map((x) => x[0]).sort((a, b) => a - b);
         const B = []; let first = Infinity;
         R.els.forEach((o, i) => { const T = ev(o); T.forEach((t, k) => { if (k === 0 || t - T[k - 1] > 350) B.push([i, t]); }); if (T.length) first = Math.min(first, T[0]); });
         if (B.length < 4) return { T: 0, bursts: B.length };
@@ -2619,12 +2621,12 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
     }
     const res = await page.evaluate(([sel, per, n]) => {
       const W = window.__pvSc, R = W.rec, g = document.querySelector(sel); R.mo.disconnect();
-      const why = (w) => ({ why: w, churn: R.churn, attrs: R.attrs, parts: R.els.filter((o) => o.s.length || o.x.length).length });
+      const why = (w) => ({ why: w, churn: R.churn, attrs: R.attrs, an: R.an, parts: R.els.filter((o) => o.s.length || o.x.length || Object.keys(o.g).length).length });
       if (!per || !per.T) return why(per && per.bursts < 2 ? 'nothing repeats (it had stopped)' : 'no repeat found');
       if (R.churn) return why('adds and removes elements');
       const T = per.T, now = performance.now() - R.t0;
       // One period, starting just before a burst that follows the longest pause (the seam falls where nothing moves).
-      const all = R.els.flatMap((o) => o.s.concat(o.x).map((x) => x[0])).sort((a, b) => a - b);
+      const all = R.els.flatMap((o) => o.s.concat(o.x, ...Object.values(o.g)).map((x) => x[0])).sort((a, b) => a - b);
       let a0 = Math.max(0, now - T - 50), gap = 0;
       for (let k = 0; k + 1 < all.length; k++) { const d = all[k + 1] - all[k], st = all[k + 1] - Math.min(60, d / 2); if (d > gap && st >= per.first && st + T <= now) { gap = d; a0 = st; } }
       const probe = document.createElement('i');
@@ -2634,8 +2636,14 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
       const E = [];
       for (const o of R.els) {
         const S = o.s.filter((x) => x[0] > a0 && x[0] <= a0 + T), X = o.x.filter((x) => x[0] > a0 && x[0] <= a0 + T);
-        if (!S.length && !X.length) continue;
         const ent = { e: o.e };
+        for (const a in o.g) {
+          const L = o.g[a].filter((x) => x[0] > a0 && x[0] <= a0 + T); if (!L.length) continue;
+          let F = [[0, at(o.g[a], o.g0[a], a0)], ...L.map(([t, v]) => [Math.round(t - a0), v])].map(([t, v]) => [t, v == null ? null : short(String(v))]);
+          let kept = -1e9; F = F.filter((f, k) => { if (k === 0 || k === F.length - 1 || F[k + 1][0] - f[0] > 70 || f[0] - kept >= 40) { kept = f[0]; return true; } return false; });
+          (ent.g ||= {})[a] = F;
+        }
+        if (!S.length && !X.length && !ent.g) continue;
         if (S.length) {
           const fr = [[0, decl(at(o.s, o.s0, a0))], ...S.map(([t, v]) => [Math.round(t - a0), decl(v)])];
           const names = [...new Set(fr.flatMap((f) => Object.keys(f[1])))].filter((k) => !/^(transition|animation)/.test(k) && fr.some((f) => (f[1][k] || '') !== (fr[0][1][k] || '')) && !fr.some((f) => /url\(/.test(f[1][k] || '')));
@@ -2649,16 +2657,16 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
           }
         }
         if (X.length) ent.x = [[0, at(o.x, o.x0, a0)], ...X.map(([t, v]) => [Math.round(t - a0), v.slice(0, 400)])];
-        if (ent.k || ent.x) E.push(ent);
+        if (ent.k || ent.x || ent.g) E.push(ent);
       }
       if (!E.length) return why('nothing to keep');
       if (E.length > 120) return why('too many parts');
-      const size = JSON.stringify(E.map((x) => [x.k, x.f, x.x])).length; if (size > 400000) return why('too much to keep');
+      const size = JSON.stringify(E.map((x) => [x.k, x.f, x.x, x.g])).length; if (size > 400000) return why('too much to keep');
       g.setAttribute('data-pv-scene', String(n));
       E.forEach((x, i) => { x.e.setAttribute('data-pv-sc', n + ':' + i); x.e.removeAttribute('data-pv-reveal'); });
       // A stepping set whose parts the scene moves is the scene's now (one clock for the whole box).
       for (const p of [g, ...g.querySelectorAll('[data-pv-cycle]')]) if (p.hasAttribute('data-pv-cycle') && [...p.children].some((c) => c.hasAttribute('data-pv-sc'))) { p.removeAttribute('data-pv-cycle'); [...p.children].forEach((c) => c.removeAttribute('data-pv-cyc')); }
-      return { T: Math.round(T), parts: E.length, size, attrs: R.attrs, data: { T: Math.round(T), e: E.map((x) => ({ k: x.k, f: x.f, x: x.x })) } };
+      return { T: Math.round(T), parts: E.length, size, attrs: R.attrs, an: R.an, data: { T: Math.round(T), e: E.map((x) => ({ k: x.k, f: x.f, x: x.x, g: x.g })) } };
     }, [sel, per, data.length]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
     if (process.env.PV_DEBUG_TM) console.log('scenes', i, JSON.stringify({ ...res, data: undefined }), JSON.stringify(per && { T: per.T, calm: per.calm, bursts: per.bursts }));
     if (res && res.data) { data.push(res.data); out.kept++; out.scenes.push({ T: res.T, parts: res.parts, size: res.size, otherAttrs: res.attrs }); }

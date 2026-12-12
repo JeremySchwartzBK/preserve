@@ -12,7 +12,7 @@ const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-ser
 .demo{position:relative;width:600px;height:300px;margin:40px;background:#eef}.bar{position:absolute;left:20px;top:120px;height:20px;width:0;background:#36c}
 .fan{position:relative;width:600px;height:220px;margin:40px;background:#fee}.fan div{position:absolute;top:40px;width:100px;height:100px;background:#c63}
 .once{width:600px;height:200px;margin:40px;background:#efe}</style></head><body>
-<div class="demo" id="demo"><p id="q"></p><div class="bar" id="bar"></div><p id="n" style="position:absolute;top:160px">0</p></div>
+<div class="demo" id="demo"><p id="q"></p><div class="bar" id="bar"></div><p id="n" style="position:absolute;top:160px">0</p><svg width="100" height="100" style="position:absolute;right:20px;top:20px"><circle id="dot" cx="50" cy="50" r="5" fill="#c33"/></svg></div>
 <div style="height:500px"></div>
 <div class="fan" id="fan"><div id="c0"></div><div id="c1"></div><div id="c2"></div></div>
 <div style="height:700px"></div>
@@ -24,6 +24,7 @@ function demo(now) { var t = (now - t0) % 4000;
   var chars = Math.max(0, Math.min(Q.length, Math.floor(t / 60))); if (t > 3500) chars = 0; var s = Q.slice(0, chars); if (q.textContent !== s) q.textContent = s;
   var p = t < 1500 ? 0 : t < 2500 ? (t - 1500) / 1000 : t < 3500 ? 1 : 0; bar.style.width = (p * 400).toFixed(1) + 'px'; bar.style.opacity = String(0.4 + 0.6 * p);
   var v = String(Math.round(p * 250)); if (n.textContent !== v) n.textContent = v;
+  document.getElementById('dot').setAttribute('r', (5 + 30 * p).toFixed(2));
   requestAnimationFrame(demo); }
 requestAnimationFrame(demo);
 var C = [0, 1, 2].map(function (i) { return document.getElementById('c' + i); }), places = [40, 240, 440], at = [0, 1, 2], f0 = 0, from = places.slice();
@@ -57,6 +58,8 @@ try {
   assert.ok(seen.q.includes('How much is spent?') && seen.q.includes('') && seen.q.some((x) => x.length > 3 && x.length < 12), 'the question is typed out and cleared: ' + JSON.stringify(seen.q.slice(0, 8)));
   assert.ok(seen.wmax > 395 && seen.wmin < 5 && seen.mids >= 10, 'the bar grows through the widths in between: ' + JSON.stringify([seen.wmin, seen.wmax, seen.mids]));
   assert.ok(seen.n.includes('250') && seen.n.includes('0') && seen.n.length > 8, 'the figure counts up: ' + seen.n.length);
+  const rs = await copy.evaluate(async () => { const o = new Set(), s = performance.now(); while (performance.now() - s < 4300) { o.add(Math.round(+document.getElementById('dot').getAttribute('r'))); await new Promise((r) => requestAnimationFrame(r)); } return [...o]; });
+  assert.ok(rs.includes(5) && rs.includes(35) && rs.length > 6, 'the drawn circle grows by its own attribute: ' + rs);
   // The fan's cards trade places in the copy: each card is seen at all three places within its period.
   await copy.evaluate(() => scrollTo(0, 700)); await sleep(300);
   const xs = await copy.evaluate(async () => { const o = [new Set(), new Set(), new Set()], s = performance.now(); while (performance.now() - s < 4800) { [0, 1, 2].forEach((i) => o[i].add(Math.round(new DOMMatrix(getComputedStyle(document.getElementById('c' + i)).transform).m41 / 10) * 10)); await new Promise((r) => setTimeout(r, 50)); } return o.map((s) => [40, 240, 440].every((x) => s.has(x))); });

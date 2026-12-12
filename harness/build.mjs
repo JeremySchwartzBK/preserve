@@ -1211,8 +1211,8 @@ setInterval(function(){if(document.hidden)return;K.forEach(function(e,i){at[i]=c
 
 // Scenes that play themselves in a loop (capture.mjs scenes: script#preserve-scenes-data, the box's data-pv-scene, each
 // part's data-pv-sc): every part's written styles run through the frames kept for one period as one animation that
-// goes round for ever, all of a scene's parts on the same clock, and its texts are swapped at their times by that
-// clock. A style a frame did not carry shows what the stylesheet gives. Paused while the box is off screen. Not with
+// goes round for ever, all of a scene's parts on the same clock, and its texts (and a drawing's own attributes, such
+// as a circle's place and size) are set at their times by that clock. A style a frame did not carry shows what the stylesheet gives. Paused while the box is off screen. Not with
 // reduced motion: the page then stays as it was saved.
 const SCENE_SCRIPT = `<script id="preserve-scenes">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-scenes-data').textContent)}catch(x){return}
@@ -1228,9 +1228,10 @@ var kf=[],prev=null,last=0;
 o.f.forEach(function(f){var off=Math.min(1,Math.max(last,f[0]/S.T));if(prev&&f[0]-prev[0]>70){var h=Math.max(last,off-0.0005);kf.push(mk(h,prev[1]));last=h}kf.push(mk(off,f[1]));last=off;prev=f});
 if(prev&&last<1)kf.push(mk(1,prev[1]));
 try{A.push(e.animate(kf,{duration:S.T,iterations:Infinity}))}catch(x){}}
-if(o.x&&o.x.length)X.push({e:e,x:o.x,i:-1})});
+if(o.x&&o.x.length)X.push({e:e,x:o.x,i:-1});
+if(o.g)for(var gn in o.g)X.push({e:e,x:o.g[gn],i:-1,n:gn})});
 function clock(){var a=A[0];return(a&&a.currentTime!=null?a.currentTime:performance.now()-start)%S.T}
-function tick(){if(!run)return;var t=clock();X.forEach(function(o){var n=o.x.length,j=o.i;if(j<0||o.x[j][0]>t)j=0;while(j+1<n&&o.x[j+1][0]<=t)j++;if(j!==o.i){o.i=j;if(o.e.textContent!==o.x[j][1])o.e.textContent=o.x[j][1]}});requestAnimationFrame(tick)}
+function tick(){if(!run)return;var t=clock();X.forEach(function(o){var n=o.x.length,j=o.i;if(j<0||o.x[j][0]>t)j=0;while(j+1<n&&o.x[j+1][0]<=t)j++;if(j!==o.i){o.i=j;var v=o.x[j][1];if(o.n){if(v==null)o.e.removeAttribute(o.n);else o.e.setAttribute(o.n,v)}else if(o.e.textContent!==v)o.e.textContent=v}});requestAnimationFrame(tick)}
 if(X.length)requestAnimationFrame(tick);
 window.__pvScenes=(window.__pvScenes||[]);window.__pvScenes[si]={T:S.T,anims:A,clock:clock};
 if(window.IntersectionObserver)new IntersectionObserver(function(en){var on=en[en.length-1].isIntersecting;A.forEach(function(a){try{if(on)a.play();else a.pause()}catch(x){}});if(on&&!run){run=true;if(X.length)requestAnimationFrame(tick)}else if(!on)run=false}).observe(root);
