@@ -681,12 +681,15 @@ async function layoutCss(base, stage, layout, report) {
         const made = [...document.querySelectorAll('[data-pv-split] *')].filter((e) => !e.hasAttribute('data-pz'));
         if (!made.length) return [];
         const out = [];
+        // The site's own named values are not kept in the copy: a rule that uses one is written with what the name
+        // stands for on the box it reaches (Fondation Rilke's quote bands: colour and background by name, 2026-12-12).
+        const plain = (text, e) => { const cs = getComputedStyle(e); for (let i = 0; i < 6 && /var\(/.test(text); i++) text = text.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, name, alt) => cs.getPropertyValue(name).trim() || (alt || '').trim() || 'initial'); return text; };
         const walk = (rs, wrap) => { for (const r of rs) {
           if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
           if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
           if (r.constructor.name !== 'CSSStyleRule' || /::|:(before|after)\b/.test(r.selectorText) || /url\(/.test(r.cssText) || !r.style.cssText) continue;
-          let hit = false; try { hit = made.some((e) => e.matches(r.selectorText)); } catch {}
-          if (hit) out.push(wrap(`:is(${r.selectorText}):is([data-pv-split] *){${r.style.cssText}}`));
+          let hit = null; try { hit = made.find((e) => e.matches(r.selectorText)); } catch {}
+          if (hit) out.push(wrap(`:is(${r.selectorText}):is([data-pv-split] *){${plain(r.style.cssText, hit)}}`));
         } };
         for (const s of document.styleSheets) { if (s.ownerNode && /^(pv-|preserve)/.test(s.ownerNode.id || '')) continue; let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
         return out.slice(0, 300);
