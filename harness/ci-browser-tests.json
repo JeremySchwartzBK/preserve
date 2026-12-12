@@ -12,6 +12,7 @@
   {"name": "A page that scrolls itself during capture is pictured from the top", "file": "test-capture-scroll.mjs", "secs": 48},
   {"name": "A churning gradient caught flat is photographed again on screen", "file": "test-capture-gradient.mjs", "secs": 47},
   {"name": "An animated picture too big to convert is kept as it is", "file": "test-server-big-gif.mjs", "secs": 8},
+  {"name": "A missing size is never served from another picture at the same address", "file": "test-server-query-pick.mjs", "secs": 8},
   {"name": "A carousel of words alone is recorded like any other", "file": "test-capture-text-carousel.mjs", "secs": 11},
   {"name": "Webflow's own slider is recorded with its arrows", "file": "test-capture-webflow-slider.mjs", "secs": 12},
   {"name": "A gallery that builds its pages as it goes is recorded with a few pages built", "file": "test-capture-gallery-builds.mjs", "secs": 40},
