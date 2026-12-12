@@ -1143,6 +1143,7 @@ if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)ret
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-tick]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-tick'))}catch(x){return}
 if(!c||!(c.p>0)||!c.v||!e.animate)return;
+if(c.w&&c.k!=='r'){wrap(e,c);return}
 var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f;
 if(c.k==='r'){var a=m.length===6?Math.atan2(m[1],m[0])*180/Math.PI:0;f=function(t){return'rotate('+(a+t)+'deg)'}}
 else{var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%c.p;if(n>0)n-=c.p;var s0=d<0?0:-c.p;
@@ -1151,6 +1152,17 @@ e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(
 var an=e.animate([{transform:f(0)},{transform:f(d*c.p)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:ph});
 if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEventListener('mouseleave',function(){an.play()})}
 });
+// A strip whose items each move on by its whole length once they have left (w): the strip slides one length, every item
+// that has gone past its start is queued behind the last, and the whole repeats, so it never jumps (ramp.com, 2026-12-12).
+function wrap(e,c){var x=c.k==='x',K=[].slice.call(e.children),P=[],p=c.p,sp=Math.abs(c.v)/1000,run=true,last=0;
+K.forEach(function(k){k.style.setProperty('transform','none','important')});
+K.forEach(function(k){P.push(x?k.offsetLeft+k.offsetWidth-K[0].offsetLeft:k.offsetTop+k.offsetHeight-K[0].offsetTop)});
+var o=(getComputedStyle(e).transform.match(/-?[\d.e-]+/g)||[]).map(Number),s=o.length===6?-(x?o[4]:o[5]):0;s=((s%p)+p)%p;
+var T=x?'translateX(':'translateY(';e.style.setProperty('animation','none','important');
+function put(){e.style.setProperty('transform',T+(-s)+'px)','important');for(var i=0;i<K.length;i++)K[i].style.setProperty('transform',P[i]<s?T+p+'px)':'none','important')}
+function f(t){if(last&&run){s+=(c.v<0?1:-1)*sp*(t-last);s=((s%p)+p)%p}last=t;put();requestAnimationFrame(f)}
+if(c.hp&&hov){e.addEventListener('mouseenter',function(){run=false});e.addEventListener('mouseleave',function(){run=true})}
+put();requestAnimationFrame(f)}
 })();</script>`;
 
 // Captures from before interact.mjs kept an added element's own display only once: one that several states add carries

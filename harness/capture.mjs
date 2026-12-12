@@ -1904,7 +1904,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     // Steady movers first (rewritten often, many transforms; or a stylesheet animation that never ends), then the rest
     // in the order seen. Only 20 are looked at: on ramp.com about 60 parts were rewritten while the page sat still
     // (fades, counters, step animations), and the review marquees near the bottom were never among the first 20 (2026-12-12).
-    const score = (e) => { const c = window.__pvTMn.get(e); return !c ? 50 : c.n >= 4 && c.t.size >= 3 ? 100 + c.n : c.n; };
+    const score = (e) => { const c = window.__pvTMn.get(e); return !c ? 50 : c.n >= 4 && c.t.size >= 3 ? 100 + c.n : Math.min(c.n, 49); };
     for (const e of [...window.__pvTM].map((e, i) => [e, score(e), i]).sort((a, b) => (b[1] >= 50) - (a[1] >= 50) || (b[1] >= 100) - (a[1] >= 100) || a[2] - b[2]).map((x) => x[0])) {
       if (!e.isConnected || k >= 20) continue;
       if (e.hasAttribute('data-pv-view')) continue;
@@ -1940,13 +1940,26 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
       return 0;
     }, [sel, kind.k]);
-    let p2 = p;
+    let p2 = p, wrap = 0;
     // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
     // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
     // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
     if (!(p2 > 0) && kind.k !== 'r') {
       const ix = kind.k === 'x' ? 4 : 5, t0 = Date.now(); let prev = null;
+      // Or each item, once it has left, is moved on by the strip's whole length to queue up behind the last one, and the
+      // strip itself never jumps back (ramp.com's phone ticker and review rows, a Framer Motion ticker: the strip slid on
+      // for good while its first item took translateX(1345px), the length of all seven, 2026-12-12). Then that length is
+      // the repeat, and our ticker moves the items round the same way (w).
+      const wrapLen = () => page.evaluate(([s, ax]) => {
+        const e = document.querySelector(s), kids = [...e.children]; if (kids.length < 2) return 0;
+        const a = kids[0], z = kids[kids.length - 1];
+        const len = ax === 'x' ? z.offsetLeft + z.offsetWidth - a.offsetLeft : z.offsetTop + z.offsetHeight - a.offsetTop;
+        for (const c of kids) { const m = (getComputedStyle(c).transform.match(/-?[\d.e-]+/g) || []).map(Number); if (m.length !== 6) continue;
+          const d = Math.abs(ax === 'x' ? m[4] : m[5]); if (len > 0 && Math.abs(d - len) < len * 0.05) return Math.round(d * 100) / 100; }
+        return 0;
+      }, [sel, kind.k]);
       while (Date.now() - t0 < 40000) {
+        const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
         const cur = await read();
         if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
           const from = prev.m[ix] + kind.v * (cur.t - prev.t) / 2000, to = cur.m[ix];
@@ -1956,7 +1969,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         if (cur.m.length === 6) prev = cur;
         await sleep(60);
       }
-      if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2);
+      if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2, wrap ? 'items wrap' : '');
     }
     if (!(p2 > 0)) continue;
     let hp = 0;
@@ -1982,7 +1995,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp }]);
+    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
     kept++;
   }
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
