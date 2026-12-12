@@ -172,6 +172,7 @@
   {"name": "Motion is watched over the whole page, with or without blocks", "file": "test-motion-cells.mjs", "secs": 90},
   {"name": "Parts that step between places keep stepping in the copy", "file": "test-stepping-set.mjs", "secs": 60},
   {"name": "Parts that come in as you scroll are seen by the motion check", "file": "test-motion-entrances.mjs", "secs": 90},
+  {"name": "Words reaching into an empty spot are not a missing part", "file": "test-motion-blank-edge.mjs", "secs": 90},
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
   {"name": "The first screen's opening animations play as the copy opens", "file": "test-intros.mjs", "secs": 40},
   {"name": "Scroll effects in a hero built as a header: smoothed, tilted in 3D, and a width that closes", "file": "test-scroll-linked-hero.mjs", "secs": 90},

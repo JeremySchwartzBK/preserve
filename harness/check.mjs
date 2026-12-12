@@ -493,7 +493,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const shown = (a, bl) => { let n = 0, s1 = 0, s2 = 0; for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 3) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 3) { const k = (y * a.width + x) * 4, v = a.data[k] * 0.3 + a.data[k + 1] * 0.59 + a.data[k + 2] * 0.11; n++; s1 += v; s2 += v * v; } return n > 0 && Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2)) > 6; };
       out.__shown ||= {};
       out.__shownAt ||= {};
-      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || shown(shots[2], bl); out.__shownAt[bl.key] ||= bl.at; }
+      // The live page counts as showing something only by the middle of a cell, the copy by the whole cell: words that
+      // just reach into a cell's edge on the live page (an address line longer than the stand-in that replaces it in
+      // the copy) are no sign of a part gone missing (Haddonfield Chiropractic, 2026-12-12).
+      const core = (bl) => (isCopy ? bl : { ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || shown(shots[2], core(bl)); out.__shownAt[bl.key] ||= bl.at; }
       for (const bl of cells) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
