@@ -135,7 +135,8 @@ export async function splitBack(base, file, layout, report) {
     await page.goto(`${base}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(1200);
-    unsplit = await page.evaluate(() => [...document.querySelectorAll('[data-pv-splitn]')].filter((e) => !e.children.length).map((e) => e.getAttribute('data-pv-splitn')));
+    // Unsplit: it still holds as many elements as the text as sent did (splitting always adds boxes).
+    unsplit = await page.evaluate(() => [...document.querySelectorAll('[data-pv-splitn]')].filter((e) => e.querySelectorAll('*').length <= +e.getAttribute('data-pv-splitn').split(':')[1]).map((e) => e.getAttribute('data-pv-splitn')));
   } catch { unsplit = []; } finally { await browser.close(); }
   const $ = cheerio.load(src); const back = new Set(unsplit); let n = 0;
   $('[data-pv-split1]').each((_, el) => {

@@ -12,11 +12,11 @@ import { splitBack } from './own-css.mjs';
 const splitter = `<script>document.querySelectorAll('.kept').forEach(function (el) { var t = el.textContent; el.textContent = ''; var s = document.createElement('span'); s.className = 'line'; s.textContent = t; el.appendChild(s); });</script>`;
 const other = `<script>document.querySelector('.year').textContent = '2026';</script>`;
 // As saved by the capture: both texts split, each with the text as sent noted.
-const saved = `<!doctype html><html><body><p class="quote" data-pv-split0="Being here is glorious."><span class="line">Being here</span><span class="line">is glorious.</span></p>`
+const saved = `<!doctype html><html><body><p class="quote" data-pv-split0="<b>Being here</b> is glorious."><span class="line"><b>Being here</b></span><span class="line">is glorious.</span></p>`
   + `<p class="kept" data-pv-split0="Split by kept code"><span class="line">Split by kept code</span></p><p class="year"></p>${splitter}${other}</body></html>`;
 const $ = cheerio.load(saved);
 assert.equal(splitText($), 2, 'both texts start as sent');
-assert.equal($('.quote').html(), 'Being here is glorious.');
+assert.equal($('.quote').html(), '<b>Being here</b> is glorious.');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-split-')); const file = path.join(dir, 'desktop.html'); fs.writeFileSync(file, $.html());
 const srv = http.createServer((q, r) => { fs.readFile(path.join(dir, q.url.split('?')[0]), (e, b) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': 'text/html' }); r.end(b); } }); }).listen(0);
 try {

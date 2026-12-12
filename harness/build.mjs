@@ -1401,7 +1401,7 @@ export function splitText($) {
     // The split text as saved travels along (data-pv-split1): where no code of the site's that the copy keeps splits
     // the text after all, the stylesheet step (own-css.mjs splitBack) puts it back.
     const split = e.html();
-    e.html(sent); e.attr('data-pv-split', ''); e.attr('data-pv-split1', split); e.attr('data-pv-splitn', String(n)); n++;
+    e.html(sent); e.attr('data-pv-split', ''); e.attr('data-pv-split1', split); e.attr('data-pv-splitn', n + ':' + e.find('*').length); n++;
   });
   return n;
 }
