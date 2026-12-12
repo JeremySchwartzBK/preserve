@@ -1243,12 +1243,19 @@ var on=[];
 // for every visitor, so the page came out 891,900 px tall and could not be photographed (Shopify measuring, K17).
 // One state closing undoes its changes; states still open then make theirs again (a mega menu's links each have a
 // state with the same open menu and page dimmer: leaving one link for the next must not close what the next opened).
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
-function put(i,v,fade){var d=D[i];
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function camel(k){return k.indexOf('--')===0?k:k.replace(/^-/,'').replace(/-([a-z])/g,function(_,c){return c.toUpperCase()})}
+// A style change the live page made frame by frame (interact.mjs movement) plays through the same frames.
+function glide(e,m){if(e.__pvHa){try{e.__pvHa.cancel()}catch(x){}e.__pvHa=null}if(!m||calm||!e.animate||window.__pvStill)return;
+var kf=m.f.map(function(f){var o={offset:Math.min(1,f[0]/m.d),easing:'linear'};m.k.forEach(function(k,j){var w=(f[1][j]||'').replace(/!\\s*important\\s*$/i,'').trim();if(w)o[camel(k)]=w});return o});
+try{e.__pvHa=e.animate(kf,{duration:m.d})}catch(x){}}
+function put(i,v,fade,first){var d=D[i];
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
 else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0];if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
+if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}}
 // An added element stays while another open state also adds it (a mega menu's page dimmer, shared by every link's
 // state). Closed by a gesture, it first plays out the goodbye the page's own styles give it (the dimmer fades out

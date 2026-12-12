@@ -70,6 +70,7 @@ export const LISTEN_INIT = `(() => {
 })();`;
 
 import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
@@ -343,6 +344,54 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const press = async (p) => { if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
+  // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):
+  // { id: [leaving, arriving] }, each { d: ms, k: [property], f: [[ms, [value]]] } or null when it changes in one go.
+  const movement = async (trig, p, away) => {
+    const watch = (phase) => page.evaluate(([trig, phase]) => {
+      const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return false;
+      const probe = document.createElement('i');
+      const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k); return o; };
+      const els = [];
+      for (const [e, d] of window.__pvLast.ch) {
+        if (!d.style || !e.isConnected || !e.hasAttribute('data-pv-at')) continue;
+        const x = decl(d.style[0]), y = decl(d.style[1]);
+        const k = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((n) => x[n] !== y[n] && !/^(transition|animation|will-change|pointer-events|display|visibility|z-index)/.test(n) && !/url\(/.test((x[n] || '') + (y[n] || '')));
+        if (k.length) els.push([e, k.slice(0, 12), []]);
+      }
+      if (!els.length) return false;
+      const R = window.__pvHm = { els: els.slice(0, 40), t0: null, last: performance.now(), on: true };
+      const mark = () => { if (R.t0 === null) R.t0 = performance.now(); };
+      t.addEventListener(phase ? 'mouseenter' : 'mouseleave', mark, { once: true });
+      const read = () => {
+        if (!R.on) return; const now = performance.now();
+        for (const [e, k, f] of R.els) { const v = k.map((n) => e.style.getPropertyValue(n)); const l = f[f.length - 1]; if (!l || l[1].join('\u0001') !== v.join('\u0001')) { f.push([now, v]); if (l) R.last = now; } }
+        requestAnimationFrame(read);
+      };
+      read(); return true;
+    }, [trig, phase]);
+    const done = () => page.evaluate(async () => {
+      const R = window.__pvHm, s = performance.now();
+      while (performance.now() - Math.max(R.last, s) < 300 && performance.now() - s < 3000) await new Promise((r) => requestAnimationFrame(r));
+      R.on = false; const o = {};
+      for (const [e, k, f] of R.els) {
+        if (f.length < 4) continue;
+        const z = R.t0 === null ? f[1][0] - 16 : Math.min(R.t0, f[1][0] - 16), fr = f.map(([t, v]) => [Math.max(0, Math.round(t - z)), v]);
+        const d = fr[fr.length - 1][0]; if (d < 80 || d > 2600) continue;
+        // At most 24 frames, the first and the last always among them.
+        const n = fr.length, pick = n <= 24 ? fr : Array.from({ length: 24 }, (_, i) => fr[Math.round(i * (n - 1) / 23)]);
+        o[e.getAttribute('data-pv-at')] = { d, k, f: pick };
+      }
+      return o;
+    });
+    if (!(await watch(1))) return null;
+    await page.mouse.move(p.x, p.y, { steps: 4 }); const inn = await done();
+    await watch(0);
+    await page.mouse.move(away.x, away.y, { steps: 3 }); const out = await done();
+    await sleep(200); await settle();
+    const mv = {};
+    for (const id of new Set([...Object.keys(inn), ...Object.keys(out)])) mv[id] = [out[id] || null, inn[id] || null];
+    return mv;
+  };
   const states = [];
   for (const c of cands) {
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
@@ -516,6 +565,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }, [c.i, c.k]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
+    // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
+    // arrow that glides across, a line that draws itself) snapped to its end in the copy. The pointer goes over it
+    // once more and away again, and what the page wrote on each frame is kept with its times (Fondation Rilke's
+    // arrows, 2026-12-12). Hovers whose change is class names only already move by the site's own transitions.
+    if (keep && c.k === 'h' && undo.leave && !ruleOff('hoverMovement') && Date.now() - t0 < budgetMs) {
+      const mv = await movement(c.i, p, away).catch(() => null);
+      if (mv && Object.keys(mv).length) st.mv = mv;
+    }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
@@ -546,6 +603,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     if (!Object.keys(ch).length && !s.added.length) continue;
     const sig = s.k + JSON.stringify(ch) + s.added.length;
+    if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
     const same = data.find((x) => x.sig === sig && !s.added.length);
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t], ch, add: s.added, u: s.u, what: s.what, seen: s.seen });
