@@ -398,6 +398,20 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin
         // only reads "looks fixed" when its part was actually seen moving in the copy.
         (info.pinMotion ||= {})[prof] = { moving: Object.keys(liveM).filter((k) => liveM[k]?.moving), copyMoving: Object.keys(copyM).filter((k) => copyM[k]?.moving || copy2[k]?.moving) };
+        // Parts that slide, fade or draw themselves in as they are scrolled to on the live page must come in on the copy
+        // too, near the same place (the next cell over counts: the copy's page can sit a little higher or lower).
+        {
+          const has = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
+          const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
+          let lost = Object.keys(liveE).filter((k) => !has(copyE, k));
+          if (lost.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            lost = lost.filter((k) => has(live2.__entrances || {}, k) && !has(copy3.__entrances || {}, k));
+          }
+          info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
+          if (lost.length) { const spots = lost.map((k) => liveE[k].at); layoutSpots['entrance-missing'] = spots.slice(0, 3); fail('entrance-missing', L(`${lost.length} part(s) ${[...new Set(lost.map((k) => liveE[k].how))].join(' / ')} in as you scroll on the live page but are simply there in the copy`), 5); }
+        }
         if (frozen.length) { layoutSpots['widget-frozen'] = frozen.slice(0, 3); fail('widget-frozen', L(`${frozen.length} part(s) move by themselves on the live page but stay still: ${frozen.map((f) => f.blockId).slice(0, 3).join(', ')}`), 5); }
       }
       // What the live page does when hovered, dragged or scrolled, the copy must do too (behavior.mjs).

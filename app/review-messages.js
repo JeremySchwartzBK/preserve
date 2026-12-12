@@ -17,6 +17,7 @@ export const SPOT_MESSAGES = {
   'page-differs': (n) => `The ${n} looks different here than on your site.`,
   'blocks-stay-invisible': (n) => `The ${n} is hidden here, but visible on your site.`,
   'widget-frozen': (n) => `The ${n} is static here, but moves on its own on your site.`,
+  'entrance-missing': (n) => `The ${n} is already in place here, but comes in as you scroll on your site.`,
   'scroll-effect-lost': (n) => `The ${n} doesn’t move or fade in as you scroll here, but does on your site.`,
   'hover-effect-lost': (n) => `The ${n} doesn’t change when you point at it here, but does on your site.`,
   'drag-lost': (n) => `The ${n} can’t be dragged or swiped here, but can on your site.`,
@@ -70,7 +71,7 @@ export const spotMessage = (code, noun) => (SPOT_MESSAGES[code] || ((n) => `The 
 // One slideshow or gallery, several things wrong with how it moves: one marker, one sentence (Jeremy, 2026-11-23:
 // five findings on one hero slideshow read as five issues). What each kind says it doesn't do here.
 export const MOVES = {
-  'gallery-does-not-autoplay': 'play on its own', 'widget-frozen': 'play on its own', 'gallery-does-not-advance': 'move with its arrows',
+  'gallery-does-not-autoplay': 'play on its own', 'widget-frozen': 'play on its own', 'entrance-missing': 'come in as you scroll', 'gallery-does-not-advance': 'move with its arrows',
   'gallery-dots-broken': 'change with its dots', 'drag-lost': 'move when dragged', 'gallery-drag-broken': 'move when dragged',
   'hover-effect-lost': 'change when you point at it', 'control-does-nothing': 'move with its arrows or dots',
 };

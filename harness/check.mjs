@@ -480,11 +480,44 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
+    // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
+    // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
+    // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
+    const looks = () => page.evaluate(() => {
+      const m = new Map(), vw = innerWidth, vh = innerHeight; let n = 0;
+      for (const e of document.body.getElementsByTagName('*')) {
+        if (n > 4000) break;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
+        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
+        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky') continue;
+        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + q.width + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
+        // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, c.transform + c.translate + c.top + c.left + c.clipPath]);
+      }
+      return [...m].map(([k, v]) => [k, v]);
+    }).then((a) => new Map(a)).catch(() => new Map());
+    const entrances = {};
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
-      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(i < 3 ? 2500 : 1500);
+      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(120);
+      const A = i ? await looks() : null;
+      await sleep(i < 3 ? 2380 : 1380);
+      const B = i ? await looks() : null;
       await watch();
+      if (!A) continue;
+      // What changed between the two, and not again since (that would be something moving by itself).
+      const C = await looks(), ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
+      const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      for (const [k, b] of B) {
+        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c)) continue;
+        const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
+        const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
+        if (!entrances[key]) entrances[key] = { how, at: { blockId: key, pageY: Math.round(cy), x: Math.round(cx) } };
+      }
     }
+    out.__entrances = entrances;
     for (const id of focus) {
       if (out[id]) continue;
       const ok = await page.evaluate((id) => {
