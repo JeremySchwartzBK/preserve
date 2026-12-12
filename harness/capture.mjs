@@ -1674,7 +1674,7 @@ export async function scrollLinked(page) {
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
       // (two cards that fade in as they come up stayed hidden on a phone copy, Webflow held-back run, 2026-12-11).
-      { const own = e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); // Nor a <header> used for a whole hero section, taller than the window (aPear's tilted wall of project shots
+      { const own = e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); // Nor a <header> used for a whole hero section, taller than the window (aPear's tilted wall of project shots
         // that straightens as you scroll, saved part-way and lying over the headline; held-back run 2, 2026-12-11).
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
@@ -1796,6 +1796,78 @@ export async function scrollLinked(page) {
   return keep.length;
 }
 
+// Parts the window holds in place (a header, a bar along the bottom) that change with the WAY the page is moving, not
+// with how far it has gone: a header that slides away as you scroll down and comes back the moment you scroll up
+// (Fondation Rilke, Jeremy's spot check 2026-12-12: the copy's header stayed put). No depth of the page says which
+// look it has, so the depth recorders see nothing. Watch, never the site's code, and no tag or class name is asked for:
+// every part held by the window is watched while the page goes down some way, then a step up, then a step down again.
+// One that looks different after the step up than after going down, and goes back when the page goes down again, turns
+// with the direction. Its look is read every frame while it changes, so the copy plays the same movement
+// (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
+// is build.mjs DIR_SCRIPT.
+export async function scrollDirection(page) {
+  const r = await page.evaluate(async () => {
+    const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
+    const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
+    const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const els = [];
+    for (const e of document.querySelectorAll('body *')) {
+      if (els.length >= 24) break;
+      const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      const b = e.getBoundingClientRect(); if (b.width < 40 || b.height < 12 || cs.display === 'none') continue;
+      if (els.some((x) => x.contains(e)) || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view], [data-pv-reveal]')) continue;
+      els.push(e);
+    }
+    if (!els.length) return { held: 0, kept: 0 };
+    const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+    // Do something to the page, and read every part's look each frame until all have held still for 300 ms.
+    const during = async (act) => {
+      const t0 = performance.now(), F = els.map((e) => [[0, lookOf(e)]]), K = F.map((f) => f[0][1].join('|')); let last = t0;
+      await act(); last = performance.now();
+      while (performance.now() - last < 300 && performance.now() - t0 < 3000) {
+        await frame(); const now = performance.now();
+        els.forEach((e, i) => { const L = lookOf(e), k = L.join('|'); if (k !== K[i]) { F[i].push([now - t0, L]); K[i] = k; last = now; } });
+      }
+      return F;
+    };
+    const go = async (from, to) => { const d = to > from ? 100 : -100; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
+    const key = (f) => f[f.length - 1][1].join('|');
+    scrollTo(0, 0); await wait(400);
+    const L0 = els.map((e) => lookOf(e).join('|'));
+    const D = Math.min(H - 200, 1200);
+    await during(() => go(0, D));
+    const Ld = els.map((e) => lookOf(e).join('|'));
+    const up = await during(() => go(D, D - 100));
+    const dn = await during(() => go(D - 100, D));
+    let kept = 0; const picked = [];
+    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1) picked.push(i); });
+    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: els.length, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
+    // How far down the page must be before going down counts: from the top, a little at a time.
+    scrollTo(0, 0); await wait(700);
+    const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
+      scrollTo(0, y); await wait(120);
+      picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
+    }
+    const frames = (F) => {
+      const d = Math.max(16, F[F.length - 1][0] - F[1][0] + 16), t1 = F[1][0] - 16;
+      const f = F.length <= 18 ? F : F.filter((_, i) => i === 0 || i % Math.ceil(F.length / 16) === 0 || i === F.length - 1);
+      const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1);
+      const k = f.map((x, i) => { const o = { offset: i ? +Math.min(1, Math.max(0, (x[0] - t1) / d)).toFixed(4) : 0 }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
+      k[k.length - 1].offset = 1; for (let i = 1; i < k.length; i++) if (k[i].offset < k[i - 1].offset) k[i].offset = k[i - 1].offset;
+      return { k, d: Math.round(d) };
+    };
+    picked.forEach((i, j) => {
+      // At the top it must look as it does after a step up (the look the copy is saved with).
+      if (top[i] !== key(up[i])) return;
+      els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
+    });
+    scrollTo(0, 0); await wait(700);
+    return { held: els.length, kept };
+  });
+  return r;
+}
+
 // A header whose look switches once the page scrolls a little way, by a class name some code puts on it (Jon Keen,
 // Dec 7 audit: code the owner pasted into the page's head adds "scrollNav" past 100 px, and the header turns navy and
 // shows its links). Squarespace's own fixed header is HEADER_SCRIPT's; this is any other. Watch, never the code:
@@ -1900,7 +1972,7 @@ export async function scrollSpy(page) {
     let k = 0;
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      if (e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
@@ -2127,7 +2199,7 @@ export async function timedMotion(page, { hover = true } = {}) {
       // Up to 40 steady movers; the rest only while fewer than 20 have been taken.
       if (!e.isConnected || k >= 40 || (k >= 20 && score(e) < 100)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
+      if (e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-tm', String(k++));
     }
@@ -3381,6 +3453,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('scrollShown')) (info.scrollShown ||= {})[prof] = await scrollShown(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
     if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('scrollDirection')) (info.scrollDirection ||= {})[prof] = await scrollDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));

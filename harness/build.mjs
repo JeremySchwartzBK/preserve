@@ -1300,6 +1300,19 @@ var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
 })();</script>`;
 
+// Parts held by the window that turn with the way the page is moving (capture.mjs scrollDirection, data-pv-dir): a
+// header that slides away on the way down and back on the way up. Going down past the noted depth plays the recorded
+// "down" movement and holds its end; going up plays the "up" movement and then lets the part be as saved. At rest
+// while our checks compare pictures; visitors who ask for less motion get the two looks without the movement.
+const DIR_SCRIPT = `<script id="preserve-dir">(function(){
+if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
+if(!L.length)return;var y0=scrollY;
+function play(o,m,hold){if(o.a){try{o.a.cancel()}catch(x){}}var a=o.a=o.e.animate(m.k,{duration:calm?1:m.d,fill:'both',easing:'linear'});if(!hold)a.onfinish=function(){if(o.a===a){a.cancel();o.a=null}}}
+function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){if(d>0&&y>o.c.y&&!o.s){o.s=1;play(o,o.c.dn,1)}else if((d<0||y<=0)&&o.s){o.s=0;play(o,o.c.up,0)}})}
+var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});
+})();</script>`;
+
 // Links within the page glide to their place, as they did on the live page (capture.mjs scrollSpy notes it on the root,
 // data-pv-glide). Not for visitors who ask for less motion; a click another script already handled is left alone.
 const GLIDE_SCRIPT = `<script id="preserve-glide">(function(){
@@ -1814,7 +1827,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { DIR_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1981,6 +1994,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
+      if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
