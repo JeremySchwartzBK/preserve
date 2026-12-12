@@ -1169,14 +1169,13 @@ export async function scrollReveals(page) {
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
-    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
+    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
   }, otherPlatform() ? 0.6 : 1);
-  if (!c.k) return 0;
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1195,7 +1194,7 @@ export async function scrollReveals(page) {
         const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
         a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(x.effect.pseudoElement ? { pe: x.effect.pseudoElement } : {}) });
       }
-      if (!a.length) return track(e);
+      if (!a.length) return e.__pvLate ? undefined : track(e);
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
@@ -1221,14 +1220,29 @@ export async function scrollReveals(page) {
       fresh++;
     };
     let active = 0;
-    const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
+    // A part that looked shown all along and still plays an entrance when it is scrolled to (a product picture that
+    // fades in from nothing as it comes into the window: its start pose exists only inside the animation, so nothing
+    // marked it beforehand; Penny Skateboards, 2026-12-12): an animation of the browser's that starts on a part
+    // inside the window while we scroll makes that part a candidate from then on.
+    let late = 0;
+    const join = (e) => {
+      if (late >= 200 || e.closest(own) || e.closest('[data-preserve-rv]')) return false;
+      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.top + scrollY < innerHeight * first) return false;
+      if (getComputedStyle(e).visibility === 'hidden') return false;
+      const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
+      // Only an animation that runs once and changes how the part shows from its first frame to its last.
+      if (!e.getAnimations().some((a) => { const tm = a.effect && a.effect.getTiming(); if (!tm || a.effect.pseudoElement || !isFinite(tm.iterations) || a.playState === 'finished') return false; const k = a.effect.getKeyframes(); return k.length >= 2 && P.some((p) => k[0][p] != null && String(k[0][p]) !== String(k[k.length - 1][p])); })) return false;
+      e.setAttribute('data-preserve-rv', 'l' + late++); e.__pvTop = lt(e); e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvLate = 1; els.push(e);
+      return true;
+    };
+    const on = (ev) => { const e = ev.target; if (!e || e.nodeType !== 1) return; if (e.hasAttribute('data-preserve-rv')) { if (!e.__pvLate) take(e); } else if (ev.type === 'animationstart' && !ev.pseudoElement) join(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
     // starts in that same frame would look as if it had started before we began.
     await frame();
     for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); }
     const all = () => { index(); active = 0; for (const e of els) take(e); };
-    for (let y = step; y <= Math.min(H, last) + step; y += step) {
+    for (let y = step; y <= H + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
       await frame(); all();
@@ -1242,7 +1256,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0 });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
