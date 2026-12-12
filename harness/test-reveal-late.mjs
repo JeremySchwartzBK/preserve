@@ -2,7 +2,8 @@
 // from nothing when it comes into the window, its start pose existing only inside the animation (Penny Skateboards'
 // product pictures, 2026-12-12; the copy showed them at once and the entrance check held it). The recorder takes up a
 // part on which a run-once animation starts inside the window while it scrolls. A spinner that turns for ever and a
-// colour pulse that changes nothing about how the part shows are not entrances. Usage: node test-reveal-late.mjs
+// colour pulse that changes nothing about how the part shows are not entrances. A look-alike further down whose
+// entrance was spent before the scan is given the same record. Usage: node test-reveal-late.mjs
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
@@ -13,7 +14,7 @@ const live = `<!doctype html><style>body{margin:0}.gap{height:1500px}
 .pic{display:inline-block;width:300px;height:300px;background:#2a8}.pic.in{animation:fade-in .5s both}@keyframes fade-in{from{opacity:0}to{opacity:1}}
 #spin{width:40px;height:40px;background:#888}#spin.in{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 #pulse{width:200px;height:40px;background:#ccc}#pulse.in{animation:pulse .6s}@keyframes pulse{from{background-color:#f00}to{background-color:#ccc}}</style>
-<div class="gap"></div><div class="pic" id="p1"></div><div class="pic" id="p2"></div><div id="spin"></div><div id="pulse"></div><div class="gap"></div>
+<div class="gap"></div><div class="pic" id="p1"></div><div class="pic" id="p2"></div><div id="spin"></div><div id="pulse"></div><div class="gap"></div><div class="pic in" id="p3"></div><div class="gap"></div>
 <script>var io=new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting)return;io.unobserve(x.target);var d=x.target.id==='p2'?150:0;setTimeout(function(){x.target.classList.add('in')},d)})},{threshold:.2});
 ['p1','p2','spin','pulse'].forEach(function(i){io.observe(document.getElementById(i))});</script>`;
 let copy = '';
@@ -23,10 +24,12 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-  await page.goto(base + '/', { waitUntil: 'load' }); await sleep(300);
+  await page.goto(base + '/', { waitUntil: 'load' }); await sleep(1000);
   const n = await scrollReveals(page);
   const got = Object.fromEntries(await page.evaluate(() => [...document.querySelectorAll('[data-pv-reveal]')].map((e) => [e.id, JSON.parse(e.getAttribute('data-pv-reveal'))])));
-  assert.deepEqual(Object.keys(got).sort(), ['p1', 'p2'], `the two pictures are kept, the spinner and the colour pulse are not (got ${n}: ${Object.keys(got)})`);
+  assert.deepEqual(Object.keys(got).sort(), ['p1', 'p2', 'p3'], `the pictures are kept, the spinner and the colour pulse are not (got ${n}: ${Object.keys(got)})`);
+  // A picture whose entrance was spent before the scan (it came in when the page was scrolled earlier) gets the record of its look-alikes.
+  assert.ok(got.p3.a[0].d === 500 && got.p3.st === 0 && got.p3.f === got.p1.f, 'the spent one comes in like the others: ' + JSON.stringify(got.p3).slice(0, 200));
   const a = got.p1.a[0];
   assert.ok(a.d === 500 && +a.k[0].opacity === 0 && +a.k[a.k.length - 1].opacity === 1, 'the fade as the browser ran it: ' + JSON.stringify(a));
   assert.ok(got.p1.f > 0 && got.p1.f < 0.6, 'it starts once the picture is a little way into the window: ' + got.p1.f);

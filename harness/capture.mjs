@@ -1294,7 +1294,7 @@ export async function scrollReveals(page) {
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
   await sleep(600);
   await look();
-  const n = await page.evaluate(() => {
+  const n = await page.evaluate(({ own, first }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
@@ -1305,9 +1305,22 @@ export async function scrollReveals(page) {
       const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
     }
+    // An entrance that plays once may be spent before this scan: the capture has scrolled the page before, and a part
+    // that came in then is simply there now. One that still names the same run-once animation as a part seen coming
+    // in, with the same classes, and lies below the first screen, came in the same way: it gets that part's record
+    // (Penny Skateboards: one of four rows of product pictures stayed without its fade-in, 2026-12-12).
+    let spent = 0;
+    const like = new Map(), cls = (e) => e.tagName + '|' + (e.getAttribute('class') || '').trim().split(/\s+/).sort().join(' ');
+    for (const e of keep) { const an = getComputedStyle(e).animationName; if (an && an !== 'none' && !e.__pvRv.a.some((x) => x.pe)) like.set(cls(e) + '|' + an, e); }
+    if (like.size) for (const e of document.querySelectorAll([...new Set([...like.values()].map((m) => m.tagName.toLowerCase()))].join(','))) {
+      if (spent >= 200 || e.hasAttribute('data-pv-reveal') || e.hasAttribute('data-preserve-rv')) continue;
+      const m = like.get(cls(e) + '|' + getComputedStyle(e).animationName); if (!m) continue;
+      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top + scrollY < innerHeight * first || e.closest(own) || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+      const o = JSON.parse(m.getAttribute('data-pv-reveal')); o.st = 0; e.setAttribute('data-pv-reveal', JSON.stringify(o)); spent++;
+    }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; }
-    return keep.length;
-  });
+    return keep.length + spent;
+  }, { own: c.own, first: c.first });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
