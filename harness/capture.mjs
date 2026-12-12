@@ -2315,10 +2315,10 @@ export async function timedMotion(page, { hover = true } = {}) {
     return k;
   });
   let kept = 0;
-  // Two and a half minutes for the whole watch: a long shop page with dozens of moving strips took over five and ran
+  // Under two minutes for the whole watch: a long shop page with dozens of moving strips took over five and ran
   // the capture past its limit (Girlfriend Collective, 2026-12-12). The steady movers come first, so what is cut is
   // the least likely to matter.
-  const tEnd = Date.now() + 150000;
+  const tEnd = Date.now() + 110000;
   for (let i = 0; i < n; i++) {
     if (Date.now() > tEnd) break;
     const sel = `[data-preserve-tm="${i}"]`;
