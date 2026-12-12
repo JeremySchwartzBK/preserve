@@ -1272,6 +1272,76 @@ export async function scrollReveals(page) {
 // scrolled and then looked read the page part way there, and waited on a page busy gliding (State of Sage's capture
 // ran past its 20-minute limit). Calls with a position (x, y), which is how the capture scrolls, jump instead; calls
 // with options, and the page's own links within the page, keep the site's smooth scrolling (scrollSpy checks those).
+// What the first screen does as the page opens: parts that fade, slide or draw themselves in (BetterPet Pro's hero
+// circle and arrow, a Webflow page-load interaction; Jeremy's spot check 2026-12-12: saved finished, so the copy opened
+// with nothing moving). Watched from the start of the page until four seconds after it has loaded (at most 15 s): the
+// browser's own animations as they start, and what the site's script restyles frame by frame, read every frame until it
+// holds still. Each one that ends where it settles becomes an animation our reveal script plays as the copy opens, with
+// its delay from when the page's content was ready. Only the first screen: what lies below is scrollReveals' to read.
+export const INTRO_INIT = () => {
+  if (window.top !== window) return;
+  const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
+  const R = window.__pvIntro = { done: false, by: new Map() };
+  let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
+  const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
+  const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+  document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
+    R.mo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1 && !tracks.has(m.target)) moved.add(m.target); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    requestAnimationFrame(tick); });
+  addEventListener('load', () => { end = Math.min(performance.now() + 4000, (t0 || 0) + 15000); });
+  const tick = () => {
+    const now = document.timeline.currentTime;
+    for (const a of document.getAnimations()) {
+      if (seenA.has(a)) continue; seenA.add(a);
+      const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
+      const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
+      if (k.length < 2) continue;
+      const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push({ k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) });
+      l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
+    }
+    for (const e of moved) {
+      moved.delete(e);
+      // Restyled again after it had settled: something that steps on its own (a slideshow), not an entrance.
+      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e).again = 1; continue; }
+      if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
+      tracks.set(e, { t0: now - 16, f: [[now - 16, e.__pvIn0 || lookOf(e)], [now, lookOf(e)]], last: now, k: '' });
+    }
+    for (const [e, T] of tracks) {
+      const L = lookOf(e), key = L.join('|');
+      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; continue; }
+      if (now - T.last < 300 && now - T.t0 < 4000) continue;
+      tracks.delete(e);
+      if (now - T.t0 >= 4000) continue;  // still moving: looping motion, not an entrance
+      const d = Math.max(16, T.last - T.t0), f = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
+      const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
+      const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
+      k[0].offset = 0; k[k.length - 1].offset = 1;
+      R.by.set(e, { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], st: Math.max(0, Math.round(T.t0 - t0)), at: now });
+    }
+    if (performance.now() < end || tracks.size) requestAnimationFrame(tick); else { R.done = true; R.mo.disconnect(); }
+  };
+  // How each part looked before the site's script first touched it (read when the page's content is ready).
+  document.addEventListener('DOMContentLoaded', () => { for (const e of document.body.getElementsByTagName('*')) if (first(e)) e.__pvIn0 = lookOf(e); }, { once: true });
+};
+
+// The first screen's opening animations as seen by INTRO_INIT, marked for the reveal script: played at once, after the
+// same delay. Each must end on the part's look as saved.
+export async function markIntros(page) {
+  for (let i = 0; i < 40 && !(await page.evaluate(() => !window.__pvIntro || window.__pvIntro.done).catch(() => true)); i++) await sleep(250);
+  return page.evaluate(() => {
+    const R = window.__pvIntro; if (!R) return 0; let n = 0;
+    for (const [e, l] of R.by) {
+      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
+      const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
+      const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
+      if (!l.a[0].pe && Object.keys(last).some((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]))) continue;
+      e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
+    }
+    return n;
+  }).catch(() => 0);
+}
+
 export const JUMP_INIT = () => {
   for (const k of ['scrollTo', 'scroll']) {
     const f = window[k];
@@ -3159,6 +3229,7 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -3218,6 +3289,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
