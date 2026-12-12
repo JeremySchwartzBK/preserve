@@ -231,5 +231,6 @@
   {"name": "A strip that travels by itself is not reported as sitting in a different place", "file": "test-layout-moving-strip.mjs", "secs": 6},
   {"name": "A silent video the site's own code started plays by itself in the copy", "file": "test-capture-played-video.mjs", "secs": 5},
   {"name": "On a phone the check swipes a row with a finger", "file": "test-check-gallery-phone-swipe.mjs", "secs": 20},
-  {"name": "A header that leaves on the way down and returns on the way up is recorded and replayed, by script or by class", "file": "test-scroll-direction.mjs", "secs": 25}
+  {"name": "A header that leaves on the way down and returns on the way up is recorded and replayed, by script or by class", "file": "test-scroll-direction.mjs", "secs": 25},
+  {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20}
 ]

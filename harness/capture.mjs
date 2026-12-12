@@ -1679,7 +1679,7 @@ export async function scrollLinked(page) {
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
-      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || r.height < 8) continue;
+      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
@@ -1706,11 +1706,15 @@ export async function scrollLinked(page) {
     // A width the site's code writes on the piece itself as the page scrolls (aPear's pinned text panel, half the
     // window at the top and closing to nothing as its wall of pictures takes over; saved part-way, so the wall lay
     // over the headline; held-back run 2, 2026-12-11). Read as written, in per cent or pixels; -1 when none is.
+    // Or a height, when no width is written: a line that grows down the page as it scrolls (BetterPet Pro's progress
+    // line beside its cards, saved at nothing; 2026-12-12). Marked "h%" or "hpx".
     const iw = e.style.width, wd = /^-?[\d.]+(%|px)$/.test(iw) ? Math.round(parseFloat(iw) * 100) / 100 : -1;
     if (wd >= 0) e.setAttribute('data-preserve-slw', iw.endsWith('%') ? '%' : 'px');
-    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd];
+    const ih = e.style.height, hd = /^-?[\d.]+(%|px)$/.test(ih) ? Math.round(parseFloat(ih) * 100) / 100 : -1;
+    if (hd >= 0) e.setAttribute('data-preserve-slh', ih.endsWith('%') ? 'h%' : 'hpx');
+    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd];
   }));
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05;
+  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -1743,7 +1747,7 @@ export async function scrollLinked(page) {
   // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
   function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
   function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
-  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp; }
+  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp; }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {
@@ -1779,17 +1783,19 @@ export async function scrollLinked(page) {
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       const blur = samples.some((s) => s[i][2] > 0);
       // A fifth value, the written width, only for a piece whose width changes down the page.
-      const wide = samples.every((s) => s[i][3] >= 0) && samples.some((s) => Math.abs(s[i][3] - samples[0][i][3]) > 0.05);
-      const wv = (v) => (wide ? v[3] : 0);
+      const varies = (q) => samples.every((s) => s[i][q] >= 0) && samples.some((s) => Math.abs(s[i][q] - samples[0][i][q]) > 0.05);
+      // (Or the written height, when the width stays as it is: a line that grows down the page.)
+      const wq = varies(3) ? 3 : varies(4) ? 4 : 0, wide = wq > 0;
+      const wv = (v) => (wide ? v[wq] : 0);
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
-        pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[3]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
+        pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
-      if (wide) e.setAttribute('data-pv-scroll-w', e.getAttribute('data-preserve-slw') || '%');
+      if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
-    document.querySelectorAll('[data-preserve-slw]').forEach((e) => e.removeAttribute('data-preserve-slw'));
+    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh]').forEach((e) => { e.removeAttribute('data-preserve-slw'); e.removeAttribute('data-preserve-slh'); });
     scrollTo(0, 0);
   }, [keep, ys, samples]);
   await sleep(600);
