@@ -979,13 +979,30 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 // it waits at its first frame until it gets there, then plays exactly that and hands back to its own styles. One that
 // starts above that line plays at once, as live. At rest while our checks compare pictures (and while our own stylesheet
 // is worked out from the page) and for visitors who ask for less motion.
+// Where a rule marked "!important" holds a property the entrance animates (a template's own "shown" rule, carried into
+// our stylesheet: Squarespace's site-wide fade-in sets opacity that way, so the first screen of such copies opened
+// with everything already there; Ryan Matthew Cohn, 2026-12-12), a browser animation cannot move it. Such a property
+// is found by running the animation to its end and seeing nothing change; it is then written on the part itself each
+// frame, read from the same animation playing on a hidden stand-in of the part's size, and taken off again at the end.
 const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
 if(window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-reveal]'),function(el){var c;try{c=JSON.parse(el.getAttribute('data-pv-reveal'))}catch(e){return}if(!el.animate||!c||!c.a)return;
-var as=[];c.a.forEach(function(x){try{var o={duration:x.d,delay:(x.dl||0)+(c.st||0),easing:x.e||'linear',iterations:x.n||1,direction:x.dir||'normal',fill:'both'};if(x.pe)o.pseudoElement=x.pe;var a=el.animate(x.k,o);a.pause();as.push(a)}catch(e){}});
-if(as.length)L.push({el:el,f:+c.f||0,as:as})});
+var as=[],sp=[];c.a.forEach(function(x){try{var o={duration:x.d,delay:(x.dl||0)+(c.st||0),easing:x.e||'linear',iterations:x.n||1,direction:x.dir||'normal',fill:'both'};if(x.pe)o.pseudoElement=x.pe;var a=el.animate(x.k,o);a.pause();as.push(a);sp.push(x.pe?null:[x.k,o])}catch(e){}});
+if(as.length)L.push({el:el,f:+c.f||0,as:as,sp:sp})});
 if(!L.length)return;
-function go(o){o.done=true;var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
+function kb(p){return p.replace(/[A-Z]/g,function(m){return'-'+m.toLowerCase()})}
+function held(o){var cs=getComputedStyle(o.el),H=[];o.as.forEach(function(a,i){var s=o.sp[i];if(!s)return;var k=s[0],f0=k[0],f1=k[k.length-1],t=a.effect.getComputedTiming(),v0={},p;
+for(p in f0)if(p!=='offset'&&p!=='easing'&&p!=='composite'&&f1[p]!=null&&String(f0[p])!==String(f1[p]))v0[p]=cs[p];
+try{a.currentTime=(t.delay||0)+(+t.duration||0)*(t.iterations||1)+1}catch(e){return}
+for(p in v0)if(cs[p]===v0[p]&&H.indexOf(p)<0)H.push(p);a.currentTime=0});return H}
+function drive(o,H){var el=o.el,pr=document.createElement('i'),was={};pr.style.cssText='position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;width:'+(el.offsetWidth||0)+'px;height:'+(el.offsetHeight||0)+'px';
+document.body.appendChild(pr);var pa=[];o.sp.forEach(function(s){if(s)try{pa.push(pr.animate(s[0],s[1]))}catch(e){}});var cp=getComputedStyle(pr);
+H.forEach(function(p){was[p]=[el.style.getPropertyValue(kb(p)),el.style.getPropertyPriority(kb(p))]});
+(function f(){H.forEach(function(p){el.style.setProperty(kb(p),cp[p],'important')});
+if(pa.every(function(a){return a.playState==='finished'})){H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();return}
+requestAnimationFrame(f)})()}
+function go(o){o.done=true;var H=[];try{H=held(o)}catch(e){}if(H.length)drive(o,H);
+var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
 function top(e){if(!('offsetTop' in e))return e.getBoundingClientRect().top;var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
 function upd(){var vh=innerHeight;L.forEach(function(o){if(!o.done&&top(o.el)<vh*(1-o.f))go(o)})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
