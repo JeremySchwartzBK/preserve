@@ -392,8 +392,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const looks = () => page.evaluate(() => {
-      const m = new Map(), vw = innerWidth, vh = innerHeight; let n = 0;
+    const looks = (below = 0) => page.evaluate((below) => {
+      const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       for (const e of document.body.getElementsByTagName('*')) {
         if (n > 4000) break;
         if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
@@ -405,7 +405,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, c.transform + c.translate + c.top + c.left + c.clipPath]);
       }
       return [...m].map(([k, v]) => [k, v]);
-    }).then((a) => new Map(a)).catch(() => new Map());
+    }, below).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
@@ -514,20 +514,26 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
-    const entrances = {};
+    const entrances = {}; let ahead = new Map();
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
       // Scrolled the way a visitor does, with the wheel, a quarter of a screen at a time: some sites bring parts in only
       // on wheel scrolling, and jumping straight there showed them (BetterPet Pro's text by the wavy line, 2026-12-12).
-      if (i) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); } await sleep(150); const at = await page.evaluate(() => scrollY); if (Math.abs(at - i * vh) > vh / 3) await page.evaluate((y) => scrollTo(0, y), i * vh); }
+      // Each part's first look is the earliest one: as it stood just below the window before the scroll, or at the
+      // wheel step that brought it in. A look taken only once the screen was reached met some entrances half played,
+      // and which ones depended on where a part sat on its screen: a copy laid out a few dozen pixels lower than the
+      // live page (a stand-in typeface) then read as having lost them (Fondation Rilke on a phone, 2026-12-12).
+      const A = new Map(i ? ahead : A0), first = (M) => { for (const [k, v] of M) if (!A.has(k)) A.set(k, v); };
+      if (i) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); first(await looks(0.3)); } await sleep(150); const at = await page.evaluate(() => scrollY); if (Math.abs(at - i * vh) > vh / 3) await page.evaluate((y) => scrollTo(0, y), i * vh); }
       await sleep(120);
-      const A = i ? await looks() : A0;
+      if (i) first(await looks());
       await sleep(i < 3 ? 2380 : 1380);
       const B = await looks();
       await watch();
-      if (!A || !A.size) continue;
       // What changed between the two, and not again since (that would be something moving by itself).
-      const C = await looks(), ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
+      const C = await looks(0.3); ahead = C;
+      if (!A.size) continue;
+      const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
       const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       for (const [k, b] of B) {
