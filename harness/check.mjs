@@ -376,7 +376,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // The whole page, and parts with no block too (Jeremy, 2026-12-12, "a robust check must include motion"): on ramp.com
 // (no Squarespace blocks) this saw nothing move on either page while the copy had frozen its hero row, its review
 // marquees and its product animations; on any site it never looked below the third screen. Every screen is now
-// watched, and wherever no block covers the screen it is cut into cells (a quarter of the width by a third of the
+// watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
@@ -435,17 +435,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
       }, GALLERY_SEL);
-      // Cells where no block is: the parts of the screen the block test above can't see.
+      // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
+      // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
+      // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
       const cells = await page.evaluate(([gSel, cols, rows]) => {
-        const sel = '[id^="block-"],[data-block-id]';
-        const taken = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && b.checkVisibility({ visibilityProperty: true })).map((b) => b.getBoundingClientRect());
         const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
         const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
         const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
         const row0 = Math.ceil(scrollY / ch);
         for (let r = row0; (r + 1) * ch - scrollY <= innerHeight + 1; r++) for (let k = 0; k < cols; k++) {
           const c = { left: k * cw, right: (k + 1) * cw, top: r * ch - scrollY, bottom: (r + 1) * ch - scrollY, width: cw, height: ch };
-          if (over(taken, c, 0.3) || over(gal, c, 0.5)) continue;
+          if (over(gal, c, 0.5)) continue;
           const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
           if (!hit || hit.closest('[data-pv-hid]')) continue;
           const at = window.__preserveAnchor(hit, cx, cy);
@@ -501,6 +501,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, animatedImage: true };
     }
     for (const id of overVideo) if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, overVideo: true };
+    for (const k of Object.keys(out)) if (k.startsWith('cell:') && out[k].at && out[out[k].at.blockId] && !out[out[k].at.blockId].at?.cell) delete out[k];
   } catch (e) { out.__error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;

@@ -1165,6 +1165,23 @@ if(c.hp&&hov){e.addEventListener('mouseenter',function(){run=false});e.addEventL
 put();requestAnimationFrame(f)}
 })();</script>`;
 
+// Sets of parts that step between places and pause there (capture.mjs steppingSets, data-pv-cycle): every T ms each
+// child moves to the next place, sliding over d ms. A child starts from the place nearest where it was saved, so a copy
+// saved mid-step still opens on a rest. Not with reduced motion.
+const CYCLE_SCRIPT = `<script id="preserve-cycle">(function(){
+var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+[].forEach.call(document.querySelectorAll('[data-pv-cycle]'),function(p){var c;try{c=JSON.parse(p.getAttribute('data-pv-cycle'))}catch(x){return}
+if(!c||!c.places||!c.m||!(c.T>0))return;var K=[].slice.call(p.children).filter(function(e){return e.hasAttribute('data-pv-cyc')}),n=c.places.length;if(K.length!==n)return;
+var at=K.map(function(e){return +e.getAttribute('data-pv-cyc')});
+var xy=function(t){var m=new DOMMatrix(t&&t!=='none'?t:undefined);return[m.m41,m.m42]};
+if(c.places[0].t){var used={},near=K.map(function(e){var a=xy(getComputedStyle(e).transform),b=-1,bd=1e9;c.places.forEach(function(q,j){var w=xy(q.t),dd=Math.hypot(a[0]-w[0],a[1]-w[1]);if(!used[j]&&dd<bd){bd=dd;b=j}});used[b]=1;return b});if(near.every(function(x){return x>=0}))at=near}
+var map={t:'transform',o:'opacity',vis:'visibility',z:'z-index'};
+function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',slide?'transform '+c.d+'ms cubic-bezier(.3,0,.2,1),opacity '+c.d+'ms ease':'none','important');for(var k in q)s.setProperty(map[k],q[k],'important')}
+K.forEach(function(e,i){put(e,at[i],false)});if(still)return;
+setInterval(function(){if(document.hidden)return;K.forEach(function(e,i){at[i]=c.m[at[i]];put(e,at[i],true)})},c.T);
+});
+})();</script>`;
+
 // Captures from before interact.mjs kept an added element's own display only once: one that several states add carries
 // our own "none" as its display and would never show (Field Theory's mega menu page dimmer, gap 103).
 function fixSharedAdds($) {
@@ -1795,7 +1812,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -1989,6 +2006,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
+      if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {
         dropCarouselArrowActs($);

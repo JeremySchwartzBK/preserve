@@ -167,6 +167,8 @@
   {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25},
   {"name": "A strip that runs its length and jumps back is recorded as moving", "file": "test-tm-jump-back.mjs", "secs": 40},
   {"name": "A strip whose items wrap round one by one keeps moving in the copy", "file": "test-tm-items-wrap.mjs", "secs": 60},
+  {"name": "Motion is watched over the whole page, with or without blocks", "file": "test-motion-cells.mjs", "secs": 90},
+  {"name": "Parts that step between places keep stepping in the copy", "file": "test-stepping-set.mjs", "secs": 60},
   {"name": "A newsletter form switches to its tighter look at the same width as live", "file": "test-newsletter-fit.mjs", "secs": 40},
   {"name": "A row that slides sideways inside a sticky section follows the scroll as live", "file": "test-htrack.mjs", "secs": 35},
   {"name": "A video block meant to be watched keeps its sound and plays from its poster on a click", "file": "test-video-watch.mjs", "secs": 30},

@@ -1906,7 +1906,8 @@ export async function timedMotion(page, { hover = true } = {}) {
     // (fades, counters, step animations), and the review marquees near the bottom were never among the first 20 (2026-12-12).
     const score = (e) => { const c = window.__pvTMn.get(e); return !c ? 50 : c.n >= 4 && c.t.size >= 3 ? 100 + c.n : Math.min(c.n, 49); };
     for (const e of [...window.__pvTM].map((e, i) => [e, score(e), i]).sort((a, b) => (b[1] >= 50) - (a[1] >= 50) || (b[1] >= 100) - (a[1] >= 100) || a[2] - b[2]).map((x) => x[0])) {
-      if (!e.isConnected || k >= 20) continue;
+      // Up to 40 steady movers; the rest only while fewer than 20 have been taken.
+      if (!e.isConnected || k >= 40 || (k >= 20 && score(e) < 100)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
@@ -2022,6 +2023,86 @@ export function motionKind(pts) {
   const off = v.filter((x) => Math.abs(x - med) > Math.abs(med) * 0.25 + 3).length;
   if (off > 1) return null;
   return { k, v: med };
+}
+
+// Sets of parts that step between places on a timer and pause there (ramp.com's hero, 2026-12-12: eleven cards in a
+// fan, every 3.1 s each card slides and scales into its neighbour's place over 0.7 s; the site's code is dropped, so
+// the copy's fan stood still). Found by watching for a parent whose children are restyled in bursts; then, with the
+// set on screen, its children's looks are read until it has rested three times. Each rest must be the one before with
+// the looks handed round (every child taking the place another one had), the same way both times. Marked for our
+// stand-in (build.mjs CYCLE_SCRIPT): the parent's data-pv-cycle holds the places (each one's look as written), which
+// place each moves to, how long a step and a pause take; each child's data-pv-cyc the place it held at the first rest.
+// The kind of site doesn't matter: only what the page does.
+export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 } = {}) {
+  await page.evaluate(() => {
+    window.__pvCy = new Map();
+    // Children whose place changed: a transform, or a left / top written in. (Fades and colour changes are not steps.)
+    window.__pvCyo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target; if (e.nodeType !== 1 || !e.parentElement) continue;
+      const w = e.style.transform + '|' + e.style.left + '|' + e.style.top, was = e.__pvCyw; e.__pvCyw = w; if (was === undefined || was === w) continue;
+      const p = e.parentElement; let s = window.__pvCy.get(p); if (!s) window.__pvCy.set(p, s = new Set()); s.add(e); } });
+    window.__pvCyo.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
+  });
+  const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
+  // At most about 40 s in all: a long page gets less time on each screen.
+  const per = Math.max(1500, Math.min(perScreenMs, 40000 / Math.max(1, Math.ceil(H / vh) + 1)));
+  for (let y = 0, i = 0; i < maxScreens; y += vh, i++) {
+    await page.evaluate((y) => scrollTo(0, y), Math.min(y, H)); await sleep(per);
+    if (y >= H) break;
+  }
+  const n = await page.evaluate(() => {
+    window.__pvCyo.disconnect(); let k = 0;
+    for (const [p, kids] of window.__pvCy) {
+      if (k >= 8 || !p.isConnected || kids.size < 3 || p.children.length > 40) continue;
+      if (p.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-htrack], [data-pv-pointer]')) continue;
+      const r = p.getBoundingClientRect(); if (r.width < 40 || r.height < 40) continue;
+      p.setAttribute('data-preserve-cy', String(k++));
+    }
+    return k;
+  });
+  const found = [];
+  for (let i = 0; i < n; i++) {
+    const sel = `[data-preserve-cy="${i}"]`;
+    await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2))); }, sel);
+    await sleep(300);
+    const res = await page.evaluate(async (s) => {
+      const p = document.querySelector(s), K = [...p.children];
+      const look = (e) => { const c = getComputedStyle(e), m = new DOMMatrix(c.transform === 'none' ? undefined : c.transform);
+        return { v: [m.m41, m.m42, Math.hypot(m.m11, m.m12), +c.opacity, c.visibility === 'hidden' ? 1 : 0, parseInt(c.zIndex) || 0], t: c.transform, o: c.opacity, vis: c.visibility, z: c.zIndex }; };
+      const same = (a, b) => Math.abs(a[0] - b[0]) <= 3 + Math.abs(b[0]) * 0.02 && Math.abs(a[1] - b[1]) <= 3 + Math.abs(b[1]) * 0.02 && Math.abs(a[2] - b[2]) <= 0.02 && Math.abs(a[3] - b[3]) <= 0.03 && a[4] === b[4];
+      const still = (A, B) => A.every((a, j) => Math.abs(a.v[0] - B[j].v[0]) < 0.6 && Math.abs(a.v[1] - B[j].v[1]) < 0.6 && Math.abs(a.v[2] - B[j].v[2]) < 0.003 && Math.abs(a.v[3] - B[j].v[3]) < 0.01 && a.v[4] === B[j].v[4]);
+      const rests = []; let prev = null, cur = null, t0 = performance.now(), since = t0, lastMove = null;
+      const map = (A, B) => { const m = []; for (let j = 0; j < K.length; j++) { const to = A.findIndex((a) => same(B[j].v, a.v)); if (to < 0) return null; m.push(to); } return new Set(m).size === m.length ? m : null; };
+      // Up to 14 s, and no longer once the first step is plainly not a handing round, or nothing has rested in 8 s.
+      while (performance.now() - t0 < 14000 && rests.length < 3) {
+        if (rests.length === 2 && !map(rests[0].L, rests[1].L)) break;
+        if (!rests.length && performance.now() - t0 > 8000) break;
+        const L = K.map(look), t = performance.now();
+        if (prev && still(prev, L)) { if (!cur && t - since >= 250) { cur = { t: since, L, moved: lastMove }; rests.push(cur); } }
+        else { if (prev) { if (cur) lastMove = { from: t }; cur = null; since = t; if (lastMove) lastMove.to = t; } }
+        prev = L; await new Promise((r) => setTimeout(r, 60));
+      }
+      if (rests.length < 3) return { why: 'rested ' + rests.length + ' times' };
+      const m1 = map(rests[0].L, rests[1].L), m2 = map(rests[0].L, rests[2].L);
+      if (!m1 || !m2) return { why: 'not handed round' };
+      if (m1.every((x, j) => x === j)) return { why: 'did not move' };
+      // The second step does what the first did: whoever was in place a went to place m1[a].
+      if (!m2.every((x, j) => x === m1[m1[j]])) return { why: 'steps differ' };
+      // (The first rest may have begun before we looked: its start says nothing.)
+      const T = Math.round(rests[2].t - rests[1].t), d = Math.round(Math.min(T * 0.9, Math.max(150, (rests[1].t - (rests[1].moved?.from ?? rests[1].t - 600)))));
+      const places = rests[0].L.map((l) => ({ t: l.t, o: l.o, vis: l.vis, z: l.z }));
+      // Only what differs between places is ours to write.
+      const keys = ['t', 'o', 'vis', 'z'].filter((k) => new Set(places.map((q) => q[k])).size > 1);
+      K.forEach((e, j) => e.setAttribute('data-pv-cyc', String(j)));
+      const cy = { T, d, m: m1, keys, places: places.map((q) => Object.fromEntries(keys.map((k) => [k, q[k]]))) };
+      p.setAttribute('data-pv-cycle', JSON.stringify(cy));
+      return { T, d, n: K.length, keys };
+    }, sel);
+    if (process.env.PV_DEBUG_TM) console.log('steppingSets', i, JSON.stringify(res));
+    if (res && res.T) found.push(res);
+  }
+  await page.evaluate(() => { document.querySelectorAll('[data-preserve-cy]').forEach((e) => e.removeAttribute('data-preserve-cy')); scrollTo(0, 0); });
+  await sleep(300);
+  return found.length;
 }
 
 // Pointer followers (2026-11-13: hello world studio's 3D cursor, not crispy enough's little pictures that follow the
@@ -3085,6 +3166,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
