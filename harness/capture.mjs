@@ -1172,7 +1172,10 @@ export async function scrollReveals(page) {
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
   }, otherPlatform() ? 0.6 : 1);
   if (!c.k) return 0;
-  const step = Math.max(40, Math.round(c.vh / 8));
+  // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
+  // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
+  // 2026-12-12).
+  const step = Math.max(16, Math.round(c.vh / 36));
   const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
@@ -1878,7 +1881,11 @@ export async function scrollSpy(page) {
     return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
   });
   const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
-  if (out.targets < 2) { await clean(); return { targets: out.targets, kept: 0 }; }
+  // No sections named by links within the page (BetterPet Pro's "how it works" panel: the text beside the wavy line is
+  // switched by a class name as each card passes; no links): the switches are found the same way and tied to whichever
+  // parts of the page they keep step with (anySpy, below).
+  const any = out.targets < 2;
+  if (any) await page.evaluate(() => document.querySelectorAll('[data-preserve-spyt]').forEach((e) => e.removeAttribute('data-preserve-spyt')));
   const { H, vh } = out;
   const step = Math.max(80, Math.round(vh / 6));
   const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
@@ -1917,6 +1924,11 @@ export async function scrollSpy(page) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
     const s = (await settle()) || (await read());
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+  }
+  if (any) {
+    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read }) : { kept: 0 };
+    await clean(); await sleep(400);
+    return { targets: r.anchors || 0, changing: n, kept: r.kept, any: true };
   }
   const tops = down[0].tops;
   // Each switch is placed between the two samples where it happened and tied to a section: "this many window heights
@@ -1992,6 +2004,91 @@ export async function scrollSpy(page) {
   }, kept);
   await sleep(800);
   return { targets: tops.length, changing: n, kept, glide };
+}
+
+// scrollSpy on a page with no links within the page to name its sections. Each switch of class names is narrowed down
+// to a few pixels of scroll (the page is tied to the scroll, so any point can be looked at again), then tied to a part
+// of the page it keeps step with: for the elements of one kind side by side, the kind of part (same tag and class
+// names) whose members each sit at the same share of the window when a switch happens. Failing that, the nearest part
+// above. Marked exactly as scrollSpy marks them, for the same stand-in. Parts whose arrival was recorded as a one-time
+// entrance but turn out to follow the scroll lose that mark.
+async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
+  const keep = [];
+  for (let i = 0; i < n; i++) { if (unsettled.has(i) || once.has(i)) continue; const v = down.map((s) => s.cls[i]); if (!v.every((x) => x === v[0])) keep.push(i); }
+  if (!keep.length) return { kept: 0 };
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(160); let a = await read(); for (let t = 0; t < 4; t++) { await sleep(140); const b = await read(); if (keep.every((i) => b.cls[i] === a.cls[i])) return b; a = b; } return a; };
+  const same = (a, b) => keep.every((i) => a.cls[i] === b.cls[i]);
+  // Every point where something switches, to within 4 px.
+  const pts = []; let reads = 0;
+  const refine = async (lo, hi, A, B) => {
+    if (same(A, B)) return;
+    if (hi - lo <= 4 || reads > 300) { pts.push({ y: (lo + hi) / 2, cls: B.cls }); return; }
+    const mid = Math.round((lo + hi) / 2); reads++; const M = await at(mid);
+    await refine(lo, mid, A, M); await refine(mid, hi, M, B);
+  };
+  for (let j = 1; j < down.length; j++) await refine(ys[j - 1], ys[j], down[j - 1], down[j]);
+  if (!pts.length) return { kept: 0 };
+  await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
+  return page.evaluate(([keep, cls0, pts, vh]) => {
+    const tok = (c) => new Set(String(c).split(/\s+/).filter(Boolean));
+    // Parts a switch could be tied to: in the page's flow (not held by the window), big enough to be a part.
+    const held = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+    const A = [];
+    for (const e of document.querySelectorAll('body *')) {
+      if (A.length >= 1500) break;
+      const r = e.getBoundingClientRect(); if (r.height < 24 || r.width < 60 || held(e)) continue;
+      A.push({ e, top: r.top + scrollY, kind: e.tagName + '.' + (e.getAttribute('class') || '').trim().split(/\s+/).filter((c) => !/^(active|current|is-|w--)/.test(c)).join('.') });
+    }
+    if (!A.length) return { kept: 0 };
+    const kinds = new Map(); for (const a of A) { const l = kinds.get(a.kind) || []; l.push(a); kinds.set(a.kind, l); }
+    const els = keep.map((i) => document.querySelector(`[data-preserve-spy="${i}"]`));
+    const ps = new Map(); const kin = els.map((e) => { if (!e) return null; const p = e.parentElement; if (!ps.has(p)) ps.set(p, ps.size); return ps.get(p) + ':' + e.tagName + ':' + ((e.getAttribute('class') || '').split(/\\s+/)[0]); });
+    const used = new Map(); let kept = 0;
+    const idx = (a) => { if (!used.has(a.e)) used.set(a.e, used.size); return used.get(a.e); };
+    for (const g of new Set(kin.filter(Boolean))) {
+      const mine = keep.map((i, x) => x).filter((x) => kin[x] === g);
+      // This group's switches: the points where any of its elements changes.
+      const sw = []; let prev = cls0;
+      for (const p of pts) { if (mine.some((x) => p.cls[keep[x]] !== prev[keep[x]])) sw.push(p.y); prev = p.cls; }
+      if (!sw.length) continue;
+      // The kind of part whose members each stand at one share of the window as the switches happen.
+      let best = null;
+      for (const [k, l] of kinds) {
+        if (l.length < Math.min(2, sw.length)) continue;
+        const pick = sw.map((y) => { let b = null; for (const a of l) { const s = (y - a.top) / vh; if (s >= -1.05 && s <= 0.3 && (!b || Math.abs(s - (-0.4)) < Math.abs(b.s - (-0.4)))) b = { a, s }; } return b; });
+        if (pick.some((x) => !x)) continue;
+        // Try each member's share as the one share; each switch takes the member nearest to it.
+        for (const c of pick) {
+          const fit = sw.map((y) => { let b = null; for (const a of l) { const d = Math.abs((y - a.top) / vh - c.s); if (!b || d < b.d) b = { a, d, s: (y - a.top) / vh }; } return b; });
+          const worst = Math.max(...fit.map((f) => f.d)), distinct = new Set(fit.map((f) => f.a.e)).size;
+          if (worst > 8 / vh || distinct < Math.min(sw.length, 2)) continue;
+          const score = worst + l.length * 1e-5 + Math.abs(c.s) * 1e-4;
+          if (!best || score < best.score) best = { score, fit };
+        }
+      }
+      const tie = (y, j) => { if (best) return [best.fit[j].a, best.fit[j].s]; let b = null; for (const a of A) if (a.top <= y + vh && (!b || Math.abs(a.top - y) < Math.abs(b.top - y))) b = a; return [b, (y - b.top) / vh]; };
+      const ties = sw.map(tie);
+      for (const x of mine) {
+        const e = els[x], i = keep[x]; if (!e) continue;
+        const all = [cls0[i], ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
+        for (const a of all) for (const b of all) for (const c of a) if (!b.has(c)) varies.add(c);
+        const on = (c) => [...varies].filter((v) => tok(c).has(v));
+        const b = []; let prev = cls0[i], j = 0, pp = cls0;
+        for (const p of pts) {
+          const inGroup = mine.some((m) => p.cls[keep[m]] !== pp[keep[m]]); pp = p.cls;
+          if (!inGroup) continue;
+          if (p.cls[i] !== prev) { b.push([idx(ties[j][0]), +ties[j][1].toFixed(4), on(p.cls[i]), Math.round(p.y)]); prev = p.cls[i]; }
+          j++;
+        }
+        if (!b.length) continue;
+        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(cls0[i]), b }));
+        e.removeAttribute('data-pv-reveal'); kept++;
+      }
+    }
+    // The stand-in reads the tied parts in order of their number.
+    for (const [e, k] of used) e.setAttribute('data-pv-spyt', String(k));
+    return { kept, anchors: used.size, tied: kept };
+  }, [keep, down[0].cls, pts, vh]);
 }
 
 // Things that move on their own, on a timer (2026-11-17, Chelsey Arce's logo strip: a plugin turns a list into a strip
