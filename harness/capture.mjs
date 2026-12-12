@@ -2301,7 +2301,12 @@ export async function timedMotion(page, { hover = true } = {}) {
     return k;
   });
   let kept = 0;
+  // Two and a half minutes for the whole watch: a long shop page with dozens of moving strips took over five and ran
+  // the capture past its limit (Girlfriend Collective, 2026-12-12). The steady movers come first, so what is cut is
+  // the least likely to matter.
+  const tEnd = Date.now() + 150000;
   for (let i = 0; i < n; i++) {
+    if (Date.now() > tEnd) break;
     const sel = `[data-preserve-tm="${i}"]`;
     await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - innerHeight / 3)); }, sel);
     await sleep(500);
@@ -2344,7 +2349,8 @@ export async function timedMotion(page, { hover = true } = {}) {
           const d = Math.abs(ax === 'x' ? m[4] : m[5]); if (len > 0 && Math.abs(d - len) < len * 0.05) return Math.round(d * 100) / 100; }
         return 0;
       }, [sel, kind.k]);
-      while (Date.now() - t0 < 40000) {
+      const watchMs = Math.min(40000, Math.max(8000, tEnd - Date.now()));
+      while (Date.now() - t0 < watchMs) {
         const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
         const cur = await read();
         if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
