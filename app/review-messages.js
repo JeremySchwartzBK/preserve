@@ -43,6 +43,10 @@ export const SPOT_MESSAGES = {
   'frame-missing': () => 'The embedded content (such as a sign-up form, booking tool or map) is missing here, but shows on your site.',
   'frame-size-differs': () => 'The embedded content (such as a form, booking tool or map) is cropped or a different size here than on your site.',
   'overlay-left': () => 'A popup or banner from your site shows here, covering part of the page.',
+  'control-does-nothing': (n) => `The arrows or dots don’t move the ${n} here, but do on your site.`,
+  'control-moves-differently': (n) => `The ${n} looks broken while it moves here, but moves smoothly on your site.`,
+  'control-missing': (n) => `The ${n}’s arrows or dots are missing here, but show on your site.`,
+  'control-looks-different': (n) => `The ${n}’s arrows or dots look different here than on your site.`,
 };
 
 // For what the check couldn't place on the page (listed with the others, without a letter).
@@ -59,7 +63,7 @@ export const PAGE_MESSAGES = {
 // resizing the window) or they are ours to fix (leftovers from Squarespace or our capture, our own styling swap, the
 // visitor note). They stay in the job's verdict for our triage.
 export const HIDDEN = new Set(['differs-at-other-widths', 'breaks-on-resize', 'own-stylesheet-mismatch', 'squarespace-styles-left',
-  'squarespace-addresses-left', 'capture-addresses-left', 'outside-requests', 'replica-notice-missing']);
+  'squarespace-addresses-left', 'capture-addresses-left', 'outside-requests', 'replica-notice-missing', 'buy-button-no-note']);
 
 const part = (noun) => (noun || 'content').toLowerCase();
 export const spotMessage = (code, noun) => (SPOT_MESSAGES[code] || ((n) => `The ${n} looks different here than on your site.`))(part(noun));
@@ -68,7 +72,7 @@ export const spotMessage = (code, noun) => (SPOT_MESSAGES[code] || ((n) => `The 
 export const MOVES = {
   'gallery-does-not-autoplay': 'play on its own', 'widget-frozen': 'play on its own', 'gallery-does-not-advance': 'move with its arrows',
   'gallery-dots-broken': 'change with its dots', 'drag-lost': 'move when dragged', 'gallery-drag-broken': 'move when dragged',
-  'hover-effect-lost': 'change when you point at it',
+  'hover-effect-lost': 'change when you point at it', 'control-does-nothing': 'move with its arrows or dots',
 };
 export const groupMessage = (codes) => {
   const ways = [...new Set(codes.map((c) => MOVES[c]).filter(Boolean))];

@@ -13,6 +13,9 @@ import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, f
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
+import { currentReplica } from '../platform/worker/src/index.js';
+import { probeControls, compareControls } from './controls.mjs';
+import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
 import { rulesRecord } from './rules.mjs';
@@ -35,6 +38,8 @@ export const LIMITS = {
 // Behavior check (behavior.mjs): moving pictures, videos under a still, hover, drag and scroll effects. On by default;
 // PRESERVE_BEHAVIOR_CHECK=0 turns it off.
 const BEHAVIOR_CHECK = process.env.PRESERVE_BEHAVIOR_CHECK !== '0';
+// Every arrow, dot and buy button pressed on both pages (controls.mjs). Off switch: PRESERVE_CONTROLS_CHECK=0.
+const CONTROLS_CHECK = process.env.PRESERVE_CONTROLS_CHECK !== '0';
 // Part-by-part check (layout.mjs): each block's size, place, text wrapping, pictures and embedded widgets against the
 // same block on the live page, at desktop, tablet and phone widths. On by default; PRESERVE_LAYOUT_CHECK=0 turns it off.
 const LAYOUT_CHECK = process.env.PRESERVE_LAYOUT_CHECK !== '0';
@@ -56,6 +61,11 @@ const BEHAVIOR_TEXT = {
   'arrows-lost': 'the arrows beside a row of items scroll it on the live page and do nothing here',
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
+  'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
+  'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
+  'control-missing': 'arrows or dots a part has on the live page are missing',
+  'control-looks-different': 'arrows or dots are drawn differently (thinner, another colour or size)',
+  'buy-button-no-note': 'a buy button does nothing instead of showing the preview note',
 };
 // The pinned parts, which the motion check watches wherever they sit on the page.
 const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolean))];
@@ -164,6 +174,10 @@ export function serve(root) {
       if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('nf'); }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
       res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...policyHeaders(p.split('.').pop()) });
+      // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
+      // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
+      // BLS, 2026-12-11).
+      if (p.endsWith('.html')) return res.end(currentReplica(fs.readFileSync(p, 'utf8')));
       fs.createReadStream(p).pipe(res);
     }).listen(0, '127.0.0.1', () => resolve(srv));
   });
@@ -416,6 +430,31 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           fail(code, L(`${list.length > 1 ? list.length + ' places: ' : ''}${BEHAVIOR_TEXT[code]} (${list.slice(0, 3).map((x) => x.detail).join('; ')})`));
         }
       }
+      // Every control a visitor can press, pressed on both pages (controls.mjs): what behavior.mjs can't name in advance.
+      // Confirmed by a second look, as above, before it holds.
+      if (CONTROLS_CHECK) {
+        mark(`${prof}-controls`);
+        const look = async () => {
+          const live = await withBrowser((b) => probeControls(b, url, prof));
+          const copy = await withBrowser((b) => probeControls(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
+          return { live, copy, found: compareControls(live, copy, prof) };
+        };
+        const first = await look();
+        if (first.live.error) warnings.push(L(`controls check on the live page: ${first.live.error}`));
+        if (first.copy.error) warnings.push(L(`controls check on the copy: ${first.copy.error}`));
+        info.controls = { ...(info.controls || {}), [prof]: { live: first.live, copy: first.copy } };
+        let found = first.found;
+        if (Object.values(found).some((l) => l.length)) {
+          const again = (await look()).found, key = (x) => x.detail;
+          // The same finding on the second look; a press is judged by the same control, so its words match.
+          found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
+        }
+        for (const [code, list] of Object.entries(found)) {
+          if (!list.length) continue;
+          layoutSpots[code] = list.slice(0, 3).map((x) => x.at);
+          fail(code, L(`${list.length > 1 ? list.length + ' places: ' : ''}${BEHAVIOR_TEXT[code]} (${list.slice(0, 3).map((x) => x.detail).join('; ')})`));
+        }
+      }
       if (c.pageErrors) warnings.push(L(`${c.pageErrors} script errors: ${c.errorSamples.join(' | ').slice(0, 200)}`));
       const d1 = c.diffFirstScreen, d2 = c.diffFullPage, self = info.liveSelfDiff[prof] || {};
       const allow1 = LIMITS.firstScreenDiffPct + (self.firstScreen?.pct || 0), allow2 = LIMITS.fullPageDiffPct + (self.fullPage?.pct || 0);
@@ -544,6 +583,14 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
 
   // Known limitations present on the original page.
   info.detected = detect(siteDir, exportReport);
+  // What the page is built from, read from its code (inventory.mjs): its add-ons by name, and each part's features. An
+  // add-on we don't know yet is said in the warnings, so a new kind of site is reported rather than found by a person.
+  try {
+    const html = fs.readFileSync(path.join(siteDir, 'rendered-desktop.html'), 'utf8');
+    info.inventory = inventory(html);
+    const unknown = info.inventory.addons.filter((a) => a.startsWith('unknown '));
+    if (unknown.length) warnings.push(`add-ons we haven't learned yet: ${unknown.map((a) => a.slice(8)).join(', ')}`);
+  } catch { /* no rendered page saved: nothing to read */ }
   for (const [n, what] of Object.entries(info.detected)) {
     if (NOTE[n]) notes.push({ limitation: +n, text: NOTE[n], detail: what });
     else warnings.push(`known limitation #${n} (ships): ${what}`);
@@ -575,7 +622,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   console.error(`  check timings (s): ${Object.entries(info.timings).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const result = reasons.length ? 'fail' : notes.length ? 'ship-with-note' : 'pass';
   // What our rules did on this copy (rules.mjs), kept with the verdict.
-  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
+  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), ...(info.inventory ? { inventory: { addons: info.inventory.addons, site: info.inventory.site } } : {}), ...(info.controls ? { controls: Object.fromEntries(Object.entries(info.controls).map(([p, v]) => [p, { live: v.live?.counts, copy: v.copy?.counts }])) } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
   fs.writeFileSync(path.join(siteDir, 'verdict.json'), JSON.stringify(verdict, null, 1));
   return verdict;
 }
