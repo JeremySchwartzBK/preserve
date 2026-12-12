@@ -16,8 +16,10 @@ h2{position:relative;display:inline-block}h2::after{content:"";position:absolute
 <section>Top</section>
 <section><div id="grow" style="height:10px;background:#ddd"></div><p>Pushed down by the picture above</p></section>
 <section><div class="r ${live ? 'pre' : ''}" style="width:300px;height:200px;background:#36c">Slides in</div></section>
-<section><h2 class="${live ? 'pre' : ''}">Underlined heading</h2></section><section>End</section>
-<script>setTimeout(function(){document.getElementById('grow').style.height='300px'},${live ? 1200 : 300});
+<section><h2 class="${live ? 'pre' : ''}">Underlined heading</h2></section>
+<section><div id="lk" style="width:200px;height:100px;background:#393">Moves sideways with the scroll</div></section><section>End</section>
+<script>function lk(){document.getElementById('lk').style.transform='translateX('+Math.round((scrollY-2600)/2)+'px)'}addEventListener('scroll',lk);lk();
+setTimeout(function(){document.getElementById('grow').style.height='300px'},${live ? 1200 : 300});
 ${live ? `var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)e.target.classList.remove('pre')})},{threshold:.2});document.querySelectorAll('.pre').forEach(function(e){io.observe(e)});` : ''}</script>`;
 for (const [name, m] of [['live', 1], ['copy', 0]]) { fs.mkdirSync(path.join(root, name), { recursive: true }); fs.writeFileSync(path.join(root, name, 'desktop.html'), page(m)); }
 const srv = await serve(root), browser = await launch();
@@ -28,6 +30,7 @@ try {
   assert.ok(L.some((e) => e.how === 'slides' && Math.abs(e.at.pageY - 2000) < 300), 'the box slides in on the live page: ' + JSON.stringify(live));
   assert.ok(L.some((e) => e.how === 'drawn' && Math.abs(e.at.pageY - 2800) < 300), 'the underline is drawn in: ' + JSON.stringify(live));
   assert.ok(!L.some((e) => Math.abs(e.at.pageY - 1300) < 250), 'the part pushed down by a picture is not an entrance: ' + JSON.stringify(live));
+  assert.ok(!L.some((e) => Math.abs(e.at.pageY - 3700) < 250), 'nor is a part that moves with the scroll, there and back: ' + JSON.stringify(live));
   assert.deepEqual(copy, {}, 'nothing comes in on the copy: ' + JSON.stringify(copy));
 } finally { await browser.close(); srv.close(); fs.rmSync(root, { recursive: true, force: true }); }
 console.log('ok: parts that come in as you scroll are seen');

@@ -536,8 +536,22 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
       const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
+      // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
+      // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
+      // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
+      // seems to have come in, so most screens are not scrolled twice.
+      const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
+      const linked = new Set();
+      if (cand.length && i) {
+        const q = Math.round(vh / 4);
+        await page.mouse.wheel(0, -q); await sleep(260); const D = await looks(0.3);
+        await page.mouse.wheel(0, q); await sleep(260); const E = await looks(0.3);
+        const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && d[6] !== b[6] && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+      }
       for (const [k, b] of B) {
-        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c)) continue;
+        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         if (!entrances[key]) entrances[key] = { how, at: { blockId: key, pageY: Math.round(cy), x: Math.round(cx) } };
