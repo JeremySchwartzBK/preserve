@@ -1160,7 +1160,12 @@ export async function scrollReveals(page) {
     for (const e of document.querySelectorAll('body *')) {
       if (k >= 300) break;
       const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || r.width < 8 || r.height < 8) continue;
-      const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      const cs = getComputedStyle(e);
+      // Also a line or shape drawn in by its own pseudo-element (an underline that grows under a heading) or an SVG
+      // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
+      const pse = ['::before', '::after'].some((ps) => { const q = getComputedStyle(e, ps); return q.content && q.content !== 'none' && (hidden(q) || parseFloat(q.width) === 0); });
+      const drawn = e instanceof SVGGeometryElement && cs.strokeDasharray !== 'none' && parseFloat(cs.strokeDashoffset) !== 0;
+      if (!(hidden(cs) || pse || drawn) || cs.visibility === 'hidden' || e.closest(own)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
@@ -1169,44 +1174,68 @@ export async function scrollReveals(page) {
   if (!c.k) return 0;
   const step = Math.max(40, Math.round(c.vh / 8));
   const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
-    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter'];
+    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
+    // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
+    let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
     const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
-    const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    // (An SVG part has no layout box of its own: where it is drawn.)
+    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
       if (e.__pvRv) return;
-      const as = e.getAnimations().filter((a) => a.effect && a.effect.target === e && (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
+      const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
         const k = x.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; });
         const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
-        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction });
+        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(x.effect.pseudoElement ? { pe: x.effect.pseudoElement } : {}) });
       }
-      if (!a.length) return;
+      if (!a.length) return track(e);
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
       e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
       fresh++;
     };
+    // Moved by the site's own script frame by frame (GSAP, Webflow's interactions): nothing the browser lists as an
+    // animation. Its look is read every frame from when it first changes until it has held still for a quarter second,
+    // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
+    const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+    const track = (e) => {
+      if (e.__pvRv) return; const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
+      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
+      const T = e.__pvTr;
+      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
+      if (now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
+      const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
+      if (!vary.length) { delete e.__pvTr; return; }
+      const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
+      k[0].offset = 0; k[k.length - 1].offset = 1;
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)) };
+      fresh++;
+    };
+    let active = 0;
     const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
     // starts in that same frame would look as if it had started before we began.
     await frame();
+    for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); }
+    const all = () => { index(); active = 0; for (const e of els) take(e); };
     for (let y = step; y <= Math.min(H, last) + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
-      for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
-      await frame(); for (const e of els) take(e);
+      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
+      await frame(); all();
       // Wait at this step while something on screen may still start, or while things are starting (a template that
       // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
       // to 1.5 s. What starts while the page stands still started from this step.
       const waiting = els.filter((e) => !e.__pvRv && e.__pvTop < vh && (e.__pvWait = (e.__pvWait || 0) + 1) <= 3);
-      if (!waiting.length && !fresh) continue;
+      if (!waiting.length && !fresh && !active) continue;
       let end = performance.now() + 250; const stop = performance.now() + 1500;
-      while (performance.now() < Math.min(end, stop)) { fresh = 0; await frame(); for (const e of els) take(e); if (fresh) end = performance.now() + 150; }
+      while (performance.now() < Math.min(end, stop) || (active && performance.now() < stop + 3000)) { fresh = 0; await frame(); all(); if (fresh) end = performance.now() + 150; }
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
