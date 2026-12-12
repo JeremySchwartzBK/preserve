@@ -1884,7 +1884,10 @@ export async function scrollSpy(page) {
 export async function timedMotion(page, { hover = true } = {}) {
   await page.evaluate(() => {
     window.__pvTM = new Set();
-    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) window.__pvTM.add(m.target); });
+    // How often each one's style was rewritten and how many different transforms it showed: a strip that slides on is
+    // rewritten every frame with a new transform, so it is looked at before parts that only fade or step once.
+    window.__pvTMn = new Map();
+    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) { const e = m.target; window.__pvTM.add(e); const c = window.__pvTMn.get(e) || { n: 0, t: new Set() }; c.n++; if (c.t.size < 8) c.t.add(e.style.transform || e.style.translate || ''); window.__pvTMn.set(e, c); } });
     window.__pvTMo.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
   });
   const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
@@ -1898,7 +1901,11 @@ export async function timedMotion(page, { hover = true } = {}) {
   const n = await page.evaluate(() => {
     window.__pvTMo.disconnect();
     let k = 0;
-    for (const e of window.__pvTM) {
+    // Steady movers first (rewritten often, many transforms; or a stylesheet animation that never ends), then the rest
+    // in the order seen. Only 20 are looked at: on ramp.com about 60 parts were rewritten while the page sat still
+    // (fades, counters, step animations), and the review marquees near the bottom were never among the first 20 (2026-12-12).
+    const score = (e) => { const c = window.__pvTMn.get(e); return !c ? 50 : c.n >= 4 && c.t.size >= 3 ? 100 + c.n : c.n; };
+    for (const e of [...window.__pvTM].map((e, i) => [e, score(e), i]).sort((a, b) => (b[1] >= 50) - (a[1] >= 50) || (b[1] >= 100) - (a[1] >= 100) || a[2] - b[2]).map((x) => x[0])) {
       if (!e.isConnected || k >= 20) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;

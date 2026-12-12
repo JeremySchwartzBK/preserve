@@ -373,7 +373,12 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // screens are each watched for a couple of seconds with fixed and sticky parts hidden, and each block whose pixels
 // change is "moving". Galleries are left to probeGalleries. Keyed by block id so gate.mjs can hold the copy to the
 // live page. Run without __pvStill, as visitors see it.
-const MOTION_SCREENS = 3, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02;
+// The whole page, and parts with no block too (Jeremy, 2026-12-12, "a robust check must include motion"): on ramp.com
+// (no Squarespace blocks) this saw nothing move on either page while the copy had frozen its hero row, its review
+// marquees and its product animations; on any site it never looked below the third screen. Every screen is now
+// watched, and wherever no block covers the screen it is cut into cells (a quarter of the width by a third of the
+// height, at fixed places down the page, so the live page and the copy name the same cell the same way).
+const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
@@ -407,6 +412,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return ids;
     }).catch(() => []);
+    const videoBoxes = () => page.evaluate(async () => {
+      const vids = [...document.querySelectorAll('video')].filter((v) => !v.paused && v.readyState >= 2);
+      const t0 = vids.map((v) => v.currentTime); await new Promise((r) => setTimeout(r, 300));
+      return vids.filter((v, i) => v.currentTime !== t0[i]).map((v) => { const r = v.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; });
+    }).catch(() => []);
     const overVideo = new Set();
     const watch = async () => {
       const blocks = await page.evaluate((gSel) => {
@@ -425,6 +435,24 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
       }, GALLERY_SEL);
+      // Cells where no block is: the parts of the screen the block test above can't see.
+      const cells = await page.evaluate(([gSel, cols, rows]) => {
+        const sel = '[id^="block-"],[data-block-id]';
+        const taken = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && b.checkVisibility({ visibilityProperty: true })).map((b) => b.getBoundingClientRect());
+        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
+        const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
+        const row0 = Math.ceil(scrollY / ch);
+        for (let r = row0; (r + 1) * ch - scrollY <= innerHeight + 1; r++) for (let k = 0; k < cols; k++) {
+          const c = { left: k * cw, right: (k + 1) * cw, top: r * ch - scrollY, bottom: (r + 1) * ch - scrollY, width: cw, height: ch };
+          if (over(taken, c, 0.3) || over(gal, c, 0.5)) continue;
+          const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
+          if (!hit || hit.closest('[data-pv-hid]')) continue;
+          const at = window.__preserveAnchor(hit, cx, cy);
+          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
+        }
+        return out;
+      }, [GALLERY_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       const shots = [];
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).
@@ -438,6 +466,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         return changed / (Math.ceil(bl.w / 2) * Math.ceil(bl.h / 2));
       };
       for (const id of await videoBlocks()) overVideo.add(id);
+      const vids = await videoBoxes();
+      for (const bl of cells) {
+        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        const prev = out[bl.key];
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+      }
       for (const bl of blocks) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const id = bl.at.blockId, prev = out[id];
@@ -447,7 +482,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     };
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
-      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(2500);
+      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(i < 3 ? 2500 : 1500);
       await watch();
     }
     for (const id of focus) {
