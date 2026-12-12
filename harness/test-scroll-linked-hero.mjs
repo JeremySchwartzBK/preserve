@@ -29,6 +29,10 @@ const pts = JSON.parse(got[0]);
 const x = (m) => +m.slice(m.indexOf('(') + 1).split(',')[12];
 assert.ok(/^matrix3d/.test(pts[0][1]) && Math.abs(x(pts[0][1]) - 400) < 12 && pts.some((p) => p[1] === 'none' || Math.abs(x(p[1])) < 12), `from tilted at the side to straight in place (${got[0].slice(0, 200)})`);
 assert.equal(got[1], null, 'a piece in the site\'s own menu bar is still left out');
+// The wall eases into place after the scroll stops (a time constant near half a second here): its pace is noted, and
+// the copy's wall trails the scroll the same way rather than snapping.
+const pace = +(await page.evaluate(() => document.getElementById('wall').getAttribute('data-pv-scroll-s')));
+assert.ok(pace > 250 && pace < 900, `the wall's easing pace is recorded (${pace} ms)`);
 // A pinned panel whose width the site's code closes to nothing as the page scrolls (it is 0 wide at the foot of the page).
 const pw = JSON.parse(got[2] || '[]');
 assert.ok(pw.length && Math.abs(pw[0][4] - 50) < 1.5 && pw.some((p) => p[4] < 1), `the panel's width is recorded from half the window to nothing (${got[2]})`);
@@ -39,7 +43,15 @@ const copy = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await copy.setContent('<!doctype html>' + saved.replace('</body>', () => SCROLL_FX_SCRIPT + '</body>'));
 const at = async (y) => { await copy.evaluate((y) => scrollTo(0, y), y); await copy.waitForTimeout(250); return copy.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('wall')).transform).m41); };
 const a = pts[0], b = pts[1], base = await copy.evaluate(() => document.getElementById('wall').parentElement.getBoundingClientRect().top + scrollY);
-const mid = await at(base + (a[0] + b[0]) / 2), want = (x(a[1]) + x(b[1])) / 2;
+await copy.evaluate(() => scrollTo(0, 0)); await copy.waitForTimeout(2500);
+const x0 = await copy.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('wall')).transform).m41);
+await copy.evaluate((y) => scrollTo(0, y), base + b[0]); await copy.waitForTimeout(120);
+const xEarly = await copy.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('wall')).transform).m41);
+await copy.waitForTimeout(3000);
+const xLate = await copy.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('wall')).transform).m41);
+assert.ok(Math.abs(xEarly - x0) < Math.abs(xLate - x0) * 0.6 && Math.abs(xLate - x(b[1])) < 6, `the copy's wall trails the scroll, then arrives (${x0} -> ${xEarly} -> ${xLate})`);
+const at2 = async (y) => { await copy.evaluate((y) => scrollTo(0, y), y); await copy.waitForTimeout(3000); return copy.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('wall')).transform).m41); };
+const mid = await at2(base + (a[0] + b[0]) / 2), want = (x(a[1]) + x(b[1])) / 2;
 const panel = await copy.evaluate(() => document.getElementById('panel').getBoundingClientRect().width);
 await browser.close();
 assert.ok(panel > 400 && panel < 620, `and in the copy the panel is part-way closed there (${panel})`);

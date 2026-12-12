@@ -1756,6 +1756,40 @@ export async function scrollLinked(page) {
     if (vals.every((v) => same(v, vals[0]))) continue;
     keep.push(i);
   }
+  // How a smoothed piece trails the scroll: the live page eases it into place after the scroll stops (the settled looks
+  // above waited that out), where the copy snapped (frame comparison, BetterPet Pro's cards, 2026-12-12). For up to six
+  // places where pieces change most, the page jumps one step and each piece there is read every frame until it holds
+  // still; the time it takes to cover nine tenths of the way gives its pace (data-pv-scroll-s, ms). Under 120 ms it
+  // follows the scroll directly and gets none.
+  {
+    const num = (v) => { const m = v[0], n = m === 'none' ? [] : (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return [...(n.length === 16 ? n : n.length === 6 ? n : [1, 0, 0, 1, 0, 0]), v[1] * 100, v[2] || 0, v[3] ?? 0, v[4] ?? 0]; };
+    const dist = (a, b) => { const x = num(a), y = num(b); return x.length === y.length ? Math.max(...x.map((q, k) => Math.abs(q - y[k]))) : 0; };
+    const at = new Map();
+    for (const i of keep) { let bj = 0, bd = 0; for (let j = 1; j < samples.length; j++) { const d = dist(samples[j - 1][i], samples[j][i]); if (d > bd) { bd = d; bj = j; } } if (bj && bd > 4) (at.get(bj) || at.set(bj, []).get(bj)).push(i); }
+    const places = [...at.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 6);
+    for (const [j, ids] of places) {
+      await page.evaluate((y) => scrollTo(0, y), ys[j - 1]); await sleep(1300);
+      const from = await read();
+      const T = await page.evaluate(async ([y, ids]) => {
+        const els = ids.map((i) => document.querySelector(`[data-preserve-sl="${i}"]`));
+        const val = (e) => { if (!e) return ''; const c = getComputedStyle(e); return [c.transform, c.opacity, c.filter, e.style.width, e.style.height].join('|'); };
+        const F = els.map((e) => [[0, val(e)]]); const t0 = performance.now(); let last = t0;
+        scrollTo(0, y);
+        while (performance.now() - last < 350 && performance.now() - t0 < 3500) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(); els.forEach((e, k) => { const v = val(e), f = F[k]; if (v !== f[f.length - 1][1]) { f.push([now - t0, v]); last = now; } }); }
+        return F.map((f) => f.map(([t, v]) => { const p = v.split('|'); return [t, p[0], +p[1]]; }));
+      }, [ys[j], ids]);
+      const sm = {};
+      ids.forEach((i, k) => {
+        const f = T[k]; if (!f || f.length < 2) return;
+        const a = num(from[i]), q = (x) => num([x[1], x[2], from[i][2], from[i][3], from[i][4]]), z = q(f[f.length - 1]); if (a.length !== z.length) return;
+        let c = 0; for (let x = 1; x < z.length; x++) if (Math.abs(z[x] - a[x]) > Math.abs(z[c] - a[c])) c = x;
+        const span = z[c] - a[c]; if (Math.abs(span) < 2) return;
+        const hit = f.find((x) => { const v = q(x); return v.length === z.length && (v[c] - a[c]) / span >= 0.9; });
+        if (hit && hit[0] >= 120) sm[i] = Math.round(hit[0] / 2.3);
+      });
+      await page.evaluate((sm) => { for (const i in sm) { const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (e) e.setAttribute('data-pv-scroll-s', String(sm[i])); } }, sm);
+    }
+  }
   await page.evaluate(([keep, ys, samples]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
