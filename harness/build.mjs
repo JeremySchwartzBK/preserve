@@ -1209,6 +1209,34 @@ setInterval(function(){if(document.hidden)return;K.forEach(function(e,i){at[i]=c
 });
 })();</script>`;
 
+// Scenes that play themselves in a loop (capture.mjs scenes: script#preserve-scenes-data, the box's data-pv-scene, each
+// part's data-pv-sc): every part's written styles run through the frames kept for one period as one animation that
+// goes round for ever, all of a scene's parts on the same clock, and its texts are swapped at their times by that
+// clock. A style a frame did not carry shows what the stylesheet gives. Paused while the box is off screen. Not with
+// reduced motion: the page then stays as it was saved.
+const SCENE_SCRIPT = `<script id="preserve-scenes">(function(){
+var D;try{D=JSON.parse(document.getElementById('preserve-scenes-data').textContent)}catch(x){return}
+if(!D||!D.length||window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+function camel(k){return k.indexOf('--')===0?k:k.replace(/^-/,'').replace(/-([a-z])/g,function(_,c){return c.toUpperCase()})}
+D.forEach(function(S,si){var root=document.querySelector('[data-pv-scene="'+si+'"]');if(!root||!(S.T>0))return;
+var A=[],X=[],start=performance.now(),run=true;
+S.e.forEach(function(o,i){var e=document.querySelector('[data-pv-sc="'+si+':'+i+'"]');if(!e)return;
+if(o.k&&o.k.length&&o.f&&e.animate){o.k.forEach(function(k){e.style.removeProperty(k)});
+var cs=getComputedStyle(e),base=o.k.map(function(k){return cs.getPropertyValue(k)});
+var mk=function(off,v){var q={offset:off,easing:'linear'};o.k.forEach(function(k,j){var w=(v[j]||'').replace(/\\s*!\\s*important\\s*$/i,'');q[camel(k)]=w===''?base[j]:w});return q};
+var kf=[],prev=null,last=0;
+o.f.forEach(function(f){var off=Math.min(1,Math.max(last,f[0]/S.T));if(prev&&f[0]-prev[0]>70){var h=Math.max(last,off-0.0005);kf.push(mk(h,prev[1]));last=h}kf.push(mk(off,f[1]));last=off;prev=f});
+if(prev&&last<1)kf.push(mk(1,prev[1]));
+try{A.push(e.animate(kf,{duration:S.T,iterations:Infinity}))}catch(x){}}
+if(o.x&&o.x.length)X.push({e:e,x:o.x,i:-1})});
+function clock(){var a=A[0];return(a&&a.currentTime!=null?a.currentTime:performance.now()-start)%S.T}
+function tick(){if(!run)return;var t=clock();X.forEach(function(o){var n=o.x.length,j=o.i;if(j<0||o.x[j][0]>t)j=0;while(j+1<n&&o.x[j+1][0]<=t)j++;if(j!==o.i){o.i=j;if(o.e.textContent!==o.x[j][1])o.e.textContent=o.x[j][1]}});requestAnimationFrame(tick)}
+if(X.length)requestAnimationFrame(tick);
+window.__pvScenes=(window.__pvScenes||[]);window.__pvScenes[si]={T:S.T,anims:A,clock:clock};
+if(window.IntersectionObserver)new IntersectionObserver(function(en){var on=en[en.length-1].isIntersecting;A.forEach(function(a){try{if(on)a.play();else a.pause()}catch(x){}});if(on&&!run){run=true;if(X.length)requestAnimationFrame(tick)}else if(!on)run=false}).observe(root);
+});
+})();</script>`;
+
 // Captures from before interact.mjs kept an added element's own display only once: one that several states add carries
 // our own "none" as its display and would never show (Field Theory's mega menu page dimmer, gap 103).
 function fixSharedAdds($) {
@@ -1866,7 +1894,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DIR_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2062,6 +2090,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
+      if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {
         dropCarouselArrowActs($);

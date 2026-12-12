@@ -2504,6 +2504,175 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
   return found.length;
 }
 
+// Scenes that play themselves in a loop (ramp.com's product demos, 2026-12-12: a question is typed out, a pointer
+// glides to a button, a dashboard fades in and its figures count up, then it all starts over about every ten seconds,
+// done by the site's code rewriting texts and styles on a fixed set of parts; the code is dropped, so the copy showed
+// one frozen moment). Found by what the page does, whatever built it: with nothing touching the page, parts whose
+// written styles or texts keep changing are grouped by the section-sized box around them, and each box is watched
+// until what it does repeats: every part restyled again one period later, and the whole box looking the same one
+// period apart at its quiet moments. One period is kept, each part's written styles and text with their times, for
+// our stand-in to play round (build.mjs SCENE_SCRIPT): the box's data-pv-scene is its number in
+// script#preserve-scenes-data, each part's data-pv-sc its place in that scene. Parts another recorder had marked as
+// an entrance or as a set stepping between places, and which the scene restyles, are the scene's from then on.
+// A box whose doings do not repeat, or that adds and removes elements, is left as it is and named in the report.
+export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens = 20, watchMs = 46000, maxRegions = 3, budgetMs = 200000 } = {}) {
+  const t00 = Date.now();
+  const { H, vh } = await page.evaluate(() => ({ H: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight), vh: innerHeight }));
+  await page.mouse.move(2, Math.round(vh / 2)).catch(() => {});
+  await page.evaluate(() => {
+    const W = window.__pvSc = { n: new Map(), roots: [] };
+    W.skip = (e) => !!e.closest('[data-pv-tick],[data-pv-scroll],[data-pv-dir],[data-pv-gal],[data-pv-pointer],[data-pv-follow],video,iframe,canvas');
+    W.textOnly = (m) => m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 3));
+    W.mo = new MutationObserver((ms) => { for (const m of ms) {
+      if (m.type === 'childList' && !W.textOnly(m)) continue;
+      const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!e || !e.isConnected) continue;
+      W.n.set(e, (W.n.get(e) || 0) + 1); } });
+    W.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'], characterData: true, childList: true });
+  });
+  // First look: a screen at a time, what still changes by itself once arriving there has settled.
+  for (let i = 0, y = 0; i < maxScreens && y < H && Date.now() - t00 < budgetMs * 0.45; i++, y += vh) {
+    await page.evaluate((y) => scrollTo(0, y), y); await sleep(quietMs);
+    await page.evaluate(() => window.__pvSc.n.clear()); await sleep(surveyMs - quietMs);
+    await page.evaluate(() => {
+      const W = window.__pvSc, vh = innerHeight;
+      const act = [...W.n].filter(([e, n]) => n >= 3 && e.isConnected && !W.skip(e)).map(([e]) => e).filter((e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.bottom > 0 && r.top < vh; });
+      for (const e of act) {
+        let g = e; for (; g.parentElement && g.parentElement !== document.body && g.parentElement !== document.documentElement; g = g.parentElement) { const r = g.getBoundingClientRect(); if (r.width >= 280 && r.height >= 180) break; }
+        const r = g.getBoundingClientRect(); if (g === document.body || r.height > vh * 2 || r.width < 40) continue;
+        // One box per scene: a box inside one already found is that one's; one around boxes already found takes
+        // their place while it still fits a screen and a half.
+        if (W.roots.some((x) => x === g || x.contains(g))) continue;
+        const inner = W.roots.filter((x) => g.contains(x));
+        if (inner.length && r.height > vh * 1.5) continue;
+        W.roots = W.roots.filter((x) => !inner.includes(x)); W.roots.push(g);
+      }
+    });
+  }
+  await page.evaluate(() => { const W = window.__pvSc; W.mo.disconnect(); W.roots.slice(0, 8).forEach((g, i) => g.setAttribute('data-preserve-scn', String(i))); });
+  const nRoots = await page.evaluate(() => document.querySelectorAll('[data-preserve-scn]').length);
+  const out = { boxes: nRoots, kept: 0, scenes: [], left: [] };
+  const data = [];
+  for (let i = 0; i < nRoots && out.kept < maxRegions; i++) {
+    if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
+    const sel = `[data-preserve-scn="${i}"]`;
+    const ok = await page.evaluate((sel) => {
+      const g = document.querySelector(sel); if (!g) return false;
+      const r = g.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2)));
+      return true;
+    }, sel);
+    if (!ok) continue;
+    await sleep(900);
+    await page.evaluate((sel) => {
+      const g = document.querySelector(sel), W = window.__pvSc;
+      const R = W.rec = { t0: performance.now(), els: [], ix: new Map(), churn: 0, attrs: 0 };
+      const leaf = (e) => e.childNodes.length > 0 && [...e.childNodes].every((n) => n.nodeType === 3);
+      const all = [g, ...g.querySelectorAll('*')].slice(0, 2500);
+      // How each part stood when the watch began.
+      for (const e of all) { e.__pvS0 = e.getAttribute('style') || ''; if (leaf(e) || !e.childNodes.length) e.__pvX0 = e.textContent; }
+      const of = (e) => { let o = R.ix.get(e); if (!o) { o = { e, s0: e.__pvS0, x0: e.__pvX0, s: [], x: [] }; if (o.s0 === undefined) o.s0 = ''; R.ix.set(e, o); R.els.push(o); } return o; };
+      R.mo = new MutationObserver((ms) => { const t = performance.now() - R.t0; for (const m of ms) {
+        if (m.type === 'attributes') {
+          if (m.attributeName === 'style') { const e = m.target; if (W.skip(e)) continue; const v = e.getAttribute('style') || '', o = of(e), l = o.s.length ? o.s[o.s.length - 1][1] : o.s0; if (v !== l) o.s.push([t, v]); }
+          else if (!/^(data-pv|data-preserve|aria-|tabindex|id$|title$)/.test(m.attributeName) && m.target.getAttribute(m.attributeName) !== m.oldValue) R.attrs++;
+          continue;
+        }
+        if (m.type === 'childList' && !W.textOnly(m)) { if ([...m.addedNodes, ...m.removedNodes].some((n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName))) R.churn++; continue; }
+        const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!e || !e.isConnected || W.skip(e)) continue;
+        if (!(e.childNodes.length === 0 || leaf(e))) continue;
+        const v = e.textContent, o = of(e), l = o.x.length ? o.x[o.x.length - 1][1] : o.x0; if (v !== l) o.x.push([t, v]);
+      } });
+      R.mo.observe(g, { subtree: true, attributes: true, attributeOldValue: true, characterData: true, childList: true });
+      // When do its doings repeat? Bursts (a part changing again after a pause) must come round one period later,
+      // and the box must look the same one period apart at moments when nothing is changing.
+      W.period = () => {
+        const now = performance.now() - R.t0, ev = (o) => o.s.concat(o.x).map((x) => x[0]).sort((a, b) => a - b);
+        const B = []; let first = Infinity;
+        R.els.forEach((o, i) => { const T = ev(o); T.forEach((t, k) => { if (k === 0 || t - T[k - 1] > 350) B.push([i, t]); }); if (T.length) first = Math.min(first, T[0]); });
+        if (B.length < 4) return { T: 0, bursts: B.length };
+        const by = new Map(); for (const [i, t] of B) { const L = by.get(i) || []; L.push(t); by.set(i, L); }
+        let cand = []; for (const L of by.values()) for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length && b < a + 12; b++) { const d = L[b] - L[a]; if (d >= 1200 && d <= 23000) cand.push(d); }
+        cand.sort((a, b) => a - b); const C = []; for (const d of cand) { const l = C[C.length - 1]; if (l && d - l[0] / l[1] < 120) { l[0] += d; l[1]++; } else C.push([d, 1]); }
+        const has = (i, t) => (by.get(i) || []).some((x) => Math.abs(x - t) <= 200);
+        const num = (v) => String(v).replace(/-?\d*\.?\d+(e-?\d+)?/g, (m) => String(Math.round(+m * 2) / 2));
+        const at = (L, v0, t) => { let v = v0; for (const x of L) { if (x[0] <= t) v = x[1]; else break; } return v; };
+        const all = R.els.flatMap(ev).sort((a, b) => a - b);
+        for (const [sum, n] of C) {
+          const T = sum / n; if (now - first < 2 * T + 400) continue;
+          const fw = B.filter(([, t]) => t <= now - T - 500), bw = B.filter(([, t]) => t >= first + T + 500);
+          if (fw.length < 3 || fw.filter(([i, t]) => has(i, t + T)).length < fw.length * 0.85 || bw.filter(([i, t]) => has(i, t - T)).length < bw.length * 0.85) continue;
+          // Quiet moments (nothing within 150 ms either side), or failing that any moments, compared one period on.
+          const q = []; for (let k = 0; k + 1 < all.length; k++) if (all[k + 1] - all[k] > 320 && all[k] + 160 < now - T - 200) q.push(all[k] + 160);
+          const calm = q.length >= 2, probe = calm ? q.filter((_, k) => k % Math.ceil(q.length / 6) === 0) : [0.15, 0.4, 0.65, 0.9].map((f) => first + (now - T - first) * f);
+          let good = 0;
+          for (const t of probe) { let same = 0, tot = 0; for (const o of R.els) { if (!o.s.length && !o.x.length) continue; tot++; const a = num(at(o.s, o.s0, t)) + '\u0001' + at(o.x, o.x0, t), b = num(at(o.s, o.s0, t + T)) + '\u0001' + at(o.x, o.x0, t + T); if (a === b) same++; } if (tot && same >= tot * (calm ? 0.9 : 0.5)) good++; }
+          if (good >= Math.ceil(probe.length * 0.75)) return { T, calm, bursts: B.length, first, now, q };
+        }
+        return { T: 0, bursts: B.length, cands: C.length };
+      };
+    }, sel);
+    let per = null; const w0 = Date.now();
+    while (Date.now() - w0 < watchMs) {
+      await sleep(Date.now() - w0 < 7000 ? 7000 : 2500);
+      per = await page.evaluate(() => window.__pvSc.period()).catch(() => null);
+      if (per && per.T) break;
+      if (per && per.bursts < 2 && Date.now() - w0 > 12000) break;
+    }
+    const res = await page.evaluate(([sel, per, n]) => {
+      const W = window.__pvSc, R = W.rec, g = document.querySelector(sel); R.mo.disconnect();
+      const why = (w) => ({ why: w, churn: R.churn, attrs: R.attrs, parts: R.els.filter((o) => o.s.length || o.x.length).length });
+      if (!per || !per.T) return why(per && per.bursts < 2 ? 'nothing repeats (it had stopped)' : 'no repeat found');
+      if (R.churn) return why('adds and removes elements');
+      const T = per.T, now = performance.now() - R.t0;
+      // One period, starting just before a burst that follows the longest pause (the seam falls where nothing moves).
+      const all = R.els.flatMap((o) => o.s.concat(o.x).map((x) => x[0])).sort((a, b) => a - b);
+      let a0 = Math.max(0, now - T - 50), gap = 0;
+      for (let k = 0; k + 1 < all.length; k++) { const d = all[k + 1] - all[k], st = all[k + 1] - Math.min(60, d / 2); if (d > gap && st >= per.first && st + T <= now) { gap = d; a0 = st; } }
+      const probe = document.createElement('i');
+      const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k) + (probe.style.getPropertyPriority(k) ? ' !important' : ''); return o; };
+      const short = (v) => v.replace(/-?\d+\.\d{3,}/g, (m) => String(+(+m).toFixed(2)));
+      const at = (L, v0, t) => { let v = v0; for (const x of L) { if (x[0] <= t) v = x[1]; else break; } return v; };
+      const E = [];
+      for (const o of R.els) {
+        const S = o.s.filter((x) => x[0] > a0 && x[0] <= a0 + T), X = o.x.filter((x) => x[0] > a0 && x[0] <= a0 + T);
+        if (!S.length && !X.length) continue;
+        const ent = { e: o.e };
+        if (S.length) {
+          const fr = [[0, decl(at(o.s, o.s0, a0))], ...S.map(([t, v]) => [Math.round(t - a0), decl(v)])];
+          const names = [...new Set(fr.flatMap((f) => Object.keys(f[1])))].filter((k) => !/^(transition|animation)/.test(k) && fr.some((f) => (f[1][k] || '') !== (fr[0][1][k] || '')) && !fr.some((f) => /url\(/.test(f[1][k] || '')));
+          if (names.length) {
+            let F = fr.map(([t, d]) => [t, names.map((k) => short(d[k] || ''))]);
+            // A frame every 40 ms is enough (the stand-in glides between them); the last frame before each pause stays.
+            let kept = -1e9; F = F.filter((f, k) => { if (k === 0 || k === F.length - 1 || F[k + 1][0] - f[0] > 70 || f[0] - kept >= 40) { kept = f[0]; return true; } return false; });
+            F = F.filter((f, k) => k === 0 || f[1].join('\u0001') !== F[k - 1][1].join('\u0001') || (k + 1 < F.length && F[k + 1][1].join('\u0001') !== f[1].join('\u0001')));
+            if (F.length > 600) { const st = Math.ceil(F.length / 600); F = F.filter((_, k) => k % st === 0 || k === F.length - 1); }
+            ent.k = names; ent.f = F;
+          }
+        }
+        if (X.length) ent.x = [[0, at(o.x, o.x0, a0)], ...X.map(([t, v]) => [Math.round(t - a0), v.slice(0, 400)])];
+        if (ent.k || ent.x) E.push(ent);
+      }
+      if (!E.length) return why('nothing to keep');
+      if (E.length > 120) return why('too many parts');
+      const size = JSON.stringify(E.map((x) => [x.k, x.f, x.x])).length; if (size > 400000) return why('too much to keep');
+      g.setAttribute('data-pv-scene', String(n));
+      E.forEach((x, i) => { x.e.setAttribute('data-pv-sc', n + ':' + i); x.e.removeAttribute('data-pv-reveal'); });
+      // A stepping set whose parts the scene moves is the scene's now (one clock for the whole box).
+      for (const p of [g, ...g.querySelectorAll('[data-pv-cycle]')]) if (p.hasAttribute('data-pv-cycle') && [...p.children].some((c) => c.hasAttribute('data-pv-sc'))) { p.removeAttribute('data-pv-cycle'); [...p.children].forEach((c) => c.removeAttribute('data-pv-cyc')); }
+      return { T: Math.round(T), parts: E.length, size, attrs: R.attrs, data: { T: Math.round(T), e: E.map((x) => ({ k: x.k, f: x.f, x: x.x })) } };
+    }, [sel, per, data.length]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    if (process.env.PV_DEBUG_TM) console.log('scenes', i, JSON.stringify({ ...res, data: undefined }), JSON.stringify(per && { T: per.T, calm: per.calm, bursts: per.bursts }));
+    if (res && res.data) { data.push(res.data); out.kept++; out.scenes.push({ T: res.T, parts: res.parts, size: res.size, otherAttrs: res.attrs }); }
+    else if (res) out.left.push(res);
+  }
+  await page.evaluate((data) => {
+    document.querySelectorAll('[data-preserve-scn]').forEach((e) => e.removeAttribute('data-preserve-scn'));
+    if (data.length) { let el = document.getElementById('preserve-scenes-data'); if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-scenes-data'; document.body.appendChild(el); } el.textContent = JSON.stringify(data); }
+    delete window.__pvSc; scrollTo(0, 0);
+  }, data);
+  await sleep(300);
+  return out;
+}
+
 // Pointer followers (2026-11-13: hello world studio's 3D cursor, not crispy enough's little pictures that follow the
 // pointer over some blocks): owner scripts hide the arrow and move a small fixed element with the pointer, everywhere
 // or only while it is over one block. Those scripts are dropped, so the copy showed the follower frozen where it sat
@@ -3574,6 +3743,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('scenes')) (info.scenes ||= {})[prof] = await scenes(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
