@@ -11,7 +11,7 @@ import { REVEAL_SCRIPT } from './build.mjs';
 
 const live = `<!doctype html><style>body{margin:0;font:30px sans-serif}h1{animation:in 1s .2s both}@keyframes in{from{opacity:0;transform:translateY(30px)}}
 #ring{stroke-dasharray:400;stroke-dashoffset:400;transition:stroke-dashoffset 1s}#ring.in{stroke-dashoffset:0}#slides div{height:40px}#held.wait{animation:hold 2s linear both}@keyframes hold{0%,99%{opacity:0}100%{opacity:1}}</style>
-<h1 id="h">Hello</h1><h2 id="own" class="preFade" style="animation:in 1s .1s both">Brought in by the platform's stand-in</h2><p id="p" style="opacity:0">Script slides me</p><p id="held" class="wait">Held unseen until the script starts</p>
+<h1 id="h">Hello</h1><p id="p" style="opacity:0">Script slides me</p><p id="held" class="wait">Held unseen until the script starts</p>
 <svg width="200" height="160"><circle id="ring" cx="100" cy="80" r="60" fill="none" stroke="#000" stroke-width="4"/></svg>
 <div id="slides"><div id="s" style="transform:translateX(0)">slide</div></div>
 <script>setTimeout(function(){document.getElementById('held').classList.remove('wait')},120);setTimeout(function(){document.getElementById('ring').classList.add('in')},300);
@@ -30,7 +30,6 @@ const n = await markIntros(page);
 const got = Object.fromEntries(await page.evaluate(() => [...document.querySelectorAll('[data-pv-reveal]')].map((e) => [e.id, JSON.parse(e.getAttribute('data-pv-reveal'))])));
 assert.ok(got.h && got.p && got.ring, 'the heading, the scripted line and the ring are kept: ' + Object.keys(got));
 assert.ok(!got.s, 'not the slideshow that steps on its own');
-assert.ok(!got.own, 'nor a part our stand-in for the platform\'s own entrances brings in');
 assert.ok(!got.held, 'nor a hold the site lifts before it has run (it never played as written)');
 assert.ok(Math.abs(got.h.a[0].dl + got.h.st - 200) < 120, 'the heading keeps its delay: ' + JSON.stringify(got.h).slice(0, 200));
 assert.ok(got.p.st >= 300 && got.p.a[0].d > 400 && got.p.a[0].d < 900, 'the scripted line starts late and runs about 0.6 s: ' + JSON.stringify(got.p).slice(0, 200));

@@ -1398,12 +1398,6 @@ export async function markIntros(page) {
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
       if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
-      // Parts a stand-in of ours already brings in the way the platform does (Squarespace's site-wide entrances,
-      // build.mjs MOTION_SCRIPT, and its per-block ones, markBlockAppears) are left to it: marked here as well, the
-      // record of the tail end of that entrance was laid over the stand-in's own, and the first screen opened with
-      // everything already there (Minaa B, 2026-12-12).
-      if (e.closest('.preFade, .preSlide, .preScale, .preClip, .preFlex')) continue;
-      { const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue; }
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
