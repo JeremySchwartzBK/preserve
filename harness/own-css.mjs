@@ -119,10 +119,39 @@ function diffAll(rest, now, only) {
   return out;
 }
 
+// Text the site's code split into lines, set back by the build to how the page was sent for the kept code to split
+// again (build.mjs splitText): the page is opened once, and a text nobody has split by the time it has settled gets
+// the split form it was saved with (carried in data-pv-split1) written back into the file, to be styled like any
+// other part. A text the kept code did split, or replaced with an element of its own, is left to that code.
+export async function splitBack(base, file, layout, report) {
+  const src = fs.readFileSync(file, 'utf8');
+  if (!/data-pv-split1=/.test(src)) return;
+  let unsplit = [];
+  const browser = await launch();
+  try {
+    const ctx = await browser.newContext({ ...PROFILES[layout].context });
+    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready).catch(() => {});
+    await sleep(1200);
+    unsplit = await page.evaluate(() => [...document.querySelectorAll('[data-pv-splitn]')].filter((e) => !e.children.length).map((e) => e.getAttribute('data-pv-splitn')));
+  } catch { unsplit = []; } finally { await browser.close(); }
+  const $ = cheerio.load(src); const back = new Set(unsplit); let n = 0;
+  $('[data-pv-split1]').each((_, el) => {
+    const e = $(el);
+    if (back.has(e.attr('data-pv-splitn'))) { e.html(e.attr('data-pv-split1')); e.removeAttr('data-pv-split'); n++; }
+    e.removeAttr('data-pv-split1'); e.removeAttr('data-pv-splitn');
+  });
+  fs.writeFileSync(file, $.html());
+  if (n) report.splitBack = (report.splitBack || 0) + n;
+}
+
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
+  await splitBack(base, file, layout, report);
   const src = fs.readFileSync(file, 'utf8');
   const $m = cheerio.load(src);
   const els = elements($m);

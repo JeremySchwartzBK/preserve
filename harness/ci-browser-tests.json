@@ -21,6 +21,7 @@
   {"name": "A press recorded on a carousel's own arrow is left to the carousel", "file": "test-acts-carousel-arrow.mjs", "secs": 20},
   {"name": "A figure the site counts up starts from the number as sent, so it counts to the same text again", "file": "test-counted-numbers.mjs", "secs": 30},
   {"name": "Text the site splits into lines starts as sent, so the kept code splits it once", "file": "test-split-text.mjs", "secs": 30},
+  {"name": "Split text that no kept code splits gets its lines back", "file": "test-split-back.mjs", "secs": 30},
   {"name": "A carousel its add-on shuts down before the page is saved keeps its setup", "file": "test-capture-swiper-shut.mjs", "secs": 5},
   {"name": "A section drawing the site hides off screen is still photographed", "file": "test-capture-canvas-asleep.mjs", "secs": 1},
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},

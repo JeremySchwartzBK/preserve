@@ -1387,6 +1387,10 @@ export function countedNumbers($) {
 // Text the site's own code splits into lines when the page opens (capture.mjs noteSplitText). Where the copy keeps code
 // of the site's, the text starts as the page was sent, for that code to split once as on the live page. The boxes the
 // code then makes get the site's own rules (own-css.mjs, "splitBoxes"). -> how many texts were set back.
+// The code kept is not always the code that splits: Fondation Rilke's copy keeps six small scripts of the owner's
+// (the year in the footer, opening hours) and not the one that splits its quote into lines, so the quote stood there
+// unsplit, without the blue bands behind its lines and without their slide-in (found by the entrance check,
+// 2026-12-12). So the split text as saved is carried along, and put back where nothing splits it (own-css.mjs).
 export function splitText($) {
   const marked = $('[data-pv-split0]'); if (!marked.length) return 0;
   const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
@@ -1394,7 +1398,10 @@ export function splitText($) {
   marked.each((_, el) => {
     const e = $(el), sent = e.attr('data-pv-split0'); e.removeAttr('data-pv-split0');
     if (!runs) return;
-    e.html(sent); e.attr('data-pv-split', ''); n++;
+    // The split text as saved travels along (data-pv-split1): where no code of the site's that the copy keeps splits
+    // the text after all, the stylesheet step (own-css.mjs splitBack) puts it back.
+    const split = e.html();
+    e.html(sent); e.attr('data-pv-split', ''); e.attr('data-pv-split1', split); e.attr('data-pv-splitn', String(n)); n++;
   });
   return n;
 }
