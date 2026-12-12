@@ -1354,7 +1354,11 @@ export const INTRO_INIT = () => {
       const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
       const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
       if (k.length < 2) continue;
-      const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push({ k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) });
+      const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
+      // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
+      // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
+      a.addEventListener('cancel', () => { rec.cut = 1; });
+      const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push(rec);
       l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
     }
     for (const e of moved) {
@@ -1389,6 +1393,10 @@ export async function markIntros(page) {
   return page.evaluate(() => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0;
     for (const [e, l] of R.by) {
+      // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
+      // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
+      // screen for two seconds and then showed everything at once.
+      l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
       if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
       // Parts a stand-in of ours already brings in the way the platform does (Squarespace's site-wide entrances,
       // build.mjs MOTION_SCRIPT, and its per-block ones, markBlockAppears) are left to it: marked here as well, the
