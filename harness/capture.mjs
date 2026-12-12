@@ -1398,6 +1398,20 @@ export async function markIntros(page) {
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
       if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      // Squarespace's site-wide entrances have a stand-in of ours already (build.mjs MOTION_SCRIPT: it takes the "In"
+      // class off and puts it back as the part comes into view). Where that works, the part is left to it: marked
+      // here as well, the record of the tail end of the entrance was laid over the stand-in's own and the first
+      // screen opened with everything there, then jumped (Minaa B, 2026-12-12). It works when taking the class off
+      // really puts the part back in its start pose; where a rule holds the part shown regardless (Ryan Matthew
+      // Cohn's header, same day), the stand-in moves nothing and the record made here is the only entrance.
+      { const host = e.closest('.preFade, .preSlide, .preScale, .preClip, .preFlex');
+        if (host) {
+          const ins = ['fadeIn', 'slideIn', 'scaleIn', 'clipIn', 'flexIn'].filter((k) => host.classList.contains(k));
+          const lk = () => { const c = getComputedStyle(host); return c.opacity + '|' + c.transform + '|' + c.clipPath; };
+          const was = host.style.cssText; host.style.setProperty('transition', 'none', 'important');
+          const shown = lk(); host.classList.remove(...ins); const start = lk(); host.classList.add(...ins); host.offsetHeight; host.style.cssText = was;
+          if (ins.length && start !== shown) continue;
+        } }
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
