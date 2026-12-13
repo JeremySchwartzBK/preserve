@@ -572,7 +572,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
-        if (!entrances[key]) entrances[key] = { how, at: { blockId: key, pageY: Math.round(cy), x: Math.round(cx) } };
+        // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
+        // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the
+        // page instead; the review marker's place has to lie between 0 and 1, so storing the finding was refused and
+        // the whole job ended as an error (found placing ramp.com by hand, 2026-12-13, before this check went live).
+        if (!entrances[key]) {
+          const f = (v) => +Math.min(1, Math.max(0, v || 0)).toFixed(3);
+          const at = await page.evaluate((k) => { for (const e of document.querySelectorAll('body *')) if (e.__pvLk === k) { const a = window.__preserveAnchor(e); return { blockId: a.blockId, x: a.x, y: a.y, pageY: a.pageY, label: a.label }; } return null; }, k).catch(() => null);
+          const tall = at ? 0 : await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+          entrances[key] = { how, px: Math.round(cx), at: at || { blockId: 'el:body', x: f(cx / (cw * MOTION_COLS)), y: f(cy / (tall || cy * 2)), pageY: Math.round(cy) } };
+        }
         if (process.env.PV_DEBUG_ENT) console.log('ENT', key, how, await page.evaluate((k) => { for (const e of document.querySelectorAll('body *')) if (e.__pvLk === k) { const ch = []; for (let a = e; a; a = a.parentElement) ch.push(a.tagName + '.' + String(a.className.baseVal ?? a.className).slice(0, 30) + ':' + getComputedStyle(a).position); return ch.slice(0, 8).join(' < ') + ' pin=' + e.__pvPin + ' offP=' + (e.offsetParent && e.offsetParent.tagName); } return '?'; }, k).catch(() => '?'));
       }
     }

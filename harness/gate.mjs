@@ -276,7 +276,10 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   // quiet: seen only where the review can't show it (window sizes between the two layouts), so it is kept for our
   // triage but not shown to the person (runner.mjs). A finding also seen in a layout the review shows is not quiet.
   const fail = (code, detail, limitation = null, { quiet = false } = {}) => {
-    const spots = layoutSpots?.[code]?.map((p) => ({ ...p, layout: layoutName })) || [];
+    // A marker's place inside its block always lies between 0 and 1: the database refuses anything else, and a refused
+    // marker ends the whole job as an error, so a place outside that range is pulled to the nearest edge here.
+    const unit = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : v);
+    const spots = layoutSpots?.[code]?.map((p) => ({ ...p, ...('x' in p ? { x: unit(p.x) } : {}), ...('y' in p ? { y: unit(p.y) } : {}), layout: layoutName })) || [];
     const same = reasons.find((r) => r.code === code);
     if (same) { if (spots.length) same.spots = [...(same.spots || []), ...spots]; same.detail += ' / ' + detail; if (!quiet) delete same.quiet; return; }
     reasons.push({ code, detail, limitation, ...(spots.length ? { spots } : {}), ...(quiet ? { quiet: true } : {}) });
