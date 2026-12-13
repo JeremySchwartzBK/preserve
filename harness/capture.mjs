@@ -898,15 +898,27 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         gaps.sort((a, b) => a - b); const gap = Math.round(gaps[gaps.length >> 1] * 10) / 10;
         if (gaps[gaps.length - 1] - gaps[0] > 3) return null;
         const by = cur.length > 1 ? ((cur[1] - cur[0]) % N + N) % N : 1;
+        // A strip that shows each picture twice in its line and starts over from the first copy once the second comes up
+        // (a reel of eight pictures as sixteen slides: after eight presses the first slide is current again, not the
+        // ninth): the steps come round before the slides do. Without this the count looked wrong at the join, the strip
+        // went unrecognised, and the copy fell back to replaying positions, where pictures flew off and left the strip
+        // blank mid-slide (2026-12-13). The steps are read up to where they come round, and the strip goes round for ever.
+        let per = cur.length;
+        for (let k = 2; k < cur.length; k++) if (N % k === 0 && cur.every((c, j) => j < k || c === cur[j - k])) { per = k; break; }
+        const round = per < cur.length && per * by < N ? per * by : 0;
+        if (per < cur.length) cur = cur.slice(0, per);
         if (!by || cur.some((c, k) => k && ((c - cur[k - 1]) % N + N) % N !== by)) return null;
-        const prev = (c0 + N - 1) % N, inf = res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
+        const prev = (c0 + N - 1) % N, inf = per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
         // A size written on the slide (reels: each picture's width for the strip's height) follows the strip's height.
         const ph = par.getBoundingClientRect().height || 1;
         const sized = sl.map((i) => { const e = els[i], w = parseFloat(e.style.width), h = parseFloat(e.style.height); return /px/.test(e.style.width) && /px/.test(e.style.height) && w > 0 && h > 0 ? [Math.round(w / h * 1e4) / 1e4, Math.round(h / ph * 1e3) / 1e3] : null; });
         const out = { sl: sl.map((i) => moving.indexOf(i)), gap, al, x0: al === 's' ? Math.round(x0 * 10) / 10 : 0, pw: Math.round(pw), by, inf, cur, max: inf ? 0 : cur[cur.length - 1] };
         if (sized.every(Boolean)) out.ar = sized.map((q) => q[0]), out.hk = sized[0][1];
+        // Coming round early, as above: the copy starts over from the first copy of a picture too, since only the slides
+        // that were ever in view have their pictures (the second copies stayed parked all through the capture).
+        if (round) out.loop = round;
         // What tells the current slide, one in view and one waiting out of view apart (aria-hidden, data-active...).
-        const role = (k, j) => (j === cur[k] ? 'c' : far(X[k][j]) ? 'o' : 'v');
+        const role = (k, j) => (j === cur[k % cur.length] ? 'c' : far(X[k][j]) ? 'o' : 'v');
         const names = new Set(); const seen = { c: {}, v: {}, o: {} };
         states.forEach((s, k) => sl.forEach((i, j) => { const o = {}; for (const kv of s[i][2] ? s[i][2].split('\u001f') : []) { const q = kv.indexOf('='); o[kv.slice(0, q)] = kv.slice(q + 1); names.add(kv.slice(0, q)); } const r = role(k, j); (seen[r].all ||= []).push(o); }));
         const roles = {};
