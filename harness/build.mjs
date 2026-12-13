@@ -1301,7 +1301,16 @@ if(D.some(function(o,j){return j!==i&&on[j]&&(o.add||[]).indexOf(id)>=0}))return
 function hide(){clearTimeout(e.__pvBye);if(!D.some(function(o,j){return on[j]&&(o.add||[]).indexOf(id)>=0}))e.style.setProperty('display','none','important')}
 var an=fade&&e.getAnimations?e.getAnimations().filter(function(a){var t=a.effect&&a.effect.getComputedTiming&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)}):[];
 if(!an.length)return hide();e.__pvBye=setTimeout(hide,1000);Promise.all(an.map(function(a){return a.finished})).then(hide,hide)})}
-window.__pvAct=function(i,v){set(i,v)};window.__pvActN=D.length;
+// States a timer opens in turn (capture.mjs swaps: a box whose content the site's code trades every few seconds;
+// k:'t', g the box, ms how long each stays). The first of each box shows from the start; the next comes in, with
+// the fade recorded for it, as the one before goes. Not while the box is off screen, for a visitor who asked for
+// less motion, or once a state is set by hand (our stylesheet step and the check show each in turn themselves).
+var G={},byHand=false;D.forEach(function(d,i){if(d.k==='t')(G[d.g]=G[d.g]||[]).push(i)});
+window.__pvAct=function(i,v){byHand=true;var d=D[i];if(d&&d.k==='t'){var L=G[d.g];L.forEach(function(j){if(j!==i)set(j,0)});if(v)set(i,1);else{set(i,0);set(L[0],1)}return}set(i,v)};window.__pvActN=D.length;
+Object.keys(G).forEach(function(g){var L=G[g],k=0,tm=null,vis=true;set(L[0],1);
+if(calm||window.__pvStill||L.length<2)return;
+function arm(){clearTimeout(tm);tm=setTimeout(function(){tm=null;if(byHand)return;if(!vis)return;var a=L[k];k=(k+1)%L.length;set(L[k],1);set(a,0);arm()},Math.max(600,D[L[k]].ms||4000))}
+var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(function(en){vis=en[en.length-1].isIntersecting;if(vis&&!tm)arm()}).observe(box);arm()});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
