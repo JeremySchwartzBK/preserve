@@ -3360,6 +3360,8 @@ export async function canvasStills(page, outDir, prof, info) {
       let url = null; try { url = c.toDataURL('image/png'); } catch {}  // a canvas drawn from another site can't be read
       if (!url || url.length < 200) { back(); continue; }
       c.setAttribute('data-preserve-canvas', String(out.length));
+      // What it showed just now, very small: canvasFilms looks longer at one that has changed since.
+      try { const k = document.createElement('canvas'); k.width = k.height = 24; const x = k.getContext('2d'); x.drawImage(c, 0, 0, 24, 24); c.__pvSig = x.getImageData(0, 0, 24, 24).data.slice(); } catch {}
       // Where it sits in the box it's placed against, in percent, so the copy can keep that at any width (field theory's
       // film-grain picture stops above the strip at the foot of its section, 2026-11-13).
       const op = c.offsetParent;
@@ -3456,9 +3458,10 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       const sig = () => { try { x.clearRect(0, 0, N, N); x.drawImage(c, 0, 0, N, N); return x.getImageData(0, 0, N, N).data.slice(); } catch { return null; } };
       const diff = (a, b) => { let d = 0; for (let j = 0; j < a.length; j++) d += Math.abs(a[j] - b[j]); return d / a.length; };
       let p = sig(); if (!p) return { why: 'cannot be read' };
-      // Does it move by itself? Two seconds, a look every 100 ms.
-      const S = [[performance.now(), p]]; let moved = 0;
-      while (performance.now() - S[0][0] < 2000) { await wait(100); const s = sig(); if (diff(s, p) > 0.25) moved++; p = s; S.push([performance.now(), s]); }
+      // Does it move by itself? A look every 100 ms for three seconds; for eight where it no longer shows what its
+      // photograph did (a drawing that rests between moves: ramp.com's walk-through holds each page for seconds).
+      const S = [[performance.now(), p]]; let moved = 0; const look = c.__pvSig && diff(p, c.__pvSig) > 0.25 ? 8000 : 3000;
+      while (performance.now() - S[0][0] < look && moved < 3) { await wait(100); const s = sig(); if (diff(s, p) > 0.25) moved++; p = s; S.push([performance.now(), s]); }
       if (moved < 3) return { why: 'still' };
       // When does it come round? The shortest time after which every moment looks like the one that far before.
       const at = (t) => { let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (S[m][0] < t) lo = m + 1; else hi = m; } return lo > 0 && t - S[lo - 1][0] < S[lo][0] - t ? S[lo - 1][1] : S[lo][1]; };
@@ -3481,11 +3484,14 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       // See-through? Then it is filmed on the plain colour behind it, when there is one.
       let bg = null;
       if (S[S.length - 1][1].some((v, j) => j % 4 === 3 && v < 250)) {
+        // The colours behind it, nearest first, down to the first solid one (the page itself is white), laid over
+        // one another. (Each is read by painting it: a colour may be written in any notation, oklch() on ramp.com.)
+        const tints = []; let solid = [255, 255, 255];
         for (let e = c.parentElement; e; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.backgroundImage !== 'none') return { why: 'see-through over a picture' };
-          // (Read by painting it: a colour may be written in any notation, oklch() on ramp.com.)
           x.clearRect(0, 0, 1, 1); x.fillStyle = '#000'; x.fillStyle = cs.backgroundColor; x.fillRect(0, 0, 1, 1); const q = x.getImageData(0, 0, 1, 1).data;
-          if (q[3] >= 252) { bg = `rgb(${q[0]}, ${q[1]}, ${q[2]})`; break; } if (q[3] > 3) return { why: 'see-through over a tint' }; }
-        if (!bg) bg = '#fff';
+          if (q[3] >= 252) { solid = [q[0], q[1], q[2]]; break; } if (q[3] > 3) tints.push([q[0], q[1], q[2], q[3] / 255]); }
+        for (const t of tints.reverse()) solid = solid.map((v, j) => Math.round(t[j] * t[3] + v * (1 - t[3])));
+        bg = `rgb(${solid.join(', ')})`;
       }
       const sc = Math.min(1, 1280 / Math.max(c.width, c.height)), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
       const K = document.createElement('canvas'); K.width = W; K.height = H; const kx = K.getContext('2d');
