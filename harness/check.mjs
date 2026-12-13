@@ -373,7 +373,12 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // screens are each watched for a couple of seconds with fixed and sticky parts hidden, and each block whose pixels
 // change is "moving". Galleries are left to probeGalleries. Keyed by block id so gate.mjs can hold the copy to the
 // live page. Run without __pvStill, as visitors see it.
-const MOTION_SCREENS = 3, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02;
+// The whole page, and parts with no block too (Jeremy, 2026-12-12, "a robust check must include motion"): on ramp.com
+// (no Squarespace blocks) this saw nothing move on either page while the copy had frozen its hero row, its review
+// marquees and its product animations; on any site it never looked below the third screen. Every screen is now
+// watched, and every screen is cut into cells (a quarter of the width by a third of the
+// height, at fixed places down the page, so the live page and the copy name the same cell the same way).
+const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
@@ -384,8 +389,34 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = {};
+    // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
+    // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
+    // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
+    const looks = (below = 0) => page.evaluate((below) => {
+      const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
+      for (const e of document.body.getElementsByTagName('*')) {
+        if (n > 4000) break;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
+        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
+        // A line under a word is as wide as the word: measured to the pixel pair, since a typeface arriving changes
+        // it by a few hundredths, which read as the line being drawn in; and never a part that is not shown (the
+        // labels of a closed menu: The Landmark Project, 2026-12-13).
+        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky' || c.visibility === 'hidden') continue;
+        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
+        // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
+        // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
+        // each child then read as moving by itself.
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+      }
+      return [...m].map(([k, v]) => [k, v]);
+    }, below).then((a) => new Map(a)).catch(() => new Map());
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    // The first moments too: how the first screen looks just as the page's content is ready, against once it has
+    // settled (an opening animation the copy lost opens finished).
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
+    const A0 = await looks();
+    await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
     await page.mouse.move(0, 0);
@@ -407,6 +438,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return ids;
     }).catch(() => []);
+    const videoBoxes = () => page.evaluate(async () => {
+      const vids = [...document.querySelectorAll('video')].filter((v) => !v.paused && v.readyState >= 2);
+      const t0 = vids.map((v) => v.currentTime); await new Promise((r) => setTimeout(r, 300));
+      return vids.filter((v, i) => v.currentTime !== t0[i]).map((v) => { const r = v.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; });
+    }).catch(() => []);
     const overVideo = new Set();
     const watch = async () => {
       const blocks = await page.evaluate((gSel) => {
@@ -425,6 +461,24 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
       }, GALLERY_SEL);
+      // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
+      // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
+      // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
+      const cells = await page.evaluate(([gSel, cols, rows]) => {
+        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
+        const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
+        const row0 = Math.ceil(scrollY / ch);
+        for (let r = row0; (r + 1) * ch - scrollY <= innerHeight + 1; r++) for (let k = 0; k < cols; k++) {
+          const c = { left: k * cw, right: (k + 1) * cw, top: r * ch - scrollY, bottom: (r + 1) * ch - scrollY, width: cw, height: ch };
+          if (over(gal, c, 0.5)) continue;
+          const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
+          if (!hit || hit.closest('[data-pv-hid]')) continue;
+          const at = window.__preserveAnchor(hit, cx, cy);
+          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
+        }
+        return out;
+      }, [GALLERY_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       const shots = [];
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).
@@ -438,6 +492,30 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         return changed / (Math.ceil(bl.w / 2) * Math.ceil(bl.h / 2));
       };
       for (const id of await videoBlocks()) overVideo.add(id);
+      const vids = await videoBoxes();
+      // Whether each cell shows anything once settled, scrolled to with the wheel: text that comes in as the visitor
+      // scrolls and never does in the copy leaves a cell blank there (BetterPet Pro, 2026-12-12).
+      const shown = (a, bl) => { let n = 0, s1 = 0, s2 = 0; for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 3) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 3) { const k = (y * a.width + x) * 4, v = a.data[k] * 0.3 + a.data[k + 1] * 0.59 + a.data[k + 2] * 0.11; n++; s1 += v; s2 += v * v; } return n > 0 && Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2)) > 6; };
+      out.__shown ||= {};
+      out.__shownAt ||= {};
+      // The live page counts as showing something only by the middle of a cell, the copy by the whole cell: words that
+      // just reach into a cell's edge on the live page (an address line longer than the stand-in that replaces it in
+      // the copy) are no sign of a part gone missing (Haddonfield Chiropractic, 2026-12-12).
+      const core = (bl) => (isCopy ? bl : { ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
+      // A cell mostly under a playing video shows something whatever the frame looks like (calm water in a film is as
+      // even as an empty spot; The Landmark Project, 2026-12-12).
+      const underVideo = (bl) => vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+      // The copy's cell shows something when either the whole of it or its middle does: a small cloud in the middle
+      // of a cell of even sky stood out there and was lost in the whole, so the copy alone read as empty (Air
+      // Skydiving Club, 2026-12-13).
+      const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      for (const bl of cells) {
+        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        const prev = out[bl.key];
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+      }
       for (const bl of blocks) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const id = bl.at.blockId, prev = out[id];
@@ -445,11 +523,54 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
+    const entrances = {}; let ahead = new Map();
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
-      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(2500);
+      // Scrolled the way a visitor does, with the wheel, a quarter of a screen at a time: some sites bring parts in only
+      // on wheel scrolling, and jumping straight there showed them (BetterPet Pro's text by the wavy line, 2026-12-12).
+      // Each part's first look is the earliest one: as it stood just below the window before the scroll, or at the
+      // wheel step that brought it in. A look taken only once the screen was reached met some entrances half played,
+      // and which ones depended on where a part sat on its screen: a copy laid out a few dozen pixels lower than the
+      // live page (a stand-in typeface) then read as having lost them (Fondation Rilke on a phone, 2026-12-12).
+      const A = new Map(i ? ahead : A0), first = (M) => { for (const [k, v] of M) if (!A.has(k)) A.set(k, v); };
+      if (i) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); first(await looks(0.3)); } await sleep(150); const at = await page.evaluate(() => scrollY); if (Math.abs(at - i * vh) > vh / 3) await page.evaluate((y) => scrollTo(0, y), i * vh); }
+      await sleep(120);
+      if (i) first(await looks());
+      await sleep(i < 3 ? 2380 : 1380);
+      const B = await looks();
       await watch();
+      // What changed between the two, and not again since (that would be something moving by itself).
+      const C = await looks(0.3); ahead = C;
+      if (!A.size) continue;
+      const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
+      const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
+      // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
+      // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
+      // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
+      // seems to have come in, so most screens are not scrolled twice.
+      const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
+      const linked = new Set();
+      if (cand.length) {
+        // On the first screen the page is at its top, so there the quarter screen is down and back up.
+        const q = Math.round(vh / 4) * (i ? 1 : -1);
+        // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
+        // had moved made every such part seem to stay put.
+        const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
+        await page.mouse.wheel(0, -q); await reach(y0 - q); const D = await looks(0.3);
+        await page.mouse.wheel(0, q); await reach(y0); const E = await looks(0.3);
+        const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+      }
+      for (const [k, b] of B) {
+        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k)) continue;
+        const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
+        const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
+        if (!entrances[key]) entrances[key] = { how, at: { blockId: key, pageY: Math.round(cy), x: Math.round(cx) } };
+      }
     }
+    out.__entrances = entrances;
     for (const id of focus) {
       if (out[id]) continue;
       const ok = await page.evaluate((id) => {
@@ -466,6 +587,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, animatedImage: true };
     }
     for (const id of overVideo) if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, overVideo: true };
+    for (const k of Object.keys(out)) if (k.startsWith('cell:') && out[k].at && out[out[k].at.blockId] && !out[out[k].at.blockId].at?.cell) delete out[k];
   } catch (e) { out.__error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;

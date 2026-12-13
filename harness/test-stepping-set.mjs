@@ -1,0 +1,34 @@
+// A set of parts that step between places on a timer and pause there (ramp.com's hero, 2026-12-12: a fan of cards,
+// each sliding into its neighbour's place every few seconds). The site's code is dropped, so the copy's fan stood
+// still. The recorder now finds the places and the order they are handed round in, and our stand-in steps the same
+// way, from wherever the page was saved. Usage: node test-stepping-set.mjs
+import assert from 'node:assert/strict';
+import { launch } from './lib.mjs';
+import { steppingSets } from './capture.mjs';
+import { CYCLE_SCRIPT } from './build.mjs';
+const b = await launch();
+const p = await b.newPage({ viewport: { width: 900, height: 600 } });
+await p.setContent(`<!doctype html><body style="margin:0"><div id="fan" style="position:relative;height:300px;margin-top:100px">
+${[0, 1, 2, 3, 4].map((i) => `<div class="c" style="position:absolute;left:0;top:0;width:200px;height:200px;background:hsl(${i * 70},60%,50%)">${i}</div>`).join('')}</div>
+<script>var C=[].slice.call(document.querySelectorAll('.c')),P=[[0,.6,1],[170,.8,2],[350,1,3],[530,.8,2],[700,.6,1]],k=0;
+function put(){C.forEach(function(c,i){var q=P[(i+k)%5];c.style.transition='transform .4s';c.style.transform='translate3d('+q[0]+'px,0,0) scale('+q[1]+')';c.style.zIndex=q[2]})}
+put();setInterval(function(){k++;put()},1300)</script></body>`);
+const n = await steppingSets(p, { perScreenMs: 2800 });
+assert.equal(n, 1, 'the fan is found');
+const cy = await p.evaluate(() => JSON.parse(document.getElementById('fan').getAttribute('data-pv-cycle')));
+assert.ok(Math.abs(cy.T - 1300) < 150 && cy.places.length === 5 && cy.keys.includes('t') && cy.keys.includes('z'), 'with its timing and places: ' + JSON.stringify(cy));
+// The copy: saved mid-step, the site's code gone, our stand-in steps it.
+await p.waitForTimeout(1300 + 150);
+const html = await p.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
+await p.setContent(html + CYCLE_SCRIPT);
+const where = () => p.evaluate(() => [...document.querySelectorAll('.c')].map((c) => Math.round(new DOMMatrix(getComputedStyle(c).transform).m41)));
+await p.waitForTimeout(100); const a = await where();
+assert.deepEqual([...a].sort((x, y) => x - y), [0, 170, 350, 530, 700], 'opens with every card in a place: ' + a);
+await p.waitForTimeout(cy.T + 600); const b2 = await where();
+assert.deepEqual([...b2].sort((x, y) => x - y), [0, 170, 350, 530, 700], 'still in places after a step: ' + b2);
+assert.notDeepEqual(a, b2, 'and the cards have moved on');
+// Each card moved to the place the site would have sent it to.
+const P = [0, 170, 350, 530, 700], next = (x) => { const i = P.indexOf(x); return P[cy.m[i]]; };
+assert.deepEqual(b2, a.map(next), 'the way the site hands them round');
+await b.close();
+console.log('stepping set: ok');

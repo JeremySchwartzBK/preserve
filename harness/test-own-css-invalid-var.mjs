@@ -14,8 +14,9 @@ try {
   await page.setContent(`<style>
 :root{--hex:#0d1e35;--nums:13 30 53;--gap:12px}
 .bar{color:rgb(13,30,53)} .bar a{color:rgb(var(--hex))} .bar a.ok{color:rgb(var(--nums))} .pad{padding:var(--gap);display:var(--hex)}
+.blur{--b:blur(25px);backdrop-filter:var(--b,) var(--none,) var(--none2,)}
 </style>
-<div class=bar><a href="/account" data-pz=1>account</a><a href="/x" class=ok data-pz=2>x</a><div class=pad data-pz=3>p</div></div>`);
+<div class=bar><a href="/account" data-pz=1>account</a><a href="/x" class=ok data-pz=2>x</a><div class=pad data-pz=3>p</div><i class=blur data-pz=4></i></div>`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-pz="1"]')).color), 'rgb(13, 30, 53)', 'the browser gives the link its parent\'s colour');
   await page.addScriptTag({ content: ENGINE });
   const cap = await page.evaluate(() => window.__oc.capture());
@@ -23,6 +24,7 @@ try {
   assert.equal(get(1, 'color'), 'unset', 'a colour the variable makes invalid is written as unset');
   assert.ok(/^rgb\(\s*13 30 53\s*\)$/.test(get(2, 'color')), 'one the variable makes valid is written filled in: ' + get(2, 'color'));
   assert.equal(get(3, 'padding'), '12px'); assert.equal(get(3, 'display'), 'unset', 'and the same for any other property');
+  assert.equal(get(4, 'backdrop-filter').trim(), 'blur(25px)', 'empty fallbacks stand for nothing: ' + get(4, 'backdrop-filter'));
   // Written that way, the link looks as it did.
   const copy = await b.newPage();
   await copy.setContent(`<style>.bar{color:rgb(13,30,53)}.z{color:${get(1, 'color')}}</style><div class=bar><a href="/account" class=z>account</a></div>`);

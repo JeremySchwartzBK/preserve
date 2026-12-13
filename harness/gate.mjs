@@ -172,8 +172,18 @@ export function serve(root) {
       let p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
       if (!fs.existsSync(p) && fs.existsSync(p + '.html')) p += '.html';
       if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('nf'); }
+      // A part of a file when a part is asked for, as the viewer's storage answers: a film asks for its next stretch
+      // when it has played what it holds, and with only whole files on offer it stopped dead there, so a looping film
+      // that plays for visitors read as frozen after its first seconds (The Landmark Project, 2026-12-13).
+      const size = fs.statSync(p).size, rg = !p.endsWith('.html') && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (rg && (rg[1] || rg[2])) {
+        const start = rg[1] ? +rg[1] : Math.max(0, size - +rg[2]), end = rg[1] && rg[2] ? Math.min(+rg[2], size - 1) : size - 1;
+        if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+        res.writeHead(206, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1, ...policyHeaders(p.split('.').pop()) });
+        return fs.createReadStream(p, { start, end }).pipe(res);
+      }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
-      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...policyHeaders(p.split('.').pop()) });
+      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(p.endsWith('.html') ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop()) });
       // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
       // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
       // BLS, 2026-12-11).
@@ -398,6 +408,30 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin
         // only reads "looks fixed" when its part was actually seen moving in the copy.
         (info.pinMotion ||= {})[prof] = { moving: Object.keys(liveM).filter((k) => liveM[k]?.moving), copyMoving: Object.keys(copyM).filter((k) => copyM[k]?.moving || copy2[k]?.moving) };
+        // Parts that slide, fade or draw themselves in as they are scrolled to on the live page must come in on the copy
+        // too, near the same place (the next cell over counts: the copy's page can sit a little higher or lower).
+        {
+          const has = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
+          const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
+          let lost = Object.keys(liveE).filter((k) => !has(copyE, k));
+          if (lost.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            lost = lost.filter((k) => has(live2.__entrances || {}, k) && !has(copy3.__entrances || {}, k));
+          }
+          info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
+          // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
+          const blank = (S, k) => S && S[k] === false;
+          let empty = Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && blank(copyM.__shown, k));
+          if (empty.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
+          }
+          info.motion[prof].blankOnScroll = empty.length;
+          if (empty.length) { layoutSpots['missing-on-scroll'] = empty.slice(0, 3).map((k) => liveM.__shownAt?.[k] || { blockId: k }); fail('missing-on-scroll', L(`${empty.length} part(s) of the page show up as you scroll on the live page but stay empty in the copy`), 5); }
+          if (lost.length) { const spots = lost.map((k) => liveE[k].at); layoutSpots['entrance-missing'] = spots.slice(0, 3); fail('entrance-missing', L(`${lost.length} part(s) ${[...new Set(lost.map((k) => liveE[k].how))].join(' / ')} in as you scroll on the live page but are simply there in the copy`), 5); }
+        }
         if (frozen.length) { layoutSpots['widget-frozen'] = frozen.slice(0, 3); fail('widget-frozen', L(`${frozen.length} part(s) move by themselves on the live page but stay still: ${frozen.map((f) => f.blockId).slice(0, 3).join(', ')}`), 5); }
       }
       // What the live page does when hovered, dragged or scrolled, the copy must do too (behavior.mjs).

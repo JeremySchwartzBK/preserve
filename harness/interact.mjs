@@ -70,6 +70,7 @@ export const LISTEN_INIT = `(() => {
 })();`;
 
 import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
@@ -163,10 +164,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if ((k === 'c' || why !== 'listener') && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
       seen[k].add(e); list.push({ e, k, why });
     };
+    // A listener on a box that holds most of the page is the page listening (React and others put theirs on the box
+    // the app is drawn in, not on the document): ramp.com's menus open on hover, through such a listener, and none was
+    // tried, so its header dropdowns did nothing in the copy (2026-12-12).
+    const all = document.body.getElementsByTagName('*').length, deleg = { c: L.deleg.c, h: L.deleg.h };
     for (const [e, r] of L.reg) {
+      if (e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length > all * 0.5) { if (r.c) deleg.c++; if (r.h) deleg.h++; continue; }
       if (r.h && prof === 'desktop') add(e, 'h', 'listener');
       if (r.c) add(e, 'c', 'listener');
     }
+    // Controls that say they open something, hovered where the page listens for the pointer.
+    if (deleg.h && prof === 'desktop') for (const e of document.querySelectorAll('[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]')) add(e, 'h', 'page-listener');
+    if (deleg.c && !L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
     if (L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
     // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && !e.matches('button,[role=button],[aria-expanded],[aria-controls],summary,a')) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
@@ -183,8 +192,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // round, 2026-12-09). Every platform but Squarespace for now.
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || L.deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
   }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
+  // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
+  if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   out.candidates = cands.length;
   if (!cands.length) return out;
 
@@ -256,7 +267,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const removed = window.__pvM.removed;
     // Only content counts as taken out: a picture, a drawing, or more than a few words (not a helper element or a tooltip).
     const ov = window.__pvOvSel, promo = (n, t) => { if (!ov) return false; try { return n.matches(ov) || !!n.querySelector(ov) || !!(t && t.closest && t.closest(ov)); } catch { return false; } };
-    const big = ([n, t]) => !n.isConnected && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
+    const big = ([n, t]) => !n.isConnected && !n.__pvKept && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
     window.__pvLast = { ch, added, fresh, removed };
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
@@ -280,7 +291,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // code can still think it is on the slide our tap took it to after revert, and put itself back there later on its
   // own (Breathpod's credentials carousel moved to its second card again on the next resize, and the copy was saved
   // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
-  const revert = () => page.evaluate(() => {
+  const revert = (selfClosed = false) => page.evaluate((selfClosed) => {
     const B = window.__pvTapBase ||= new Map();
     const O = window.__pvOrig;
     const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
@@ -302,9 +313,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const L = window.__pvLast; if (!L) return;
     for (const [e, d] of L.ch.concat(L.rest || [])) for (const a in d) { const v = d[a][0]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); }
-    for (const n of L.added) if (n.isConnected) n.remove();
+    // What a hover added and the page itself hid again once the pointer left is the page's to take out: a menu drawn
+    // by an app framework that keeps its panel in the page, or takes it out later itself. Taken out under it, the app
+    // lost track of its own page and the next menus did nothing (ramp.com's header, 2026-12-12). Left in, marked, so
+    // that the next hover taking it out is not "replacing part of the page".
+    for (const n of L.added) if (n.isConnected) { if (selfClosed && !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) n.__pvKept = 1; else n.remove(); }
     back(L.removed || []);
-  });
+  }, selfClosed);
   const settle = () => page.evaluate(async () => {
     const t = performance.now();
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
@@ -329,6 +344,54 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const press = async (p) => { if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
+  // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):
+  // { id: [leaving, arriving] }, each { d: ms, k: [property], f: [[ms, [value]]] } or null when it changes in one go.
+  const movement = async (trig, p, away) => {
+    const watch = (phase) => page.evaluate(([trig, phase]) => {
+      const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return false;
+      const probe = document.createElement('i');
+      const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k); return o; };
+      const els = [];
+      for (const [e, d] of window.__pvLast.ch) {
+        if (!d.style || !e.isConnected || !e.hasAttribute('data-pv-at')) continue;
+        const x = decl(d.style[0]), y = decl(d.style[1]);
+        const k = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((n) => x[n] !== y[n] && !/^(transition|animation|will-change|pointer-events|display|visibility|z-index)/.test(n) && !/url\(/.test((x[n] || '') + (y[n] || '')));
+        if (k.length) els.push([e, k.slice(0, 12), []]);
+      }
+      if (!els.length) return false;
+      const R = window.__pvHm = { els: els.slice(0, 40), t0: null, last: performance.now(), on: true };
+      const mark = () => { if (R.t0 === null) R.t0 = performance.now(); };
+      t.addEventListener(phase ? 'mouseenter' : 'mouseleave', mark, { once: true });
+      const read = () => {
+        if (!R.on) return; const now = performance.now();
+        for (const [e, k, f] of R.els) { const v = k.map((n) => e.style.getPropertyValue(n)); const l = f[f.length - 1]; if (!l || l[1].join('\u0001') !== v.join('\u0001')) { f.push([now, v]); if (l) R.last = now; } }
+        requestAnimationFrame(read);
+      };
+      read(); return true;
+    }, [trig, phase]);
+    const done = () => page.evaluate(async () => {
+      const R = window.__pvHm, s = performance.now();
+      while (performance.now() - Math.max(R.last, s) < 300 && performance.now() - s < 3000) await new Promise((r) => requestAnimationFrame(r));
+      R.on = false; const o = {};
+      for (const [e, k, f] of R.els) {
+        if (f.length < 4) continue;
+        const z = R.t0 === null ? f[1][0] - 16 : Math.min(R.t0, f[1][0] - 16), fr = f.map(([t, v]) => [Math.max(0, Math.round(t - z)), v]);
+        const d = fr[fr.length - 1][0]; if (d < 80 || d > 2600) continue;
+        // At most 24 frames, the first and the last always among them.
+        const n = fr.length, pick = n <= 24 ? fr : Array.from({ length: 24 }, (_, i) => fr[Math.round(i * (n - 1) / 23)]);
+        o[e.getAttribute('data-pv-at')] = { d, k, f: pick };
+      }
+      return o;
+    });
+    if (!(await watch(1))) return null;
+    await page.mouse.move(p.x, p.y, { steps: 4 }); const inn = await done();
+    await watch(0);
+    await page.mouse.move(away.x, away.y, { steps: 3 }); const out = await done();
+    await sleep(200); await settle();
+    const mv = {};
+    for (const id of new Set([...Object.keys(inn), ...Object.keys(out)])) mv[id] = [out[id] || null, inn[id] || null];
+    return mv;
+  };
   const states = [];
   for (const c of cands) {
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
@@ -384,11 +447,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) { e.setAttribute('data-preserve-noise', ''); hit.add(g); } }
       return [...hit].map((g) => { const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
     }).catch(() => []);
+    // Parts the capture already found moving on their own timer (a set stepping between places, a ticker) are left out
+    // of what changed on screen too, on every platform: ramp.com's hero fan stepped while a header menu was hovered,
+    // and the menu was judged "does not close" (2026-12-12).
+    selfMoved.push(...await page.evaluate(() => [...document.querySelectorAll('[data-pv-cycle],[data-pv-tick]')].map((g) => { const r = (g.closest('[data-pv-cycle]') ? g : g.parentElement || g).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })).catch(() => []));
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
     const seen = changedPixels(a, b, cshot, selfMoved);
+    if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     if (left) skip('goes to another page');
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
@@ -411,7 +479,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo)) back++; }
       return was >= 2 && back >= was * 0.8;
     }).catch(() => false);
-    const closed = async () => { await sleep(500); await settle(); return changedPixels(a, b, await shot(), selfMoved) < seen * 0.3 || (SHOP && c.k === 'c' && await undone()); };
+    // Menus that close after a short delay and then fade out (ramp.com's, about a second) get up to three looks.
+    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (changedPixels(a, b, await shot(), selfMoved) < seen * 0.3 || (SHOP && c.k === 'c' && await undone())) return true; } return false; };
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
@@ -496,11 +565,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }, [c.i, c.k]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
+    // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
+    // arrow that glides across, a line that draws itself) snapped to its end in the copy. The pointer goes over it
+    // once more and away again, and what the page wrote on each frame is kept with its times (Fondation Rilke's
+    // arrows, 2026-12-12). Hovers whose change is class names only already move by the site's own transitions.
+    if (keep && c.k === 'h' && undo.leave && !ruleOff('hoverMovement') && Date.now() - t0 < budgetMs) {
+      const mv = await movement(c.i, p, away).catch(() => null);
+      if (mv && Object.keys(mv).length) st.mv = mv;
+    }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }
-    await revert(); await page.mouse.move(away.x, away.y); await sleep(250);
+    await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
 
@@ -526,6 +603,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     if (!Object.keys(ch).length && !s.added.length) continue;
     const sig = s.k + JSON.stringify(ch) + s.added.length;
+    if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
     const same = data.find((x) => x.sig === sig && !s.added.length);
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t], ch, add: s.added, u: s.u, what: s.what, seen: s.seen });

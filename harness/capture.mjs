@@ -55,6 +55,34 @@ export async function visitSilentVideos(page) {
   }).catch(() => 0);
 }
 
+// A silent film that plays by itself and has no "loop" of its own can still go round on the live page: the site's code
+// starts it again when it ends (The Landmark Project's two background films: both played once in the copy and stood
+// still, "moves by itself on the live page but stays still", 2026-12-12). Each such film that is shown is taken to just
+// before its end, and what the page does next is watched: one that is running again from earlier on gets "loop" in
+// the copy. One that stays ended is set back where it was. At most six films. Returns how many go round.
+export async function markRestartedVideos(page) {
+  return page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const y0 = scrollY; let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) {
+      if (seen >= 6) break;
+      if (v.loop || v.controls || !(v.muted || v.volume === 0) || !v.played || !v.played.length) continue;
+      const r = v.getBoundingClientRect(), D = v.duration; if (r.width < 2 || r.height < 2 || !(D > 1.5) || !isFinite(D)) continue;
+      seen++; v.scrollIntoView({ block: 'center' });
+      for (let ms = 0; ms < 1500 && (v.paused || v.ended); ms += 100) await sleep(100);
+      if (v.paused || v.ended) continue;
+      const t0 = v.currentTime;
+      try { v.currentTime = D - 0.4; } catch { continue; }
+      let there = false, again = false;
+      for (let ms = 0; ms < 3000 && !there; ms += 50) { await sleep(50); there = !v.seeking && (v.ended || v.currentTime >= D - 1); }
+      for (let ms = 0; there && ms < 4000; ms += 100) { await sleep(100); if (!v.ended && !v.seeking && !v.paused && v.currentTime < D - 1) { again = true; break; } }
+      if (again) { v.setAttribute('loop', ''); v.setAttribute('data-pv-again', ''); n++; } else { try { v.currentTime = Math.min(t0, D - 1); const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch {} }
+    }
+    if (seen) scrollTo(0, y0);
+    return n;
+  }).catch(() => 0);
+}
+
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -1160,57 +1188,103 @@ export async function scrollReveals(page) {
     for (const e of document.querySelectorAll('body *')) {
       if (k >= 300) break;
       const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || r.width < 8 || r.height < 8) continue;
-      const cs = getComputedStyle(e); if (!hidden(cs) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      const cs = getComputedStyle(e);
+      // Also a line or shape drawn in by its own pseudo-element (an underline that grows under a heading) or an SVG
+      // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
+      const pse = ['::before', '::after'].some((ps) => { const q = getComputedStyle(e, ps); return q.content && q.content !== 'none' && (hidden(q) || parseFloat(q.width) === 0); });
+      const drawn = e instanceof SVGGeometryElement && cs.strokeDasharray !== 'none' && parseFloat(cs.strokeDashoffset) !== 0;
+      if (!(hidden(cs) || pse || drawn) || cs.visibility === 'hidden' || e.closest(own)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
-    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime };
+    return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
   }, otherPlatform() ? 0.6 : 1);
-  if (!c.k) return 0;
-  const step = Math.max(40, Math.round(c.vh / 8));
-  const seen = await page.evaluate(async ({ step, last, H, t0 }) => {
-    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter'];
+  // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
+  // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
+  // 2026-12-12).
+  const step = Math.max(16, Math.round(c.vh / 36));
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first }) => {
+    const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
+    // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
+    let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
     const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
-    const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    // (An SVG part has no layout box of its own: where it is drawn.)
+    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
       if (e.__pvRv) return;
-      const as = e.getAnimations().filter((a) => a.effect && a.effect.target === e && (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
+      const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
         const k = x.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; });
         const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
-        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction });
+        a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(x.effect.pseudoElement ? { pe: x.effect.pseudoElement } : {}) });
       }
-      if (!a.length) return;
+      if (!a.length) return e.__pvLate ? undefined : track(e);
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
       e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
       fresh++;
     };
-    const on = (ev) => { const e = ev.target; if (e && e.nodeType === 1 && e.hasAttribute('data-preserve-rv')) take(e); };
+    // Moved by the site's own script frame by frame (GSAP, Webflow's interactions): nothing the browser lists as an
+    // animation. Its look is read every frame from when it first changes until it has held still for a quarter second,
+    // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
+    const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+    const track = (e) => {
+      if (e.__pvRv) return; const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
+      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
+      const T = e.__pvTr;
+      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
+      if (now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
+      const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
+      if (!vary.length) { delete e.__pvTr; return; }
+      const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
+      k[0].offset = 0; k[k.length - 1].offset = 1;
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)) };
+      fresh++;
+    };
+    let active = 0;
+    // A part that looked shown all along and still plays an entrance when it is scrolled to (a product picture that
+    // fades in from nothing as it comes into the window: its start pose exists only inside the animation, so nothing
+    // marked it beforehand; Penny Skateboards, 2026-12-12): an animation of the browser's that starts on a part
+    // inside the window while we scroll makes that part a candidate from then on.
+    let late = 0;
+    const join = (e) => {
+      if (late >= 200 || e.closest(own) || e.closest('[data-preserve-rv]')) return false;
+      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.top + scrollY < innerHeight * first) return false;
+      if (getComputedStyle(e).visibility === 'hidden') return false;
+      const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
+      // Only an animation that runs once and changes how the part shows from its first frame to its last.
+      if (!e.getAnimations().some((a) => { const tm = a.effect && a.effect.getTiming(); if (!tm || a.effect.pseudoElement || !isFinite(tm.iterations) || a.playState === 'finished') return false; const k = a.effect.getKeyframes(); return k.length >= 2 && P.some((p) => k[0][p] != null && String(k[0][p]) !== String(k[k.length - 1][p])); })) return false;
+      e.setAttribute('data-preserve-rv', 'l' + late++); e.__pvTop = lt(e); e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvLate = 1; els.push(e);
+      return true;
+    };
+    const on = (ev) => { const e = ev.target; if (!e || e.nodeType !== 1) return; if (e.hasAttribute('data-preserve-rv')) { if (!e.__pvLate) take(e); } else if (ev.type === 'animationstart' && !ev.pseudoElement) join(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
     // starts in that same frame would look as if it had started before we began.
     await frame();
-    for (let y = step; y <= Math.min(H, last) + step; y += step) {
+    for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); }
+    const all = () => { index(); active = 0; for (const e of els) take(e); };
+    for (let y = step; y <= H + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
-      for (const e of els) if (!e.__pvRv) e.__pvTop = lt(e);
-      await frame(); for (const e of els) take(e);
+      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
+      await frame(); all();
       // Wait at this step while something on screen may still start, or while things are starting (a template that
       // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
       // to 1.5 s. What starts while the page stands still started from this step.
       const waiting = els.filter((e) => !e.__pvRv && e.__pvTop < vh && (e.__pvWait = (e.__pvWait || 0) + 1) <= 3);
-      if (!waiting.length && !fresh) continue;
+      if (!waiting.length && !fresh && !active) continue;
       let end = performance.now() + 250; const stop = performance.now() + 1500;
-      while (performance.now() < Math.min(end, stop)) { fresh = 0; await frame(); for (const e of els) take(e); if (fresh) end = performance.now() + 150; }
+      while (performance.now() < Math.min(end, stop) || (active && performance.now() < stop + 3000)) { fresh = 0; await frame(); all(); if (fresh) end = performance.now() + 150; }
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0 });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -1220,7 +1294,7 @@ export async function scrollReveals(page) {
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
   await sleep(600);
   await look();
-  const n = await page.evaluate(() => {
+  const n = await page.evaluate(({ own, first }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
@@ -1231,9 +1305,22 @@ export async function scrollReveals(page) {
       const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
     }
+    // An entrance that plays once may be spent before this scan: the capture has scrolled the page before, and a part
+    // that came in then is simply there now. One that still names the same run-once animation as a part seen coming
+    // in, with the same classes, and lies below the first screen, came in the same way: it gets that part's record
+    // (Penny Skateboards: one of four rows of product pictures stayed without its fade-in, 2026-12-12).
+    let spent = 0;
+    const like = new Map(), cls = (e) => e.tagName + '|' + (e.getAttribute('class') || '').trim().split(/\s+/).sort().join(' ');
+    for (const e of keep) { const an = getComputedStyle(e).animationName; if (an && an !== 'none' && !e.__pvRv.a.some((x) => x.pe)) like.set(cls(e) + '|' + an, e); }
+    if (like.size) for (const e of document.querySelectorAll([...new Set([...like.values()].map((m) => m.tagName.toLowerCase()))].join(','))) {
+      if (spent >= 200 || e.hasAttribute('data-pv-reveal') || e.hasAttribute('data-preserve-rv')) continue;
+      const m = like.get(cls(e) + '|' + getComputedStyle(e).animationName); if (!m) continue;
+      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top + scrollY < innerHeight * first || e.closest(own) || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+      const o = JSON.parse(m.getAttribute('data-pv-reveal')); o.st = 0; e.setAttribute('data-pv-reveal', JSON.stringify(o)); spent++;
+    }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; }
-    return keep.length;
-  });
+    return keep.length + spent;
+  }, { own: c.own, first: c.first });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
@@ -1243,6 +1330,84 @@ export async function scrollReveals(page) {
 // scrolled and then looked read the page part way there, and waited on a page busy gliding (State of Sage's capture
 // ran past its 20-minute limit). Calls with a position (x, y), which is how the capture scrolls, jump instead; calls
 // with options, and the page's own links within the page, keep the site's smooth scrolling (scrollSpy checks those).
+// What the first screen does as the page opens: parts that fade, slide or draw themselves in (BetterPet Pro's hero
+// circle and arrow, a Webflow page-load interaction; Jeremy's spot check 2026-12-12: saved finished, so the copy opened
+// with nothing moving). Watched from the start of the page until four seconds after it has loaded (at most 15 s): the
+// browser's own animations as they start, and what the site's script restyles frame by frame, read every frame until it
+// holds still. Each one that ends where it settles becomes an animation our reveal script plays as the copy opens, with
+// its delay from when the page's content was ready. Only the first screen: what lies below is scrollReveals' to read.
+export const INTRO_INIT = () => {
+  if (window.top !== window) return;
+  const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
+  const R = window.__pvIntro = { done: false, by: new Map() };
+  let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
+  const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
+  const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+  document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
+    R.mo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1 && !tracks.has(m.target)) moved.add(m.target); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    requestAnimationFrame(tick); });
+  addEventListener('load', () => { end = Math.min(performance.now() + 4000, (t0 || 0) + 15000); });
+  const tick = () => {
+    const now = document.timeline.currentTime;
+    for (const a of document.getAnimations()) {
+      if (seenA.has(a)) continue; seenA.add(a);
+      const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
+      const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
+      if (k.length < 2) continue;
+      const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
+      // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
+      // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
+      a.addEventListener('cancel', () => { rec.cut = 1; });
+      const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push(rec);
+      l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
+    }
+    for (const e of moved) {
+      moved.delete(e);
+      // Restyled again after it had settled: something that steps on its own (a slideshow), not an entrance.
+      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e).again = 1; continue; }
+      if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
+      tracks.set(e, { t0: now - 16, f: [[now - 16, e.__pvIn0 || lookOf(e)], [now, lookOf(e)]], last: now, k: '' });
+    }
+    for (const [e, T] of tracks) {
+      const L = lookOf(e), key = L.join('|');
+      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; continue; }
+      if (now - T.last < 300 && now - T.t0 < 4000) continue;
+      tracks.delete(e);
+      if (now - T.t0 >= 4000) continue;  // still moving: looping motion, not an entrance
+      const d = Math.max(16, T.last - T.t0), f = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
+      const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
+      const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
+      k[0].offset = 0; k[k.length - 1].offset = 1;
+      R.by.set(e, { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], st: Math.max(0, Math.round(T.t0 - t0)), at: now });
+    }
+    if (performance.now() < end || tracks.size) requestAnimationFrame(tick); else { R.done = true; R.mo.disconnect(); }
+  };
+  // How each part looked before the site's script first touched it (read when the page's content is ready).
+  document.addEventListener('DOMContentLoaded', () => { for (const e of document.body.getElementsByTagName('*')) if (first(e)) e.__pvIn0 = lookOf(e); }, { once: true });
+};
+
+// The first screen's opening animations as seen by INTRO_INIT, marked for the reveal script: played at once, after the
+// same delay. Each must end on the part's look as saved.
+export async function markIntros(page) {
+  for (let i = 0; i < 40 && !(await page.evaluate(() => !window.__pvIntro || window.__pvIntro.done).catch(() => true)); i++) await sleep(250);
+  return page.evaluate(() => {
+    const R = window.__pvIntro; if (!R) return 0; let n = 0;
+    for (const [e, l] of R.by) {
+      // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
+      // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
+      // screen for two seconds and then showed everything at once.
+      l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
+      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
+      const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
+      const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
+      if (!l.a[0].pe && Object.keys(last).some((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]))) continue;
+      e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
+    }
+    return n;
+  }).catch(() => 0);
+}
+
 export const JUMP_INIT = () => {
   for (const k of ['scrollTo', 'scroll']) {
     const f = window[k];
@@ -1572,8 +1737,12 @@ export async function scrollLinked(page) {
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
       // (two cards that fade in as they come up stayed hidden on a phone copy, Webflow held-back run, 2026-12-11).
-      { const own = e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); if (own && own !== document.documentElement && own !== document.body) continue; }
-      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
+      { const own = e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); // Nor a <header> used for a whole hero section, taller than the window (aPear's tilted wall of project shots
+        // that straightens as you scroll, saved part-way and lying over the headline; held-back run 2, 2026-12-11).
+        const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
+        if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
+      // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
+      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
@@ -1597,9 +1766,18 @@ export async function scrollLinked(page) {
     // A blur that clears as the piece comes up (Kelly's service cards, 2026-12-11: shown by the recorded fade but left
     // blurred for good). Only a plain blur is read; any other filter stays as saved.
     const bl = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
-    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0];
+    // A width the site's code writes on the piece itself as the page scrolls (aPear's pinned text panel, half the
+    // window at the top and closing to nothing as its wall of pictures takes over; saved part-way, so the wall lay
+    // over the headline; held-back run 2, 2026-12-11). Read as written, in per cent or pixels; -1 when none is.
+    // Or a height, when no width is written: a line that grows down the page as it scrolls (BetterPet Pro's progress
+    // line beside its cards, saved at nothing; 2026-12-12). Marked "h%" or "hpx".
+    const iw = e.style.width, wd = /^-?[\d.]+(%|px)$/.test(iw) ? Math.round(parseFloat(iw) * 100) / 100 : -1;
+    if (wd >= 0) e.setAttribute('data-preserve-slw', iw.endsWith('%') ? '%' : 'px');
+    const ih = e.style.height, hd = /^-?[\d.]+(%|px)$/.test(ih) ? Math.round(parseFloat(ih) * 100) / 100 : -1;
+    if (hd >= 0) e.setAttribute('data-preserve-slh', ih.endsWith('%') ? 'h%' : 'hpx');
+    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd];
   }));
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1;
+  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -1607,13 +1785,16 @@ export async function scrollLinked(page) {
   const t0 = Date.now();
   const samples = [], timed = new Set();
   for (const y of ys) {
-    if (Date.now() - t0 > 150000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
+    if (Date.now() - t0 > 240000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
     // Smoothed effects ease into place over a second or so: wait for it to settle.
     let a = await read(), b = a;
-    for (let t = 0; t < 10; t++) { await sleep(250); b = await read(); if (b.every((v, i) => same(v, a[i]))) break; a = b; }
+    // Heavily smoothed ones creep the last little way for seconds (aPear's wall of project shots, a Webflow interaction
+    // with smoothing: still a hair off after three seconds, so it read as moving by itself and was left frozen):
+    // within half a pixel of the last look counts as settled, and a creep of under three is not a timer.
+    for (let t = 0; t < 20; t++) { await sleep(250); b = await read(); if (b.every((v, i) => same(v, a[i]) || close(v, a[i], 0.6, 0.003))) break; a = b; }
     const c = await read(); await sleep(250); const d = await read();
-    c.forEach((v, i) => { if (!same(v, d[i])) timed.add(i); });
+    c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) timed.add(i); });
     samples.push(d);
   }
   // Coming back up: the same look at the same place, or it isn't tied to the scroll.
@@ -1621,10 +1802,15 @@ export async function scrollLinked(page) {
   for (let j = ys.length - 1; j >= 0; j -= 3) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(250);
     let v = await read();
-    for (let t = 0; t < 10; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]))) break; v = w; }
-    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !(x[0] !== 'none' && r[0] !== 'none' && near(x[0], r[0]))) once.add(i); });
+    for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
+    // A smoothed piece stops a little short of its place, from below going down and from above coming up: the
+    // further it travels, the more room it gets (a twentieth of its whole travel).
+    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !close(x, r, Math.max(3, travel(i) * 0.05), 0.03)) once.add(i); });
   }
-  function near(m1, m2) { const a = (m1.match(/-?[\d.e-]+/g) || []).map(Number), b = (m2.match(/-?[\d.e-]+/g) || []).map(Number); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < (i >= a.length - 2 ? 3 : 0.03)); }
+  // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
+  function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
+  function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
+  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp; }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {
@@ -1632,6 +1818,40 @@ export async function scrollLinked(page) {
     const vals = samples.map((s) => s[i]);
     if (vals.every((v) => same(v, vals[0]))) continue;
     keep.push(i);
+  }
+  // How a smoothed piece trails the scroll: the live page eases it into place after the scroll stops (the settled looks
+  // above waited that out), where the copy snapped (frame comparison, BetterPet Pro's cards, 2026-12-12). For up to six
+  // places where pieces change most, the page jumps one step and each piece there is read every frame until it holds
+  // still; the time it takes to cover nine tenths of the way gives its pace (data-pv-scroll-s, ms). Under 120 ms it
+  // follows the scroll directly and gets none.
+  {
+    const num = (v) => { const m = v[0], n = m === 'none' ? [] : (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return [...(n.length === 16 ? n : n.length === 6 ? n : [1, 0, 0, 1, 0, 0]), v[1] * 100, v[2] || 0, v[3] ?? 0, v[4] ?? 0]; };
+    const dist = (a, b) => { const x = num(a), y = num(b); return x.length === y.length ? Math.max(...x.map((q, k) => Math.abs(q - y[k]))) : 0; };
+    const at = new Map();
+    for (const i of keep) { let bj = 0, bd = 0; for (let j = 1; j < samples.length; j++) { const d = dist(samples[j - 1][i], samples[j][i]); if (d > bd) { bd = d; bj = j; } } if (bj && bd > 4) (at.get(bj) || at.set(bj, []).get(bj)).push(i); }
+    const places = [...at.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 6);
+    for (const [j, ids] of places) {
+      await page.evaluate((y) => scrollTo(0, y), ys[j - 1]); await sleep(1300);
+      const from = await read();
+      const T = await page.evaluate(async ([y, ids]) => {
+        const els = ids.map((i) => document.querySelector(`[data-preserve-sl="${i}"]`));
+        const val = (e) => { if (!e) return ''; const c = getComputedStyle(e); return [c.transform, c.opacity, c.filter, e.style.width, e.style.height].join('|'); };
+        const F = els.map((e) => [[0, val(e)]]); const t0 = performance.now(); let last = t0;
+        scrollTo(0, y);
+        while (performance.now() - last < 350 && performance.now() - t0 < 3500) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(); els.forEach((e, k) => { const v = val(e), f = F[k]; if (v !== f[f.length - 1][1]) { f.push([now - t0, v]); last = now; } }); }
+        return F.map((f) => f.map(([t, v]) => { const p = v.split('|'); return [t, p[0], +p[1]]; }));
+      }, [ys[j], ids]);
+      const sm = {};
+      ids.forEach((i, k) => {
+        const f = T[k]; if (!f || f.length < 2) return;
+        const a = num(from[i]), q = (x) => num([x[1], x[2], from[i][2], from[i][3], from[i][4]]), z = q(f[f.length - 1]); if (a.length !== z.length) return;
+        let c = 0; for (let x = 1; x < z.length; x++) if (Math.abs(z[x] - a[x]) > Math.abs(z[c] - a[c])) c = x;
+        const span = z[c] - a[c]; if (Math.abs(span) < 2) return;
+        const hit = f.find((x) => { const v = q(x); return v.length === z.length && (v[c] - a[c]) / span >= 0.9; });
+        if (hit && hit[0] >= 120) sm[i] = Math.round(hit[0] / 2.3);
+      });
+      await page.evaluate((sm) => { for (const i in sm) { const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (e) e.setAttribute('data-pv-scroll-s', String(sm[i])); } }, sm);
+    }
   }
   await page.evaluate(([keep, ys, samples]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
@@ -1659,17 +1879,96 @@ export async function scrollLinked(page) {
       const tr = track(e, i, top);
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       const blur = samples.some((s) => s[i][2] > 0);
+      // A fifth value, the written width, only for a piece whose width changes down the page.
+      const varies = (q) => samples.every((s) => s[i][q] >= 0) && samples.some((s) => Math.abs(s[i][q] - samples[0][i][q]) > 0.05);
+      // (Or the written height, when the width stays as it is: a line that grows down the page.)
+      const wq = varies(3) ? 3 : varies(4) ? 4 : 0, wide = wq > 0;
+      const wv = (v) => (wide ? v[wq] : 0);
       ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
-        if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0)) return;
-        pts.push(blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
+        if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
+        pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
+      if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
+    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh]').forEach((e) => { e.removeAttribute('data-preserve-slw'); e.removeAttribute('data-preserve-slh'); });
     scrollTo(0, 0);
   }, [keep, ys, samples]);
   await sleep(600);
   return keep.length;
+}
+
+// Parts the window holds in place (a header, a bar along the bottom) that change with the WAY the page is moving, not
+// with how far it has gone: a header that slides away as you scroll down and comes back the moment you scroll up
+// (Fondation Rilke, Jeremy's spot check 2026-12-12: the copy's header stayed put). No depth of the page says which
+// look it has, so the depth recorders see nothing. Watch, never the site's code, and no tag or class name is asked for:
+// every part held by the window is watched while the page goes down some way, then a step up, then a step down again.
+// One that looks different after the step up than after going down, and goes back when the page goes down again, turns
+// with the direction. Its look is read every frame while it changes, so the copy plays the same movement
+// (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
+// is build.mjs DIR_SCRIPT.
+export async function scrollDirection(page) {
+  const r = await page.evaluate(async () => {
+    const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
+    const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
+    const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const els = [];
+    for (const e of document.querySelectorAll('body *')) {
+      if (els.length >= 24) break;
+      const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      const b = e.getBoundingClientRect(); if (b.width < 40 || b.height < 12 || cs.display === 'none') continue;
+      if (els.some((x) => x.contains(e)) || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view], [data-pv-reveal]')) continue;
+      els.push(e);
+    }
+    if (!els.length) return { held: 0, kept: 0 };
+    const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+    // Do something to the page, and read every part's look each frame until all have held still for 300 ms.
+    const during = async (act) => {
+      const t0 = performance.now(), F = els.map((e) => [[0, lookOf(e)]]), K = F.map((f) => f[0][1].join('|')); let last = t0;
+      await act(); last = performance.now();
+      while (performance.now() - last < 300 && performance.now() - t0 < 3000) {
+        await frame(); const now = performance.now();
+        els.forEach((e, i) => { const L = lookOf(e), k = L.join('|'); if (k !== K[i]) { F[i].push([now - t0, L]); K[i] = k; last = now; } });
+      }
+      return F;
+    };
+    const go = async (from, to) => { const d = to > from ? 100 : -100; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
+    const key = (f) => f[f.length - 1][1].join('|');
+    scrollTo(0, 0); await wait(400);
+    const L0 = els.map((e) => lookOf(e).join('|'));
+    const D = Math.min(H - 200, 1200);
+    await during(() => go(0, D));
+    const Ld = els.map((e) => lookOf(e).join('|'));
+    const up = await during(() => go(D, D - 100));
+    const dn = await during(() => go(D - 100, D));
+    let kept = 0; const picked = [];
+    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1) picked.push(i); });
+    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: els.length, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
+    // How far down the page must be before going down counts: from the top, a little at a time.
+    scrollTo(0, 0); await wait(700);
+    const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
+      scrollTo(0, y); await wait(120);
+      picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
+    }
+    const frames = (F) => {
+      const d = Math.max(16, F[F.length - 1][0] - F[1][0] + 16), t1 = F[1][0] - 16;
+      const f = F.length <= 18 ? F : F.filter((_, i) => i === 0 || i % Math.ceil(F.length / 16) === 0 || i === F.length - 1);
+      const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1);
+      const k = f.map((x, i) => { const o = { offset: i ? +Math.min(1, Math.max(0, (x[0] - t1) / d)).toFixed(4) : 0 }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
+      k[k.length - 1].offset = 1; for (let i = 1; i < k.length; i++) if (k[i].offset < k[i - 1].offset) k[i].offset = k[i - 1].offset;
+      return { k, d: Math.round(d) };
+    };
+    picked.forEach((i, j) => {
+      // At the top it must look as it does after a step up (the look the copy is saved with).
+      if (top[i] !== key(up[i])) return;
+      els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
+    });
+    scrollTo(0, 0); await wait(700);
+    return { held: els.length, kept };
+  });
+  return r;
 }
 
 // A header whose look switches once the page scrolls a little way, by a class name some code puts on it (Jon Keen,
@@ -1757,7 +2056,11 @@ export async function scrollSpy(page) {
     return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
   });
   const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
-  if (out.targets < 2) { await clean(); return { targets: out.targets, kept: 0 }; }
+  // No sections named by links within the page (BetterPet Pro's "how it works" panel: the text beside the wavy line is
+  // switched by a class name as each card passes; no links): the switches are found the same way and tied to whichever
+  // parts of the page they keep step with (anySpy, below).
+  const any = out.targets < 2;
+  if (any) await page.evaluate(() => document.querySelectorAll('[data-preserve-spyt]').forEach((e) => e.removeAttribute('data-preserve-spyt')));
   const { H, vh } = out;
   const step = Math.max(80, Math.round(vh / 6));
   const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
@@ -1772,7 +2075,7 @@ export async function scrollSpy(page) {
     let k = 0;
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      if (e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
@@ -1796,6 +2099,11 @@ export async function scrollSpy(page) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
     const s = (await settle()) || (await read());
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+  }
+  if (any) {
+    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read }) : { kept: 0 };
+    await clean(); await sleep(400);
+    return { targets: r.anchors || 0, changing: n, kept: r.kept, any: true };
   }
   const tops = down[0].tops;
   // Each switch is placed between the two samples where it happened and tied to a section: "this many window heights
@@ -1873,6 +2181,91 @@ export async function scrollSpy(page) {
   return { targets: tops.length, changing: n, kept, glide };
 }
 
+// scrollSpy on a page with no links within the page to name its sections. Each switch of class names is narrowed down
+// to a few pixels of scroll (the page is tied to the scroll, so any point can be looked at again), then tied to a part
+// of the page it keeps step with: for the elements of one kind side by side, the kind of part (same tag and class
+// names) whose members each sit at the same share of the window when a switch happens. Failing that, the nearest part
+// above. Marked exactly as scrollSpy marks them, for the same stand-in. Parts whose arrival was recorded as a one-time
+// entrance but turn out to follow the scroll lose that mark.
+async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
+  const keep = [];
+  for (let i = 0; i < n; i++) { if (unsettled.has(i) || once.has(i)) continue; const v = down.map((s) => s.cls[i]); if (!v.every((x) => x === v[0])) keep.push(i); }
+  if (!keep.length) return { kept: 0 };
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(160); let a = await read(); for (let t = 0; t < 4; t++) { await sleep(140); const b = await read(); if (keep.every((i) => b.cls[i] === a.cls[i])) return b; a = b; } return a; };
+  const same = (a, b) => keep.every((i) => a.cls[i] === b.cls[i]);
+  // Every point where something switches, to within 4 px.
+  const pts = []; let reads = 0;
+  const refine = async (lo, hi, A, B) => {
+    if (same(A, B)) return;
+    if (hi - lo <= 4 || reads > 300) { pts.push({ y: (lo + hi) / 2, cls: B.cls }); return; }
+    const mid = Math.round((lo + hi) / 2); reads++; const M = await at(mid);
+    await refine(lo, mid, A, M); await refine(mid, hi, M, B);
+  };
+  for (let j = 1; j < down.length; j++) await refine(ys[j - 1], ys[j], down[j - 1], down[j]);
+  if (!pts.length) return { kept: 0 };
+  await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
+  return page.evaluate(([keep, cls0, pts, vh]) => {
+    const tok = (c) => new Set(String(c).split(/\s+/).filter(Boolean));
+    // Parts a switch could be tied to: in the page's flow (not held by the window), big enough to be a part.
+    const held = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+    const A = [];
+    for (const e of document.querySelectorAll('body *')) {
+      if (A.length >= 1500) break;
+      const r = e.getBoundingClientRect(); if (r.height < 24 || r.width < 60 || held(e)) continue;
+      A.push({ e, top: r.top + scrollY, kind: e.tagName + '.' + (e.getAttribute('class') || '').trim().split(/\s+/).filter((c) => !/^(active|current|is-|w--)/.test(c)).join('.') });
+    }
+    if (!A.length) return { kept: 0 };
+    const kinds = new Map(); for (const a of A) { const l = kinds.get(a.kind) || []; l.push(a); kinds.set(a.kind, l); }
+    const els = keep.map((i) => document.querySelector(`[data-preserve-spy="${i}"]`));
+    const ps = new Map(); const kin = els.map((e) => { if (!e) return null; const p = e.parentElement; if (!ps.has(p)) ps.set(p, ps.size); return ps.get(p) + ':' + e.tagName + ':' + ((e.getAttribute('class') || '').split(/\\s+/)[0]); });
+    const used = new Map(); let kept = 0;
+    const idx = (a) => { if (!used.has(a.e)) used.set(a.e, used.size); return used.get(a.e); };
+    for (const g of new Set(kin.filter(Boolean))) {
+      const mine = keep.map((i, x) => x).filter((x) => kin[x] === g);
+      // This group's switches: the points where any of its elements changes.
+      const sw = []; let prev = cls0;
+      for (const p of pts) { if (mine.some((x) => p.cls[keep[x]] !== prev[keep[x]])) sw.push(p.y); prev = p.cls; }
+      if (!sw.length) continue;
+      // The kind of part whose members each stand at one share of the window as the switches happen.
+      let best = null;
+      for (const [k, l] of kinds) {
+        if (l.length < Math.min(2, sw.length)) continue;
+        const pick = sw.map((y) => { let b = null; for (const a of l) { const s = (y - a.top) / vh; if (s >= -1.05 && s <= 0.3 && (!b || Math.abs(s - (-0.4)) < Math.abs(b.s - (-0.4)))) b = { a, s }; } return b; });
+        if (pick.some((x) => !x)) continue;
+        // Try each member's share as the one share; each switch takes the member nearest to it.
+        for (const c of pick) {
+          const fit = sw.map((y) => { let b = null; for (const a of l) { const d = Math.abs((y - a.top) / vh - c.s); if (!b || d < b.d) b = { a, d, s: (y - a.top) / vh }; } return b; });
+          const worst = Math.max(...fit.map((f) => f.d)), distinct = new Set(fit.map((f) => f.a.e)).size;
+          if (worst > 8 / vh || distinct < Math.min(sw.length, 2)) continue;
+          const score = worst + l.length * 1e-5 + Math.abs(c.s) * 1e-4;
+          if (!best || score < best.score) best = { score, fit };
+        }
+      }
+      const tie = (y, j) => { if (best) return [best.fit[j].a, best.fit[j].s]; let b = null; for (const a of A) if (a.top <= y + vh && (!b || Math.abs(a.top - y) < Math.abs(b.top - y))) b = a; return [b, (y - b.top) / vh]; };
+      const ties = sw.map(tie);
+      for (const x of mine) {
+        const e = els[x], i = keep[x]; if (!e) continue;
+        const all = [cls0[i], ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
+        for (const a of all) for (const b of all) for (const c of a) if (!b.has(c)) varies.add(c);
+        const on = (c) => [...varies].filter((v) => tok(c).has(v));
+        const b = []; let prev = cls0[i], j = 0, pp = cls0;
+        for (const p of pts) {
+          const inGroup = mine.some((m) => p.cls[keep[m]] !== pp[keep[m]]); pp = p.cls;
+          if (!inGroup) continue;
+          if (p.cls[i] !== prev) { b.push([idx(ties[j][0]), +ties[j][1].toFixed(4), on(p.cls[i]), Math.round(p.y)]); prev = p.cls[i]; }
+          j++;
+        }
+        if (!b.length) continue;
+        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(cls0[i]), b }));
+        e.removeAttribute('data-pv-reveal'); kept++;
+      }
+    }
+    // The stand-in reads the tied parts in order of their number.
+    for (const [e, k] of used) e.setAttribute('data-pv-spyt', String(k));
+    return { kept, anchors: used.size, tied: kept };
+  }, [keep, down[0].cls, pts, vh]);
+}
+
 // Things that move on their own, on a timer (2026-11-17, Chelsey Arce's logo strip: a plugin turns a list into a strip
 // that slides sideways forever and stops while the pointer is over it): the plugin's script is dropped, so the copy
 // froze the strip wherever it was. Find them by watching which elements get their style rewritten while the page sits
@@ -1884,7 +2277,10 @@ export async function scrollSpy(page) {
 export async function timedMotion(page, { hover = true } = {}) {
   await page.evaluate(() => {
     window.__pvTM = new Set();
-    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) window.__pvTM.add(m.target); });
+    // How often each one's style was rewritten and how many different transforms it showed: a strip that slides on is
+    // rewritten every frame with a new transform, so it is looked at before parts that only fade or step once.
+    window.__pvTMn = new Map();
+    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) { const e = m.target; window.__pvTM.add(e); const c = window.__pvTMn.get(e) || { n: 0, t: new Set() }; c.n++; if (c.t.size < 8) c.t.add(e.style.transform || e.style.translate || ''); window.__pvTMn.set(e, c); } });
     window.__pvTMo.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
   });
   const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
@@ -1898,17 +2294,27 @@ export async function timedMotion(page, { hover = true } = {}) {
   const n = await page.evaluate(() => {
     window.__pvTMo.disconnect();
     let k = 0;
-    for (const e of window.__pvTM) {
-      if (!e.isConnected || k >= 20) continue;
+    // Steady movers first (rewritten often, many transforms; or a stylesheet animation that never ends), then the rest
+    // in the order seen. Only 20 are looked at: on ramp.com about 60 parts were rewritten while the page sat still
+    // (fades, counters, step animations), and the review marquees near the bottom were never among the first 20 (2026-12-12).
+    const score = (e) => { const c = window.__pvTMn.get(e); return !c ? 50 : c.n >= 4 && c.t.size >= 3 ? 100 + c.n : Math.min(c.n, 49); };
+    for (const e of [...window.__pvTM].map((e, i) => [e, score(e), i]).sort((a, b) => (b[1] >= 50) - (a[1] >= 50) || (b[1] >= 100) - (a[1] >= 100) || a[2] - b[2]).map((x) => x[0])) {
+      // Up to 40 steady movers; the rest only while fewer than 20 have been taken.
+      if (!e.isConnected || k >= 40 || (k >= 20 && score(e) < 100)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
-      if (e.closest('header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
+      if (e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], .gallery-slideshow, .sqs-block-marquee, [data-pv-tick]')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
       e.setAttribute('data-preserve-tm', String(k++));
     }
     return k;
   });
   let kept = 0;
+  // Under two minutes for the whole watch: a long shop page with dozens of moving strips took over five and ran
+  // the capture past its limit (Girlfriend Collective, 2026-12-12). The steady movers come first, so what is cut is
+  // the least likely to matter.
+  const tEnd = Date.now() + 110000;
   for (let i = 0; i < n; i++) {
+    if (Date.now() > tEnd) break;
     const sel = `[data-preserve-tm="${i}"]`;
     await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - innerHeight / 3)); }, sel);
     await sleep(500);
@@ -1919,8 +2325,13 @@ export async function timedMotion(page, { hover = true } = {}) {
     if (!kind) continue;
     const p = kind.k === 'r' ? 360 : await page.evaluate(([s, ax]) => {
       // Where the items start over: the first child that looks like the first one.
-      const e = document.querySelector(s), kids = [...e.children]; if (kids.length < 2) return 0;
-      const sig = (c) => c.tagName + '|' + c.textContent.replace(/\s+/g, ' ').trim() + '|' + [...c.querySelectorAll('img')].map((im) => (im.currentSrc || im.src || '').split('?')[0]).join(',');
+      // The items may sit one or two boxes down (Zalcore's client logos, a Webflow interaction moving a wrapper whose
+      // only child is the list of logos, each a bare picture; held-back run 2, 2026-12-11: no repeat found, so the
+      // strip was saved frozen where it stood, far enough along that the phone's band was empty).
+      const e = document.querySelector(s); let kids = [...e.children];
+      for (let d = 0; d < 3 && kids.length === 1; d++) kids = [...kids[0].children];
+      if (kids.length < 2) return 0;
+      const sig = (c) => c.tagName + '|' + c.textContent.replace(/\s+/g, ' ').trim() + '|' + (c.tagName === 'IMG' ? [c] : [...c.querySelectorAll('img')]).map((im) => (im.currentSrc || im.src || '').split('?')[0]).join(',');
       const s0 = sig(kids[0]);
       for (let j = 1; j < kids.length; j++) if (sig(kids[j]) === s0) {
         const a = kids[0].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
@@ -1928,7 +2339,39 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
       return 0;
     }, [sel, kind.k]);
-    if (!(p > 0)) continue;
+    let p2 = p, wrap = 0;
+    // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
+    // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
+    // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
+    if (!(p2 > 0) && kind.k !== 'r') {
+      const ix = kind.k === 'x' ? 4 : 5, t0 = Date.now(); let prev = null;
+      // Or each item, once it has left, is moved on by the strip's whole length to queue up behind the last one, and the
+      // strip itself never jumps back (ramp.com's phone ticker and review rows, a Framer Motion ticker: the strip slid on
+      // for good while its first item took translateX(1345px), the length of all seven, 2026-12-12). Then that length is
+      // the repeat, and our ticker moves the items round the same way (w).
+      const wrapLen = () => page.evaluate(([s, ax]) => {
+        const e = document.querySelector(s), kids = [...e.children]; if (kids.length < 2) return 0;
+        const a = kids[0], z = kids[kids.length - 1];
+        const len = ax === 'x' ? z.offsetLeft + z.offsetWidth - a.offsetLeft : z.offsetTop + z.offsetHeight - a.offsetTop;
+        for (const c of kids) { const m = (getComputedStyle(c).transform.match(/-?[\d.e-]+/g) || []).map(Number); if (m.length !== 6) continue;
+          const d = Math.abs(ax === 'x' ? m[4] : m[5]); if (len > 0 && Math.abs(d - len) < len * 0.05) return Math.round(d * 100) / 100; }
+        return 0;
+      }, [sel, kind.k]);
+      const watchMs = Math.min(40000, Math.max(8000, tEnd - Date.now()));
+      while (Date.now() - t0 < watchMs) {
+        const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
+        const cur = await read();
+        if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
+          const from = prev.m[ix] + kind.v * (cur.t - prev.t) / 2000, to = cur.m[ix];
+          if (Math.abs(Math.max(from, to)) < 16) p2 = Math.round(Math.abs(to - from));
+          break;
+        }
+        if (cur.m.length === 6) prev = cur;
+        await sleep(60);
+      }
+      if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2, wrap ? 'items wrap' : '');
+    }
+    if (!(p2 > 0)) continue;
     let hp = 0;
     if (hover) {
       const box = await page.locator(sel).boundingBox().catch(() => null);
@@ -1952,7 +2395,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p, hp }]);
+    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
     kept++;
   }
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
@@ -1979,6 +2422,86 @@ export function motionKind(pts) {
   const off = v.filter((x) => Math.abs(x - med) > Math.abs(med) * 0.25 + 3).length;
   if (off > 1) return null;
   return { k, v: med };
+}
+
+// Sets of parts that step between places on a timer and pause there (ramp.com's hero, 2026-12-12: eleven cards in a
+// fan, every 3.1 s each card slides and scales into its neighbour's place over 0.7 s; the site's code is dropped, so
+// the copy's fan stood still). Found by watching for a parent whose children are restyled in bursts; then, with the
+// set on screen, its children's looks are read until it has rested three times. Each rest must be the one before with
+// the looks handed round (every child taking the place another one had), the same way both times. Marked for our
+// stand-in (build.mjs CYCLE_SCRIPT): the parent's data-pv-cycle holds the places (each one's look as written), which
+// place each moves to, how long a step and a pause take; each child's data-pv-cyc the place it held at the first rest.
+// The kind of site doesn't matter: only what the page does.
+export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 } = {}) {
+  await page.evaluate(() => {
+    window.__pvCy = new Map();
+    // Children whose place changed: a transform, or a left / top written in. (Fades and colour changes are not steps.)
+    window.__pvCyo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target; if (e.nodeType !== 1 || !e.parentElement) continue;
+      const w = e.style.transform + '|' + e.style.left + '|' + e.style.top, was = e.__pvCyw; e.__pvCyw = w; if (was === undefined || was === w) continue;
+      const p = e.parentElement; let s = window.__pvCy.get(p); if (!s) window.__pvCy.set(p, s = new Set()); s.add(e); } });
+    window.__pvCyo.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
+  });
+  const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
+  // At most about 40 s in all: a long page gets less time on each screen.
+  const per = Math.max(1500, Math.min(perScreenMs, 40000 / Math.max(1, Math.ceil(H / vh) + 1)));
+  for (let y = 0, i = 0; i < maxScreens; y += vh, i++) {
+    await page.evaluate((y) => scrollTo(0, y), Math.min(y, H)); await sleep(per);
+    if (y >= H) break;
+  }
+  const n = await page.evaluate(() => {
+    window.__pvCyo.disconnect(); let k = 0;
+    for (const [p, kids] of window.__pvCy) {
+      if (k >= 8 || !p.isConnected || kids.size < 3 || p.children.length > 40) continue;
+      if (p.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-htrack], [data-pv-pointer]')) continue;
+      const r = p.getBoundingClientRect(); if (r.width < 40 || r.height < 40) continue;
+      p.setAttribute('data-preserve-cy', String(k++));
+    }
+    return k;
+  });
+  const found = [];
+  for (let i = 0; i < n; i++) {
+    const sel = `[data-preserve-cy="${i}"]`;
+    await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2))); }, sel);
+    await sleep(300);
+    const res = await page.evaluate(async (s) => {
+      const p = document.querySelector(s), K = [...p.children];
+      const look = (e) => { const c = getComputedStyle(e), m = new DOMMatrix(c.transform === 'none' ? undefined : c.transform);
+        return { v: [m.m41, m.m42, Math.hypot(m.m11, m.m12), +c.opacity, c.visibility === 'hidden' ? 1 : 0, parseInt(c.zIndex) || 0], t: c.transform, o: c.opacity, vis: c.visibility, z: c.zIndex }; };
+      const same = (a, b) => Math.abs(a[0] - b[0]) <= 3 + Math.abs(b[0]) * 0.02 && Math.abs(a[1] - b[1]) <= 3 + Math.abs(b[1]) * 0.02 && Math.abs(a[2] - b[2]) <= 0.02 && Math.abs(a[3] - b[3]) <= 0.03 && a[4] === b[4];
+      const still = (A, B) => A.every((a, j) => Math.abs(a.v[0] - B[j].v[0]) < 0.6 && Math.abs(a.v[1] - B[j].v[1]) < 0.6 && Math.abs(a.v[2] - B[j].v[2]) < 0.003 && Math.abs(a.v[3] - B[j].v[3]) < 0.01 && a.v[4] === B[j].v[4]);
+      const rests = []; let prev = null, cur = null, t0 = performance.now(), since = t0, lastMove = null;
+      const map = (A, B) => { const m = []; for (let j = 0; j < K.length; j++) { const to = A.findIndex((a) => same(B[j].v, a.v)); if (to < 0) return null; m.push(to); } return new Set(m).size === m.length ? m : null; };
+      // Up to 14 s, and no longer once the first step is plainly not a handing round, or nothing has rested in 8 s.
+      while (performance.now() - t0 < 14000 && rests.length < 3) {
+        if (rests.length === 2 && !map(rests[0].L, rests[1].L)) break;
+        if (!rests.length && performance.now() - t0 > 8000) break;
+        const L = K.map(look), t = performance.now();
+        if (prev && still(prev, L)) { if (!cur && t - since >= 250) { cur = { t: since, L, moved: lastMove }; rests.push(cur); } }
+        else { if (prev) { if (cur) lastMove = { from: t }; cur = null; since = t; if (lastMove) lastMove.to = t; } }
+        prev = L; await new Promise((r) => setTimeout(r, 60));
+      }
+      if (rests.length < 3) return { why: 'rested ' + rests.length + ' times' };
+      const m1 = map(rests[0].L, rests[1].L), m2 = map(rests[0].L, rests[2].L);
+      if (!m1 || !m2) return { why: 'not handed round' };
+      if (m1.every((x, j) => x === j)) return { why: 'did not move' };
+      // The second step does what the first did: whoever was in place a went to place m1[a].
+      if (!m2.every((x, j) => x === m1[m1[j]])) return { why: 'steps differ' };
+      // (The first rest may have begun before we looked: its start says nothing.)
+      const T = Math.round(rests[2].t - rests[1].t), d = Math.round(Math.min(T * 0.9, Math.max(150, (rests[1].t - (rests[1].moved?.from ?? rests[1].t - 600)))));
+      const places = rests[0].L.map((l) => ({ t: l.t, o: l.o, vis: l.vis, z: l.z }));
+      // Only what differs between places is ours to write.
+      const keys = ['t', 'o', 'vis', 'z'].filter((k) => new Set(places.map((q) => q[k])).size > 1);
+      K.forEach((e, j) => e.setAttribute('data-pv-cyc', String(j)));
+      const cy = { T, d, m: m1, keys, places: places.map((q) => Object.fromEntries(keys.map((k) => [k, q[k]]))) };
+      p.setAttribute('data-pv-cycle', JSON.stringify(cy));
+      return { T, d, n: K.length, keys };
+    }, sel);
+    if (process.env.PV_DEBUG_TM) console.log('steppingSets', i, JSON.stringify(res));
+    if (res && res.T) found.push(res);
+  }
+  await page.evaluate(() => { document.querySelectorAll('[data-preserve-cy]').forEach((e) => e.removeAttribute('data-preserve-cy')); scrollTo(0, 0); });
+  await sleep(300);
+  return found.length;
 }
 
 // Pointer followers (2026-11-13: hello world studio's 3D cursor, not crispy enough's little pictures that follow the
@@ -2941,6 +3464,11 @@ export async function capture(url, outDir) {
   const manifest = {}; // url -> { status, ct, file, size, type }
   const browser = await launch();
   const info = { url, finalUrl: null, inlineScripts: [], scripts: [], errors: [] };
+  // When each recorder's result arrived, in seconds from the start (stepAt in capture-info.json): where a slow capture
+  // spends its time. Written out as it goes too (capture-steps.json), so a capture stopped at its time limit still says.
+  const stepAt = {}, stepT0 = Date.now();
+  const stepTick = setInterval(() => { let fresh = false; for (const k in info) { const v = info[k]; if (!v || typeof v !== 'object' || Array.isArray(v)) continue; for (const p of ['desktop', 'mobile']) if (p in v && !(`${k}:${p}` in stepAt)) { stepAt[`${k}:${p}`] = Math.round((Date.now() - stepT0) / 1000); fresh = true; } } if (fresh) try { fs.writeFileSync(path.join(outDir, 'capture-steps.json'), JSON.stringify(stepAt)); } catch {} }, 500);
+  stepTick.unref();
   // Fetches made outside the page (original images, videos). Made up front so videos can start converting early.
   const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
   const videos = new Map();
@@ -2984,6 +3512,7 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -3028,6 +3557,7 @@ export async function capture(url, outDir) {
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
     if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
+    if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
     if (otherPlatform() && !ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
@@ -3038,10 +3568,13 @@ export async function capture(url, outDir) {
     if (!ruleOff('scrollShown')) (info.scrollShown ||= {})[prof] = await scrollShown(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // What the browser itself ties to the scroll, read exactly (build.mjs VIEW_FX_SCRIPT); before the sampled kind, which leaves these alone.
     if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('scrollDirection')) (info.scrollDirection ||= {})[prof] = await scrollDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -3145,6 +3678,7 @@ export async function capture(url, outDir) {
   info.wholeFiles = await wholeFiles(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
+  clearInterval(stepTick); info.stepAt = stepAt;
   fs.writeFileSync(path.join(outDir, 'capture-info.json'), JSON.stringify(info, null, 1));
   return { manifest, info };
 }
