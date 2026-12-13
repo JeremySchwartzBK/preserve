@@ -172,8 +172,18 @@ export function serve(root) {
       let p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
       if (!fs.existsSync(p) && fs.existsSync(p + '.html')) p += '.html';
       if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('nf'); }
+      // A part of a file when a part is asked for, as the viewer's storage answers: a film asks for its next stretch
+      // when it has played what it holds, and with only whole files on offer it stopped dead there, so a looping film
+      // that plays for visitors read as frozen after its first seconds (The Landmark Project, 2026-12-13).
+      const size = fs.statSync(p).size, rg = !p.endsWith('.html') && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (rg && (rg[1] || rg[2])) {
+        const start = rg[1] ? +rg[1] : Math.max(0, size - +rg[2]), end = rg[1] && rg[2] ? Math.min(+rg[2], size - 1) : size - 1;
+        if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+        res.writeHead(206, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1, ...policyHeaders(p.split('.').pop()) });
+        return fs.createReadStream(p, { start, end }).pipe(res);
+      }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
-      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...policyHeaders(p.split('.').pop()) });
+      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(p.endsWith('.html') ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop()) });
       // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
       // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
       // BLS, 2026-12-11).
