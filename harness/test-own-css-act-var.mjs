@@ -14,7 +14,7 @@ import { launch } from './lib.mjs';
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoav-'));
 fs.mkdirSync(path.join(stage, 'a'));
 const acts = [300, 500, 200].map((h, i) => ({ k: 'h', t: ['t' + i], ch: { vp: { a: { 'data-state': ['closed', 'open'] }, s: { '--menu-height': [null, h + 'px'] } } }, add: [], u: { leave: true } }));
-const page = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}button{width:100px;height:40px}
+const page = `<!doctype html><html><head><style>body{margin:120px 0 0 200px;font:16px sans-serif}button{width:100px;height:40px}
 .vp{height:var(--menu-height);overflow:hidden;background:#eee;width:600px}.vp[data-state=closed]{height:0}</style></head><body>
 <button data-pv-at="t0">One</button><button data-pv-at="t1">Two</button><button data-pv-at="t2">Three</button>
 <div class="vp" data-pv-at="vp" data-state="closed"><div style="height:800px">menu</div></div>
@@ -25,6 +25,8 @@ for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.e
 const b = await launch();
 const p = await b.newPage();
 await p.goto('file://' + path.join(stage, 'desktop.html'));
+// (The pointer is kept off the links: resting on one, it opens that menu by itself.)
+await p.mouse.move(700, 500);
 const tall = [];
 for (let i = 0; i < 3; i++) {
   await p.evaluate((i) => window.__pvAct(i, 1), i);
