@@ -243,6 +243,7 @@
   {"name": "A demo that plays itself in a loop (typed text, growing bar, counting figure, cards trading places) plays round in the copy", "file": "test-scenes.mjs", "secs": 90},
   {"name": "Going from one hover menu to the next closes the first", "file": "test-acts-hover-swap.mjs", "secs": 8},
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 60},
+  {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
 ]

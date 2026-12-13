@@ -487,6 +487,20 @@ for (const layout of ['desktop', 'mobile']) {
     const fx = $(el).attr('data-preserve-fx');
     const ptr = $(el).attr('data-pv-pointer');
     const fill = canvasStillFill(style, $(el).attr('data-preserve-cbox'), ptr);
+    // A drawing that kept moving by itself comes with a short film of itself (capture.mjs canvasFilms): the film plays
+    // round in the picture's place, the picture showing until it has loaded.
+    const film = $(el).attr('data-preserve-film'), srcs = [];
+    if (film) for (const [ext, type] of [['webm', 'video/webm'], ['mp4', 'video/mp4']]) {
+      const ff = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.' + ext)); if (!fs.existsSync(ff)) continue;
+      const fb = fs.readFileSync(ff), fn = crypto.createHash('sha1').update(fb).digest('hex').slice(0, 12) + '.' + ext;
+      if (!fs.existsSync(path.join(assetDir, fn))) { fs.writeFileSync(path.join(assetDir, fn), fb); bytes += fb.length; }
+      srcs.push(`<source src="a/${fn}" type="${type}">`);
+    }
+    if (srcs.length) {
+      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+      stills.push({ layout, src: 'canvas film', replaced: true });
+      continue;
+    }
     $(el).replaceWith(`<img src="a/${name}" alt="" decoding="async" loading="lazy"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1"${fx ? ` data-pv-fx="${fx.replace(/[^a-z-]/g, '')}"` : ''}${follow ? ` data-pv-follow="${follow.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${liquid ? ` data-pv-liquid="${liquid.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${ptr ? ` data-pv-pointer="${ptr.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}>`);
     stills.push({ layout, src: 'canvas', replaced: true });
   }

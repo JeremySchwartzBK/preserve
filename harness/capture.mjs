@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
@@ -2515,7 +2516,7 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
 // script#preserve-scenes-data, each part's data-pv-sc its place in that scene. Parts another recorder had marked as
 // an entrance or as a set stepping between places, and which the scene restyles, are the scene's from then on.
 // A box whose doings do not repeat, or that adds and removes elements, is left as it is and named in the report.
-export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens = 20, watchMs = 46000, maxRegions = 3, budgetMs = 200000 } = {}) {
+export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens = 20, watchMs = 46000, maxRegions = 5, budgetMs = 240000 } = {}) {
   const t00 = Date.now();
   const { H, vh } = await page.evaluate(() => ({ H: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight), vh: innerHeight }));
   await page.mouse.move(2, Math.round(vh / 2)).catch(() => {});
@@ -2532,7 +2533,11 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
   // First look: a screen at a time, what still changes by itself once arriving there has settled.
   for (let i = 0, y = 0; i < maxScreens && y < H && Date.now() - t00 < budgetMs * 0.45; i++, y += vh) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(quietMs);
-    await page.evaluate(() => window.__pvSc.n.clear()); await sleep(surveyMs - quietMs);
+    // A screen where nothing at all changes by itself in the first 700 ms is left at once: most screens of most
+    // pages, which then cost 1.9 s each and not 3.4 s.
+    await page.evaluate(() => window.__pvSc.n.clear()); await sleep(700);
+    if (!await page.evaluate(() => { const W = window.__pvSc; return [...W.n.keys()].some((e) => e.isConnected && !W.skip(e)); }).catch(() => true)) continue;
+    await sleep(Math.max(0, surveyMs - quietMs - 700));
     await page.evaluate(() => {
       const W = window.__pvSc, vh = innerHeight;
       const act = [...W.n].filter(([e, n]) => n >= 3 && e.isConnected && !W.skip(e)).map(([e]) => e).filter((e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.bottom > 0 && r.top < vh; });
@@ -2557,8 +2562,8 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
     const sel = `[data-preserve-scn="${i}"]`;
     const ok = await page.evaluate((sel) => {
       const g = document.querySelector(sel); if (!g) return false;
-      const r = g.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2)));
-      return true;
+      const r = g.getBoundingClientRect(), at = { y: Math.round(r.top + scrollY), h: Math.round(r.height) }; scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2)));
+      return at;
     }, sel);
     if (!ok) continue;
     await sleep(900);
@@ -2669,8 +2674,8 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
       return { T: Math.round(T), parts: E.length, size, attrs: R.attrs, an: R.an, data: { T: Math.round(T), e: E.map((x) => ({ k: x.k, f: x.f, x: x.x, g: x.g })) } };
     }, [sel, per, data.length]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
     if (process.env.PV_DEBUG_TM) console.log('scenes', i, JSON.stringify({ ...res, data: undefined }), JSON.stringify(per && { T: per.T, calm: per.calm, bursts: per.bursts }));
-    if (res && res.data) { data.push(res.data); out.kept++; out.scenes.push({ T: res.T, parts: res.parts, size: res.size, otherAttrs: res.attrs }); }
-    else if (res) out.left.push(res);
+    if (res && res.data) { data.push(res.data); out.kept++; out.scenes.push({ ...ok, T: res.T, parts: res.parts, size: res.size, otherAttrs: res.attrs }); }
+    else if (res) out.left.push({ ...ok, ...res });
   }
   await page.evaluate((data) => {
     document.querySelectorAll('[data-preserve-scn]').forEach((e) => e.removeAttribute('data-preserve-scn'));
@@ -3425,6 +3430,102 @@ export async function canvasStills(page, outDir, prof, info) {
   }
 }
 
+// A canvas that keeps drawing by itself (ramp.com's product walk-through, 2026-12-13: a Lottie animation painted on a
+// canvas; the copy showed one frozen frame of it) is kept as a short silent film of its own pixels, played round where
+// the picture of it would stand. Found by what the canvas does, whatever draws it: its pixels keep changing with nothing
+// touching the page. It is watched until what it shows comes round again (the film is then one period, so the loop has
+// no seam), or failing that for the 15 s every looping film is cut to. A see-through drawing is filmed on the plain
+// colour behind it; over a picture or a gradient it keeps its still. Drawings that have a stand-in of their own
+// (Squarespace's glow that follows the pointer, its churning gradient, its picture effects) are left to those.
+// The film is made in the page (MediaRecorder, WebM) and, where ffmpeg is at hand, also saved as H.264 for Safari.
+export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxSeconds = 15, budgetMs = 100000 } = {}) {
+  const t00 = Date.now(), out = { seen: 0, kept: 0, films: [], left: [] };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  out.seen = await page.evaluate(() => { let k = 0; for (const c of document.querySelectorAll('canvas[data-preserve-canvas]')) {
+    if (c.hasAttribute('data-preserve-follow') || c.hasAttribute('data-preserve-liquid') || c.hasAttribute('data-preserve-fx') || c.hasAttribute('data-pv-pointer')) continue;
+    if (!/\.png$/.test(c.getAttribute('data-preserve-canvas') || '')) continue;
+    c.setAttribute('data-preserve-cf', String(k++)); } return k; }).catch(() => 0);
+  for (let i = 0; i < out.seen && i < 8 && out.kept < maxFilms; i++) {
+    if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
+    const res = await page.evaluate(async ([i, maxS]) => {
+      const c = document.querySelector(`[data-preserve-cf="${i}"]`); if (!c) return null;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      c.scrollIntoView({ block: 'center' }); await wait(900);
+      const r0 = c.getBoundingClientRect(); if (r0.width < 80 || r0.height < 60 || !c.width || !c.height) return { why: 'small' };
+      const N = 24, k = document.createElement('canvas'); k.width = N; k.height = N; const x = k.getContext('2d', { willReadFrequently: true });
+      const sig = () => { try { x.clearRect(0, 0, N, N); x.drawImage(c, 0, 0, N, N); return x.getImageData(0, 0, N, N).data.slice(); } catch { return null; } };
+      const diff = (a, b) => { let d = 0; for (let j = 0; j < a.length; j++) d += Math.abs(a[j] - b[j]); return d / a.length; };
+      let p = sig(); if (!p) return { why: 'cannot be read' };
+      // Does it move by itself? Two seconds, a look every 100 ms.
+      const S = [[performance.now(), p]]; let moved = 0;
+      while (performance.now() - S[0][0] < 2000) { await wait(100); const s = sig(); if (diff(s, p) > 0.25) moved++; p = s; S.push([performance.now(), s]); }
+      if (moved < 3) return { why: 'still' };
+      // When does it come round? The shortest time after which every moment looks like the one that far before.
+      const at = (t) => { let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (S[m][0] < t) lo = m + 1; else hi = m; } return lo > 0 && t - S[lo - 1][0] < S[lo][0] - t ? S[lo - 1][1] : S[lo][1]; };
+      const period = () => {
+        const a = S[0][0], b = S[S.length - 1][0], span = b - a;
+        // Judged by its worst moments (the 90th percentile), so that a drawing which rests most of the time is not
+        // taken to repeat at every short step.
+        const p90 = (D) => { if (!D.length) return 1e9; D.sort((u, v) => u - v); return D[Math.min(D.length - 1, Math.floor(D.length * 0.9))]; };
+        const score = (L) => { const D = []; for (let t = a; t + L <= b; t += 150) D.push(diff(at(t), at(t + L))); return p90(D); };
+        const base = score(700);
+        let best = null;
+        for (let L = 1000; L <= Math.min(maxS * 1000, (span - 400) / 2); L += 100) { const sc = score(L); if (sc < Math.max(0.5, base * 0.3) && (!best || sc < best[1] * 0.8)) { if (!best) best = [L, sc]; else if (L - best[0] < 400) best = [L, sc]; } if (best && L - best[0] > 600) break; }
+        if (!best) return 0;
+        let T = best[0], sc = best[1]; for (let L = T - 90; L <= T + 90; L += 10) { const q = score(L); if (q < sc) { sc = q; T = L; } }
+        return T;
+      };
+      let T = 0;
+      while (performance.now() - S[0][0] < maxS * 2000 + 1500) { await wait(50); S.push([performance.now(), sig()]); if (S.length % 30 === 0 && (T = period())) break; }
+      const looped = !!T; if (!T) T = maxS * 1000;
+      // See-through? Then it is filmed on the plain colour behind it, when there is one.
+      let bg = null;
+      if (S[S.length - 1][1].some((v, j) => j % 4 === 3 && v < 250)) {
+        for (let e = c.parentElement; e; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.backgroundImage !== 'none') return { why: 'see-through over a picture' };
+          // (Read by painting it: a colour may be written in any notation, oklch() on ramp.com.)
+          x.clearRect(0, 0, 1, 1); x.fillStyle = '#000'; x.fillStyle = cs.backgroundColor; x.fillRect(0, 0, 1, 1); const q = x.getImageData(0, 0, 1, 1).data;
+          if (q[3] >= 252) { bg = `rgb(${q[0]}, ${q[1]}, ${q[2]})`; break; } if (q[3] > 3) return { why: 'see-through over a tint' }; }
+        if (!bg) bg = '#fff';
+      }
+      const sc = Math.min(1, 1280 / Math.max(c.width, c.height)), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
+      const K = document.createElement('canvas'); K.width = W; K.height = H; const kx = K.getContext('2d');
+      let on = true; const paint = () => { if (!on) return; try { if (bg) { kx.fillStyle = bg; kx.fillRect(0, 0, W, H); } else kx.clearRect(0, 0, W, H); kx.drawImage(c, 0, 0, W, H); } catch {} requestAnimationFrame(paint); }; paint();
+      let url = null;
+      try {
+        const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+        const mr = new MediaRecorder(K.captureStream(30), { mimeType: type, videoBitsPerSecond: Math.round(Math.max(1e6, 8e6 * (W * H) / (1280 * 720))) }), ch = [];
+        mr.ondataavailable = (e) => { if (e.data && e.data.size) ch.push(e.data); };
+        const done = new Promise((r) => { mr.onstop = r; }); mr.start(); await wait(T); mr.stop(); await done; on = false;
+        const blob = new Blob(ch, { type: 'video/webm' });
+        url = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(null); f.readAsDataURL(blob); });
+      } catch (e) { on = false; return { why: 'cannot be filmed: ' + String(e.message).slice(0, 80) }; }
+      if (!url || url.length < 2000) return { why: 'nothing filmed' };
+      return { T: Math.round(T), looped, w: W, h: H, bg, url };
+    }, [i, maxSeconds]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    if (!res) continue;
+    if (!res.url) { out.left.push(res); continue; }
+    const still = await page.evaluate((i) => document.querySelector(`[data-preserve-cf="${i}"]`)?.getAttribute('data-preserve-canvas'), i).catch(() => null);
+    if (!still) continue;
+    const file = still.replace(/\.png$/, '.webm'), full = path.join(outDir, 'stills', file);
+    fs.writeFileSync(full, Buffer.from(res.url.split(',')[1], 'base64'));
+    // A tidy pair of files where ffmpeg is at hand (the runner has it): H.264 for Safari, and the WebM made anew so
+    // that it knows its own length and loops cleanly. Without it the film from the page is used as it is.
+    let both = false;
+    try {
+      const mp4 = full.replace(/\.webm$/, '.mp4'), tmp = full.replace(/\.webm$/, '.tmp.webm'), even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+      await ffmpeg(['-i', full, '-an', '-vf', 'fps=30,' + even, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '26', '-preset', 'medium', '-movflags', '+faststart', mp4]);
+      await ffmpeg(['-i', full, '-an', '-vf', 'fps=30', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '36', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', tmp]);
+      fs.renameSync(tmp, full); both = true;
+    } catch { for (const f of [full.replace(/\.webm$/, '.mp4'), full.replace(/\.webm$/, '.tmp.webm')]) if (!both) fs.rmSync(f, { force: true }); }
+    await page.evaluate(([i, f]) => document.querySelector(`[data-preserve-cf="${i}"]`)?.setAttribute('data-preserve-film', f), [i, file]).catch(() => {});
+    out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: both, ...(res.bg ? { on: res.bg } : {}) });
+  }
+  await page.evaluate((y) => { document.querySelectorAll('[data-preserve-cf]').forEach((e) => e.removeAttribute('data-preserve-cf')); scrollTo(0, y); }, y0).catch(() => {});
+  if (out.seen) await sleep(300);
+  return out;
+}
+const ffmpeg = (args) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', ...args], { timeout: 180000, maxBuffer: 1 << 20 }, (e) => (e ? reject(e) : resolve())));
+
 // Pictures of each font as the live site draws it, for the review's Fonts step (Adobe files can't be shipped; pictures
 // can). For each font face the page loaded:
 // - "The quick brown fox" set in that font on a plain background (FOX_TEXT), drawn by the live page itself, which the
@@ -3763,6 +3864,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('stateImages')) (info.stateImages ||= {})[prof] = await stateImages(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await canvasStills(page, outDir, prof, info);
     if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('canvasFilms')) (info.canvasFilms ||= {})[prof] = await canvasFilms(page, outDir, prof, info).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
