@@ -2,6 +2,7 @@
 // of its stroke in from the ends of its words on each line, never counting the space where a line wraps; an underline
 // saved mid-redraw with a box far narrower than its stroke is drawn at its stroke's own size, not stretched to the
 // window's edge.
+// A shape keeps the size it was captured at (data-pv-w0, data-pv-h0) when a build step rewrote its style (row 173).
 // Usage: node test-text-highlight-fit.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
@@ -9,7 +10,8 @@ import { SHAPES_SCRIPT } from './build.mjs';
 const node = (shape, i, w, d, extra = '') => `<div class="TextShape-node" data-shape="${shape}" data-index="${i}" style="position:absolute;font-size:27px;width:${w}px;height:28px;left:0;top:0${extra}"><svg style="overflow:visible;width:100%;height:100%"><path d="${d}" style="stroke:pink;stroke-width:13.5px;fill:none"></path></svg></div>`;
 const page = `<style>body{margin:0;font:27px/32px serif}.h{position:relative;width:300px;margin:20px}</style>
 <div class="h" id="m" style="width:190px"><p>on <span class="sqsrte-text-highlight">Her Healing Hub</span></p>${node('marker', 0, 50, 'M 0,15.4 c 10,0 20,0 50,0')}${node('marker', 1, 179, 'M 0,15.4 c 40,0 80,0 179,0')}</div>
-<div class="h" id="u" style="width:700px"><p><span class="sqsrte-text-highlight">Not sure what service</span></p>${node('underlineCurve', 0, 97.32, 'M 0,27.72 c 70,-0.77 140,-2.38 280,-3.08 c 140,-0.7 212.8,0 284,0.28', ';display:none')}</div>`;
+<div class="h" id="u" style="width:700px"><p><span class="sqsrte-text-highlight">Not sure what service</span></p>${node('underlineCurve', 0, 97.32, 'M 0,27.72 c 70,-0.77 140,-2.38 280,-3.08 c 140,-0.7 212.8,0 284,0.28', ';display:none')}</div>
+<div class="h" id="s" style="width:700px"><p><span class="sqsrte-text-highlight">Speech Therapy</span></p>${node('underline', 0, 120, 'M0,25.2 L200,25.2', ';height:18px;display:none').replace('<div ', '<div data-pv-w0="200" data-pv-h0="28" ')}</div>`;
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1000, height: 600 } });
@@ -28,5 +30,7 @@ try {
     assert.ok(Math.abs(r.nodes[i].right - (l.right - 3.375)) < 0.6, `line ${i + 1} ends a quarter stroke in, not past the wrap space: ${r.nodes[i].right} vs ${l.right}`);
   });
   assert.ok(/^0 0 56[0-9.]+ 28$/.test(r.uvb), `underline drawn at its stroke's own length (${r.uvb})`);
+  // A shape whose style a build step saved back at another size (gap row 173) is still drawn from its captured size.
+  assert.equal(await p.evaluate(() => document.querySelector('#s .TextShape-node svg').getAttribute('viewBox')), '0 0 200 28', 'captured size kept though the style was rewritten');
   console.log('text highlight fit: ok');
 } finally { await b.close(); }

@@ -623,7 +623,7 @@ function lines(el,hr){var out=[];rects(el).forEach(function(q){if(q.width<1)retu
 if(l&&Math.abs(l.top-(q.top-hr.top))<2){l.right=Math.max(l.right,q.right-hr.left);l.left=Math.min(l.left,q.left-hr.left)}
 else out.push({left:q.left-hr.left,right:q.right-hr.left,top:q.top-hr.top,height:q.height})});return out}
 function moved(el,host){var x=0,y=0;for(var e=el;e&&e!==host;e=e.parentElement){var t=getComputedStyle(e).transform;if(t&&t!=='none'&&window.DOMMatrix){var m=new DOMMatrix(t);x+=m.e;y+=m.f}}return{x:x,y:y}}
-function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=parseFloat(n.style.width)||n.offsetWidth;d.pvH=parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p){d.pvD=p.getAttribute('d')||'';
+function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=+d.pvW0||parseFloat(n.style.width)||n.offsetWidth;d.pvH=+d.pvH0||parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p){d.pvD=p.getAttribute('d')||'';
 var ds=n.style.display;n.style.display='';try{var bb=p.getBBox(),r=bb.x+bb.width;if(r>1.5*d.pvW)d.pvW=r}catch(e){}n.style.display=ds}}return{w:+d.pvW,h:+d.pvH,d:d.pvD||''}}
 function draw(n,shape,fs,w,h){var p=n.querySelector('path'),svg=n.querySelector('svg');if(!p||!svg)return;
 if(shape==='marker'){var y=h*0.55;p.setAttribute('d','M 0,'+y+' c '+w/8+',0 '+w/4+',0 '+w/2+',0 c '+w/4+',0 '+3*w/8+',0 '+w/2+',0');p.setAttribute('stroke-dasharray',String(w));p.setAttribute('stroke-dashoffset',String(2*w));return}
@@ -2042,6 +2042,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}height:auto;aspect-ratio:${w} / ${h}`).removeAttr('data-pv-ar');
       });
       $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); });
+      // Each shape's size as captured, written where no later step rewrites it: the stylesheet step saves style
+      // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
+      // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
+      $('.TextShape-node').each((_, el) => { const st = $(el).attr('style') || '', w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/.exec(st); if (w && h) $(el).attr('data-pv-w0', w[1]).attr('data-pv-h0', h[1]); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
       // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,
