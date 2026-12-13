@@ -46,7 +46,7 @@ function statements(text) {
 // What stands in for each ${...}. A value written with lit(...) becomes null, which fits any column. A list written as
 // rows.map((r) => `...`).join(...) becomes one round of its inner statement. Anything else must be listed here by its
 // exact text, so a new kind of value is looked at by a person once rather than guessed at.
-const NUMBERS = new Set(['LEASE', 'next', 'up.files', 'up.bytes', '+p.x || 0', '+p.y || 0', 'i', 'j.attempt', 'k.parts', 'k.bytes', 'k.files']);
+const NUMBERS = new Set(['LEASE', 'next', 'up.files', 'up.bytes', 'unit(p.x)', 'unit(p.y)', 'i', 'j.attempt', 'k.parts', 'k.bytes', 'k.files']);
 const OTHER = {
   'msg': ['null'],
   'why': ['null'],                                                    // a lit(...) made a line earlier

@@ -33,8 +33,9 @@ try {
   assert.ok(L.some((e) => e.how === 'drawn' && Math.abs(e.at.pageY - 2800) < 300), 'the underline is drawn in: ' + JSON.stringify(live));
   assert.ok(!L.some((e) => Math.abs(e.at.pageY - 1300) < 250), 'the part pushed down by a picture is not an entrance: ' + JSON.stringify(live));
   assert.ok(!L.some((e) => Math.abs(e.at.pageY - 3700) < 250), 'nor is a part that moves with the scroll, there and back: ' + JSON.stringify(live));
+  for (const e of L) for (const n of ['x', 'y']) assert.ok(typeof e.at[n] === 'number' && e.at[n] >= 0 && e.at[n] <= 1, 'the marker place lies inside its block, from 0 to 1: ' + JSON.stringify(e.at));
   assert.ok(!L.some((e) => e.at.pageY < 300), 'nor a line that changes width by a few hundredths of a pixel: ' + JSON.stringify(live));
-  assert.ok(!L.some((e) => e.at.x > 1000), 'nor a part of a pop-up pinned to the window that fades in by itself: ' + JSON.stringify(live));
+  assert.ok(!L.some((e) => e.px > 1000), 'nor a part of a pop-up pinned to the window that fades in by itself: ' + JSON.stringify(live));
   assert.deepEqual(copy, {}, 'nothing comes in on the copy: ' + JSON.stringify(copy));
 } finally { await browser.close(); srv.close(); fs.rmSync(root, { recursive: true, force: true }); }
 console.log('ok: parts that come in as you scroll are seen');
