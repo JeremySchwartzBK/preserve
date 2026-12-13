@@ -17,8 +17,10 @@ h2{position:relative;display:inline-block}h2::after{content:"";position:absolute
 <section><div id="grow" style="height:10px;background:#ddd"></div><p>Pushed down by the picture above</p></section>
 <section><div class="r ${live ? 'pre' : ''}" style="width:300px;height:200px;background:#36c">Slides in</div></section>
 <section><h2 class="${live ? 'pre' : ''}">Underlined heading</h2></section>
+<div style="position:fixed;right:20px;bottom:20px;width:300px;height:200px"><p id="pop" style="margin:0;width:280px;height:120px;background:#fc0;opacity:${live ? 0 : 1};transition:opacity .5s">Sign up and save</p></div>
 <section><div id="lk" style="width:200px;height:100px;background:#393">Moves sideways with the scroll</div></section><section>End</section>
 <script>setTimeout(function(){document.getElementById('lbl').style.width='100.26px'},${live ? 900 : 99999});function lk(){document.getElementById('lk').style.transform='translateX('+Math.round((scrollY-2600)/2)+'px)'}addEventListener('scroll',lk);lk();
+${live ? "setInterval(function(){var p=document.getElementById('pop');p.style.opacity=p.style.opacity==='1'?'0':'1'},1300);" : ''}
 setTimeout(function(){document.getElementById('grow').style.height='300px'},${live ? 1200 : 300});
 ${live ? `var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)e.target.classList.remove('pre')})},{threshold:.2});document.querySelectorAll('.pre').forEach(function(e){io.observe(e)});` : ''}</script>`;
 for (const [name, m] of [['live', 1], ['copy', 0]]) { fs.mkdirSync(path.join(root, name), { recursive: true }); fs.writeFileSync(path.join(root, name, 'desktop.html'), page(m)); }
@@ -32,6 +34,7 @@ try {
   assert.ok(!L.some((e) => Math.abs(e.at.pageY - 1300) < 250), 'the part pushed down by a picture is not an entrance: ' + JSON.stringify(live));
   assert.ok(!L.some((e) => Math.abs(e.at.pageY - 3700) < 250), 'nor is a part that moves with the scroll, there and back: ' + JSON.stringify(live));
   assert.ok(!L.some((e) => e.at.pageY < 300), 'nor a line that changes width by a few hundredths of a pixel: ' + JSON.stringify(live));
+  assert.ok(!L.some((e) => e.at.x > 1000), 'nor a part of a pop-up pinned to the window that fades in by itself: ' + JSON.stringify(live));
   assert.deepEqual(copy, {}, 'nothing comes in on the copy: ' + JSON.stringify(copy));
 } finally { await browser.close(); srv.close(); fs.rmSync(root, { recursive: true, force: true }); }
 console.log('ok: parts that come in as you scroll are seen');

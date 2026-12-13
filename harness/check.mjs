@@ -402,6 +402,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // it by a few hundredths, which read as the line being drawn in; and never a part that is not shown (the
         // labels of a closed menu: The Landmark Project, 2026-12-13).
         n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky' || c.visibility === 'hidden') continue;
+        // Nor a part of something pinned to the window (a sign-up pop-up that fades in over the live page after a
+        // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part.
+        if (e.__pvPin === undefined) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        if (e.__pvPin) continue;
         let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
