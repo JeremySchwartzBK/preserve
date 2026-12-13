@@ -462,7 +462,10 @@ async function layoutCss(base, stage, layout, report) {
         // Inline style the plugin changed is put back by our script itself (no rule needed): those elements' own
         // differences are left out unless one of their attributes changed too.
         const inl = await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} };
-          return Object.keys(d.ch).filter((id) => d.ch[id].s).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
+          // A part handed only custom properties keeps its differences: the script puts the properties back, but our
+          // rules hold the looks that read them as plain values, so without a rule of its own the part keeps its look
+          // at rest (route.com's menu panel, added by the hover and sized by two such properties, opened 0 by 0).
+          return Object.keys(d.ch).filter((id) => d.ch[id].s && Object.keys(d.ch[id].s).some((n) => n.indexOf('--') !== 0)).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
         const dd = diffAll(rest, await capture()); for (const k of inl) if (!ch[k]) delete dd[k];
         // A value the plugin hands the part through a custom property it writes on it (a menu panel as tall as the
         // menu showing: "--radix-navigation-menu-viewport-height: 530px") is written as that property, not as the
