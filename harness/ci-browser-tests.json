@@ -246,6 +246,7 @@
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
   {"name": "Which live entrances count as lost in the copy", "file": "test-gate-entrance-match.mjs", "secs": 3},
   {"name": "Parts that trade their content on a timer keep trading it in the copy", "file": "test-swaps.mjs", "secs": 90},
+  {"name": "Cards that trade places and keep changing inside are kept as a film of one round", "file": "test-box-film.mjs", "secs": 40},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
 ]

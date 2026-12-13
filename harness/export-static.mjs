@@ -473,6 +473,20 @@ for (const layout of ['desktop', 'mobile']) {
     $(el).replaceWith(pic);
     stills.push({ layout, src: 'web component', replaced: true });
   }
+  // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
+  // round lies over the box and plays on; what was inside keeps its room but is not shown.
+  for (const el of $('[data-preserve-boxfilm]').toArray()) {
+    const film = $(el).attr('data-preserve-boxfilm'), stat = $(el).attr('data-preserve-boxpos') === 'static', srcs = [];
+    $(el).removeAttr('data-preserve-boxfilm').removeAttr('data-preserve-boxpos');
+    const put = (ff) => { const fb = fs.readFileSync(ff), fn = crypto.createHash('sha1').update(fb).digest('hex').slice(0, 12) + path.extname(ff); if (!fs.existsSync(path.join(assetDir, fn))) { fs.writeFileSync(path.join(assetDir, fn), fb); bytes += fb.length; } return fn; };
+    for (const [ext, type] of [['webm', 'video/webm'], ['mp4', 'video/mp4']]) { const ff = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.' + ext)); if (fs.existsSync(ff)) srcs.push(`<source src="a/${put(ff)}" type="${type}">`); }
+    const still = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.jpg'));
+    if (!srcs.length) continue;
+    for (const c of $(el).children().toArray()) $(c).attr('style', (($(c).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'visibility:hidden!important');
+    if (stat) $(el).attr('style', (($(el).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'position:relative');
+    $(el).attr('data-pv-boxfilm', '1').append(`<video autoplay muted loop playsinline preload="metadata"${fs.existsSync(still) ? ` poster="a/${put(still)}"` : ''} style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+    stills.push({ layout, src: 'box film', replaced: true });
+  }
   // Canvas drawings photographed during capture (capture.mjs canvasStills): a picture with the canvas's own place and
   // size (its style and classes carried over), so a section background effect shows as it looked.
   for (const el of $('canvas[data-preserve-canvas]').toArray()) {

@@ -12,6 +12,7 @@ import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } f
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
+import { boxFilms } from './box-films.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
@@ -4039,6 +4040,7 @@ export async function capture(url, outDir) {
     await canvasStills(page, outDir, prof, info);
     if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('canvasFilms')) (info.canvasFilms ||= {})[prof] = await canvasFilms(page, outDir, prof, info).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('boxFilms')) (info.boxFilms ||= {})[prof] = await boxFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
