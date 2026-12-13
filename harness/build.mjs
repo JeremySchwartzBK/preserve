@@ -409,6 +409,8 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // viewport) is sized again to the slides' height at this width, so what follows sits where it does live.
 // A ticker (cfg.strip.drift, pixels a second: a strip the live page kept drifting sideways without rest) drifts the same
 // way, while it is on screen, and holds still for visitors who ask for less motion.
+// A strip that held each picture twice and started over from the first copy (cfg.strip.loop, in slides) does so here too,
+// once it has come to rest: the second copies were never shown during the capture, so their pictures were never loaded.
 // A row that had an end on the live page (cfg.fin: the last press of its arrow changed nothing) stops at its ends.
 // A moving part whose own styles already slide it (a summary carousel's row: transition: transform 0.4s) is left to them.
 // A strip of slides (cfg.strip from the capture: list carousels, banner slideshows, reels; 2026-11-13, sunnie, not crispy
@@ -515,7 +517,7 @@ tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999)+'px, 0px, 0px)');role(e,j==
 // colour plays as it slides in; the capture only saw pictures at rest (Borrachito, Jeremy's review 2026-11-30).
 var dv;function seen(j,on){dv=dv||sl.map(function(e){var a=[].slice.call(e.querySelectorAll('[data-visible]'));if(e.hasAttribute('data-visible'))a.push(e);return a});
 var v=on?'true':'false';dv[j].forEach(function(q){if(q.getAttribute('data-visible')!==v)q.setAttribute('data-visible',v)})}
-function rest(){if(S.inf)pos=((pos%N)+N)%N;tgt=null;paint();var c=Math.round(pos),k=S.cur.indexOf(c);if(k<0)k=c%S.cur.length;if(k!==shown&&steps[k]){shown=k;put(k,skip);paint()}}
+function rest(){if(S.inf){var M=S.loop||N,c0=S.loop?S.cur[0]:0;pos=((pos-c0)%M+M)%M+c0}tgt=null;paint();var c=Math.round(pos),k=S.cur.indexOf(c);if(k<0)k=c%S.cur.length;if(k!==shown&&steps[k]){shown=k;put(k,skip);paint()}}
 function run(to,ms,curve){cancelAnimationFrame(raf);if(reduce||!ms){pos=to;rest();return}var from=pos,t0=performance.now();
 (function f(now){var t=Math.min(1,Math.max(0,(now-t0)/ms));if(t<1){pos=from+(to-from)*curve(t);paint();raf=requestAnimationFrame(f)}else{pos=to;rest()}})(t0)}
 var pts=S.ease&&S.ease.pts;function rec(t){if(!pts||pts.length<3)return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
