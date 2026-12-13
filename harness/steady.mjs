@@ -27,7 +27,7 @@ function snapshot(o = true) {
       if (c.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(c.tagName) || /^preserve-/.test(c.id || '')) continue;
       // A drawing kept as a picture of itself (capture.mjs canvasStills) is the drawing: owner code that draws it again
       // (Fils de Graphiste's bird, steady's restart below) puts a canvas where the copy has its picture.
-      if (c.tagName === 'IMG' && c.hasAttribute('data-pv-canvas')) { if (drawings) { out.push('<CANVAS'); walk(c); out.push('>'); } continue; }
+      if ((c.tagName === 'IMG' || c.tagName === 'VIDEO') && c.hasAttribute('data-pv-canvas')) { if (drawings) { out.push('<CANVAS'); walk(c); out.push('>'); } continue; }
       if (c.tagName === 'CANVAS' && !drawings) continue;
       out.push('<' + c.tagName + ['src', 'href', 'alt', 'aria-label'].map((a) => (c.getAttribute(a) ? ` ${a}=${c.getAttribute(a)}` : '')).join(''));
       walk(c);
