@@ -464,6 +464,16 @@ async function layoutCss(base, stage, layout, report) {
         const inl = await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} };
           return Object.keys(d.ch).filter((id) => d.ch[id].s).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
         const dd = diffAll(rest, await capture()); for (const k of inl) if (!ch[k]) delete dd[k];
+        // A value the plugin hands the part through a custom property it writes on it (a menu panel as tall as the
+        // menu showing: "--radix-navigation-menu-viewport-height: 530px") is written as that property, not as the
+        // number: three menus sharing one panel each left a rule under the same state with their own height, the
+        // last one won, and every menu opened cut off at the shortest one's height (ramp.com, 2026-12-13). Our
+        // script puts the property back on the part as it replays the act, so the rule then reads the right one.
+        const cv = await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
+          for (const id in d.ch) { const s = d.ch[id].s; if (!s) continue; const pz = document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'); if (!pz) continue;
+            for (const n in s) if (n.indexOf('--') === 0 && s[n] && typeof s[n][1] === 'string' && /^-?[\d.]+(px|%|em|rem|vh|vw|s|ms|deg)$/.test(s[n][1].trim()) && parseFloat(s[n][1]) !== 0) (out[pz] ||= {})[s[n][1].trim()] = (out[pz][s[n][1].trim()] === undefined ? n : null); }
+          return out; }, i).catch(() => ({}));
+        for (const k in cv) if (dd[k]) for (const ps in dd[k]) dd[k][ps] = dd[k][ps].map(([pk, pv, im]) => (typeof pv === 'string' && cv[k][pv.trim()] ? [pk, `var(${cv[k][pv.trim()]})`, im] : [pk, pv, im]));
         if (Object.keys(ch).length) {
           const r0 = stateRules.length; addState(`act-${i}`, dd, ch);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as

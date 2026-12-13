@@ -1306,9 +1306,13 @@ var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
 function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})}
+// The pointer going onto another hover link closes the open ones it does not sit inside. A changed part that also
+// holds the open state's own link (a menu bar that is restyled while any menu is open) does not count as "inside":
+// under the pointer the whole time, it kept every menu open, each one's content laid over the last (ramp.com).
+function holds(o,n){return parts(o).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)&&!o.t.some(function(x){var y=at(x);return y&&e.contains(y)})})}
 D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
-t.addEventListener('mouseenter',function(){clearTimeout(tm);set(i,1)});
+t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&!holds(o,t))set(j,0)});set(i,1)});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
