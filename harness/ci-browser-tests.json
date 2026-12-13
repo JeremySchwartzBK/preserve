@@ -244,6 +244,7 @@
   {"name": "Going from one hover menu to the next closes the first", "file": "test-acts-hover-swap.mjs", "secs": 8},
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 60},
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
+  {"name": "Which live entrances count as lost in the copy", "file": "test-gate-entrance-match.mjs", "secs": 3},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
 ]

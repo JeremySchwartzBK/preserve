@@ -403,8 +403,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // labels of a closed menu: The Landmark Project, 2026-12-13).
         n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky' || c.visibility === 'hidden') continue;
         // Nor a part of something pinned to the window (a sign-up pop-up that fades in over the live page after a
-        // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part.
-        if (e.__pvPin === undefined) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part, once
+        // it is laid out (not yet shown, it has no box to place it by).
+        if (e.__pvPin === undefined && e.offsetParent) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
         if (e.__pvPin) continue;
         let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
@@ -572,6 +573,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         if (!entrances[key]) entrances[key] = { how, at: { blockId: key, pageY: Math.round(cy), x: Math.round(cx) } };
+        if (process.env.PV_DEBUG_ENT) console.log('ENT', key, how, await page.evaluate((k) => { for (const e of document.querySelectorAll('body *')) if (e.__pvLk === k) { const ch = []; for (let a = e; a; a = a.parentElement) ch.push(a.tagName + '.' + String(a.className.baseVal ?? a.className).slice(0, 30) + ':' + getComputedStyle(a).position); return ch.slice(0, 8).join(' < ') + ' pin=' + e.__pvPin + ' offP=' + (e.offsetParent && e.offsetParent.tagName); } return '?'; }, k).catch(() => '?'));
       }
     }
     out.__entrances = entrances;

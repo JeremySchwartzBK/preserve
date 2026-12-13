@@ -165,6 +165,17 @@ export function judgeGalleries(live, copy) {
 // Only what a second look found again, gallery by gallery.
 export const keepRepeated = (first, second) => Object.fromEntries(Object.entries(first).map(([code, l]) => [code, l.filter((x) => (second[code] || []).some((y) => y.key === x.key))]));
 
+// Entrances the live page plays and the copy does not (check.mjs probeMotion's __entrances, keyed in:<row>:<col>).
+// One near the same place answers for it: the next cell over counts, since the copy's page can sit a little higher or
+// lower. So does the same row band holding at least as many of the same kind in the copy as on the live page, whatever
+// the column: a row of logos that fade in turn by themselves is caught on whichever logo is fading at that moment, a
+// different one on each side (girlfriend.com's press logos, 2026-12-13).
+export const entranceNear = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
+export function lostEntrances(liveE, copyE) {
+  const band = (E, r, how) => Object.entries(E).filter(([k, v]) => Math.abs(+k.split(':')[1] - r) <= 1 && v.how === how).length;
+  return Object.keys(liveE).filter((k) => { if (entranceNear(copyE, k)) return false; const r = +k.split(':')[1], how = liveE[k].how, c = band(copyE, r, how); return !(c > 0 && c >= band(liveE, r, how)); });
+}
+
 export function serve(root) {
   const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
   return new Promise((resolve) => {
@@ -411,13 +422,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // Parts that slide, fade or draw themselves in as they are scrolled to on the live page must come in on the copy
         // too, near the same place (the next cell over counts: the copy's page can sit a little higher or lower).
         {
-          const has = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
           const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
-          let lost = Object.keys(liveE).filter((k) => !has(copyE, k));
+          let lost = lostEntrances(liveE, copyE);
           if (lost.length) {
             const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
             const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
-            lost = lost.filter((k) => has(live2.__entrances || {}, k) && !has(copy3.__entrances || {}, k));
+            const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
+            lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
