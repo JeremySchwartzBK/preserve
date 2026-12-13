@@ -398,8 +398,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         if (n > 4000) break;
         if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
         const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
-        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky') continue;
-        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + q.width + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        // A line under a word is as wide as the word: measured to the pixel pair, since a typeface arriving changes
+        // it by a few hundredths, which read as the line being drawn in; and never a part that is not shown (the
+        // labels of a closed menu: The Landmark Project, 2026-12-13).
+        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky' || c.visibility === 'hidden') continue;
+        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
         // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
