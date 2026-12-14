@@ -126,6 +126,9 @@ export const store = {
   voice() { return db.studio.voice || null; },
   setVoice(name) { db.studio.voice = { name, at: now() }; emit(); return Promise.resolve(null); },
   brandReady() { return true; },
+  studioCtaReady() { return true; },
+  studioCta() { return db.studio.cta || null; },
+  setStudioCta(label, url) { db.studio.cta = url ? { label: (label || '').trim().slice(0, 24) || 'Get in touch', url } : null; emit(); return Promise.resolve(null); },
   brand() { return db.studio.brand || null; },
   setBrand(b) { db.studio.brand = { on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
