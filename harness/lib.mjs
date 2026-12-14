@@ -257,7 +257,15 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    if (r.width * r.height > innerWidth * innerHeight * 0.5) continue;
+    // A pinned layer over the whole window that lets taps through itself and only places a box inside it (a consent
+    // box held in a window-sized, see-through holder: flora.ai's "Cookie preferences", gap row 190, kept on every
+    // screen of the copy) is as big as what it shows, not as big as its holder.
+    let area = r.width * r.height;
+    if (area > innerWidth * innerHeight * 0.5 && s.pointerEvents === 'none' && e.children.length) {
+      const boxes = [...e.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width && b.height);
+      if (boxes.length) area = (Math.max(...boxes.map((b) => b.right)) - Math.min(...boxes.map((b) => b.left))) * (Math.max(...boxes.map((b) => b.bottom)) - Math.min(...boxes.map((b) => b.top)));
+    }
+    if (area > innerWidth * innerHeight * 0.5) continue;
     // A notice that keeps its words inside a sealed part of its own (a consent app's box whose element is empty to the
     // page: route.com's "Cookie Settings" box stayed in the live reference pictures, and the copy, rightly without it,
     // was held for a first screen that differs; 2026-12-13). Its words and buttons are read from inside.
@@ -272,7 +280,7 @@ export function markPromos() {
     // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
     // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    if (r.width * r.height > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
+    if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
