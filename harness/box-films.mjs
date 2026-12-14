@@ -81,3 +81,19 @@ export async function boxFilms(page, outDir, prof, { maxFilms = 2, maxSeconds = 
   if (out.seen) await sleep(300);
   return out;
 }
+
+// The film is a picture of the box at the width of the capture. Where the box follows the window it is laid over the
+// box and keeps its proportions. A box of a set size that the site's own code shrank and centred for a narrower
+// window (ramp.com: a 1440-wide stage inside a strip that cuts it off, scaled by a script that is gone) no longer
+// follows anything: the film then takes the height of the part that cuts it off and sits in its middle, as the stage
+// did (Jeremy's review, 2026-12-14: the film stayed full size at the left edge).
+export const BOX_FILM_FIT = `<script id="preserve-boxfilm">(function(){
+var vs=[].slice.call(document.querySelectorAll('[data-pv-boxfilm]>video[data-pv-film]'));if(!vs.length)return;
+function clip(b){var p=b.parentElement;for(var i=0;i<8&&p&&p!==document.documentElement;i++,p=p.parentElement){if(getComputedStyle(p).overflowX!=='visible')return p}return null}
+function fit(){vs.forEach(function(v){var b=v.parentElement,c=v.__pvc||(v.__pvc=clip(b)),W=b.offsetWidth,H=b.offsetHeight;
+if(!c||!W||!H||W<=c.clientWidth+1){v.style.transform='';return}
+var cw=c.clientWidth,ch=c.clientHeight,s=ch>0&&ch<H-1?ch/H:1,br=b.getBoundingClientRect(),cr=c.getBoundingClientRect(),k=br.width/W||1;
+v.style.transformOrigin='0 0';v.style.transform='translate('+(((cw-W*s)/2-(br.left-cr.left-c.clientLeft))/k)+'px,0) scale('+s/k+')'})}
+fit();addEventListener('resize',fit);addEventListener('load',fit);
+if('ResizeObserver' in window){var ro=new ResizeObserver(fit);vs.forEach(function(v){if(v.__pvc)ro.observe(v.__pvc)})}
+})();</script>`;

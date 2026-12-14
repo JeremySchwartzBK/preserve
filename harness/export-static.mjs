@@ -4,6 +4,7 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
+import { BOX_FILM_FIT } from './box-films.mjs';
 import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -475,6 +476,7 @@ for (const layout of ['desktop', 'mobile']) {
   }
   // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
   // round lies over the box and plays on; what was inside keeps its room but is not shown.
+  let boxFilmed = false;
   for (const el of $('[data-preserve-boxfilm]').toArray()) {
     const film = $(el).attr('data-preserve-boxfilm'), stat = $(el).attr('data-preserve-boxpos') === 'static', srcs = [];
     $(el).removeAttr('data-preserve-boxfilm').removeAttr('data-preserve-boxpos');
@@ -484,8 +486,9 @@ for (const layout of ['desktop', 'mobile']) {
     if (!srcs.length) continue;
     for (const c of $(el).children().toArray()) $(c).attr('style', (($(c).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'visibility:hidden!important');
     if (stat) $(el).attr('style', (($(el).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'position:relative');
-    $(el).attr('data-pv-boxfilm', '1').append(`<video autoplay muted loop playsinline preload="metadata"${fs.existsSync(still) ? ` poster="a/${put(still)}"` : ''} style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+    $(el).attr('data-pv-boxfilm', '1').append(`<video autoplay muted loop playsinline preload="metadata"${fs.existsSync(still) ? ` poster="a/${put(still)}"` : ''} style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
     stills.push({ layout, src: 'box film', replaced: true });
+    boxFilmed = true;
   }
   // Canvas drawings photographed during capture (capture.mjs canvasStills): a picture with the canvas's own place and
   // size (its style and classes carried over), so a section background effect shows as it looked.
@@ -573,6 +576,7 @@ for (const layout of ['desktop', 'mobile']) {
   $('#preserve-width').text(`(function(){if(window.top!==window)return;var m=${layout === 'mobile'},t;function c(){if((Math.min(document.documentElement.clientWidth||innerWidth,screen.width||1e9)<${BREAKPOINT})===m)return;var k='pv-switch',last=0;try{last=+sessionStorage.getItem(k)||0;sessionStorage.setItem(k,String(Date.now()))}catch(e){var n=/pv-switch:(\\d+)/.exec(window.name);last=n?+n[1]:0;window.name='pv-switch:'+Date.now()}if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+location.search+location.hash)}c();addEventListener('resize',function(){clearTimeout(t);t=setTimeout(c,250)})})();`);
   $('body').append(HEADER_SCRIPT);
   if (videosWired) $('body').append(MEDIA_SCRIPT);
+  if (boxFilmed) $('body').append(BOX_FILM_FIT);
   if (players) $('body').append(PLAYER_SCRIPT);
   videoCount += videosWired;
   if (licenseFile) $('head').append(`<link rel="license" href="a/${licenseFile}">`);
