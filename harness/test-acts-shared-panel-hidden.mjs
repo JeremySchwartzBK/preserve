@@ -17,7 +17,7 @@ header{height:60px;position:relative}header:not([data-menu]) #panel{display:none
 <script src="https://app.test/app.js"></script></body></html>`;
 const APP = `document.querySelectorAll('header, header *').forEach(function(e){ e.__reactFiber$t = {}; });
 var hd = document.getElementById('hd'), panel = document.getElementById('panel'), grp = null, timer = 0;
-function openMenu(b, label){ clearTimeout(timer); [].forEach.call(panel.children, function(g){ g.animate([{ opacity: 0 }], { duration: 1, fill: 'forwards' }); }); panel.hidden = false; b.setAttribute('aria-expanded', 'true'); hd.setAttribute('data-menu', 'true');
+function openMenu(b, label){ clearTimeout(timer); [].forEach.call(panel.children, function(g){ g.animate([{ opacity: 0 }], { duration: 1, fill: 'forwards' }); }); panel.hidden = false; panel.setAttribute('style', b.id === 'one' ? 'left: 0px' : 'left: 150px'); b.setAttribute('aria-expanded', 'true'); hd.setAttribute('data-menu', 'true');
   grp = document.createElement('div'); grp.className = 'grp'; grp.__reactFiber$t = {}; grp.textContent = label + ' panel with links, pictures and words'; panel.appendChild(grp); }
 function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttribute('data-menu'); grp = null;
   timer = setTimeout(function(){ panel.hidden = true; }, 250); }
@@ -42,8 +42,8 @@ try {
   const saved = await page.evaluate(() => { document.querySelectorAll('script[src]').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
   const copy = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await copy.setContent(saved.replace('</body>', ACT_SCRIPT + '</body>'));
-  const shown = () => copy.evaluate(() => [...document.querySelectorAll('.grp')].filter((g) => g.getBoundingClientRect().height > 100).map((g) => g.textContent.split(' ')[0]));
-  for (const [sel, want] of [['#one', 'Product'], ['#two', 'Resources'], ['#one', 'Product']]) {
+  const shown = () => copy.evaluate(() => [...document.querySelectorAll('.grp')].filter((g) => g.getBoundingClientRect().height > 100).map((g) => g.textContent.split(' ')[0] + '@' + Math.round(document.getElementById('panel').getBoundingClientRect().left)));
+  for (const [sel, want] of [['#one', 'Product@0'], ['#two', 'Resources@150'], ['#one', 'Product@0']]) {
     await copy.mouse.move(450, 650); await copy.waitForTimeout(300);
     await copy.hover(sel); await copy.waitForTimeout(400);
     assert.deepEqual(await shown(), [want], `hovering ${sel} shows the ${want} panel`);

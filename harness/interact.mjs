@@ -294,7 +294,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // first menu closes, once our watch is over: flora.ai's two header menus share one panel, which had no "hidden"
     // when Product opened and got one when it closed, so the copy saved the panel hidden and Product opened into it
     // unseen (2026-12-14). The state puts back what each holder had while open (see HOLDER_ATTRS below).
-    for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
+    // The direct holder's own style too: the panel flora.ai shares between its menus is placed under each menu by
+    // an inline style the page writes on opening and leaves there, so the copy kept the last menu's place for both.
+    for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].concat(e === n.parentElement ? ['style'] : []).map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
@@ -643,6 +645,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (out.error) return out;
   // Into the page: the states as data for our stand-in (one change list per state, same triggers merged), elements a
   // plugin added back in their place, hidden.
+  // HOLDER_ATTRS: a holder of what a state adds that differs now from how it was while the state was open (hidden,
+  // inert or aria-hidden on any holder, the direct holder's style) gets that change in the state.
+  const held = await page.evaluate((adds) => {
+    const S = window.__pvActs; if (!S) return [];
+    const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
+    return adds.map((list) => {
+      const out = {};
+      for (const h of list) { const n = S.hold[h]; for (const [e, was] of (n && n.__pvAnc) || []) {
+        if (!e.isConnected) continue;
+        for (const a in was) { const now = e.getAttribute(a); if (now === was[a]) continue; const o = (out[id(e)] ||= {}); if (!(a in o)) o[a] = [now, was[a]]; } } }
+      return Object.entries(out);
+    });
+  }, states.map((s) => s.added)).catch(() => []);
+  states.forEach((s, i) => { for (const [eid, d] of held[i] || []) { const e = s.ch.find(([x]) => x === eid); if (!e) s.ch.push([eid, d]); else for (const a in d) if (!(a in e[1])) e[1][a] = d[a]; } });
   const data = [], permanent = {};
   for (const s of states) {
     const ch = {};
@@ -682,13 +698,6 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         n.style.setProperty('display', 'none', 'important');
         add.push(n.getAttribute('data-pv-at'));
       }
-      // HOLDER_ATTRS: a holder of what this state adds that hides it now but did not while the state was open gets
-      // that change in the state (shown on entering, as it is now on leaving).
-      for (const h of d.add) { const n = S.hold[h]; for (const [e, was] of (n && n.__pvAnc) || []) {
-        if (!e.isConnected) continue;
-        for (const a in was) { const now = e.getAttribute(a); if (now === was[a]) continue;
-          if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++));
-          const o = (d.ch[e.getAttribute('data-pv-at')] ||= {}); o.a ||= {}; if (!(a in o.a)) o.a[a] = [now, was[a]]; } } }
       res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u });
     }
     // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
