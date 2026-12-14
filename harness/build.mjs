@@ -1384,6 +1384,10 @@ t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(f
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
 document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
+// A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
+// close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
+function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode){if(!b&&(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'))b=e;if(e.hasAttribute('data-pv-hide')&&(d.add||[]).indexOf(e.getAttribute('data-pv-at'))>=0){if(!b)return false;var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}}return false}
+document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
 // Pieces that show once the visitor scrolls down, such as "back to top" buttons (capture.mjs scrollShown,
