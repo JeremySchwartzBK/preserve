@@ -1321,8 +1321,9 @@ if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);els
 // state). Closed by a gesture, it first plays out the goodbye the page's own styles give it (the dimmer fades out
 // over .3s, then live removes it): hidden once its animations that end have ended, at most a second later.
 (d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';clearTimeout(e.__pvBye);
-if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');return}
+if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');film(e,1);return}
 if(D.some(function(o,j){return j!==i&&on[j]&&(o.add||[]).indexOf(id)>=0}))return;
+film(e,0);
 function hide(){clearTimeout(e.__pvBye);if(!D.some(function(o,j){return on[j]&&(o.add||[]).indexOf(id)>=0}))e.style.setProperty('display','none','important')}
 var an=fade&&e.getAnimations?e.getAnimations().filter(function(a){var t=a.effect&&a.effect.getComputedTiming&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)}):[];
 if(!an.length)return hide();e.__pvBye=setTimeout(hide,1000);Promise.all(an.map(function(a){return a.finished})).then(hide,hide)})}
@@ -1343,6 +1344,10 @@ var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(funct
 function ptxt(e,v){var G=typeof v==='string'?[v]:v,gi=0,got=false,k=e.firstChild,nx;
 function end(ref){if(!got&&G[gi])e.insertBefore(document.createTextNode(G[gi]),ref);gi++;got=false}
 for(;k;k=nx){nx=k.nextSibling;if(k.nodeType===3){var w=got?'':(G[gi]||'');got=true;if(k.data!==w)k.data=w}else if(k.nodeType===1&&!k.hasAttribute('data-pv-hide'))end(k)}end(null)}
+// A film that starts by itself when its window opens (a "Watch video" window) starts from its beginning as the
+// window is shown, as it does live, and stops when the window closes: hidden, it would play on unseen, with its sound.
+function film(e,v){try{var L=e.querySelectorAll?e.querySelectorAll('video[data-pv-auto]'):[];for(var i=0;i<L.length;i++){var m=L[i];if(v){if(calm||window.__pvStill)continue;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})}else m.pause()}}catch(x){}}
+try{[].forEach.call(document.querySelectorAll('[data-pv-hide] video[autoplay]'),function(m){m.setAttribute('data-pv-auto','');m.removeAttribute('autoplay');m.pause()})}catch(x){}
 function psty(e,v){var h=e.hasAttribute('data-pv-hide'),d=h?e.style.getPropertyValue('display'):'',p=h?e.style.getPropertyPriority('display'):'';e.style.cssText=v;if(h){if(d)e.style.setProperty('display',d,p);else e.style.removeProperty('display')}}
 function isOn(iv,t){for(var q=0;q<iv.length;q++)if(t>=iv[q][0]&&t<iv[q][1])return true;return false}
 var PL={};D.forEach(function(d){if(d.k==='P')PL[d.g]={d:d,a:[]}});D.forEach(function(d,i){if(d.k==='p'&&PL[d.g])PL[d.g].a.push(i)});
