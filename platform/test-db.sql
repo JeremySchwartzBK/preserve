@@ -258,4 +258,20 @@ update copy set title = 'Something else' where source_url = 'https://www.bobs-si
 select t.is((select name from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://www.bobs-site.com/' and is_current), 'bob-s-cafe-and-co', 'title name: only the first automatic name is replaced');
 update copy set title = 'Home' where source_url = 'https://second-site.co.uk/work?x=1' and title is null;
 select t.is((select name from copy_name n join copy c on c.id = n.copy_id where c.source_url = 'https://second-site.co.uk/work?x=1' and is_current), 'second', 'title name: a generic title keeps the address name');
+-- The studio's brand (schema-brand.sql): one record per studio, members only, colors and shape checked, and a change
+-- queues every one of the studio's Preserves so the runner publishes it.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_brand(true, 'white', '#000000', '#ff6600', '#ffffff', 'pill')$$, 'bad-color');
+select t.fails($$select set_studio_brand(true, '#FFFFFF', '#000000', '#ff6600', '#ffffff', 'blob')$$, 'bad-shape');
+select t.fails($$insert into studio_brand (studio_id) values (my_studio())$$, 'permission denied');
+reset role;
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_studio_brand(true, ' #FFF8F0 ', '#2b2118', '#E8622C', '#ffffff', 'rounded');
+select t.is((select panel || accent || shape || is_on::text from studio_brand), '#fff8f0#e8622croundedtrue', 'brand: saved, colors in lower case');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_brand b on b.studio_id = c.studio_id) > 0, true, 'brand: a change queues the studio''s Preserves');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from studio_brand), 0::bigint, 'brand: another studio can''t read it');
+reset role;
 \echo database rules: all checks pass

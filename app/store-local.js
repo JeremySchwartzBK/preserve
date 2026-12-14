@@ -125,6 +125,9 @@ export const store = {
   draftsOn: () => true,
   voice() { return db.studio.voice || null; },
   setVoice(name) { db.studio.voice = { name, at: now() }; emit(); return Promise.resolve(null); },
+  brandReady() { return true; },
+  brand() { return db.studio.brand || null; },
+  setBrand(b) { db.studio.brand = { on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
   requestTourDraft(id) {
     const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();
