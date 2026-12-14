@@ -274,4 +274,22 @@ select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
 select t.is((select count(*) from studio_brand), 0::bigint, 'brand: another studio can''t read it');
 reset role;
+-- The studio's Tour end button (schema-tour-button.sql): web addresses only, an empty link takes it away, and a change
+-- queues the studio's Preserves.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_cta('Book a call', 'mailto:hi@studio.com')$$, 'bad-url');
+reset role;
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_studio_cta('  ', 'https://studio.com/contact');
+select t.is((select label || ' ' || url from studio_cta), 'Get in touch https://studio.com/contact', 'studio button: saved, text defaults');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_cta s on s.studio_id = c.studio_id) > 0, true, 'studio button: a change queues the studio''s Preserves');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from studio_cta), 0::bigint, 'studio button: another studio can''t read it');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_studio_cta('Book a call', '');
+select t.is((select count(*) from studio_cta), 0::bigint, 'studio button: an empty link takes it away');
+reset role;
 \echo database rules: all checks pass

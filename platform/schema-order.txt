@@ -19,3 +19,4 @@ schema-tour-draft.sql
 schema-inner-pages.sql
 schema-title-names.sql
 schema-brand.sql
+schema-tour-button.sql

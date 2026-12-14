@@ -920,9 +920,7 @@ function panel(c, review) {
       ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
-      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to go to your link in a new tab.</p>
-        <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
-        <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
+      ${ctaBox(c)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireCta(c);
@@ -1275,7 +1273,26 @@ function wireDraft(c) {
   }));
 }
 
+// The button on the last stop: this Preserve's own, or the studio's from Account settings (schema-tour-button.sql).
+// With a studio button and none of its own, the tab says so and offers a different one for this Preserve only.
+function ctaBox(c) {
+  const sc = store.studioCta?.(), own = ctaOf(c), mine = own || !sc || view.ctaOwn === c.id || ctaDraft?.id === c.id;
+  const head = '<h3>Button on the last stop <span class="opt">optional</span></h3>';
+  if (!mine) return `<div class="ctabox">${head}<p class="fine">This Tour ends with your studio’s button, <b>${esc(sc.label)}</b>, which opens ${esc(sc.url.replace(/^https?:\/\//, ''))}.</p>
+    <p class="fine"><a href="#/settings">Change it for all your Preserves</a> · <button class="link" id="ctaown">Use a different button here</button></p></div>`;
+  return `<div class="ctabox">${head}<p class="fine">Visitors tap it to go to your link in a new tab.</p>
+    <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(own?.body || '')}" aria-label="Button text">
+    <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(own?.meta?.url || '')}" aria-label="Button link">
+    ${sc ? '<p class="fine"><button class="link" id="ctastudio">Use my studio’s button instead</button></p>' : store.studioCtaReady?.() ? '<p class="fine">To use one button on all your Preserves, set it in <a href="#/settings">Account settings</a>.</p>' : ''}</div>`;
+}
 function wireCta(c) {
+  if ($('#ctaown')) $('#ctaown').onclick = () => { view.ctaOwn = c.id; copyPage(c.id); setTimeout(() => $('#ctal')?.focus()); };
+  if ($('#ctastudio')) $('#ctastudio').onclick = () => (ctaQ = ctaQ.then(async () => {
+    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
+    ctaDraft = null; view.ctaOwn = null;
+    if (cur) await store.removePin(c.id, cur.id);
+    toast('This Tour now ends with your studio’s button'); copyPage(c.id);
+  }).catch(() => {}));
   if (ctaDraft?.id === c.id && $('#ctau')) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
   const typed = () => ({ id: c.id, l: $('#ctal')?.value ?? '', u: $('#ctau')?.value ?? '' });
   const save = () => (ctaQ = ctaQ.then(async () => {
@@ -1421,6 +1438,42 @@ function wireBrand() {
     brandDraft = null; toast(b.on ? 'Brand saved. Visitors see it on all your Preserves within a few minutes.' : 'Brand saved. It’s off, so visitors see the standard look.'); redraw();
   };
 }
+// The Tour's end button for all the studio's Preserves (schema-tour-button.sql; Jeremy, 2026-12-14). A Preserve with
+// its own button keeps it; the Tour tab offers to go back to this one.
+const webLink = (raw) => {
+  raw = (raw || '').trim();
+  if (!raw) return '';
+  if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) return null;  // the button opens web pages only (tour.js)
+  return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
+};
+function ctaSection() {
+  if (!store.studioCtaReady?.()) return '';
+  const s = store.studioCta();
+  return `<section class="card setbox" id="cta"><h2>Tour end button</h2>
+    <p class="sub">The button on the last stop of your Tours, such as “Book a call” linking to your contact page. Change it here and every Tour that uses it changes too.</p>
+    <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text, e.g. Book a call" value="${esc(s?.label || '')}" aria-label="Button text">
+      <input id="scu" placeholder="Link, e.g. your contact page" value="${esc(s?.url || '')}" aria-label="Button link"></div>
+    <div class="row"><button class="btn small" id="scsave">Save button</button>${s ? '<button class="btn small secondary" id="scdel">Remove</button>' : ''}</div>
+    <p class="fine">A Preserve can still have a button of its own, set on its Tour tab.</p></section>`;
+}
+function wireStudioCta() {
+  if (!$('#cta')) return;
+  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
+  $('#scsave').onclick = async () => {
+    const url = webLink($('#scu').value);
+    if (url === null) return toast('Use a web address for the button, such as your contact page.');
+    if (!url) return toast('Add the link the button opens.');
+    const err = await store.setStudioCta($('#scl').value.trim(), url);
+    if (err) return toast(err);
+    toast('Button saved. Your Tours show it within a few minutes.'); redraw();
+  };
+  if ($('#scdel')) $('#scdel').onclick = async () => {
+    if (!(await confirmCard({ title: 'Remove the Tour end button?', body: 'Tours without a button of their own will end without one.', ok: 'Remove' }))) return;
+    const err = await store.setStudioCta('', '');
+    if (err) return toast(err);
+    toast('Button removed.'); redraw();
+  };
+}
 function voiceSection() {
   if (!store.voice) return '';
   const v = store.voice();
@@ -1440,6 +1493,7 @@ function settingsPage() {
   shell(`<div class="head"><div><h1>Account settings</h1><p class="sub">These apply to all your Preserves.</p></div></div>
     ${profileSection()}
     ${brandSection()}
+    ${ctaSection()}
     ${voiceSection()}
     ${adobeSection()}
     <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
@@ -1450,6 +1504,7 @@ function settingsPage() {
   if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   wireBrand();
+  wireStudioCta();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
     if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'All your Preserves switch to substitutes for Adobe fonts. Connect again any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitutes now.'); }
