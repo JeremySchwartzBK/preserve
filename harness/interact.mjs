@@ -280,6 +280,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const ov = window.__pvOvSel, promo = (n, t) => { if (!ov) return false; try { return n.matches(ov) || !!n.querySelector(ov) || !!(t && t.closest && t.closest(ov)); } catch { return false; } };
     const big = ([n, t]) => !n.isConnected && !n.__pvKept && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
     window.__pvLast = { ch, added, fresh, removed };
+    // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
+    // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
+    // first menu closes, once our watch is over: flora.ai's two header menus share one panel, which had no "hidden"
+    // when Product opened and got one when it closed, so the copy saved the panel hidden and Product opened into it
+    // unseen (2026-12-14). The state puts back what each holder had while open (see HOLDER_ATTRS below).
+    for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
@@ -667,6 +673,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         n.style.setProperty('display', 'none', 'important');
         add.push(n.getAttribute('data-pv-at'));
       }
+      // HOLDER_ATTRS: a holder of what this state adds that hides it now but did not while the state was open gets
+      // that change in the state (shown on entering, as it is now on leaving).
+      for (const h of d.add) { const n = S.hold[h]; for (const [e, was] of (n && n.__pvAnc) || []) {
+        if (!e.isConnected) continue;
+        for (const a in was) { const now = e.getAttribute(a); if (now === was[a]) continue;
+          if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++));
+          const o = (d.ch[e.getAttribute('data-pv-at')] ||= {}); o.a ||= {}; if (!(a in o.a)) o.a[a] = [now, was[a]]; } } }
       res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u });
     }
     let el = document.getElementById('preserve-acts-data');

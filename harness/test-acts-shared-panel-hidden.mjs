@@ -1,0 +1,48 @@
+// Two hover menus that share one panel, drawn by an app framework that sets "hidden" on the panel only after the
+// first menu has closed (flora.ai's header, 2026-12-14). The panel had no "hidden" when the first menu opened, so
+// that state never showed it again in the copy: the second menu opened, the first did not. Each state now carries
+// what the holders of its added parts looked like while it was open.
+// Usage: node test-acts-shared-panel-hidden.mjs   (needs Playwright's Chromium)
+import assert from 'node:assert/strict';
+import { launch } from './lib.mjs';
+import { LISTEN_INIT, recordInteractions } from './interact.mjs';
+import { ACT_SCRIPT } from './build.mjs';
+
+const PAGE = `<!doctype html><html><body style="margin:0;font:16px sans-serif"><style>
+header{height:60px;position:relative}header:not([data-menu]) #panel{display:none}#panel[hidden]{display:none}
+#panel{position:absolute;top:60px;left:0;width:600px;background:#333;color:#fff}.grp{height:220px}button{margin:10px;width:120px;height:40px}</style>
+<header id="hd"><button id="one" aria-expanded="false">Product</button><button id="two" aria-expanded="false">Resources</button><div id="panel"></div></header>
+<main style="height:1400px"><p>Page content with enough words to count as the page itself here and there.</p></main>
+<script src="https://app.test/app.js"></script></body></html>`;
+const APP = `document.querySelectorAll('header, header *').forEach(function(e){ e.__reactFiber$t = {}; });
+var hd = document.getElementById('hd'), panel = document.getElementById('panel'), grp = null, timer = 0;
+function openMenu(b, label){ clearTimeout(timer); panel.hidden = false; b.setAttribute('aria-expanded', 'true'); hd.setAttribute('data-menu', 'true');
+  grp = document.createElement('div'); grp.className = 'grp'; grp.__reactFiber$t = {}; grp.textContent = label + ' panel with links, pictures and words'; panel.appendChild(grp); }
+function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttribute('data-menu'); if (grp) { panel.removeChild(grp); grp = null; }
+  timer = setTimeout(function(){ panel.hidden = true; }, 250); }
+[['one', 'Product'], ['two', 'Resources']].forEach(function(x){ var b = document.getElementById(x[0]);
+  b.addEventListener('mouseenter', function(){ openMenu(b, x[1]); }); b.addEventListener('mouseleave', function(){ closeMenu(b); }); });
+`;
+const browser = await launch();
+try {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  await ctx.addInitScript(LISTEN_INIT);
+  const page = await ctx.newPage();
+  await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: PAGE }));
+  await ctx.route('https://app.test/app.js', (r) => r.fulfill({ contentType: 'text/javascript', body: APP }));
+  await page.goto('https://site.test/');
+  await page.waitForTimeout(500);
+  const r = await recordInteractions(page, 'desktop');
+  assert.equal(r.states.filter((s) => s.k === 'h').length, 2, 'both menus kept: ' + JSON.stringify(r).slice(0, 300));
+  // The copy: the saved page with our act player instead of the app.
+  const saved = await page.evaluate(() => { document.querySelectorAll('script[src]').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
+  const copy = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  await copy.setContent(saved.replace('</body>', ACT_SCRIPT + '</body>'));
+  const shown = () => copy.evaluate(() => [...document.querySelectorAll('.grp')].filter((g) => g.getBoundingClientRect().height > 100).map((g) => g.textContent.split(' ')[0]));
+  for (const [sel, want] of [['#one', 'Product'], ['#two', 'Resources'], ['#one', 'Product']]) {
+    await copy.mouse.move(450, 650); await copy.waitForTimeout(300);
+    await copy.hover(sel); await copy.waitForTimeout(400);
+    assert.deepEqual(await shown(), [want], `hovering ${sel} shows the ${want} panel`);
+  }
+  console.log('acts shared panel hidden: ok');
+} finally { await browser.close(); }
