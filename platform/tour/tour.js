@@ -354,7 +354,7 @@
   // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
   function talentGroups() {
     var c = tour.credits || [];
-    return [['Talent', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
+    return [['Team Members', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
   }
   function talentInto(body) {
     var groups = talentGroups(), both = groups[0][1].length && groups[1][1].length;
@@ -383,7 +383,7 @@
     var groups = talentGroups(), people = groups[0][1].length, tools = groups[1][1].length;
     showCard(-1, function (c) {
       c.classList.add('pt-end');
-      c.appendChild(el('p', 'pt-title', people && tools ? 'Talent & Tools' : people ? 'Talent' : 'Tools'));
+      c.appendChild(el('p', 'pt-title', people && tools ? 'Team Members & Tools' : people ? 'Team Members' : 'Tools'));
       var list = el('div', 'pt-endlist'); talentInto(list); c.appendChild(list);
       var row = el('div', 'pt-row');
       row.appendChild(el('span', 'pt-grow'));
@@ -444,7 +444,7 @@
       else if (n) {
         var w = el('span'), b = el('span'); b.style.fontWeight = '600'; b.textContent = 'Take the design tour'; w.appendChild(b); pill.appendChild(w);
         w.appendChild(el('span', 'pt-meta', ' \u00b7 ' + n + (n === 1 ? ' stop' : ' stops') + (phone() ? '' : ' \u00b7 ' + Math.max(1, Math.round(n / 4)) + ' min')));
-      } else pill.appendChild(document.createTextNode('Talent'));
+      } else pill.appendChild(document.createTextNode('Team'));
       pill.classList.toggle('pt-pill-big', !!n && !hidden && !phone());
       pill.setAttribute('aria-expanded', panel ? 'true' : 'false');
       pill.classList.toggle('pt-pill-off', hidden);
@@ -461,12 +461,12 @@
     // One pill, two tabs: the tour's stop list, and the people who made the site.
     var openPanel = function (tab) {
       close();
-      panel = el('div', 'pt-panel' + (phone() ? ' pt-sheet' : '')); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Tour and Talent');
+      panel = el('div', 'pt-panel' + (phone() ? ' pt-sheet' : '')); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Tour and Team');
       var tabs = el('div', 'pt-tabs'); tabs.setAttribute('role', 'tablist');
       var body = el('div');
       var names = [];
       if (tour.spots.length) names.push(['tour', 'Tour']);
-      if ((tour.credits || []).length) names.push(['credits', 'Talent']);
+      if ((tour.credits || []).length) names.push(['credits', 'Team']);
       names.forEach(function (t) {
         var b = btn(t[1], '', function () { show(t[0]); }); b.className = 'pt-tab'; b.setAttribute('role', 'tab'); b.dataset.tab = t[0]; tabs.appendChild(b);
       });
@@ -595,8 +595,8 @@
 
   function editCredits() {
     showCard(-1, function (c) {
-      c.appendChild(el('p', 'pt-step', 'Talent'));
-      c.appendChild(el('p', 'pt-body', 'Who else worked on this site? Visitors see these under Talent.'));
+      c.appendChild(el('p', 'pt-step', 'Team'));
+      c.appendChild(el('p', 'pt-body', 'Who else worked on this site? Visitors see these under Team.'));
       var list = el('div'); c.appendChild(list);
       function addRow(v) {
         v = v || {};
@@ -617,7 +617,7 @@
           if (!o.url) delete o.url;
           return o;
         }).filter(function (o) { return o.name; });
-        save(); close(); flash('Talent saved');
+        save(); close(); flash('Team saved');
       }));
       c.appendChild(row);
       c.style.width = '440px';
@@ -632,7 +632,7 @@
   var phoneBtn = btn('Phone preview', '', togglePhone);
   if (innerWidth >= 900) bar.appendChild(phoneBtn);
   bar.appendChild(btn('Preview as visitor', '', function () { location.href = location.pathname; }));
-  bar.appendChild(btn('Talent', '', editCredits));
+  bar.appendChild(btn('Team', '', editCredits));
   bar.appendChild(btn('Copy tour data', '', function () {
     var json = JSON.stringify(tour, null, 2);
     (navigator.clipboard ? navigator.clipboard.writeText(json) : Promise.reject()).then(function () { flash('Copied'); }, function () { prompt('Tour data', json); });
