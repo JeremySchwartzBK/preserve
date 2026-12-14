@@ -143,6 +143,23 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
   }).catch(() => 0);
   const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; };
+  // A page drawn by an app framework (React and the like) keeps its own record of the elements it drew: one we take out
+  // or put back by hand is one it later fails on, and it then shows its error screen in place of the whole page
+  // (flora.ai and ramp.com, 2026-12-11 and 12-14). There only attributes are put back by hand; what a press added or
+  // took out is left to the page's own undo (pressing again, Escape, the pointer leaving), tried first.
+  const appPage = await page.evaluate(() => { for (const e of [document.body, ...document.body.querySelectorAll('*')].slice(0, 400)) for (const k in e) if (/^__react(Fiber|Props|Container)|^__vue|^__svelte|^_reactRootContainer$/.test(k)) return true; return !!(window.__NEXT_DATA__ || window.next || document.getElementById('__next') || window.__NUXT__); }).catch(() => false);
+  out.appPage = appPage;
+  // Parts that put elements in and take them out by themselves (a hero that types prompts and swaps pictures on its
+  // own clock), found by watching the page for a few seconds first. What happens inside them while we press is
+  // theirs, not the press's, and is never put back by hand: flora.ai's hero is drawn by an app framework, and our
+  // taking out the reply lines it had just added (they came "with" a press elsewhere) made it fail and replace the
+  // whole page with its error screen (2026-12-14).
+  out.busy = await page.evaluate(() => new Promise((res) => {
+    const seen = new Set();
+    const mo = new MutationObserver((ms) => { for (const m of ms) { const t = m.type === 'characterData' ? m.target.parentElement : m.target; if (t && t !== document.body && t !== document.documentElement) seen.add(t); } });
+    mo.observe(document.body, { subtree: true, childList: true, characterData: true });
+    setTimeout(() => { mo.disconnect(); let n = 0; for (const t of seen) if (t.isConnected && !t.querySelector('[data-preserve-busy]')) { t.setAttribute('data-preserve-busy', ''); n++; } res(n); }, 5000);
+  })).catch(() => 0);
   // Candidates: elements plugin code listens on, then (when a plugin listens on the whole page) buttons and other
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
@@ -197,7 +214,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   out.candidates = cands.length;
-  if (!cands.length) return out;
+  if (!cands.length) { await page.evaluate(() => document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'))).catch(() => {}); return out; }
 
   // Nothing leaves the page while we click: navigations get an empty "no content" answer (the browser then stays on the
   // page; refusing them outright would swap the page for an error page), new windows don't open, forms don't send.
@@ -208,6 +225,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await page.unroute('**/*', block).catch(() => {});
     await page.evaluate(() => {
       document.querySelectorAll('[data-preserve-ic]').forEach((e) => e.removeAttribute('data-preserve-ic'));
+      document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'));
       if (window.__pvOpen) { window.open = window.__pvOpen; removeEventListener('click', window.__pvStopNav); removeEventListener('submit', window.__pvStopSub, true); }
     }).catch(() => {});
   }
@@ -233,7 +251,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           const a = m.attributeName;
           if (/^data-(preserve|pv)-/.test(a)) continue;
           const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
-        } else {
+        } else if (m.target.closest && m.target.closest('[data-preserve-busy]')) { continue; } else {
           // Elements the page takes out are remembered with where they sat, so a press that swaps part of the page for
           // something else (a colour swatch that rebuilds a product card's pictures) can be undone in full: Spence's
           // phone copy kept the new pictures hidden and had lost the old ones, leaving its product cards empty
@@ -276,6 +294,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
+        else if (m.target.closest && m.target.closest('[data-preserve-busy]')) continue;
         else {
           for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
           for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
@@ -283,7 +302,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-    return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
+    return { n: ch.length, added: fresh.length, removed: removed.filter(big).length, why: removed.filter(big).slice(0, 4).map(([n, t]) => n.tagName + '.' + String(n.className).slice(0, 30) + ' in ' + (t.tagName || '') + '.' + String(t.className || '').slice(0, 30) + ' | ' + (n.textContent || '').trim().slice(0, 40)) };
   }, [noise, SHOP]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
@@ -291,7 +310,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // code can still think it is on the slide our tap took it to after revert, and put itself back there later on its
   // own (Breathpod's credentials carousel moved to its second card again on the next resize, and the copy was saved
   // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
-  const revert = (selfClosed = false) => page.evaluate((selfClosed) => {
+  const revert = (selfClosed = false, attrsOnly = false) => page.evaluate(([selfClosed, attrsOnly]) => {
     const B = window.__pvTapBase ||= new Map();
     const O = window.__pvOrig;
     const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
@@ -305,7 +324,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     };
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
     if (window.__pvLast) for (const [e, d] of window.__pvLast.ch.concat(window.__pvLast.rest || [])) for (const a in d) note(e, a, d[a][0], d[a][1]);
-    if (U) {
+    if (U && attrsOnly) { window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null; }
+    else if (U) {
       window.__pvUo.takeRecords(); window.__pvUo.disconnect(); window.__pvU = null;
       for (const [e, o] of U.at) for (const a in o) { if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); }
       for (const n of U.added) if (n.isConnected) n.remove();
@@ -317,9 +337,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // by an app framework that keeps its panel in the page, or takes it out later itself. Taken out under it, the app
     // lost track of its own page and the next menus did nothing (ramp.com's header, 2026-12-12). Left in, marked, so
     // that the next hover taking it out is not "replacing part of the page".
+    if (attrsOnly) { for (const n of L.added) if (n.isConnected) n.__pvKept = 1; return; }
     for (const n of L.added) if (n.isConnected) { if (selfClosed && !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) n.__pvKept = 1; else n.remove(); }
     back(L.removed || []);
-  }, selfClosed);
+  }, [selfClosed, attrsOnly]);
   const settle = () => page.evaluate(async () => {
     const t = performance.now();
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
@@ -456,7 +477,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
     const seen = changedPixels(a, b, cshot, selfMoved);
-    if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
+    if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, why: s.why, seen: +seen.toFixed(4), left }));
     if (left) skip('goes to another page');
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
@@ -577,8 +598,28 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }
-    await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
+    // A hover that was not kept is left first, before anything is put back: the page's own code takes back what it
+    // drew for the pointer. Put back by us while the pointer still rested there, the elements an app framework had
+    // swapped were no longer where it kept them, and when the pointer left it failed on them and replaced the whole page
+    // with its error screen (flora.ai's desktop copy was that screen, 2026-12-14; ramp.com's crashes the same way).
+    // When the screen is back as it was by then, the page has undone the hover itself: no element is moved by us.
+    let selfBack = false;
+    if (c.k === 'h' && undo.leave === undefined) {
+      await page.mouse.move(away.x, away.y, { steps: 3 }); await sleep(500); await settle();
+      selfBack = changedPixels(a, b, await shot(), selfMoved) < Math.max(seen * 0.3, 0.0015);
+    }
+    // The same for a press left out because it swapped part of the page: closed as a visitor would close it (pressed
+    // again, then Escape) before anything is put back by hand. flora.ai's buttons swap their panels through the app's
+    // own code, and our putting the old elements back made the app fail on its next change (2026-12-14).
+    else if (c.k === 'c' && !keep && s.removed && !left) {
+      const back = async () => { await sleep(450); await settle(); return changedPixels(a, b, await shot(), selfMoved) < Math.max(seen * 0.3, 0.0015); };
+      const q = await where(c.i);
+      if (q) { await press(q); selfBack = await back(); }
+      if (!selfBack) { await page.keyboard.press('Escape'); selfBack = await back(); }
+    }
+    await revert(c.k === 'h' && (!!undo.leave || selfBack), selfBack || appPage); await page.mouse.move(away.x, away.y); await sleep(250);
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
+    if (process.env.PV_DEBUG_IA) console.log('  after revert', c.i, 'body words', await page.evaluate(() => document.body.innerText.length).catch(() => -1));
   }
 
   // What lay over the last few we couldn't press, for the record.
@@ -615,8 +656,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     for (const d of data) {
       const add = [];
       for (const h of d.add) {
-        const n = S.hold[h]; if (!n || !n.__pvParent || !n.__pvParent.isConnected) continue;
-        n.__pvParent.insertBefore(n, n.__pvNext && n.__pvNext.parentNode === n.__pvParent ? n.__pvNext : null);
+        // One the page's own code has put back somewhere since (an app framework reusing the element it drew) is the
+        // page's: moved from there, the app failed on it later and showed its error screen (flora.ai, 2026-12-14).
+        const n = S.hold[h]; if (!n || !n.__pvParent || !n.__pvParent.isConnected || (n.isConnected && n.parentNode !== n.__pvParent)) continue;
+        if (!n.isConnected) n.__pvParent.insertBefore(n, n.__pvNext && n.__pvNext.parentNode === n.__pvParent ? n.__pvNext : null);
         if (!n.hasAttribute('data-pv-at')) n.setAttribute('data-pv-at', String(S.n++));
         // Hidden by its own inline style (our stylesheet step reads rules, not inline styles); its own display kept.
         // Only the first time: an element several states add (a mega menu's page dimmer, added on hovering each of its

@@ -257,8 +257,15 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    if (r.width * r.height > innerWidth * innerHeight * 0.5) continue;
     const text = (e.innerText || '').trim();
+    // The same notice inside a pinned layer that only places it: a box over most of the window that lets every tap
+    // through (pointer-events: none) and holds nothing but the notice. flora.ai's "Cookie preferences" sheet sits in a
+    // window-sized layer like that, so the size rule below passed it over and the sheet stayed on every screen of both
+    // layouts (2026-12-14, gap row 190).
+    if (r.width * r.height > innerWidth * innerHeight * 0.5) {
+      if (s.pointerEvents === 'none' && s.visibility !== 'hidden' && text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && e.querySelector('button,[role="button"],a') && !e.querySelector('main,nav,header,footer,h1')) { e.setAttribute('data-preserve-promo', ''); n++; }
+      continue;
+    }
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
     if (text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && e.querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
