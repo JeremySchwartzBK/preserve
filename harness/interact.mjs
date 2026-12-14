@@ -207,6 +207,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   out.candidates = cands.length;
+  // A part seen changing in those few seconds stands for the whole of what moves with it: flora.ai's hero runs a 25 s
+  // loop, and the parts it had not reached yet in the watch (its picture, its row of chips) still read as a hover
+  // "replacing part of the page". The mark goes up to the largest holder that holds none of the parts we test.
+  if (out.busy) await page.evaluate(() => {
+    for (const t of [...document.querySelectorAll('[data-preserve-busy]')]) {
+      let e = t; while (e.parentElement && e.parentElement !== document.body && !/^(HEADER|NAV|MAIN)$/.test(e.parentElement.tagName) && !e.parentElement.querySelector('[data-preserve-ic]')) e = e.parentElement;
+      if (e !== t) { t.removeAttribute('data-preserve-busy'); e.setAttribute('data-preserve-busy', ''); }
+    }
+  }).catch(() => {});
   if (!cands.length) { await page.evaluate(() => document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'))).catch(() => {}); return out; }
 
   // Nothing leaves the page while we click: navigations get an empty "no content" answer (the browser then stays on the
