@@ -263,6 +263,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
+    // How each looked inside while open, at its fullest: a framework can empty an added part before taking it out
+    // (ramp.com's video window lost its player on closing, and opened as an empty dark sheet in the copy, 2026-12-14).
+    for (const n of added) { const k = n.getElementsByTagName('*').length; if (!(n.__pvFull >= k)) { n.__pvFull = k; n.__pvSnap = n.innerHTML; } }
     // Only elements new to the page count as added. One that was there before and was only moved (a looping
     // slideshow takes a slide out and puts it back at the other end while we hover something else) is not the
     // press's doing: kept as "added", it went back in hidden for good, and Ontario Lacrosse's hero slideshow
@@ -651,6 +654,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       const add = [];
       for (const h of d.add) {
         const n = S.hold[h]; if (!n || !n.__pvParent || !n.__pvParent.isConnected) continue;
+        // Emptied since it was open: what is missing goes back in, in its place (what is still there keeps its numbers).
+        if (n.__pvSnap && n.getElementsByTagName('*').length < n.__pvFull) {
+          const cls = (e) => e.getAttribute('class') || '';
+          const fill = (live, snap) => {
+            const lk = [...live.children]; let li = 0;
+            for (const sc of [...snap.children]) {
+              let j = -1; for (let k = li; k < lk.length; k++) if (lk[k].tagName === sc.tagName && cls(lk[k]) === cls(sc)) { j = k; break; }
+              if (j < 0) live.insertBefore(document.importNode(sc, true), lk[li] || null); else { fill(lk[j], sc); li = j + 1; }
+            }
+          };
+          const t = document.createElement('template'); t.innerHTML = n.__pvSnap; fill(n, t.content);
+        }
         n.__pvParent.insertBefore(n, n.__pvNext && n.__pvNext.parentNode === n.__pvParent ? n.__pvNext : null);
         if (!n.hasAttribute('data-pv-at')) n.setAttribute('data-pv-at', String(S.n++));
         // Hidden by its own inline style (our stylesheet step reads rules, not inline styles); its own display kept.
