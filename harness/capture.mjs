@@ -185,11 +185,20 @@ export function snapshotDom() {
     const sid = swiperNo++, nav = w.navigation || {};
     const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
+    // Arrows the site drives itself instead of handing them to Swiper (an add-on's reviews row: a "Next" and a
+    // "Previous" button beside the slides) are found the way our slider script finds them, a few boxes up from the
+    // row and never past a second row, and marked too. Unmarked, the script still found them but nothing knew how one
+    // looks switched off: "Previous", off on the first slide with its presses passed through, stayed dead after the
+    // row had moved on (2026-12-13).
+    { const near = (sel) => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = a.querySelector(sel); if (e) return e; } return null; };
+      const lab = (w2) => `[role="button"][aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev]),button[aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev])`;
+      if (!document.querySelector(`[data-pv-swiper-next="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-next')) { const e = near(lab('next')); if (e) e.setAttribute('data-pv-swiper-next', sid); }
+      if (!document.querySelector(`[data-pv-swiper-prev="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-prev')) { const e = near(lab('prev')); if (e) e.setAttribute('data-pv-swiper-prev', sid); } }
     // How an arrow looks switched off at the row's end (Swiper marks it swiper-button-disabled; the look is the
     // site's): read off the pair as they stand, one off and one on, so the copy can switch them as the row moves.
     let offLook = null;
     { const nb = document.querySelector(`[data-pv-swiper-next="${sid}"]`), pb = document.querySelector(`[data-pv-swiper-prev="${sid}"]`);
-      const isOff = (b) => b.classList.contains('swiper-button-disabled');
+      const isOff = (b) => b.classList.contains('swiper-button-disabled') || b.getAttribute('aria-disabled') === 'true' || b.disabled === true;
       if (nb && pb && isOff(nb) !== isOff(pb)) {
         const a = getComputedStyle(isOff(nb) ? nb : pb), b = getComputedStyle(isOff(nb) ? pb : nb), d = {};
         for (const k of ['opacity', 'visibility', 'pointer-events', 'cursor', 'display']) if (a.getPropertyValue(k) !== b.getPropertyValue(k)) d[k] = [a.getPropertyValue(k), b.getPropertyValue(k)];
