@@ -1895,7 +1895,11 @@ export async function scrollLinked(page) {
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
     const anchorEl = (e) => { const s = sticky(e); return s ? s.parentElement || s : e.parentElement || e; };
-    const anchor = (e) => anchorEl(e).getBoundingClientRect().top + scrollY;
+    // Inside a box the window holds (position: fixed), the box doesn't move with the page, and the page's code may slide
+    // it about (Modern Human HR's section pictures sit in frames held by the window and slid into view): the scroll
+    // itself is the measure there, from the top of the page. Our stand-in does the same (build.mjs SCROLL_FX_SCRIPT).
+    const held = (e) => { for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') return true; return false; };
+    const anchor = (e) => (held(e) ? 0 : anchorEl(e).getBoundingClientRect().top + scrollY);
     // A sideways track (State of Sage's gallery that scrolls sideways as you scroll down): a row wider than the sticky
     // section around it, moved left exactly as far as the page has scrolled past the section's top, until its far end
     // is in view. Kept as that rule rather than as distances, so it fits the row's width in any window.

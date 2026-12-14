@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
 import { launch, OVERLAY_SELECTORS, OVERLAY_HIDE_CSS } from './lib.mjs';
 import { scrollLinked, scrollSpy } from './capture.mjs';
+import { SCROLL_FX_SCRIPT } from './build.mjs';
 
 // 1. The header that is also the drop zone stays; a plain drop zone and the bar go.
 {
@@ -54,9 +55,18 @@ addEventListener('scroll',f);f()</script></body></html>`;
   // Down to the foot and back first, as the capture's earlier steps do: the later pictures are then left far down.
   for (let y = 0; y < 5000; y += 400) { await page.evaluate((y) => scrollTo(0, y), y); await page.waitForTimeout(30); }
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200);
+  // The live look partway through the second section, where its frame and picture are both moving.
+  const at = (y) => page.evaluate(async (y) => { scrollTo(0, y); await new Promise((r) => setTimeout(r, 150)); return ['f1', 'p1'].map((id) => new DOMMatrix(getComputedStyle(document.getElementById(id)).transform).m42); }, y);
+  const live = [await at(2000), await at(2400)];
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200);
   await scrollLinked(page);
   const rec = await page.evaluate(() => ['p0', 'p1', 'p2'].map((id) => document.getElementById(id).getAttribute('data-pv-scroll')));
+  // The copy: saved at the top, the site's script gone, ours in its place, the same two places.
+  const saved = await page.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
+  await page.setContent('<!doctype html>' + saved.replace('</body>', SCROLL_FX_SCRIPT + '</body>'));
+  const copy = [await at(2000), await at(2400)];
   await browser.close();
+  copy.forEach((c, k) => c.forEach((v, i) => assert.ok(Math.abs(v - live[k][i]) < 30, `in the copy the second frame and its picture sit where they did live (${JSON.stringify({ live, copy })})`)));
   assert.ok(rec[1] && rec[2], `a picture moved only while its section is in view is recorded (${rec.map((r) => !!r)})`);
   const p0 = JSON.parse(rec[0]);
   assert.equal(p0[0][0], 0, `the first picture is measured from its frame at the top of the page (${rec[0].slice(0, 80)})`);
