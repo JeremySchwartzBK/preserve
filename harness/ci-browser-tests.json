@@ -212,6 +212,7 @@
   {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A page drawn by an app framework survives the hover and press tests", "file": "test-acts-framework-owned.mjs", "secs": 20},
+  {"name": "A window a press opens is kept with what it held while open", "file": "test-acts-emptied.mjs", "secs": 20},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A self-playing slideshow moving on around a press is not the press's doing", "file": "test-acts-slideshow-noise.mjs", "secs": 30},
   {"name": "A hover is not given what moved on its own timer elsewhere on the page", "file": "test-acts-hover-elsewhere.mjs", "secs": 30},
