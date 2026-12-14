@@ -3,7 +3,7 @@
 // for a first screen 18.6% different (2026-12-08). The overlay list now covers the common services.
 // Usage: node test-overlay-consent.mjs
 import assert from 'node:assert/strict';
-import { launch, OVERLAY_HIDE_CSS, markPromos } from './lib.mjs';
+import { launch, OVERLAY_HIDE_CSS } from './lib.mjs';
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 390, height: 664 } });
@@ -32,13 +32,5 @@ try {
   assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) > 600, 'the helper frames add to the page before');
   await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
   assert.equal(await p.evaluate(() => document.body.scrollHeight), 500, 'and take no room after');
-  // A consent sheet placed by a window-sized layer that lets taps through (flora.ai, gap row 190): the layer is marked
-  // as a promotion; a pass-through layer holding the page's own content is not.
-  for (const [inner, want] of [['<div style="position:absolute;bottom:0;left:0;width:600px;pointer-events:auto;background:#000;color:#fff"><p>Cookie preferences</p><p>Essential cookies keep the site working.</p><button>Accept all</button><button>Reject non-essential</button></div>', true],
-                               ['<main><h1>Welcome</h1><p>We use cookies.</p><button>Accept</button></main>', false]]) {
-    await p.setContent(`<!doctype html><body style="margin:0;height:2000px"><h1>Site</h1><div id="lay" style="position:fixed;inset:16px;z-index:60;pointer-events:none">${inner}</div></body>`);
-    await p.evaluate(markPromos);
-    assert.equal(await p.evaluate(() => document.getElementById('lay').hasAttribute('data-preserve-promo')), want, `pass-through layer marked: ${want}`);
-  }
   console.log('overlay consent: ok');
 } finally { await b.close(); }

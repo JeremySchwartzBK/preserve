@@ -257,24 +257,30 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    const text = (e.innerText || '').trim();
-    // The same notice inside a pinned layer that only places it: a box over most of the window that lets every tap
-    // through (pointer-events: none) and holds nothing but the notice. flora.ai's "Cookie preferences" sheet sits in a
-    // window-sized layer like that, so the size rule below passed it over and the sheet stayed on every screen of both
-    // layouts (2026-12-14, gap row 190).
-    if (r.width * r.height > innerWidth * innerHeight * 0.5) {
-      if (s.pointerEvents === 'none' && s.visibility !== 'hidden' && text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && e.querySelector('button,[role="button"],a') && !e.querySelector('main,nav,header,footer,h1')) { e.setAttribute('data-preserve-promo', ''); n++; }
-      continue;
+    // A pinned layer over the whole window that lets taps through itself and only places a box inside it (a consent
+    // box held in a window-sized, see-through holder: flora.ai's "Cookie preferences", gap row 190, kept on every
+    // screen of the copy) is as big as what it shows, not as big as its holder.
+    let area = r.width * r.height;
+    if (area > innerWidth * innerHeight * 0.5 && s.pointerEvents === 'none' && e.children.length) {
+      const boxes = [...e.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width && b.height);
+      if (boxes.length) area = (Math.max(...boxes.map((b) => b.right)) - Math.min(...boxes.map((b) => b.left))) * (Math.max(...boxes.map((b) => b.bottom)) - Math.min(...boxes.map((b) => b.top)));
     }
+    if (area > innerWidth * innerHeight * 0.5) continue;
+    // A notice that keeps its words inside a sealed part of its own (a consent app's box whose element is empty to the
+    // page: route.com's "Cookie Settings" box stayed in the live reference pictures, and the copy, rightly without it,
+    // was held for a first screen that differs; 2026-12-13). Its words and buttons are read from inside.
+    const inner = e.shadowRoot && !e.children.length ? e.shadowRoot : null;
+    const innerText = () => { let t = ''; const w = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (!/^(STYLE|SCRIPT|OPTION)$/.test(n.parentElement?.tagName || '')) t += n.nodeValue + ' '; return t.replace(/\s+/g, ' '); };
+    const text = (inner ? innerText() : e.innerText || '').trim();
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
-    if (text && text.length < 800 && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && e.querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (text && text.length < (inner ? 2000 : 800) && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && (inner || e).querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     const closeBtn = () => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
     // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
     // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
     // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
-    if (r.width * r.height > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
+    if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }

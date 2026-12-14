@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { passwordPage, lastWords } from './lib.mjs';
+import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
@@ -123,9 +123,21 @@ const COVERED = ['squarespace', ...(process.env.PRESERVE_PLATFORMS || '').split(
 async function checkUrl(p) {
   const pre = await step('check-url', async () => {
     const r = await fetch(p.url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
-    const html = await r.text();
+    let html = await r.text(), status = r.status, finalUrl = r.url;
+    // A refusal that isn't "not here" or "private" (403, 429, 5xx) can be the site turning away a plain request from a
+    // server while it opens for a browser (angiemizzell.com, 2026-12-14): ask the way capture will, in the browser.
+    if (status >= 400 && ![400, 401, 404, 410].includes(status)) {
+      const b = await launch();
+      try {
+        const pg = await b.newPage();
+        const res = await pg.goto(p.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        log('check-url', `plain request answered ${status}; the browser got ${res?.status()}`);
+        if (res) { status = res.status(); finalUrl = pg.url(); html = await pg.content(); }
+      } catch (e) { log('check-url', 'browser look failed', String(e.message).slice(0, 200)); }
+      finally { await b.close().catch(() => {}); }
+    }
     const seen = Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
-    return { status: r.status, finalUrl: r.url, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, r.url, seen) };
+    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, finalUrl, seen) };
   });
   if (p.path === '') job.preflight = pre;
   if (pre.platform && pre.platform !== 'squarespace') process.env.PRESERVE_PLATFORM = pre.platform;

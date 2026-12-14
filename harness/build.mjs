@@ -1092,6 +1092,28 @@ function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
 })();</script>`;
 
+// Scroll effects rebuilt from the settings the page carried (capture.mjs markSettingsScroll, data-pv-sfx on the piece,
+// data-pv-sfx-box on its block). How far the centre of the block has come through the window, 0 at the bottom edge and
+// 100 at the top, picks the amount: the start amount up to the first place, a straight line to the middle amount at
+// the second, held to the third, a straight line to the end amount at the fourth. Up or down in window heights,
+// sideways in window widths, a turn in degrees; amounts set for a narrower window win there (the narrowest that fits).
+// Still for visitors who ask for less motion, like the sampled kind.
+const SETTINGS_FX_SCRIPT = `<script id="preserve-settings-fx">(function(){
+if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+var items=[];
+[].forEach.call(document.querySelectorAll('[data-pv-sfx]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-sfx'))}catch(x){return}if(!c||!c.t||!c.e)return;items.push({e:e,c:c,box:e.closest('[data-pv-sfx-box]')||e.parentElement||e})});
+if(!items.length)return;
+function pick(l,w){var W=innerWidth,best=null,def=l[0];l.forEach(function(x){if(!x.id)def=x;else{var m=w[x.id-1];if(m&&W<=m&&(!best||m<w[best.id-1]))best=x}});return best||def}
+function amt(P,t,p,w){var a=pick(p[0],w).v,b=pick(p[1],w).v,c=pick(p[2],w).v;
+if(P<=t[0])return a;if(P<t[1])return a+(b-a)*(P-t[0])/((t[1]-t[0])||1);if(P<=t[2])return b;if(P<t[3])return b+(c-b)*(P-t[2])/((t[3]-t[2])||1);return c}
+var raf=0;function paint(){raf=0;items.forEach(function(it){var r=it.box.getBoundingClientRect(),P=(innerHeight-(r.top+r.height/2))/innerHeight*100,c=it.c,t=pick(c.t,c.w).t,o={};
+c.e.forEach(function(f){o[f.id]=amt(P,t,f.p,c.w)});
+var s=(o.v!=null?'translateY('+(+o.v.toFixed(4))+'vh) ':'')+(o.h!=null?'translateX('+(+o.h.toFixed(4))+'vw) ':'')+(o.r!=null?'rotateZ('+(+o.r.toFixed(4))+'deg)':'');
+it.e.style.setProperty('transform',s.trim()||'none','important')})}
+function q(){if(!raf)raf=requestAnimationFrame(paint)}
+addEventListener('scroll',q,{passive:true});addEventListener('resize',q);addEventListener('load',q);paint();
+})();</script>`;
+
 // Animations the browser itself ties to the scroll (capture.mjs markViewTimelines, data-pv-view: keyframes, repeats and
 // the stretch of the element's way through the window each one covers, as the live page's browser held them). The
 // page's script made them and is gone; ours makes the same ones again. Where the browser has scroll timelines it gets
@@ -1904,7 +1926,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2078,6 +2100,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
+      // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
+      if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w'); $('body').append(SETTINGS_FX_SCRIPT); }
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
