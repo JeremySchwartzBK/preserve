@@ -1348,6 +1348,79 @@ function adobeSection() {
 // https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7). It replaces the old plan page (#/plan now opens it). The writing
 // voice here is the same record as the slot on a Preserve's Tour tab, so a change in either place shows in both. Brand,
 // the Tour's end button, the Preserve balance and the payment card join it in later steps.
+// The studio's brand (schema-brand.sql; plan https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7): colors and button shape
+// for the Tour and the "snapshot" note on all the studio's Preserves, accepted ones included. Off until turned on. This
+// step takes colors typed in or picked by hand; reading them from the studio's own site, fonts and the favicon come later.
+const BRAND_DEFAULT = { on: false, panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill' };
+const BRAND_SLOTS = [['panel', 'Panel background', 'Behind the Tour’s text'], ['ink', 'Text', 'The Tour’s words'],
+  ['accent', 'Accent', 'Tour button, stop markers, main buttons'], ['onAccent', 'Text on accent', 'Words on the accent color']];
+const BRAND_SHAPES = [['square', 'Square'], ['rounded', 'Slightly rounded'], ['pill', 'Pill']];
+const HEX6 = /^#[0-9a-f]{6}$/i;
+let brandDraft = null;  // the form's values while it is open; dropped on save
+// How readable one color is on another (WCAG contrast ratio, 1 to 21). 4.5 is the usual floor for text.
+function contrast(a, b) {
+  const lum = (h) => { const [r, g, bl] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+// For a pair that is hard to read: the text color moved toward black or white until it reads, keeping its hue.
+function readableOn(bg, fg) {
+  for (const toWhite of contrast(bg, '#000000') > contrast(bg, '#ffffff') ? [false, true] : [true, false]) {
+    for (let k = 0.1; k <= 1.001; k += 0.1) {
+      const c = '#' + [1, 3, 5].map((i) => { const v = parseInt(fg.slice(i, i + 2), 16); return Math.round(v + ((toWhite ? 255 : 0) - v) * k).toString(16).padStart(2, '0'); }).join('');
+      if (contrast(bg, c) >= 4.5) return c;
+    }
+  }
+  return contrast(bg, '#000000') > contrast(bg, '#ffffff') ? '#000000' : '#ffffff';
+}
+const brandProblems = (b) => [['ink', 'panel', 'Text on the panel background'], ['onAccent', 'accent', 'Text on the accent color']]
+  .filter(([f, g]) => HEX6.test(b[f]) && HEX6.test(b[g]) && contrast(b[f], b[g]) < 4.5)
+  .map(([f, g, what]) => ({ f, what, fix: readableOn(b[g], b[f]) }));
+function brandPreview(b) {
+  const r = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] }[b.shape] || ['999px', '12px'];
+  const ok = [b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c));
+  if (!ok) return '<p class="fine">Pick all four colors to see a preview.</p>';
+  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
+      <div class="bpv-title">A calm first screen</div><p>One line and one picture tell visitors what the practice does.</p>
+      <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
+    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
+    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]}">You’re viewing a snapshot of how this page looks and feels.</div>`;
+}
+function brandSection() {
+  if (!store.brandReady?.()) return '';
+  const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
+  const probs = brandProblems(b);
+  return `<section class="card setbox" id="brand"><h2>Brand</h2>
+    <p class="sub">Your colors and button shape on the Tour and the snapshot note, on all your Preserves. Your Preserved pages themselves never change.</p>
+    <label class="switch"><input type="checkbox" id="bon" ${b.on ? 'checked' : ''}><span class="knob"></span><span>Use my brand on my Preserves</span></label>
+    <div class="brandgrid"><div class="brandfields">
+      ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
+        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c"></label>`).join('')}
+      <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+      ${probs.map((p) => `<p class="fine bad">${p.what} is hard to read. <button class="link" data-bfix="${p.f}" data-v="${p.fix}">Use ${p.fix} instead</button></p>`).join('')}
+    </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
+    <div class="row"><button class="btn small" id="bsave">Save brand</button>${brandDraft ? '<button class="btn small secondary" id="bundo">Undo changes</button>' : ''}</div></section>`;
+}
+function wireBrand() {
+  const box = $('#brand'); if (!box) return;
+  const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
+  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
+  const set = (k, v, again) => { brandDraft = { ...cur(), [k]: v }; if (again) return redraw(); $('#bpv').innerHTML = brandPreview(brandDraft); };
+  box.querySelectorAll('[data-bc]').forEach((i) => { i.oninput = () => { set(i.dataset.bc, i.value); const t = box.querySelector(`[data-bh="${i.dataset.bc}"]`); if (t) t.value = i.value; }; i.onchange = () => set(i.dataset.bc, i.value, true); });
+  box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
+  box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
+  box.querySelectorAll('[data-bfix]').forEach((x) => (x.onclick = () => set(x.dataset.bfix, x.dataset.v, true)));
+  $('#bon').onchange = () => set('on', $('#bon').checked, true);
+  if ($('#bundo')) $('#bundo').onclick = () => { brandDraft = null; redraw(); };
+  $('#bsave').onclick = async () => {
+    const b = cur();
+    if (![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c))) return toast('Pick all four colors first.');
+    if (b.on && brandProblems(b).length) return toast('Some text would be hard to read. Use the suggested colors, or pick others.');
+    const err = await store.setBrand(b);
+    if (err) return toast(err);
+    brandDraft = null; toast(b.on ? 'Brand saved. Visitors see it on all your Preserves within a few minutes.' : 'Brand saved. It’s off, so visitors see the standard look.'); redraw();
+  };
+}
 function voiceSection() {
   if (!store.voice) return '';
   const v = store.voice();
@@ -1366,6 +1439,7 @@ function settingsPage() {
   const cur = store.plan();
   shell(`<div class="head"><div><h1>Account settings</h1><p class="sub">These apply to all your Preserves.</p></div></div>
     ${profileSection()}
+    ${brandSection()}
     ${voiceSection()}
     ${adobeSection()}
     <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
@@ -1375,6 +1449,7 @@ function settingsPage() {
     <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
   if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
+  wireBrand();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
     if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'All your Preserves switch to substitutes for Adobe fonts. Connect again any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitutes now.'); }
