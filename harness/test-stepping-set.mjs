@@ -30,5 +30,16 @@ assert.notDeepEqual(a, b2, 'and the cards have moved on');
 // Each card moved to the place the site would have sent it to.
 const P = [0, 170, 350, 530, 700], next = (x) => { const i = P.indexOf(x); return P[cy.m[i]]; };
 assert.deepEqual(b2, a.map(next), 'the way the site hands them round');
+// The same moving parts as the slides of a carousel our slider script already plays (a Swiper, known by what it
+// leaves on its element) are left to that script: marked here too, two scripts moved the same slides and a slideshow
+// that opens the page was pushed out of view, leaving the first screen bare (2026-12-14).
+const q = await b.newPage({ viewport: { width: 900, height: 600 } });
+await q.setContent(`<!doctype html><body style="margin:0"><div id="row" style="position:relative;height:300px;margin-top:100px"><div id="fan" class="track" style="position:relative;height:300px">
+${[0, 1, 2, 3, 4].map((i) => `<div class="c" style="position:absolute;left:0;top:0;width:200px;height:200px;background:hsl(${i * 70},60%,50%)">${i}</div>`).join('')}</div></div>
+<script>document.getElementById('row').swiper={params:{effect:'slide'}};var C=[].slice.call(document.querySelectorAll('.c')),P=[[0,.6,1],[170,.8,2],[350,1,3],[530,.8,2],[700,.6,1]],k=0;
+function put(){C.forEach(function(c,i){var q=P[(i+k)%5];c.style.transition='transform .4s';c.style.transform='translate3d('+q[0]+'px,0,0) scale('+q[1]+')';c.style.zIndex=q[2]})}
+put();setInterval(function(){k++;put()},1300)</script></body>`);
+assert.equal(await steppingSets(q, { perScreenMs: 2800 }), 0, 'slides of a carousel the slider script plays are not marked as a stepping set');
+assert.equal(await q.evaluate(() => document.querySelectorAll('[data-pv-cycle],[data-pv-cyc]').length), 0, 'and carry no marks');
 await b.close();
 console.log('stepping set: ok');

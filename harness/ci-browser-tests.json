@@ -244,6 +244,7 @@
   {"name": "A header that leaves on the way down and returns on the way up is recorded and replayed, by script or by class", "file": "test-scroll-direction.mjs", "secs": 25},
   {"name": "A hover a script plays frame by frame moves the same way in the copy, arriving and leaving", "file": "test-acts-hover-movement.mjs", "secs": 25},
   {"name": "A demo that plays itself in a loop (typed text, growing bar, counting figure, cards trading places) plays round in the copy", "file": "test-scenes.mjs", "secs": 90},
+  {"name": "A slideshow the slider script plays is not also recorded as a self-playing scene", "file": "test-scenes-leave-carousel.mjs", "secs": 25},
   {"name": "Going from one hover menu to the next closes the first", "file": "test-acts-hover-swap.mjs", "secs": 8},
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 60},
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},

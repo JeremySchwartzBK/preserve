@@ -2475,6 +2475,10 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
     for (const [p, kids] of window.__pvCy) {
       if (k >= 8 || !p.isConnected || kids.size < 3 || p.children.length > 40) continue;
       if (p.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-htrack], [data-pv-pointer]')) continue;
+      // Nor the slides of a carousel our slider script plays already (a Swiper, known by what it leaves on its element):
+      // marked as a stepping set too, two scripts moved the same slides, and a slideshow that opens the page was pushed
+      // out of view with everything on it, leaving the first screen bare (2026-12-14).
+      { let own = !!p.closest('.swiper-initialized, .swiper-container-initialized'); for (let a = p; a && !own; a = a.parentElement) if (a.swiper || a.__pvSwiper) own = true; if (own) continue; }
       const r = p.getBoundingClientRect(); if (r.width < 40 || r.height < 40) continue;
       p.setAttribute('data-preserve-cy', String(k++));
     }
@@ -2543,7 +2547,11 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
   await page.mouse.move(2, Math.round(vh / 2)).catch(() => {});
   await page.evaluate(() => {
     const W = window.__pvSc = { n: new Map(), roots: [] };
-    W.skip = (e) => !!e.closest('[data-pv-tick],[data-pv-scroll],[data-pv-dir],[data-pv-gal],[data-pv-pointer],[data-pv-follow],video,iframe,canvas');
+    // Nor anything inside a carousel our slider script plays already (a Swiper, known by what it leaves on its element):
+    // recorded as a scene too, a slideshow that opens the page was replayed by two scripts and stood stuck between two
+    // slides (2026-12-14).
+    W.swiper = (e) => { if (e.closest('.swiper-initialized,.swiper-container-initialized')) return true; for (let a = e; a; a = a.parentElement) if (a.swiper || a.__pvSwiper) return true; return false; };
+    W.skip = (e) => !!e.closest('[data-pv-tick],[data-pv-scroll],[data-pv-dir],[data-pv-gal],[data-pv-pointer],[data-pv-follow],video,iframe,canvas') || W.swiper(e);
     W.textOnly = (m) => m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 3));
     W.mo = new MutationObserver((ms) => { for (const m of ms) {
       if (m.type === 'childList' && !W.textOnly(m)) continue;
