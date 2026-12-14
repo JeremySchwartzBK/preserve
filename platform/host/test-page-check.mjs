@@ -10,6 +10,8 @@ ok('a Squarespace page is fine', pageProblem(200, SQS, 'https://www.clientsite.c
 ok('a platform we don\'t cover is not supported', pageProblem(200, '<html><main>Wix</main></html>', 'https://www.clientsite.com/') === 'not-supported');
 ok('Shopify is seen but not covered yet', pageProblem(200, '<script src="https://cdn.shopify.com/x.js"></script><main></main>', 'https://shop.clientsite.com/') === 'not-supported');
 ok('a missing page is unreachable', pageProblem(404, SQS, 'https://www.clientsite.com/x') === 'page-unreachable');
+ok('a page that turns our checker away is let through (the copy decides)', [403, 429, 503].every((st) => pageProblem(st, '<html>Forbidden</html>', 'https://angiemizzell.com/') === null));
+ok('a gone page is unreachable', pageProblem(410, '', 'https://www.clientsite.com/x') === 'page-unreachable');
 ok('a lock screen is named before its 401', pageProblem(401, LOCK, 'https://www.clientsite.com/') === 'password-protected');
 ok('a locked page with ?password= is let through', pageProblem(401, LOCK, 'https://www.clientsite.com/?password=abc') === null);
 
