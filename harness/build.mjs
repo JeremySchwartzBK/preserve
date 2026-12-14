@@ -409,6 +409,8 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // viewport) is sized again to the slides' height at this width, so what follows sits where it does live.
 // A ticker (cfg.strip.drift, pixels a second: a strip the live page kept drifting sideways without rest) drifts the same
 // way, while it is on screen, and holds still for visitors who ask for less motion.
+// A strip that held each picture twice and started over from the first copy (cfg.strip.loop, in slides) does so here too,
+// once it has come to rest: the second copies were never shown during the capture, so their pictures were never loaded.
 // A row that had an end on the live page (cfg.fin: the last press of its arrow changed nothing) stops at its ends.
 // A moving part whose own styles already slide it (a summary carousel's row: transition: transform 0.4s) is left to them.
 // A strip of slides (cfg.strip from the capture: list carousels, banner slideshows, reels; 2026-11-13, sunnie, not crispy
@@ -515,7 +517,7 @@ tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999)+'px, 0px, 0px)');role(e,j==
 // colour plays as it slides in; the capture only saw pictures at rest (Borrachito, Jeremy's review 2026-11-30).
 var dv;function seen(j,on){dv=dv||sl.map(function(e){var a=[].slice.call(e.querySelectorAll('[data-visible]'));if(e.hasAttribute('data-visible'))a.push(e);return a});
 var v=on?'true':'false';dv[j].forEach(function(q){if(q.getAttribute('data-visible')!==v)q.setAttribute('data-visible',v)})}
-function rest(){if(S.inf)pos=((pos%N)+N)%N;tgt=null;paint();var c=Math.round(pos),k=S.cur.indexOf(c);if(k<0)k=c%S.cur.length;if(k!==shown&&steps[k]){shown=k;put(k,skip);paint()}}
+function rest(){if(S.inf){var M=S.loop||N,c0=S.loop?S.cur[0]:0;pos=((pos-c0)%M+M)%M+c0}tgt=null;paint();var c=Math.round(pos),k=S.cur.indexOf(c);if(k<0)k=c%S.cur.length;if(k!==shown&&steps[k]){shown=k;put(k,skip);paint()}}
 function run(to,ms,curve){cancelAnimationFrame(raf);if(reduce||!ms){pos=to;rest();return}var from=pos,t0=performance.now();
 (function f(now){var t=Math.min(1,Math.max(0,(now-t0)/ms));if(t<1){pos=from+(to-from)*curve(t);paint();raf=requestAnimationFrame(f)}else{pos=to;rest()}})(t0)}
 var pts=S.ease&&S.ease.pts;function rec(t){if(!pts||pts.length<3)return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
@@ -623,7 +625,7 @@ function lines(el,hr){var out=[];rects(el).forEach(function(q){if(q.width<1)retu
 if(l&&Math.abs(l.top-(q.top-hr.top))<2){l.right=Math.max(l.right,q.right-hr.left);l.left=Math.min(l.left,q.left-hr.left)}
 else out.push({left:q.left-hr.left,right:q.right-hr.left,top:q.top-hr.top,height:q.height})});return out}
 function moved(el,host){var x=0,y=0;for(var e=el;e&&e!==host;e=e.parentElement){var t=getComputedStyle(e).transform;if(t&&t!=='none'&&window.DOMMatrix){var m=new DOMMatrix(t);x+=m.e;y+=m.f}}return{x:x,y:y}}
-function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=parseFloat(n.style.width)||n.offsetWidth;d.pvH=parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p){d.pvD=p.getAttribute('d')||'';
+function orig(n){var d=n.dataset;if(!d.pvW){d.pvW=+d.pvTsw||parseFloat(n.style.width)||n.offsetWidth;d.pvH=+d.pvTsh||parseFloat(n.style.height)||n.offsetHeight;var p=n.querySelector('path');if(p){d.pvD=p.getAttribute('d')||'';
 var ds=n.style.display;n.style.display='';try{var bb=p.getBBox(),r=bb.x+bb.width;if(r>1.5*d.pvW)d.pvW=r}catch(e){}n.style.display=ds}}return{w:+d.pvW,h:+d.pvH,d:d.pvD||''}}
 function draw(n,shape,fs,w,h){var p=n.querySelector('path'),svg=n.querySelector('svg');if(!p||!svg)return;
 if(shape==='marker'){var y=h*0.55;p.setAttribute('d','M 0,'+y+' c '+w/8+',0 '+w/4+',0 '+w/2+',0 c '+w/4+',0 '+3*w/8+',0 '+w/2+',0');p.setAttribute('stroke-dasharray',String(w));p.setAttribute('stroke-dashoffset',String(2*w));return}
@@ -1088,6 +1090,28 @@ function css(t){return t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){r
 var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important')});if(more)q();else tp=0}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
+})();</script>`;
+
+// Scroll effects rebuilt from the settings the page carried (capture.mjs markSettingsScroll, data-pv-sfx on the piece,
+// data-pv-sfx-box on its block). How far the centre of the block has come through the window, 0 at the bottom edge and
+// 100 at the top, picks the amount: the start amount up to the first place, a straight line to the middle amount at
+// the second, held to the third, a straight line to the end amount at the fourth. Up or down in window heights,
+// sideways in window widths, a turn in degrees; amounts set for a narrower window win there (the narrowest that fits).
+// Still for visitors who ask for less motion, like the sampled kind.
+const SETTINGS_FX_SCRIPT = `<script id="preserve-settings-fx">(function(){
+if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+var items=[];
+[].forEach.call(document.querySelectorAll('[data-pv-sfx]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-sfx'))}catch(x){return}if(!c||!c.t||!c.e)return;items.push({e:e,c:c,box:e.closest('[data-pv-sfx-box]')||e.parentElement||e})});
+if(!items.length)return;
+function pick(l,w){var W=innerWidth,best=null,def=l[0];l.forEach(function(x){if(!x.id)def=x;else{var m=w[x.id-1];if(m&&W<=m&&(!best||m<w[best.id-1]))best=x}});return best||def}
+function amt(P,t,p,w){var a=pick(p[0],w).v,b=pick(p[1],w).v,c=pick(p[2],w).v;
+if(P<=t[0])return a;if(P<t[1])return a+(b-a)*(P-t[0])/((t[1]-t[0])||1);if(P<=t[2])return b;if(P<t[3])return b+(c-b)*(P-t[2])/((t[3]-t[2])||1);return c}
+var raf=0;function paint(){raf=0;items.forEach(function(it){var r=it.box.getBoundingClientRect(),P=(innerHeight-(r.top+r.height/2))/innerHeight*100,c=it.c,t=pick(c.t,c.w).t,o={};
+c.e.forEach(function(f){o[f.id]=amt(P,t,f.p,c.w)});
+var s=(o.v!=null?'translateY('+(+o.v.toFixed(4))+'vh) ':'')+(o.h!=null?'translateX('+(+o.h.toFixed(4))+'vw) ':'')+(o.r!=null?'rotateZ('+(+o.r.toFixed(4))+'deg)':'');
+it.e.style.setProperty('transform',s.trim()||'none','important')})}
+function q(){if(!raf)raf=requestAnimationFrame(paint)}
+addEventListener('scroll',q,{passive:true});addEventListener('resize',q);addEventListener('load',q);paint();
 })();</script>`;
 
 // Animations the browser itself ties to the scroll (capture.mjs markViewTimelines, data-pv-view: keyframes, repeats and
@@ -1669,6 +1693,9 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // shape's height for its width, from capture.mjs snapshotDom): a circle stays a circle (Developt, Dec 7 audit).
 const FLUID_IMAGE_SCRIPT = (captureWidth) => `<script id="preserve-image-boxes">(function(){
 var V='--image-component-container-height',WV='--image-component-container-width';
+// A box's own size, before anything around it is scaled: a block an add-on shrinks with a transform reports its shrunk
+// size, and sizing the picture from that shrank it twice (Obsidian's service icons, gap row 176: 23 px for live's 38).
+function L(e){var q=e.getBoundingClientRect(),w=q.width,h=q.height,ow=e.offsetWidth,oh=e.offsetHeight;if(ow>0&&Math.abs(w-ow)>1&&Math.abs(w/ow-1)>.03)w=ow;if(oh>0&&Math.abs(h-oh)>1&&Math.abs(h/oh-1)>.03)h=oh;return{width:w,height:h}}
 // A picture fitted inside a cell wider than itself: Squarespace writes the height as 100% and the width in pixels
 // (the picture's width at the cell's height). At another width the width is worked out again from the cell.
 // A picture cut to a shape works the same way, from the shape's proportions (Fred's Eatery's burger at 1920 px).
@@ -1676,7 +1703,7 @@ var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[st
 wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
 function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
 if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';b.style.height='';return}
-b.style.height='';var q=e.getBoundingClientRect();if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
+b.style.height='';var q=L(e);if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
 if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
@@ -1688,8 +1715,8 @@ function set(i,h){els[i].style.setProperty(V,h+'px');box[i].style.height=h+'px'}
 function fit(){var cw=document.documentElement.clientWidth;
 if(Math.abs(cw-${captureWidth})<2){els.forEach(function(e,i){e.style.setProperty(V,e.dataset.pvIh0+'px');box[i].style.height=''});return}
 els.forEach(function(e,i){set(i,0)});
-var hs=els.map(function(e){return e.closest('.fe-block').getBoundingClientRect().height});
-var ws=box.map(function(b){return b.getBoundingClientRect().width});
+var hs=els.map(function(e){return L(e.closest('.fe-block')).height});
+var ws=box.map(function(b){return L(b).width});
 els.forEach(function(e,i){var h=hs[i];if(!(h>=2))h=e.dataset.pvIh0*cw/${captureWidth};if(fitR[i]>0&&ws[i]>0)h=Math.min(h,ws[i]/fitR[i]);if(maskR[i]>0&&ws[i]>0)h=ws[i]*maskR[i];set(i,h)})}
 var t;addEventListener('resize',function(){clearTimeout(t);t=setTimeout(fit,60)});addEventListener('load',fit);fit();
 })();</script>`;
@@ -1932,7 +1959,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2072,6 +2099,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}height:auto;aspect-ratio:${w} / ${h}`).removeAttr('data-pv-ar');
       });
       $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); });
+      // Each shape's size as captured, written where no later step rewrites it: the stylesheet step saves style
+      // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
+      // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
+      $('.TextShape-node').each((_, el) => { const st = $(el).attr('style') || '', w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/.exec(st); if (w && h) $(el).attr('data-pv-tsw', w[1]).attr('data-pv-tsh', h[1]); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
       // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,
@@ -2102,6 +2133,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
+      // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
+      if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w'); $('body').append(SETTINGS_FX_SCRIPT); }
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);

@@ -187,11 +187,20 @@ export function snapshotDom() {
     const sid = swiperNo++, nav = w.navigation || {};
     const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
+    // Arrows the site drives itself instead of handing them to Swiper (an add-on's reviews row: a "Next" and a
+    // "Previous" button beside the slides) are found the way our slider script finds them, a few boxes up from the
+    // row and never past a second row, and marked too. Unmarked, the script still found them but nothing knew how one
+    // looks switched off: "Previous", off on the first slide with its presses passed through, stayed dead after the
+    // row had moved on (2026-12-13).
+    { const near = (sel) => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = a.querySelector(sel); if (e) return e; } return null; };
+      const lab = (w2) => `[role="button"][aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev]),button[aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev])`;
+      if (!document.querySelector(`[data-pv-swiper-next="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-next')) { const e = near(lab('next')); if (e) e.setAttribute('data-pv-swiper-next', sid); }
+      if (!document.querySelector(`[data-pv-swiper-prev="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-prev')) { const e = near(lab('prev')); if (e) e.setAttribute('data-pv-swiper-prev', sid); } }
     // How an arrow looks switched off at the row's end (Swiper marks it swiper-button-disabled; the look is the
     // site's): read off the pair as they stand, one off and one on, so the copy can switch them as the row moves.
     let offLook = null;
     { const nb = document.querySelector(`[data-pv-swiper-next="${sid}"]`), pb = document.querySelector(`[data-pv-swiper-prev="${sid}"]`);
-      const isOff = (b) => b.classList.contains('swiper-button-disabled');
+      const isOff = (b) => b.classList.contains('swiper-button-disabled') || b.getAttribute('aria-disabled') === 'true' || b.disabled === true;
       if (nb && pb && isOff(nb) !== isOff(pb)) {
         const a = getComputedStyle(isOff(nb) ? nb : pb), b = getComputedStyle(isOff(nb) ? pb : nb), d = {};
         for (const k of ['opacity', 'visibility', 'pointer-events', 'cursor', 'display']) if (a.getPropertyValue(k) !== b.getPropertyValue(k)) d[k] = [a.getPropertyValue(k), b.getPropertyValue(k)];
@@ -900,15 +909,27 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         gaps.sort((a, b) => a - b); const gap = Math.round(gaps[gaps.length >> 1] * 10) / 10;
         if (gaps[gaps.length - 1] - gaps[0] > 3) return null;
         const by = cur.length > 1 ? ((cur[1] - cur[0]) % N + N) % N : 1;
+        // A strip that shows each picture twice in its line and starts over from the first copy once the second comes up
+        // (a reel of eight pictures as sixteen slides: after eight presses the first slide is current again, not the
+        // ninth): the steps come round before the slides do. Without this the count looked wrong at the join, the strip
+        // went unrecognised, and the copy fell back to replaying positions, where pictures flew off and left the strip
+        // blank mid-slide (2026-12-13). The steps are read up to where they come round, and the strip goes round for ever.
+        let per = cur.length;
+        for (let k = 2; k < cur.length; k++) if (N % k === 0 && cur.every((c, j) => j < k || c === cur[j - k])) { per = k; break; }
+        const round = per < cur.length && per * by < N ? per * by : 0;
+        if (per < cur.length) cur = cur.slice(0, per);
         if (!by || cur.some((c, k) => k && ((c - cur[k - 1]) % N + N) % N !== by)) return null;
-        const prev = (c0 + N - 1) % N, inf = res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
+        const prev = (c0 + N - 1) % N, inf = per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
         // A size written on the slide (reels: each picture's width for the strip's height) follows the strip's height.
         const ph = par.getBoundingClientRect().height || 1;
         const sized = sl.map((i) => { const e = els[i], w = parseFloat(e.style.width), h = parseFloat(e.style.height); return /px/.test(e.style.width) && /px/.test(e.style.height) && w > 0 && h > 0 ? [Math.round(w / h * 1e4) / 1e4, Math.round(h / ph * 1e3) / 1e3] : null; });
         const out = { sl: sl.map((i) => moving.indexOf(i)), gap, al, x0: al === 's' ? Math.round(x0 * 10) / 10 : 0, pw: Math.round(pw), by, inf, cur, max: inf ? 0 : cur[cur.length - 1] };
         if (sized.every(Boolean)) out.ar = sized.map((q) => q[0]), out.hk = sized[0][1];
+        // Coming round early, as above: the copy starts over from the first copy of a picture too, since only the slides
+        // that were ever in view have their pictures (the second copies stayed parked all through the capture).
+        if (round) out.loop = round;
         // What tells the current slide, one in view and one waiting out of view apart (aria-hidden, data-active...).
-        const role = (k, j) => (j === cur[k] ? 'c' : far(X[k][j]) ? 'o' : 'v');
+        const role = (k, j) => (j === cur[k % cur.length] ? 'c' : far(X[k][j]) ? 'o' : 'v');
         const names = new Set(); const seen = { c: {}, v: {}, o: {} };
         states.forEach((s, k) => sl.forEach((i, j) => { const o = {}; for (const kv of s[i][2] ? s[i][2].split('\u001f') : []) { const q = kv.indexOf('='); o[kv.slice(0, q)] = kv.slice(q + 1); names.add(kv.slice(0, q)); } const r = role(k, j); (seen[r].all ||= []).push(o); }));
         const roles = {};
@@ -1721,6 +1742,36 @@ export async function markViewTimelines() {
 // whether you arrive there or wait there (not running on a timer) and when you come back up to it (not a one-time
 // reveal). Positions are kept relative to the element's box's top, so our stand-in (build.mjs SCROLL_FX_SCRIPT) can
 // replay them at any width.
+// A scroll effect whose settings the page carries as data, read instead of sampled. Some add-ons write each effect's
+// settings beside the page (a marker element naming the block, with its settings in data-config): where in the window
+// the effect starts, holds and ends, and the start, middle and end amount of each kind (up or down in window heights,
+// sideways in window widths, a turn in degrees), with other amounts for narrower windows. Measured on two live sites
+// (2026-12-14): the piece follows the centre of its block through the window in straight lines between those places.
+// The sampled record (scrollLinked) holds the look in pixels at the capture window's size, so a visitor with another
+// window got the wrong travel and the wrong start; the settings give the same rule at any size (build.mjs
+// SETTINGS_FX_SCRIPT). Only adds to the sampled record: a block whose settings hold anything not measured (a blur, an
+// unknown kind) keeps the sampled one. Run after scrollLinked.
+export function markSettingsScroll() {
+  let n = 0;
+  const lims = (() => { for (const sc of document.querySelectorAll('script:not([src])')) { const m = /\[\{"id":"1","value":"(\d+)"\},\{"id":"2","value":"(\d+)"\},\{"id":"3","value":"(\d+)"\}\]/.exec(sc.textContent || ''); if (m) return [+m[1], +m[2], +m[3]]; } return null; })();
+  for (const m of document.querySelectorAll('[data-subject][data-config]')) {
+    let c, box;
+    try { c = JSON.parse(atob(m.getAttribute('data-config'))); box = document.querySelector(m.getAttribute('data-subject')); } catch { continue; }
+    if (!box || !c || !Array.isArray(c.t) || !Array.isArray(c.e) || !c.e.length) continue;
+    const num = (v) => typeof v === 'number' && Number.isFinite(v), ids = (l) => l.every((x) => [0, 1, 2, 3].includes(+x.id)) && l.some((x) => +x.id === 0);
+    if (!ids(c.t) || !c.t.every((t) => Array.isArray(t.t) && t.t.length === 4 && t.t.every(num) && t.t[0] <= t.t[1] && t.t[1] <= t.t[2] && t.t[2] <= t.t[3])) continue;
+    if (!c.e.every((e) => ['v', 'h', 'r'].includes(e.id) && Array.isArray(e.p) && e.p.length === 3 && e.p.every((l) => Array.isArray(l) && l.length && ids(l) && l.every((x) => num(x.value))))) continue;
+    if ((c.t.length > 1 || c.e.some((e) => e.p.some((l) => l.length > 1))) && !lims) continue;
+    // The piece the effect moves: the one the sampler found moving in the block, or the one whose own style holds the move.
+    const el = [box, ...box.querySelectorAll('*')].find((x) => x.hasAttribute('data-pv-scroll')) || [box, ...box.querySelectorAll('*')].find((x) => /translate[XY]\([^)]*v[hw]\)|rotateZ\(/.test(x.getAttribute('style') || ''));
+    if (!el || el.hasAttribute('data-pv-sfx')) continue;
+    box.setAttribute('data-pv-sfx-box', '');
+    el.setAttribute('data-pv-sfx', JSON.stringify({ t: c.t.map((t) => ({ id: +t.id, t: t.t })), e: c.e.map((e) => ({ id: e.id, p: e.p.map((l) => l.map((x) => ({ id: +x.id, v: x.value }))) })), w: lims || [] }));
+    n++;
+  }
+  return n;
+}
+
 export async function scrollLinked(page) {
   await page.evaluate(() => {
     window.__pvSL = new Set();
@@ -2456,6 +2507,10 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
     for (const [p, kids] of window.__pvCy) {
       if (k >= 8 || !p.isConnected || kids.size < 3 || p.children.length > 40) continue;
       if (p.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-htrack], [data-pv-pointer]')) continue;
+      // Nor the slides of a carousel our slider script plays already (a Swiper, known by what it leaves on its element):
+      // marked as a stepping set too, two scripts moved the same slides, and a slideshow that opens the page was pushed
+      // out of view with everything on it, leaving the first screen bare (2026-12-14).
+      { let own = !!p.closest('.swiper-initialized, .swiper-container-initialized'); for (let a = p; a && !own; a = a.parentElement) if (a.swiper || a.__pvSwiper) own = true; if (own) continue; }
       const r = p.getBoundingClientRect(); if (r.width < 40 || r.height < 40) continue;
       p.setAttribute('data-preserve-cy', String(k++));
     }
@@ -2524,7 +2579,11 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
   await page.mouse.move(2, Math.round(vh / 2)).catch(() => {});
   await page.evaluate(() => {
     const W = window.__pvSc = { n: new Map(), roots: [] };
-    W.skip = (e) => !!e.closest('[data-pv-tick],[data-pv-scroll],[data-pv-dir],[data-pv-gal],[data-pv-pointer],[data-pv-follow],video,iframe,canvas');
+    // Nor anything inside a carousel our slider script plays already (a Swiper, known by what it leaves on its element):
+    // recorded as a scene too, a slideshow that opens the page was replayed by two scripts and stood stuck between two
+    // slides (2026-12-14).
+    W.swiper = (e) => { if (e.closest('.swiper-initialized,.swiper-container-initialized')) return true; for (let a = e; a; a = a.parentElement) if (a.swiper || a.__pvSwiper) return true; return false; };
+    W.skip = (e) => !!e.closest('[data-pv-tick],[data-pv-scroll],[data-pv-dir],[data-pv-gal],[data-pv-pointer],[data-pv-follow],video,iframe,canvas') || W.swiper(e);
     W.textOnly = (m) => m.type === 'characterData' || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 3));
     W.mo = new MutationObserver((ms) => { for (const m of ms) {
       if (m.type === 'childList' && !W.textOnly(m)) continue;
@@ -4024,6 +4083,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollDirection')) (info.scrollDirection ||= {})[prof] = await scrollDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('settingsScroll')) (info.settingsScroll ||= {})[prof] = await page.evaluate(markSettingsScroll).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));

@@ -18,7 +18,10 @@ export function pageProblem(status, html, url) {
   const passwordPage = /sqs-slide-container|squarespace-locked|lock-screen|password-page/i.test(html) && !/<main|<article/i.test(html);
   // An address with ?password= is opened with the password during the copy; this check can't, so it lets it through.
   if (passwordPage) return /[?&]password=/.test(url) ? null : 'password-protected';
-  if (status >= 400) return 'page-unreachable';
+  // Only a page that says it isn't there (404, 410) or is private (401) is surely a bad address. Any other refusal
+  // (403, 429, 5xx) can be the site turning away our checker (angiemizzell.com answered every address with one from
+  // here, 2026-12-14, while it opened in a browser), so the check can't tell and the copy's own first step decides.
+  if (status >= 400) return [400, 401, 404, 410].includes(status) ? 'page-unreachable' : null;
   if (!covered) return 'not-supported';
   return null;
 }
@@ -52,6 +55,7 @@ export async function pageCheck(req, { signedIn, record = async () => {}, fetch:
     const r = await f(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36', accept: 'text/html' } });
     const html = (await r.text()).slice(0, MAX_BYTES);
     const problem = pageProblem(r.status, html, url);
+    if (r.status >= 400) console.log('page-check', r.status, new URL(url).host, problem || 'let through');
     if (problem === 'not-supported') await record(who.id, r.url || url, platformsSeen(html)).catch(() => {});
     return answer({ problem, message: problem ? PROBLEM_TEXT[problem] : null });
   } catch { return answer({ problem: null }); }  // slow or a network hiccup: let the copy's own check decide
