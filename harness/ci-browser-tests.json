@@ -158,6 +158,7 @@
   {"name": "A widget frame keeps the stylesheet it loads from another site", "file": "test-frame-ext-css.mjs", "secs": 2},
   {"name": "Refinement writes its own fix, records its cause and looks up earlier fixes (scripted model)", "file": "test-fix-pins.mjs", "secs": 120},
   {"name": "Navigation that follows the scroll, links that glide, hover-only pictures", "file": "test-scroll-spy.mjs", "secs": 25},
+  {"name": "An older template's header that is also the announcement drop zone stays; its side dots and section pictures are recorded", "file": "test-marquee-header-dots.mjs", "secs": 20},
   {"name": "A gallery whose picture only repaints faintly has not moved", "file": "test-gallery-moved.mjs", "secs": 2},
   {"name": "A slideshow that plays by itself can't fake a drag", "file": "test-gallery-autoplay-drag.mjs", "secs": 70},
   {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
