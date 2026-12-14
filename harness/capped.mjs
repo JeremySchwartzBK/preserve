@@ -6,9 +6,9 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 // Resolves with what the command printed; its error output goes straight to ours (the job's log).
-export function runCapped(cmd, argv, timeoutMs, { cwd, label } = {}) {
+export function runCapped(cmd, argv, timeoutMs, { cwd, label, env } = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, argv, { cwd, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+    const p = spawn(cmd, argv, { cwd, ...(env ? { env } : {}), stdio: ['ignore', 'pipe', 'inherit'], detached: true });
     const name = label || path.basename(argv[0] || cmd);
     let out = '', late = false;
     p.stdout.on('data', (d) => { out += d; });
