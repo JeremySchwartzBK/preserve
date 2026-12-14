@@ -1,7 +1,8 @@
 // Two hover menus that share one panel, drawn by an app framework that sets "hidden" on the panel only after the
 // first menu has closed (flora.ai's header, 2026-12-14). The panel had no "hidden" when the first menu opened, so
 // that state never showed it again in the copy: the second menu opened, the first did not. Each state now carries
-// what the holders of its added parts looked like while it was open.
+// what the holders of its added parts looked like while it was open. The app also keeps every group it drew in the
+// panel, faded out by animations the saved page does not hold: those must not show with the next menu in the copy.
 // Usage: node test-acts-shared-panel-hidden.mjs   (needs Playwright's Chromium)
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
@@ -10,15 +11,15 @@ import { ACT_SCRIPT } from './build.mjs';
 
 const PAGE = `<!doctype html><html><body style="margin:0;font:16px sans-serif"><style>
 header{height:60px;position:relative}header:not([data-menu]) #panel{display:none}#panel[hidden]{display:none}
-#panel{position:absolute;top:60px;left:0;width:600px;background:#333;color:#fff}.grp{height:220px}button{margin:10px;width:120px;height:40px}</style>
+#panel{position:absolute;top:60px;left:0;width:600px;background:#333;color:#fff}.grp{height:220px;position:absolute;top:0;left:0;width:600px;background:#333}button{margin:10px;width:120px;height:40px}</style>
 <header id="hd"><button id="one" aria-expanded="false">Product</button><button id="two" aria-expanded="false">Resources</button><div id="panel"></div></header>
 <main style="height:1400px"><p>Page content with enough words to count as the page itself here and there.</p></main>
 <script src="https://app.test/app.js"></script></body></html>`;
 const APP = `document.querySelectorAll('header, header *').forEach(function(e){ e.__reactFiber$t = {}; });
 var hd = document.getElementById('hd'), panel = document.getElementById('panel'), grp = null, timer = 0;
-function openMenu(b, label){ clearTimeout(timer); panel.hidden = false; b.setAttribute('aria-expanded', 'true'); hd.setAttribute('data-menu', 'true');
+function openMenu(b, label){ clearTimeout(timer); [].forEach.call(panel.children, function(g){ g.animate([{ opacity: 0 }], { duration: 1, fill: 'forwards' }); }); panel.hidden = false; b.setAttribute('aria-expanded', 'true'); hd.setAttribute('data-menu', 'true');
   grp = document.createElement('div'); grp.className = 'grp'; grp.__reactFiber$t = {}; grp.textContent = label + ' panel with links, pictures and words'; panel.appendChild(grp); }
-function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttribute('data-menu'); if (grp) { panel.removeChild(grp); grp = null; }
+function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttribute('data-menu'); grp = null;
   timer = setTimeout(function(){ panel.hidden = true; }, 250); }
 [['one', 'Product'], ['two', 'Resources']].forEach(function(x){ var b = document.getElementById(x[0]);
   b.addEventListener('mouseenter', function(){ openMenu(b, x[1]); }); b.addEventListener('mouseleave', function(){ closeMenu(b); }); });
@@ -32,6 +33,9 @@ try {
   await ctx.route('https://app.test/app.js', (r) => r.fulfill({ contentType: 'text/javascript', body: APP }));
   await page.goto('https://site.test/');
   await page.waitForTimeout(500);
+  // An earlier step that moves the pointer across the page (the pointer-field recorder) opens both menus first: the
+  // app keeps each group it drew, faded out by an animation that is not part of the saved page.
+  for (const sel of ['#one', '#two']) { await page.hover(sel); await page.waitForTimeout(200); await page.mouse.move(450, 650); await page.waitForTimeout(400); }
   const r = await recordInteractions(page, 'desktop');
   assert.equal(r.states.filter((s) => s.k === 'h').length, 2, 'both menus kept: ' + JSON.stringify(r).slice(0, 300));
   // The copy: the saved page with our act player instead of the app.

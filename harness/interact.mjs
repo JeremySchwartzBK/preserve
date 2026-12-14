@@ -691,6 +691,22 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           const o = (d.ch[e.getAttribute('data-pv-at')] ||= {}); o.a ||= {}; if (!(a in o.a)) o.a[a] = [now, was[a]]; } } }
       res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u });
     }
+    // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
+    // same kind as one a state adds (same tag and class names) is a copy the page drew earlier and kept: it is hidden
+    // in the copy the same way state parts are until their state. The holder's own content stays as it is.
+    // flora.ai's menus keep the last groups they showed inside their shared panel (left there by our pointer sweeps
+    // and tests, hidden with the panel on live); once a state showed the panel again in the copy, Product opened
+    // with Resources' links and a second Product group beside it (2026-12-14).
+    const mine = new Set(), holders = new Set(), kind = (e) => e.tagName + '|' + e.getAttribute('class');
+    for (const d of data) for (const h of d.add) { const n = S.hold[h]; if (n) { mine.add(n); if (n.parentElement) holders.add(n.parentElement); } }
+    for (const p of holders) {
+      if (p === document.body || p.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const kinds = new Set([...p.children].filter((c) => mine.has(c)).map(kind));
+      for (const c of p.children) {
+        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !kinds.has(kind(c))) continue;
+        c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
+      }
+    }
     let el = document.getElementById('preserve-acts-data');
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
