@@ -13,6 +13,7 @@ import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
+import { plays } from './plays.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
@@ -3480,8 +3481,8 @@ export { CHURN_INIT };
 // part of the page and our stylesheet writes each one's look; these are opened in turn by a timer (k:'t', g = the
 // box, ms = how long each stays; build.mjs ACT_SCRIPT). The box is then replaced by a copy of itself, which the
 // site's code no longer reaches: left in the page it would have swapped once more before the page was saved.
-// Left as they are, and named in the report: a box with a film, a frame or a canvas in it, one that changes
-// pictures or texts in place, and one that does not swap twice while watched.
+// Left as they are, and named in the report: a box with a film, a frame or a canvas in it, and one that does not
+// swap twice while watched. One that changes pictures or texts in place is handed on to plays() (plays.mjs).
 export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 110000 } = {}) {
   const t00 = Date.now(), out = { boxes: 0, kept: 0, sets: [], left: [] };
   out.boxes = await page.evaluate(() => { const L = [...document.querySelectorAll('[data-preserve-swapbox]')]; L.forEach((e, i) => e.setAttribute('data-preserve-swapbox', String(i))); return L.length; }).catch(() => 0);
@@ -3532,11 +3533,14 @@ export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 11
       const st = await page.evaluate(() => { const W = window.__pvSw; return { c: W.found || null, n: W.sw.length, inPlace: W.inPlace }; }).catch(() => null);
       if (!st) break;
       if (st.c) { cyc = st.c; break; }
+      // Texts or pictures changed where they stand: not a swap of sets (plays() looks at it next), no need to watch on.
+      if (st.inPlace > 2) break;
       if (!st.n && Date.now() - w0 > 16000) break;
     }
     const res = await page.evaluate(([sel, cyc]) => {
       const W = window.__pvSw, g = W.g; W.mo.disconnect(); clearInterval(W.iv);
       const n = W.sw.length, why = (w) => ({ why: w, swaps: n, inPlace: W.inPlace });
+      if (W.inPlace > 2) { g.setAttribute('data-preserve-playbox', ''); return why('changes pictures or texts in place'); }
       if (n < 2) return why(n ? 'swapped once only' : 'did not swap');
       // No set came round while we watched: the whole sets seen are played round as they are.
       const looped = !!cyc; if (!cyc) cyc = { j: 1, k: n };
@@ -3545,8 +3549,6 @@ export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 11
       const mid = [...dw].sort((a, b) => a - b)[dw.length >> 1], dwell = (s) => (s ? W.sw[s] - W.sw[s - 1] : mid);
       const sets = []; for (let s = cyc.j; s < cyc.k; s++) sets.push({ s, nodes: W.alive(s) });
       if (sets.some((x) => !x.nodes.length)) return why('a set with nothing in it');
-      // Pictures or texts changed where they stand, outside the elements traded: not ours to play (yet).
-      if (W.inPlace > 2) return why('changes pictures or texts in place');
       const all = [...new Set(sets.flatMap((x) => x.nodes))];
       if (all.length > 150) return why('too many parts');
       const probe = document.createElement('i');
@@ -4032,6 +4034,7 @@ export async function capture(url, outDir) {
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('videoPlayers')) (info.videoPlayers ||= {})[prof] = await finishVideoPlayers(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));

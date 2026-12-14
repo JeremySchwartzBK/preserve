@@ -1311,6 +1311,30 @@ Object.keys(G).forEach(function(g){var L=G[g],k=0,tm=null,vis=true;set(L[0],1);
 if(calm||window.__pvStill||L.length<2)return;
 function arm(){clearTimeout(tm);tm=setTimeout(function(){tm=null;if(byHand)return;if(!vis)return;var a=L[k];k=(k+1)%L.length;set(L[k],1);set(a,0);arm()},Math.max(600,D[L[k]].ms||4000))}
 var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(function(en){vis=en[en.length-1].isIntersecting;if(vis&&!tm)arm()}).observe(box);arm()});
+// A box that plays a show by rewriting itself (plays.mjs: k:'P' holds the period T, each part's texts (x) and
+// written styles (s) with their times; the k:'p' states of the same box g are on through the stretches iv of the
+// period). All on one clock, round and round; what shows at the start is set at once. Not while the box is off
+// screen, for a visitor who asked for less motion, or once a state is set by hand.
+function ptxt(e,ec,v){var n=null,c=0,k=e.firstChild,ref=null;for(;k;k=k.nextSibling){if(k.nodeType===1){if(c>=ec){ref=k;break}c++}else if(k.nodeType===3&&c>=ec){if(!n)n=k;if(/\\S/.test(k.data)){n=k;break}}}
+if(!n){n=document.createTextNode('');e.insertBefore(n,ref)}if(n.data!==v)n.data=v}
+function psty(e,v){var h=e.hasAttribute('data-pv-hide'),d=h?e.style.getPropertyValue('display'):'',p=h?e.style.getPropertyPriority('display'):'';e.style.cssText=v;if(h){if(d)e.style.setProperty('display',d,p);else e.style.removeProperty('display')}}
+function isOn(iv,t){for(var q=0;q<iv.length;q++)if(t>=iv[q][0]&&t<iv[q][1])return true;return false}
+var PL={};D.forEach(function(d){if(d.k==='P')PL[d.g]={d:d,a:[]}});D.forEach(function(d,i){if(d.k==='p'&&PL[d.g])PL[d.g].a.push(i)});
+Object.keys(PL).forEach(function(g){var o=PL[g],d=o.d,T=d.T,ev=[],id;
+function zero(){o.a.forEach(function(i){set(i,isOn(D[i].iv,0)?1:0)})}
+zero();if(calm||window.__pvStill||!(T>0))return;
+o.a.forEach(function(i){D[i].iv.forEach(function(v){if(v[0]>0)ev.push([v[0],0,i,1]);if(v[1]<T)ev.push([v[1],-1,i,0])})});
+for(id in d.x||{})(function(e,q){if(e)q.f.forEach(function(f){ev.push([f[0],1,e,q.ec,f[1]])})})(at(id),d.x[id]);
+for(id in d.s||{})(function(e,q){if(e)q.forEach(function(f){ev.push([f[0],2,e,f[1]])})})(at(id),d.s[id]);
+ev.sort(function(a,b){return a[0]-b[0]||a[1]-b[1]});
+var k=0,t0=performance.now(),vis=true,raf=0,away=0;
+function run(e){if(e[1]<1)set(e[2],e[3]);else if(e[1]===1)ptxt(e[2],e[3],e[4]);else psty(e[2],e[3])}
+function tick(){raf=0;if(byHand||!vis)return;var t=performance.now()-t0;
+if(t>=T){while(k<ev.length)run(ev[k++]);t0+=T*Math.floor(t/T);t=performance.now()-t0;k=0;zero()}
+while(k<ev.length&&ev[k][0]<=t)run(ev[k++]);raf=requestAnimationFrame(tick)}
+var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(function(en){var v=en[en.length-1].isIntersecting;if(v===vis)return;vis=v;if(!v)away=performance.now();else{t0+=performance.now()-away;if(!raf)raf=requestAnimationFrame(tick)}}).observe(box);
+window.__pvPlays=(window.__pvPlays||[]);window.__pvPlays.push({T:T,clock:function(){return(performance.now()-t0)%T}});
+raf=requestAnimationFrame(tick)});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
