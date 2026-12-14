@@ -254,6 +254,8 @@
   {"name": "Parts that trade their content on a timer keep trading it in the copy", "file": "test-swaps.mjs", "secs": 90},
   {"name": "Cards that trade places and keep changing inside are kept as a film of one round", "file": "test-box-film.mjs", "secs": 40},
   {"name": "A film over a box of a set size follows the window", "file": "test-box-film-fit.mjs", "secs": 20},
+  {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
+  {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 60},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
 ]

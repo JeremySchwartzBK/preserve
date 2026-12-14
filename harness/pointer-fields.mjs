@@ -74,7 +74,6 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
     const look = async (dx, dy, wait = 0, frames = 2) => { const x = cx + dx, y = cy + dy; if (x < 1 || y < 1 || x > vw - 2 || y > vh - 2) return null; await page.mouse.move(x, y); if (wait) await sleep(wait); return page.evaluate(async ([sel, n]) => { const W = window.__pvPf; if (n) await W.frames(n); return W.read(document.querySelector(sel)); }, [sel, frames]).catch(() => null); };
     const props = Object.keys(rest.a).filter((k) => rest.a[k] && rest.b[k] && rest.a[k].every((v, j) => Math.abs(v - rest.b[k][j]) < 0.02));
     const near = await look(26, 17), near2 = near && await look(26, 17, 160);
-    if (process.env.PV_DEBUG_PF) console.log('pf', i, JSON.stringify({ at, rest, near, near2, late: await look(26, 17, 500), late2: await look(26.5, 17, 300) }));
     if (!near || !near2) { out.left.push({ y: at.py, why: 'could not be reached' }); continue; }
     const differs = (a, b, k) => a[k] && b[k] && a[k].some((v, j) => Math.abs(v - b[k][j]) > (k === 'opacity' || k === 'scale' ? 0.01 : 0.15));
     const keys = props.filter((k) => differs(rest.a, near2, k));
