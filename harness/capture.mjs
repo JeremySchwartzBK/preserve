@@ -2451,6 +2451,15 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
     }
     await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
+    // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
+    // tried to move it, and the row shook on the spot before it set off (ramp.com's three rows of reviews, Jeremy's
+    // review 2026-12-14). The row's place is the ticker's: the entrance keeps only what else it changed (a fade).
+    await page.evaluate((s) => { const e = document.querySelector(s); if (!e || !e.hasAttribute('data-pv-reveal')) return; let d; try { d = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { return; }
+      const place = /^(transform|translate|left|right|top|bottom|margin|inset|offset$|easing$|composite$)/; let left = 0;
+      for (const a of d.a || []) { for (const k of a.k || []) for (const n of Object.keys(k)) if (n !== 'offset' && n !== 'easing' && n !== 'composite' && place.test(n)) delete k[n]; a.k = (a.k || []).filter((k) => Object.keys(k).some((n) => n !== 'offset' && n !== 'easing' && n !== 'composite')); if (a.k.length >= 2) left++; }
+      d.a = (d.a || []).filter((a) => a.k.length >= 2);
+      if (left) e.setAttribute('data-pv-reveal', JSON.stringify(d)); else e.removeAttribute('data-pv-reveal'); }, sel).catch(() => {});
     kept++;
   }
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });

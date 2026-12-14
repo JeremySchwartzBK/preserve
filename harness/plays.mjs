@@ -33,19 +33,20 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
       const r = g.getBoundingClientRect(), at = { y: Math.round(r.top + scrollY), h: Math.round(r.height) };
       if (g.querySelector('canvas,video,iframe,[data-pv-cycle],[data-pv-scene],[data-pv-tick]')) return { ...at, why: 'holds a film, a frame, a drawing or another recorder’s part' };
       scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2)));
-      const W = window.__pvPl = { g, t0: performance.now(), ev: [], nodes: new Map(), txt: new Map(), attr: new Map(), sty: new Map(), mixed: 0, late: 0 };
+      const W = window.__pvPl = { g, t0: performance.now(), ev: [], nodes: new Map(), txt: new Map(), attr: new Map(), sty: new Map(), late: 0 };
       const isEl = (n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName);
       W.path = (e) => { const a = []; for (let p = e; p !== g; p = p.parentElement) { if (!p || !p.parentElement) return null; a.push([].indexOf.call(p.parentElement.children, p)); } return a.reverse().join('.'); };
       W.dtext = (e) => { let s = ''; for (const n of e.childNodes) if (n.nodeType === 3) s += n.data; return s; };
       // Put in a moment ago (it, or what holds it)? What is done to it then is the making of it, not a change.
       const fresh = (e, t) => { for (let a = e; a && a !== g; a = a.parentElement) { const o = W.nodes.get(a); if (o) { const l = o.iv[o.iv.length - 1]; return l[1] === undefined && l[0] >= 0 && t - l[0] < 120; } } return false; };
-      const text = (e, t, old) => {
+      // A part's own texts, as the pieces that lie before, between and after the elements it always holds (those
+      // that come and go are not counted: in the copy they stay in the page, hidden).
+      W.gaps = (e) => { const G = ['']; for (const n of e.childNodes) { if (n.nodeType === 3) G[G.length - 1] += n.data; else if (n.nodeType === 1 && !W.nodes.has(n)) G.push(''); } return G; };
+      const text = (e, t) => {
         if (!e || !(e === g || g.contains(e))) return;
-        let o = W.txt.get(e); if (!o) { o = { e, v0: old, L: [] }; W.txt.set(e, o); }
-        let k = 0, ec = 0, c = 0; for (const n of e.childNodes) { if (n.nodeType === 1) c++; else if (n.nodeType === 3 && /\S/.test(n.data)) { if (!k) ec = c; k++; } }
-        if (k > 1) W.mixed++; if (k === 1) o.ec = ec;
-        const v = W.dtext(e), l = o.L.length ? o.L[o.L.length - 1][1] : undefined;
-        if (v !== l) { o.L.push([t, v]); W.ev.push([t, 'x|' + W.path(e) + '|' + v]); }
+        let o = W.txt.get(e); if (!o) { o = { e, L: [] }; W.txt.set(e, o); }
+        const v = W.gaps(e), key = v.join('\u0001'), l = o.L.length ? o.L[o.L.length - 1][2] : undefined;
+        if (key !== l) { o.L.push([t, v, key]); W.ev.push([t, 'x|' + W.path(e) + '|' + key]); }
       };
       W.mo = new MutationObserver((ms) => { const t = performance.now() - W.t0; for (const m of ms) {
         if (m.type === 'childList') {
@@ -62,11 +63,10 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
             let o = W.nodes.get(n); if (o) o.iv.push([t, undefined]); else { o = { n, parent: m.target, next: m.nextSibling, iv: [[t, undefined]] }; W.nodes.set(n, o); }
             W.ev.push([t, 'a|' + W.path(m.target) + '|' + n.tagName + '.' + (n.getAttribute('class') || '')]);
           }
-          if (txt && m.target.nodeType === 1 && !fresh(m.target, t)) text(m.target, t, undefined);
+          if (txt && m.target.nodeType === 1 && !fresh(m.target, t)) text(m.target, t);
         } else if (m.type === 'characterData') {
           const e = m.target.parentElement; if (!e || fresh(e, t)) continue;
-          let one = 0; for (const n of e.childNodes) if (n.nodeType === 3) one++;
-          text(e, t, one === 1 ? m.oldValue : undefined);
+          text(e, t);
         } else {
           const e = m.target, a = m.attributeName, v = e.getAttribute(a);
           if (v === m.oldValue || /^data-(pv|preserve)/.test(a) || !(e === g || g.contains(e))) continue;
@@ -114,7 +114,6 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
       // period is what will be done from here.
       const T = Math.round(per.T), now = performance.now() - W.t0, a0 = now - T, sh = (t) => Math.max(0, Math.min(T, Math.round(t - a0)));
       W.mo.disconnect();
-      if (W.mixed) return { why: 'texts mixed with other parts', changes: W.ev.length };
       const inG = (e) => e === g || (e.isConnected && g.contains(e));
       const at = (L, v0, t) => { let v = v0; for (const x of L) { if (x[0] <= t) v = x[1]; else break; } return v; };
       // Elements put in or taken out: the stretches of the period each was in the page. The same part made anew each
@@ -162,9 +161,10 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
         if (!inG(o.e)) { lost++; continue; }
         const L = o.L.filter(([t]) => t > a0); if (!L.length) continue;
         const own = W.nodes.get(o.e), from = own && own.iv[own.iv.length - 1][0] > a0 ? own.iv[own.iv.length - 1][0] : a0;
-        const v0 = at(o.L, o.v0 === undefined ? W.dtext(o.e) : o.v0, from);
-        let f = [[sh(from), v0], ...L.map(([t, v]) => [sh(t), v])]; f = f.filter((x, k) => k === 0 || x[1] !== f[k - 1][1]);
-        if (f.length > 1) X[id(o.e)] = { ec: o.ec || 0, f };
+        const v0 = at(o.L, W.gaps(o.e), from);
+        let f = [[sh(from), v0], ...L.map(([t, v]) => [sh(t), v])]; f = f.filter((x, k) => k === 0 || x[1].join('\u0001') !== f[k - 1][1].join('\u0001'));
+        // (one piece only, as most are: kept as the text itself)
+        if (f.length > 1) X[id(o.e)] = { f: f.map(([t, v]) => [t, v.length === 1 ? v[0] : v]) };
       }
       const short = (v) => v.replace(/-?\d+\.\d{3,}/g, (m) => String(+(+m).toFixed(2)));
       for (const [e, L0] of W.sty) {

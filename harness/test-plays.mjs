@@ -13,12 +13,12 @@ const { ACT_SCRIPT } = await import('./build.mjs');
 const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}
 #hero{position:relative;width:700px;height:300px;margin:40px;background:#eee}.pic{position:absolute;right:20px;top:20px;width:200px;height:200px;opacity:0}.pic[data-on=true]{opacity:1}
 .caret{display:inline-block;width:2px;height:1em;background:#000}.app{display:inline-block;width:18px;height:18px;background:#36c;margin-left:4px;font-size:0}</style></head><body>
-<h1>Ask</h1><div id="hero"><div class="composer"><span class="prompt"><span id="p"><span class="caret" data-typing="true"></span></span></span></div>
+<h1>Ask</h1><div id="hero"><div class="composer"><span class="prompt"><span id="p">Hey, <!-- --><span class="caret" data-typing="true"></span></span></span></div>
 <div class="reply"><span class="line" id="line" data-on="false"><span id="r"></span></span></div>
 <i class="pic" id="pic0" data-on="true" style="background:#c33"></i><i class="pic" id="pic1" data-on="false" style="background:#3c3"></i></div>
 <div style="height:1200px"></div>
 <script>
-var P = ['make a poster', 'cut the film'], R = 'On it', k = 0, p = document.getElementById('p'), caret = p.firstChild, line = document.getElementById('line'), r = document.getElementById('r');
+var P = ['make a poster', 'cut the film'], R = 'On it', k = 0, p = document.getElementById('p'), caret = p.lastChild, line = document.getElementById('line'), r = document.getElementById('r');
 function later(ms) { return new Promise(function (f) { setTimeout(f, ms); }); }
 async function round() {
   var s = P[k], t = document.createTextNode(''); p.insertBefore(t, caret); caret.setAttribute('data-typing', 'true');
@@ -61,7 +61,7 @@ try {
   await ctx.route('https://copy.test/**', (q) => q.fulfill({ contentType: 'text/html', body: html.replace('</body>', ACT_SCRIPT + '</body>') }));
   const copy = await ctx.newPage();
   await copy.goto('https://copy.test/');
-  const look = () => copy.evaluate(() => ({ p: document.getElementById('p').textContent, caretLast: document.getElementById('p').lastChild.className === 'caret', r: document.getElementById('r').textContent, 
+  const look = () => copy.evaluate(() => ({ p: document.getElementById('p').textContent.replace(/^Hey, /, ''), hey: document.getElementById('p').textContent.indexOf('Hey, ') === 0, caretLast: document.getElementById('p').lastChild.className === 'caret', r: document.getElementById('r').textContent, 
     apps: [...document.querySelectorAll('.app')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent).join(''), line: document.getElementById('line').getAttribute('data-on'),
     pic: ['pic0', 'pic1'].filter((i) => getComputedStyle(document.getElementById(i)).opacity === '1').join(','), typing: document.querySelector('.caret').getAttribute('data-typing') }));
   const seen = [], t0 = Date.now();
@@ -74,6 +74,7 @@ try {
   }
   assert.ok(has((x) => x.p === '' && x.r === '' && x.apps === ''), 'and it is all taken away between prompts');
   assert.ok(seen.every((x) => x.caretLast), 'the caret stays behind the text');
+  assert.ok(seen.every((x) => x.hey), 'the words that stay (a second piece of text in the same part, as React writes them) stay');
   assert.ok(seen.every((x) => x.pic === 'pic0' || x.pic === 'pic1'), 'one picture at a time');
   // Twice round: each prompt typed out twice (the clock goes round).
   let runs = 0, was = false; for (const x of seen) { const is = x.p === 'make a poster' && x.r === 'On it'; if (is && !was) runs++; was = is; }

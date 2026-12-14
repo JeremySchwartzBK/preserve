@@ -1340,8 +1340,9 @@ var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(funct
 // written styles (s) with their times; the k:'p' states of the same box g are on through the stretches iv of the
 // period). All on one clock, round and round; what shows at the start is set at once. Not while the box is off
 // screen, for a visitor who asked for less motion, or once a state is set by hand.
-function ptxt(e,ec,v){var n=null,c=0,k=e.firstChild,ref=null;for(;k;k=k.nextSibling){if(k.nodeType===1){if(c>=ec){ref=k;break}c++}else if(k.nodeType===3&&c>=ec){if(!n)n=k;if(/\\S/.test(k.data)){n=k;break}}}
-if(!n){n=document.createTextNode('');e.insertBefore(n,ref)}if(n.data!==v)n.data=v}
+function ptxt(e,v){var G=typeof v==='string'?[v]:v,gi=0,got=false,k=e.firstChild,nx;
+function end(ref){if(!got&&G[gi])e.insertBefore(document.createTextNode(G[gi]),ref);gi++;got=false}
+for(;k;k=nx){nx=k.nextSibling;if(k.nodeType===3){var w=got?'':(G[gi]||'');got=true;if(k.data!==w)k.data=w}else if(k.nodeType===1&&!k.hasAttribute('data-pv-hide'))end(k)}end(null)}
 function psty(e,v){var h=e.hasAttribute('data-pv-hide'),d=h?e.style.getPropertyValue('display'):'',p=h?e.style.getPropertyPriority('display'):'';e.style.cssText=v;if(h){if(d)e.style.setProperty('display',d,p);else e.style.removeProperty('display')}}
 function isOn(iv,t){for(var q=0;q<iv.length;q++)if(t>=iv[q][0]&&t<iv[q][1])return true;return false}
 var PL={};D.forEach(function(d){if(d.k==='P')PL[d.g]={d:d,a:[]}});D.forEach(function(d,i){if(d.k==='p'&&PL[d.g])PL[d.g].a.push(i)});
@@ -1349,11 +1350,11 @@ Object.keys(PL).forEach(function(g){var o=PL[g],d=o.d,T=d.T,ev=[],id;
 function zero(){o.a.forEach(function(i){set(i,isOn(D[i].iv,0)?1:0)})}
 zero();if(calm||window.__pvStill||!(T>0))return;
 o.a.forEach(function(i){D[i].iv.forEach(function(v){if(v[0]>0)ev.push([v[0],0,i,1]);if(v[1]<T)ev.push([v[1],-1,i,0])})});
-for(id in d.x||{})(function(e,q){if(e)q.f.forEach(function(f){ev.push([f[0],1,e,q.ec,f[1]])})})(at(id),d.x[id]);
+for(id in d.x||{})(function(e,q){if(e)q.f.forEach(function(f){ev.push([f[0],1,e,f[1]])})})(at(id),d.x[id]);
 for(id in d.s||{})(function(e,q){if(e)q.forEach(function(f){ev.push([f[0],2,e,f[1]])})})(at(id),d.s[id]);
 ev.sort(function(a,b){return a[0]-b[0]||a[1]-b[1]});
 var k=0,t0=performance.now(),vis=true,raf=0,away=0;
-function run(e){if(e[1]<1)set(e[2],e[3]);else if(e[1]===1)ptxt(e[2],e[3],e[4]);else psty(e[2],e[3])}
+function run(e){if(e[1]<1)set(e[2],e[3]);else if(e[1]===1)ptxt(e[2],e[3]);else psty(e[2],e[3])}
 function tick(){raf=0;if(byHand||!vis)return;var t=performance.now()-t0;
 if(t>=T){while(k<ev.length)run(ev[k++]);t0+=T*Math.floor(t/T);t=performance.now()-t0;k=0;zero()}
 while(k<ev.length&&ev[k][0]<=t)run(ev[k++]);raf=requestAnimationFrame(tick)}
