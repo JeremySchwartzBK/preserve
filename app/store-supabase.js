@@ -19,6 +19,7 @@ let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts
 // slower one used to land last and put back the list from before a save: saved Talent vanished, then came back on the
 // next refresh (Jeremy, Coulson PC, 2026-11-30).
 let latest = 0;
+let signedInAs = null;   // who the data on screen belongs to
 // Font files uploaded in this browser, kept as data: addresses so the preview shows them while the file is checked.
 const justUploaded = {};
 const listeners = new Set();
@@ -35,8 +36,9 @@ async function refresh() {
   const run = ++latest;
   const { data: { session } } = await sb.auth.getSession();
   if (run !== latest) return;
-  if (!session) { me = null; studio = null; copies = []; ready = true; emit(); return; }
+  if (!session) { signedInAs = null; me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
+  signedInAs = uid;
   const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
@@ -144,7 +146,15 @@ function fontsOf(r, last) {
 const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { if (/not-ready|not-in-review/.test(error.message || '')) await refresh(); throw error; } await refresh(); return data; };
 const act = (fn, args) => rpc(fn, args).catch((e) => alert(say(e)));
 
-sb.auth.onAuthStateChange((ev) => { if (ev !== 'TOKEN_REFRESHED') refresh(); });
+// Coming back to the app's tab makes the sign-in library say SIGNED_IN again for the same person. That used to reload
+// everything and redraw the screen, wiping whatever was typed and not yet saved: the Tour's button text and link were
+// lost when a designer went to another tab to copy their contact page's address (Kerstin's user test, 2026-12-14).
+// Only a change of who is signed in reloads now.
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'TOKEN_REFRESHED') return;
+  if (ev === 'SIGNED_IN' && ready && me && session?.user?.id && session.user.id === signedInAs) return;
+  refresh();
+});
 
 export const store = {
   real: true,

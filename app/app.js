@@ -1181,6 +1181,12 @@ const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
 // The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
 let ctaQ = Promise.resolve();
+// What is typed in the button's two boxes and not saved yet, for one Preserve. The panel is redrawn whenever anything
+// saves or reloads, and the boxes used to be refilled from what was saved: button text typed before the link (it can't
+// be saved without one) was wiped, and so was a link not yet saved (Kerstin's user test, 2026-12-14). They show this
+// until it is saved.
+let ctaDraft = null;
+const ctaShown = (c) => (ctaDraft?.id === c.id ? ctaDraft : { l: ctaOf(c)?.body || '', u: ctaOf(c)?.meta?.url || '' });
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
 function draftBox(c) {
@@ -1270,20 +1276,27 @@ function wireDraft(c) {
 }
 
 function wireCta(c) {
+  if (ctaDraft?.id === c.id && $('#ctau')) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
+  const typed = () => ({ id: c.id, l: $('#ctal')?.value ?? '', u: $('#ctau')?.value ?? '' });
   const save = () => (ctaQ = ctaQ.then(async () => {
-    const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();
-    if (!$('#ctau')) return;
+    if (!$('#ctau') || ctaDraft?.id !== c.id) return;
+    const sent = ctaDraft, label = sent.l.trim(), raw = sent.u.trim();
     // Visitors' button opens web pages only (tour.js). An email address used to become "https://name@studio.com" and
     // a broken button (product QA, 2026-12-09), so it is turned down with a word instead.
     if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) { toast('Use a web address for the button, such as your contact page.'); return; }
     const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
     const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    if (!url) { if (cur) await store.removePin(c.id, cur.id); return; }
+    // Text with no link yet stays in the box until there is a link to save it with.
+    if (!url) { if (cur) { await store.removePin(c.id, cur.id); if (ctaDraft === sent && !label) ctaDraft = null; } return; }
     const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
+    // Once saved, the boxes show what was saved, unless more was typed while it saved.
+    if (ctaDraft === sent) ctaDraft = { ...sent, saving: true };
+    const mine = ctaDraft;
     const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
+    if (ok && ctaDraft === mine) { ctaDraft = null; if (view.tab === 'tour' && $('#ctau')) { $('#ctal').value = ctaShown(store.copy(c.id) || c).l; $('#ctau').value = ctaShown(store.copy(c.id) || c).u; } }
     if (ok) toast('Button saved');
   }).catch(() => {}));
-  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) e.onchange = save; });
+  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) { e.oninput = () => (ctaDraft = typed()); e.onchange = () => { ctaDraft = typed(); save(); }; } });
 }
 
 function wireCred(id) {
