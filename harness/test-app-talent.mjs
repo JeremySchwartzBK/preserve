@@ -36,7 +36,7 @@ await page.evaluate(async () => {
   store.copy = snap;
   for (const f of ['addPin', 'updatePin', 'removePin']) { const o = store[f].bind(store); store[f] = (...a) => { store.copy = real; try { return o(...a); } finally { store.copy = snap; } }; }
 });
-await page.locator('#tabs button, .tabs button, button').filter({ hasText: /Talent/ }).first().click(); await sleep(700);
+await page.locator('#tabs button, .tabs button, button').filter({ hasText: /^(\d\. )?Team$/ }).first().click(); await sleep(700);
 await page.locator('#addcr').click(); await sleep(300);
 const row = page.locator('.cred').last();
 await row.locator('[data-f="role"]').fill('Photography'); await row.locator('[data-f="name"]').fill('Ada Test'); await row.locator('[data-f="name"]').blur(); await sleep(900);

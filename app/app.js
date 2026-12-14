@@ -502,11 +502,11 @@ function copyPage(id) {
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
   const review = c.status === 'review';
-  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Talent']] : [];
+  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Team']] : [];
   const tabs = review ? steps.map(([k, l], i) => [k, `${i + 1}. ${l}`])
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
-    // only the Tour, Talent, link name and Live/Archived stay editable.
-    : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Talent']];
+    // only the Tour, Team, link name and Live/Archived stay editable.
+    : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Team']];
   // After a refinement, opening the Preserve goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
   if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
@@ -859,7 +859,7 @@ function panel(c, review) {
   // Refine Preserve (user test, Jeremy 2026-12-07): no issue count, and it says the refinement can wait until the Tour
   // and Talent are done. The same button waits on the Talent tab, above Accept Preserve.
   const refineButton = `<button class="btn wide secondary" id="refine">Refine Preserve</button>
-        <p class="fine">You can also refine later, after you create your Tour and Talent.</p>`;
+        <p class="fine">You can also refine later, after you create your Tour and add your Team.</p>`;
   const canRefine = fix && (c.rounds || 0) < store.MAX_ROUNDS && !c.manualReviewAt && !refinedOf(keptOf(c), null)?.all.some((p) => outcomeOf(p) === 'not-fixed');
   if (view.tab === 'check') {
     const capped = (c.rounds || 0) >= store.MAX_ROUNDS;
@@ -923,7 +923,7 @@ function panel(c, review) {
       <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to go to your link in a new tab.</p>
         <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
         <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
-      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
+      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireCta(c);
     wireDraft(c);
@@ -932,10 +932,10 @@ function panel(c, review) {
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
     const tk = view.talentKind || 'person';
     const cr = pinsFor(c, 'talent').filter((p) => talentKind(p) === tk);
-    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
+    P.innerHTML = `${flash}<h2>Team <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
-      <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
+      <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
       ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
@@ -943,7 +943,7 @@ function panel(c, review) {
         <div class="linkedit"><span>${esc(base.replace(/^https?:\/\//, ''))}</span><input id="nm" value="${esc(c.name)}" spellcheck="false" aria-label="Name in the link"><span>/</span></div></label>
       <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <p class="fine">Old links keep working after a name change. Embed codes never change.</p>
-      <h3>Start with Tour &amp; Talent open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Talent right away instead. On phones it always starts as the button.</p>
+      <h3>Start with Tour &amp; Team open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Team right away instead. On phones it always starts as the button.</p>
       <div class="stack tstart">${START_VIEWS.map(([k, t]) => `<label class="switch"><input type="checkbox" data-start="${k}" ${c.tourStart?.[k] === true ? 'checked' : ''}><span class="knob"></span><span>${t}</span></label>`).join('')}</div>
 `;
   }
@@ -1021,7 +1021,7 @@ function panel(c, review) {
     const go = await confirmCard({ title: 'Start the refinement now?',
       points: ['Your refined Preserve will usually take about half an hour, sometimes up to an hour.',
         'We’ll email you when it’s ready.',
-        'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.',
+        'You don’t have to start it now. You can create your Tour and add your Team first, then refine when you’re done.',
         // A page left out isn't captured again (schema-inner-pages.sql refine_copy), so it can't be put back afterwards.
         ...((c.whole || c).pages || []).filter((g) => g.leftOut).map((g) => `The ${pageName(g)} page you left out won’t be in the refined Preserve.`)],
       ok: 'Start refinement', cancel: 'Not yet' });
@@ -1159,7 +1159,7 @@ async function accept(id) {
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
   const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
     warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',
-    body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.',
+    body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Team, and custom link.',
     ok: fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
   if (!yes) { view.tab = 'check'; copyPage(id); return; }
   await store.approve(id, null);
@@ -1168,7 +1168,7 @@ async function accept(id) {
   view.tab = 'share';
   view.flash = c.status === 'archived'
     ? `Accepted. ${planFull()} This Preserve is currently Archived but can be made Live by Archiving a Live Preserve or by upgrading your plan.`
-    : 'Accepted and Live. Your link and embed code are below. You can change the Tour and Talent any time.';
+    : 'Accepted and Live. Your link and embed code are below. You can change the Tour and Team any time.';
   copyPage(id);
 }
 
@@ -1176,7 +1176,7 @@ async function accept(id) {
 // (Jeremy, 2026-12-05: open felt too prominent); changes reach links and embeds already shared, since the panel is added when the Preserve is viewed. Always closed
 // on phones (Jeremy, 2026-12-05), so the switches are for visitors on computers.
 const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', 'Phone embed']];
-const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
+const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
 // The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
@@ -1314,7 +1314,7 @@ function wireCred(id) {
       // everything is removed; otherwise the row says what it needs.
       row.querySelector('.crneed')?.remove();
       if (!name) {
-        if (row.dataset.cid && !role && !url) { const pid = row.dataset.cid; delete row.dataset.cid; await store.removePin(id, pid); toast(row.dataset.kind === 'tool' ? 'Tool removed' : 'Talent removed'); return; }
+        if (row.dataset.cid && !role && !url) { const pid = row.dataset.cid; delete row.dataset.cid; await store.removePin(id, pid); toast(row.dataset.kind === 'tool' ? 'Tool removed' : 'Team member removed'); return; }
         if (role || url || row.dataset.cid) row.insertAdjacentHTML('beforeend', `<small class="fine bad crneed">Add a ${row.dataset.kind === 'tool' ? 'tool' : 'name'} to save this.</small>`);
         return;
       }
@@ -1324,7 +1324,7 @@ function wireCred(id) {
       else { const pid = await store.addPin(id, { kind: 'credit', body: name, meta }); if (pid) row.dataset.cid = pid; ok = !!pid; }
       row.querySelector('.saved')?.remove();
       if (!ok) return;
-      toast(row.dataset.kind === 'tool' ? 'Tool saved' : 'Talent saved'); row.insertAdjacentHTML('beforeend', SAVED_TICK);
+      toast(row.dataset.kind === 'tool' ? 'Tool saved' : 'Team member saved'); row.insertAdjacentHTML('beforeend', SAVED_TICK);
     }).catch(() => {}));
     row.querySelectorAll('input').forEach((i) => { i.onchange = save; });
     row.querySelector('[data-crm]').onclick = () => { row.remove(); row._gone = true; row._q = row._q.then(() => { if (row.dataset.cid) return store.removePin(id, row.dataset.cid); }).catch(() => {}); };

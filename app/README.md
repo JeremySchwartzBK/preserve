@@ -33,8 +33,8 @@ Deploy: `wrangler pages deploy <this folder> --project-name preserve-app --branc
 - The preview frame is built once per copy and layout; saving notes/Tour/Talent only redraws the side panel.
 - Pin mode puts a clear layer over the page (bridge in worker/src/index.js), so taps never press buttons or follow
   links; the block under the pointer is outlined. Spots outside blocks fall back to header, footer or page.
-- Copy page tabs: in review "1. Check the copy · 2. Tour · 3. Talent"; live "Share · Tour · Talent · Report · Manage".
-  Publishing lands on Tour with a note that Tour and Talent are optional.
+- Copy page tabs: in review "1. Check the copy · 2. Tour · 3. Team"; live "Share · Tour · Team · Report · Manage".
+  Publishing lands on Tour with a note that Tour and Team are optional.
 - Tour stops = copy_pin kind tour (meta.title); Talent = kind credit (body name, meta.role/url; the
   database and KV keep the older name `credit`/`credits`). The runner writes
   them to KV tour:<id>; the Worker adds them plus /_p/tour.js (R2 platform/tour.js, visitor-only build of the demo
@@ -85,7 +85,7 @@ Deploy: `wrangler pages deploy <this folder> --project-name preserve-app --branc
 - Round 2 (2026-10-27): house style is numbers under 10 spelled out in sentences (digits in labels and counters) and
   status names capitalized in sentences (Live, Archived, Archiving). Live Preserves lose the Manage tab (card actions
   cover it).
-- Accepted Preserves can never be modified (Jeremy, 2026-10-28): the "Report an issue" tab is gone. The Tour, Talent,
+- Accepted Preserves can never be modified (Jeremy, 2026-10-28): the "Report an issue" tab is gone. The Tour, Team,
   link name and Live/Archived stay editable. The only exception is an admin-only, recorded removal for legal reasons.
 
 ## Credits renamed Talent (Jeremy, 2026-11-18)
@@ -96,7 +96,14 @@ Deploy: `wrangler pages deploy <this folder> --project-name preserve-app --branc
 - Talent has two kinds (Jeremy, 2026-11-18): People (individuals and agencies) and Tools (Squarespace, Claude, ...).
   The app's Talent step has a People / Tools toggle; entries store `meta.type` ('tool', else person). Visitors see
   both groups at once, with People / Tools headings when both have entries (a coin flip; a visitor toggle is the
-  fallback if it doesn't work). Buttons: "+ Talent", "Next: Create Talent".
+  fallback if it doesn't work). Buttons were "+ Talent", "Next: Create Talent".
+
+## Talent renamed Team (Jeremy, 2026-12-14)
+- "Team" replaces "Talent" everywhere people read it: the app's step and tab, the visitor pill and panel
+  ("Tour & Team"), the Tour's last card, confirmations and plan blurbs. Code and data keep the old names
+  (`talent` tab id, copy_pin kind `credit`, KV `tour.credits`); accepted Preserves pick up the new words from /_p/tour.js.
+- The people group is also "Team" (Jeremy, 2026-12-14: toggle "Team / Tools", visitor headings TEAM / TOOLS).
+  Buttons: "+ Team Member", "+ Tool", "Next: Add Your Team".
 
 ## Fonts step (review, 2026-10-27)
 
