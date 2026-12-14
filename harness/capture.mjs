@@ -1896,10 +1896,31 @@ export async function scrollLinked(page) {
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
     const anchorEl = (e) => { const s = sticky(e); return s ? s.parentElement || s : e.parentElement || e; };
     // Inside a box the window holds (position: fixed), the box doesn't move with the page, and the page's code may slide
-    // it about (Modern Human HR's section pictures sit in frames held by the window and slid into view): the scroll
-    // itself is the measure there, from the top of the page. Our stand-in does the same (build.mjs SCROLL_FX_SCRIPT).
+    // it about (Modern Human HR's section pictures sit in frames held by the window and slid into view as their section
+    // comes up). The measure there is the section of the page the movement keeps step with: the full-width part in the
+    // page's flow that starts where the movement starts, or a window height below it (data-pv-sa on the part, its number in
+    // data-pv-scroll-a on the piece). A section above that is a window high (a full-screen first section) then moves it
+    // along at any window size. None found: the page's scroll itself, from the top. Our stand-in does the same
+    // (build.mjs SCROLL_FX_SCRIPT).
     const held = (e) => { for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') return true; return false; };
-    const anchor = (e) => (held(e) ? 0 : anchorEl(e).getBoundingClientRect().top + scrollY);
+    let parts = null, nSa = document.querySelectorAll('[data-pv-sa]').length;
+    const sectionFor = (i) => {
+      const v0 = samples[0][i]; let j = 1; while (j < samples.length && samples[j][i][0] === v0[0] && Math.abs(samples[j][i][1] - v0[1]) < 0.01) j++;
+      if (j >= samples.length || j === 1) return null;  // moving from the very top: the page's own top is the measure
+      const lo = ys[j - 1], hi = ys[j], vh = innerHeight;
+      parts ||= [...document.querySelectorAll('body *')].filter((x) => { if (held(x) || x.closest('[data-preserve-sl]')) return false; const cs = getComputedStyle(x); if (cs.position === 'fixed' || cs.position === 'absolute' || cs.display === 'none') return false; const r = x.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= vh * 0.4; }).map((x) => ({ x, t: x.getBoundingClientRect().top + scrollY, h: x.offsetHeight }));
+      const fit = parts.filter((p) => p.t > 0 && ((p.t >= lo - 2 && p.t <= hi + 2) || (p.t - vh >= lo - 2 && p.t - vh <= hi + 2))).sort((a, b) => a.h - b.h);
+      return fit[0] || null;
+    };
+    const anchor = (e, i) => {
+      const inHeld = held(e), own = () => anchorEl(e).getBoundingClientRect().top + scrollY;
+      // (A box held by the window itself, the frame, is tied the same way; with no section found it keeps its parent's top.)
+      if (!inHeld && getComputedStyle(e).position !== 'fixed') return own();
+      const p = sectionFor(i); if (!p) return inHeld ? 0 : own();
+      if (!p.x.hasAttribute('data-pv-sa')) p.x.setAttribute('data-pv-sa', String(nSa++));
+      e.setAttribute('data-pv-scroll-a', p.x.getAttribute('data-pv-sa'));
+      return p.t;
+    };
     // A sideways track (State of Sage's gallery that scrolls sideways as you scroll down): a row wider than the sticky
     // section around it, moved left exactly as far as the page has scrolled past the section's top, until its far end
     // is in view. Kept as that rule rather than as distances, so it fits the row's width in any window.
@@ -1916,7 +1937,7 @@ export async function scrollLinked(page) {
     };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;
-      const top = anchor(e), pts = [];
+      const top = anchor(e, i), pts = [];
       const tr = track(e, i, top);
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
       const blur = samples.some((s) => s[i][2] > 0);
