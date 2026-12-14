@@ -195,7 +195,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // round, 2026-12-09). Every platform but Squarespace for now.
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
   }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
@@ -409,7 +409,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return mv;
   };
   const states = [];
+  // A control that is both hovered and pressed is hovered first, and not pressed where the hover already opens
+  // something: with a mouse the visitor gets there by hovering. Pressed first, ramp.com's menu bar was left holding
+  // parts of the pressed menu (its framework's own, which we leave in place), "Products" then kept no hover state at
+  // all and the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
+  const order = [], placed = new Set(), hoverKept = new Set();
   for (const c of cands) {
+    const h = c.k === 'c' && c.pair >= 0 ? cands[c.pair] : null;
+    if (h && h.k === 'h' && !placed.has(h.i)) { placed.add(h.i); order.push(h); }
+    if (!placed.has(c.i)) { placed.add(c.i); order.push(c); }
+  }
+  for (const c of order) {
+    if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
@@ -592,6 +603,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
+      if (c.k === 'h') hoverKept.add(c.i);
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }
     // What an app framework drew for this hover or press and still shows is closed the visitor's way before anything is
