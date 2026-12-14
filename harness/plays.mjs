@@ -37,6 +37,8 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
       const isEl = (n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName);
       W.path = (e) => { const a = []; for (let p = e; p !== g; p = p.parentElement) { if (!p || !p.parentElement) return null; a.push([].indexOf.call(p.parentElement.children, p)); } return a.reverse().join('.'); };
       W.dtext = (e) => { let s = ''; for (const n of e.childNodes) if (n.nodeType === 3) s += n.data; return s; };
+      // Where a part sits among its holder's elements: after how many in all (ix), and after how many that stay (px).
+      const place = (prev) => { let ix = 0, px = 0; for (let n = prev; n; n = n.previousSibling) if (isEl(n)) { ix++; if (!W.nodes.has(n)) px++; } return { ix, px }; };
       // Put in a moment ago (it, or what holds it)? What is done to it then is the making of it, not a change.
       const fresh = (e, t) => { for (let a = e; a && a !== g; a = a.parentElement) { const o = W.nodes.get(a); if (o) { const l = o.iv[o.iv.length - 1]; return l[1] === undefined && l[0] >= 0 && t - l[0] < 120; } } return false; };
       // A part's own texts, as the pieces that lie before, between and after the elements it always holds (those
@@ -53,14 +55,14 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
           let txt = false;
           for (const n of m.removedNodes) {
             if (!isEl(n)) { if (n.nodeType === 3) txt = true; continue; }
-            let o = W.nodes.get(n); if (!o) { o = { n, parent: m.target, next: m.nextSibling, iv: [[-1, undefined]] }; W.nodes.set(n, o); }
+            let o = W.nodes.get(n); if (!o) { o = { n, parent: m.target, next: m.nextSibling, iv: [[-1, undefined]], ...place(m.previousSibling) }; W.nodes.set(n, o); }
             const l = o.iv[o.iv.length - 1]; if (l[1] === undefined) l[1] = t;
             o.sig = n.tagName + '.' + (n.getAttribute('class') || '') + '|' + (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) + '|' + [...(n.matches('img,source') ? [n] : []), ...n.querySelectorAll('img,source')].map((x) => x.getAttribute('src') || x.getAttribute('srcset') || '').join(',');
             W.ev.push([t, 'r|' + W.path(m.target) + '|' + n.tagName + '.' + (n.getAttribute('class') || '')]);
           }
           for (const n of m.addedNodes) {
             if (!isEl(n)) { if (n.nodeType === 3) txt = true; continue; }
-            let o = W.nodes.get(n); if (o) o.iv.push([t, undefined]); else { o = { n, parent: m.target, next: m.nextSibling, iv: [[t, undefined]] }; W.nodes.set(n, o); }
+            let o = W.nodes.get(n); if (o) o.iv.push([t, undefined]); else { o = { n, parent: m.target, next: m.nextSibling, iv: [[t, undefined]] }; W.nodes.set(n, o); Object.assign(o, place(n.previousSibling)); }
             W.ev.push([t, 'a|' + W.path(m.target) + '|' + n.tagName + '.' + (n.getAttribute('class') || '')]);
           }
           if (txt && m.target.nodeType === 1 && !fresh(m.target, t)) text(m.target, t);
@@ -122,7 +124,7 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
       for (const o of W.nodes.values()) {
         const iv = []; for (const [a, b] of o.iv) { const s = Math.max(a, a0), e = Math.min(b === undefined ? now : b, now); if (e - s > 30) iv.push([sh(s), sh(e)]); }
         if (!iv.length) continue;
-        tr.push({ o, iv, key: W.path(o.parent) + '|' + (o.sig || (o.n.tagName + '.' + (o.n.getAttribute('class') || '') + '|' + (o.n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) + '|' + [...(o.n.matches('img,source') ? [o.n] : []), ...o.n.querySelectorAll('img,source')].map((x) => x.getAttribute('src') || x.getAttribute('srcset') || '').join(','))) });
+        tr.push({ o, iv, key: W.path(o.parent) + '|' + o.ix + '|' + (o.sig || (o.n.tagName + '.' + (o.n.getAttribute('class') || '') + '|' + (o.n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) + '|' + [...(o.n.matches('img,source') ? [o.n] : []), ...o.n.querySelectorAll('img,source')].map((x) => x.getAttribute('src') || x.getAttribute('srcset') || '').join(','))) });
       }
       const roles = [];
       for (const x of tr.sort((a, b) => a.iv[0][0] - b.iv[0][0])) {
@@ -134,7 +136,11 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
       if (parts.some((r) => !inG(r.o.n) && !inG(r.o.parent))) return { why: 'a part’s place is gone', changes: W.ev.length };
       if (parts.length > 120) return { why: 'too many parts', changes: W.ev.length };
       // Each back in the page where it stood.
-      for (const r of parts) if (!inG(r.o.n)) r.o.parent.insertBefore(r.o.n, r.o.next && r.o.next.parentNode === r.o.parent ? r.o.next : null);
+      // (Before the element that stays which it stood before, and among themselves in the order they stood in:
+      // those showing together then read in the right order, the others being hidden.)
+      const stay = new Map();
+      for (const r of parts) { const p = r.o.parent; if (!stay.has(p)) stay.set(p, [...p.children].filter((c) => !W.nodes.has(c) && !/^(SCRIPT|STYLE|LINK)$/.test(c.tagName))); }
+      for (const r of parts.slice().sort((a, b) => a.o.ix - b.o.ix)) r.o.parent.insertBefore(r.o.n, stay.get(r.o.parent)[r.o.px] || null);
       let N = 0; for (const e of document.querySelectorAll('[data-pv-at]')) { const v = +e.getAttribute('data-pv-at'); if (v >= N) N = v + 1; }
       if (window.__pvActs && window.__pvActs.n > N) N = window.__pvActs.n;
       const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(N++)); return e.getAttribute('data-pv-at'); };
@@ -182,6 +188,10 @@ export async function plays(page, { watchMs = 66000, maxBoxes = 2, budgetMs = 15
         for (const r of parts) if (!r.iv.some(([a, b]) => b >= T - 30)) r.o.n.remove();
         return { why: 'too much to keep', states: acts.length, size, changes: W.ev.length };
       }
+      // What the play drives is the play's: an entrance kept for one of its parts by an earlier step (the reply line
+      // fading in, taken for something that shows as the page is scrolled) would hold the part unseen until then.
+      const mine = new Set([...acts.flatMap((a) => [...a.add, ...Object.keys(a.ch)]), ...Object.keys(X), ...Object.keys(S)]);
+      for (const i of mine) { const e = g.querySelector(`[data-pv-at="${i}"]`); if (!e) continue; for (let p = e; p && p !== g; p = p.parentElement) p.removeAttribute('data-pv-reveal'); e.querySelectorAll('[data-pv-reveal]').forEach((x) => x.removeAttribute('data-pv-reveal')); }
       // Parts that come and go wait hidden; those showing at the start are opened by our script as it starts.
       for (const r of parts) { const e = r.o.n; e.setAttribute('data-pv-hide', e.style.getPropertyValue('display') + (e.style.getPropertyPriority('display') ? '!' : '')); e.style.setProperty('display', 'none', 'important'); }
       if (window.__pvActs) window.__pvActs.n = N;

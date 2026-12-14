@@ -16,7 +16,7 @@ import { sleep } from './lib.mjs';
 
 const RINGS = [5, 12, 28, 48, 72, 100, 135, 175, 225, 285], ANGLES = 8;
 
-export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budgetMs = 80000 } = {}) {
+export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budgetMs = 100000 } = {}) {
   const t00 = Date.now(), out = { seen: 0, kept: 0, parts: [], left: [] };
   const { H, vw, vh } = await page.evaluate(() => ({ H: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight), vw: innerWidth, vh: innerHeight }));
   await page.evaluate(() => {
@@ -37,7 +37,13 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
     const W = window.__pvPf; W.mo.disconnect(); let k = 0;
     const L = [...W.move.entries()].filter(([e, n]) => n >= 3 && !W.base.has(e) && e.isConnected && !e.closest('[data-pv-pointer],[data-pv-tick],[data-pv-scene],[data-pv-cycle]') && e !== document.body && e !== document.documentElement).map(([e]) => e);
     // The innermost ones: a holder restyled along with what it holds is not the part.
-    for (const e of L) { if (L.some((o) => o !== e && e.contains(o))) continue; const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.width > innerWidth * 0.6) continue; if (k < maxParts * 3) e.setAttribute('data-preserve-pf', String(k++)); }
+    const C = [];
+    for (const e of L) { if (L.some((o) => o !== e && e.contains(o))) continue; const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.width > innerWidth * 0.6) continue; C.push(e); }
+    // The sweep passes near only some of a set of like parts: the others of the same kind (same tag and class
+    // names, same holder's holder) are looked at too.
+    for (const e of C.slice()) { const cls = e.getAttribute('class'); if (!cls || !cls.trim()) continue; const box = (e.parentElement && e.parentElement.parentElement) || e.parentElement || document.body;
+      for (const o of box.getElementsByTagName(e.tagName)) if (o.getAttribute('class') === cls && !C.includes(o) && C.length < maxParts * 2) { const r = o.getBoundingClientRect(); if (r.width >= 4 && r.height >= 4) C.push(o); } }
+    for (const e of C) if (k < maxParts * 2) e.setAttribute('data-preserve-pf', String(k++));
     const st = document.createElement('style'); st.id = 'preserve-pf-hold'; st.textContent = '[data-preserve-pf],[data-preserve-pf] *{transition:none!important}'; document.head.appendChild(st);
     // A look as numbers: the transform's six, the place's two, and so on; null where it is of a kind not kept.
     W.read = (e) => { const cs = getComputedStyle(e), o = {};
@@ -55,28 +61,40 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
   for (let i = 0; i < out.seen && data.length < maxParts; i++) {
     if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time', from: i }); break; }
     const sel = `[data-preserve-pf="${i}"]`;
-    const at = await page.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.round(r.width), h: Math.round(r.height), py: Math.round(r.top + scrollY) }; }, sel).catch(() => null);
+    // (the page may scroll smoothly: the part is measured once it has come to a stop)
+    const at = await page.evaluate(async (sel) => { const e = document.querySelector(sel); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' });
+      for (let k = 0, y = -1; k < 14; k++) { await new Promise((f) => setTimeout(f, 70)); const t = e.getBoundingClientRect().top; if (Math.abs(t - y) < 0.5) break; y = t; }
+      const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.round(r.width), h: Math.round(r.height), py: Math.round(r.top + scrollY) }; }, sel).catch(() => null);
     if (!at) continue;
     await far(); await sleep(120);
     // Rest, twice (what changes by itself is not the pointer's doing), then with the pointer close by.
     const rest = await page.evaluate(async (sel) => { const W = window.__pvPf, e = document.querySelector(sel); await W.frames(2); const a = W.read(e); await new Promise((f) => setTimeout(f, 220)); const b = W.read(e); const r = e.getBoundingClientRect(); return { a, b, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel).catch(() => null);
     if (!rest) continue;
     const cx = at.x, cy = at.y;
-    const look = async (dx, dy, wait = 0) => { const x = cx + dx, y = cy + dy; if (x < 1 || y < 1 || x > vw - 2 || y > vh - 2) return null; await page.mouse.move(x, y); if (wait) await sleep(wait); return page.evaluate(async (sel) => { const W = window.__pvPf; await W.frames(2); return W.read(document.querySelector(sel)); }, sel).catch(() => null); };
+    const look = async (dx, dy, wait = 0, frames = 2) => { const x = cx + dx, y = cy + dy; if (x < 1 || y < 1 || x > vw - 2 || y > vh - 2) return null; await page.mouse.move(x, y); if (wait) await sleep(wait); return page.evaluate(async ([sel, n]) => { const W = window.__pvPf; if (n) await W.frames(n); return W.read(document.querySelector(sel)); }, [sel, frames]).catch(() => null); };
     const props = Object.keys(rest.a).filter((k) => rest.a[k] && rest.b[k] && rest.a[k].every((v, j) => Math.abs(v - rest.b[k][j]) < 0.02));
     const near = await look(26, 17), near2 = near && await look(26, 17, 160);
+    if (process.env.PV_DEBUG_PF) console.log('pf', i, JSON.stringify({ at, rest, near, near2, late: await look(26, 17, 500), late2: await look(26.5, 17, 300) }));
     if (!near || !near2) { out.left.push({ y: at.py, why: 'could not be reached' }); continue; }
     const differs = (a, b, k) => a[k] && b[k] && a[k].some((v, j) => Math.abs(v - b[k][j]) > (k === 'opacity' || k === 'scale' ? 0.01 : 0.15));
     const keys = props.filter((k) => differs(rest.a, near2, k));
     if (!keys.length) { await far(); out.left.push({ y: at.py, why: 'no change with the pointer near' }); continue; }
     // Still on its way after two frames with transitions off: the site's own code eases it. Each spot then waits.
-    const eased = keys.some((k) => differs(near, near2, k)), wait = eased ? 260 : 0;
+    // (A small difference is not easing: a site that measures the part where it now is gets a slightly different
+    // answer once the part has moved, and a part that also drifts by itself never reads quite the same twice.)
+    const gone = (a, b, k) => a[k] && b[k] ? Math.max(...a[k].map((v, j) => Math.abs(v - b[k][j]))) : 0;
+    const eased = keys.some((k) => differs(near, near2, k) && gone(near, near2, k) > Math.max(k === 'opacity' || k === 'scale' ? 0.05 : 1.5, 0.3 * gone(rest.a, near2, k))), wait = eased ? 260 : 0;
     const flat = (o) => keys.flatMap((k) => o[k] || rest.a[k]), R0 = flat(rest.a), same = (v) => v.every((x, j) => Math.abs(x - R0[j]) < 0.12);
-    const centre = await look(0, 0, wait), rings = [], V = [];
+    // Not eased: the look is there as soon as the pointer is (read at once, no waiting for a frame). Checked once.
+    const q0 = await look(-22, 19, 0, 0) || near, q1 = await look(-22, 19, 0, 2) || near;
+    const quick = !eased && keys.every((k) => gone(q0, q1, k) <= Math.max(k === 'opacity' || k === 'scale' ? 0.05 : 1.5, 0.3 * gone(rest.a, q1, k))), ok = (q) => keys.every((k) => gone(q, q1, k) <= Math.max(k === 'opacity' || k === 'scale' ? 0.05 : 1.5, 0.3 * gone(rest.a, q1, k)));
+    // (or after one frame, where the site's code waits for the next frame to act)
+    await look(26, 17, 0, 2); const fr = quick ? 0 : !eased && ok(await look(-22, 19, 0, 1) || near) ? 1 : 2;
+    const centre = await look(0, 0, wait, fr), rings = [], V = [];
     let calm = 0, broke = false;
     for (const r of RINGS) {
       const row = [];
-      for (let a = 0; a < ANGLES; a++) { const th = a / ANGLES * 2 * Math.PI, o = await look(Math.round(r * Math.cos(th)), Math.round(r * Math.sin(th)), wait); row.push(o ? flat(o) : null); }
+      for (let a = 0; a < ANGLES; a++) { const th = a / ANGLES * 2 * Math.PI, o = await look(Math.round(r * Math.cos(th)), Math.round(r * Math.sin(th)), wait, fr); row.push(o ? flat(o) : null); }
       if (Date.now() - t00 > budgetMs + 15000) { broke = true; break; }
       rings.push(r); V.push(row);
       if (row.every((v) => !v || same(v))) { if (++calm >= 1 && rings.length >= 3) break; } else calm = 0;
@@ -93,7 +111,7 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
     const n = data.length;
     data.push({ k: keys, z: R0.map((x) => +x.toFixed(3)), ix, r: rings, n: ANGLES, c: cut(centre ? flat(centre) : R0), v: V.map((row) => row.map(cut)), ease: eased ? 1 : 0 });
     await page.evaluate(([sel, n]) => { document.querySelector(sel)?.setAttribute('data-pv-pf', String(n)); }, [sel, n]);
-    out.kept++; out.parts.push({ y: at.py, w: at.w, props: keys, reach: rings[rings.length - 1], eased });
+    out.kept++; out.parts.push({ y: at.py, w: at.w, props: keys, reach: rings[rings.length - 1], eased, frames: fr });
   }
   await far();
   await page.evaluate((data) => {

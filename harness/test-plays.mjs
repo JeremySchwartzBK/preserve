@@ -26,7 +26,7 @@ async function round() {
   caret.setAttribute('data-typing', 'false'); await later(200);
   line.setAttribute('data-on', 'true'); r.appendChild(document.createTextNode(''));
   for (i = 1; i <= R.length; i++) { r.firstChild.data = R.slice(0, i); await later(40); }
-  for (i = 0; i < 2; i++) { var a = document.createElement('span'); a.className = 'app'; a.textContent = String(k * 2 + i); line.appendChild(a); await later(150); }
+  for (i = 0; i < 2; i++) { var a = document.createElement('span'); a.className = 'app'; a.textContent = ['01', '20'][k][i]; line.appendChild(a); await later(150); }
   await later(600);
   caret.setAttribute('data-typing', 'true'); r.removeChild(r.firstChild); [].slice.call(line.querySelectorAll('.app')).forEach(function (a) { line.removeChild(a); }); line.setAttribute('data-on', 'false');
   for (i = s.length - 1; i > 0; i--) { t.data = s.slice(0, i); await later(20); }
@@ -54,7 +54,7 @@ try {
   assert.equal(r.kept, 1, JSON.stringify(r));
   const pl = r.plays[0];
   assert.ok(pl.T > 4000 && pl.T < 6500, 'one round of both prompts: ' + JSON.stringify(pl));
-  assert.ok(pl.texts === 2 && pl.parts === 4 && pl.states >= 4, 'two texts, four icons, the states: ' + JSON.stringify(pl));
+  assert.ok(pl.texts === 2 && pl.parts === 4 && pl.states >= 4, 'two texts, four icons (the one both prompts show stands first in one and second in the other), the states: ' + JSON.stringify(pl));
   // The page as saved: the site's own code gone, ours in.
   const html = await page.evaluate(() => { document.querySelectorAll('script:not([id^="preserve-"])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
   assert.equal((html.match(/class="app"/g) || []).length, 4, 'all four icons are in the page');
@@ -67,7 +67,7 @@ try {
   const seen = [], t0 = Date.now();
   while (Date.now() - t0 < pl.T * 2 + 600) { seen.push(await look()); await sleep(30); }
   const has = (f) => seen.some(f);
-  for (const [s, pic, apps] of [['make a poster', 'pic0', '01'], ['cut the film', 'pic1', '23']]) {
+  for (const [s, pic, apps] of [['make a poster', 'pic0', '01'], ['cut the film', 'pic1', '20']]) {
     assert.ok(has((x) => x.p === s && x.pic === pic && x.r === 'On it' && x.apps === apps && x.line === 'true' && x.typing === 'false'), `"${s}" is typed out with its picture, the reply and both icons`);
     assert.ok(has((x) => x.p === s.slice(0, 5) && x.pic === pic), `"${s}" is typed letter by letter`);
     assert.ok(has((x) => x.p === s && x.r === 'On it' && x.apps === apps[0]), 'the icons come one by one');
