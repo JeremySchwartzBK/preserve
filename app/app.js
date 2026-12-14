@@ -924,7 +924,6 @@ function panel(c, review) {
         <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
         <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
-    if (ctaDraft?.id === c.id) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireCta(c);
     wireDraft(c);
@@ -1277,6 +1276,7 @@ function wireDraft(c) {
 }
 
 function wireCta(c) {
+  if (ctaDraft?.id === c.id && $('#ctau')) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
   const typed = () => ({ id: c.id, l: $('#ctal')?.value ?? '', u: $('#ctau')?.value ?? '' });
   const save = () => (ctaQ = ctaQ.then(async () => {
     if (!$('#ctau') || ctaDraft?.id !== c.id) return;
