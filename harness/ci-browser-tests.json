@@ -118,6 +118,7 @@
   {"name": "A reel that moves on when a swipe is let go swipes in the copy", "file": "test-reel-swipe.mjs", "secs": 4},
   {"name": "A carousel stepped through with its arrows still reads as draggable", "file": "test-capture-drag-after-arrows.mjs", "secs": 8},
   {"name": "A reel that holds each picture twice still slides as a strip and starts over as it did live", "file": "test-capture-doubled-reel.mjs", "secs": 24},
+  {"name": "A scroll effect whose settings the page carries is rebuilt from them, at any window size", "file": "test-settings-scroll.mjs", "secs": 6},
   {"name": "Slide pickers beside a slideshow jump to their slide in the copy", "file": "test-gallery-pickers.mjs", "secs": 8},
   {"name": "A slideshow that played on before recording still opens on its first slide", "file": "test-capture-opening-slide.mjs", "secs": 6},
   {"name": "Our film grain never repeats a picture", "file": "test-grain-varies.mjs", "secs": 4},

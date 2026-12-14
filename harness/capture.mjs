@@ -1740,6 +1740,36 @@ export async function markViewTimelines() {
 // whether you arrive there or wait there (not running on a timer) and when you come back up to it (not a one-time
 // reveal). Positions are kept relative to the element's box's top, so our stand-in (build.mjs SCROLL_FX_SCRIPT) can
 // replay them at any width.
+// A scroll effect whose settings the page carries as data, read instead of sampled. Some add-ons write each effect's
+// settings beside the page (a marker element naming the block, with its settings in data-config): where in the window
+// the effect starts, holds and ends, and the start, middle and end amount of each kind (up or down in window heights,
+// sideways in window widths, a turn in degrees), with other amounts for narrower windows. Measured on two live sites
+// (2026-12-14): the piece follows the centre of its block through the window in straight lines between those places.
+// The sampled record (scrollLinked) holds the look in pixels at the capture window's size, so a visitor with another
+// window got the wrong travel and the wrong start; the settings give the same rule at any size (build.mjs
+// SETTINGS_FX_SCRIPT). Only adds to the sampled record: a block whose settings hold anything not measured (a blur, an
+// unknown kind) keeps the sampled one. Run after scrollLinked.
+export function markSettingsScroll() {
+  let n = 0;
+  const lims = (() => { for (const sc of document.querySelectorAll('script:not([src])')) { const m = /\[\{"id":"1","value":"(\d+)"\},\{"id":"2","value":"(\d+)"\},\{"id":"3","value":"(\d+)"\}\]/.exec(sc.textContent || ''); if (m) return [+m[1], +m[2], +m[3]]; } return null; })();
+  for (const m of document.querySelectorAll('[data-subject][data-config]')) {
+    let c, box;
+    try { c = JSON.parse(atob(m.getAttribute('data-config'))); box = document.querySelector(m.getAttribute('data-subject')); } catch { continue; }
+    if (!box || !c || !Array.isArray(c.t) || !Array.isArray(c.e) || !c.e.length) continue;
+    const num = (v) => typeof v === 'number' && Number.isFinite(v), ids = (l) => l.every((x) => [0, 1, 2, 3].includes(+x.id)) && l.some((x) => +x.id === 0);
+    if (!ids(c.t) || !c.t.every((t) => Array.isArray(t.t) && t.t.length === 4 && t.t.every(num) && t.t[0] <= t.t[1] && t.t[1] <= t.t[2] && t.t[2] <= t.t[3])) continue;
+    if (!c.e.every((e) => ['v', 'h', 'r'].includes(e.id) && Array.isArray(e.p) && e.p.length === 3 && e.p.every((l) => Array.isArray(l) && l.length && ids(l) && l.every((x) => num(x.value))))) continue;
+    if ((c.t.length > 1 || c.e.some((e) => e.p.some((l) => l.length > 1))) && !lims) continue;
+    // The piece the effect moves: the one the sampler found moving in the block, or the one whose own style holds the move.
+    const el = [box, ...box.querySelectorAll('*')].find((x) => x.hasAttribute('data-pv-scroll')) || [box, ...box.querySelectorAll('*')].find((x) => /translate[XY]\([^)]*v[hw]\)|rotateZ\(/.test(x.getAttribute('style') || ''));
+    if (!el || el.hasAttribute('data-pv-sfx')) continue;
+    box.setAttribute('data-pv-sfx-box', '');
+    el.setAttribute('data-pv-sfx', JSON.stringify({ t: c.t.map((t) => ({ id: +t.id, t: t.t })), e: c.e.map((e) => ({ id: e.id, p: e.p.map((l) => l.map((x) => ({ id: +x.id, v: x.value }))) })), w: lims || [] }));
+    n++;
+  }
+  return n;
+}
+
 export async function scrollLinked(page) {
   await page.evaluate(() => {
     window.__pvSL = new Set();
@@ -3883,6 +3913,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('viewTimelines')) (info.viewTimelines ||= {})[prof] = await page.evaluate(markViewTimelines).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollDirection')) (info.scrollDirection ||= {})[prof] = await scrollDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('settingsScroll')) (info.settingsScroll ||= {})[prof] = await page.evaluate(markSettingsScroll).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
