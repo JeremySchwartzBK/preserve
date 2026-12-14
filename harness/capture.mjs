@@ -1797,7 +1797,14 @@ export async function scrollLinked(page) {
     if (wd >= 0) e.setAttribute('data-preserve-slw', iw.endsWith('%') ? '%' : 'px');
     const ih = e.style.height, hd = /^-?[\d.]+(%|px)$/.test(ih) ? Math.round(parseFloat(ih) * 100) / 100 : -1;
     if (hd >= 0) e.setAttribute('data-preserve-slh', ih.endsWith('%') ? 'h%' : 'hpx');
-    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd];
+    // Whether any of it can be seen: inside the window and inside every box above it that clips (a picture in a frame
+    // the page's code slides out of sight). Out of sight, a site's code often stops updating a piece, so it reads stale.
+    let vr = e.getBoundingClientRect(), L = Math.max(0, vr.left), T = Math.max(0, vr.top), R = Math.min(innerWidth, vr.right), B = Math.min(innerHeight, vr.bottom);
+    for (let x = e.parentElement; x && x !== document.body && R > L && B > T; x = x.parentElement) {
+      const xs = getComputedStyle(x); if (xs.overflow === 'visible' && xs.clipPath === 'none') continue;
+      const q = x.getBoundingClientRect(); L = Math.max(L, q.left); T = Math.max(T, q.top); R = Math.min(R, q.right); B = Math.min(B, q.bottom);
+    }
+    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1];
   }));
   const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05;
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
@@ -1827,7 +1834,10 @@ export async function scrollLinked(page) {
     for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
     // A smoothed piece stops a little short of its place, from below going down and from above coming up: the
     // further it travels, the more room it gets (a twentieth of its whole travel).
-    v.forEach((x, i) => { const r = samples[j][i]; if (!same(x, r) && !close(x, r, Math.max(3, travel(i) * 0.05), 0.03)) once.add(i); });
+    // Only where it can be seen: a site's code that moves a picture in step with the scroll only while its section is in
+    // view leaves it where it was once it has gone, so coming back it differs out of sight and was taken for a one-time
+    // reveal (Modern Human HR's section pictures, 2026-12-14: saved far down their frames, so the frames showed blank).
+    v.forEach((x, i) => { const r = samples[j][i]; if (!x[5] || !r[5]) return; if (!same(x, r) && !close(x, r, Math.max(3, travel(i) * 0.05), 0.03)) once.add(i); });
   }
   // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
   function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
@@ -1875,6 +1885,11 @@ export async function scrollLinked(page) {
       await page.evaluate((sm) => { for (const i in sm) { const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (e) e.setAttribute('data-pv-scroll-s', String(sm[i])); } }, sm);
     }
   }
+  // Back to the top before the boxes the positions are measured from are read: the pace test above leaves the page part
+  // way down, and a box the page's code moves as it scrolls (a picture's frame held by the window and slid into view)
+  // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
+  // thousand off and stood out of sight from the top of the page (2026-12-14).
+  await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
   await page.evaluate(([keep, ys, samples]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
@@ -2097,7 +2112,11 @@ export async function scrollSpy(page) {
     let k = 0;
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
-      if (e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture')) continue;
+      // Not the page itself, as in scrollLinked: a theme can name the whole page for its scrolling (Squarespace 7.0's
+      // Marquee puts "parallax-scrolling" on <body>), which read as every part sitting inside a scrolling band, and
+      // Modern Human HR's section dots at the side were never recorded and stayed blank in the copy (2026-12-14).
+      { const own = e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], [data-pv-scroll], [data-pv-htrack], [data-pv-view], [data-pv-tick], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, .sqs-gallery, [class*="marquee"], [class*="scrolling"], img, video, picture');
+        if (own && own !== document.documentElement && own !== document.body) continue; }
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
