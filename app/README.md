@@ -102,7 +102,7 @@ Deploy: `wrangler pages deploy <this folder> --project-name preserve-app --branc
 - "Team" replaces "Talent" everywhere people read it: the app's step and tab, the visitor pill and panel
   ("Tour & Team"), the Tour's last card, confirmations and plan blurbs. Code and data keep the old names
   (`talent` tab id, copy_pin kind `credit`, KV `tour.credits`); accepted Preserves pick up the new words from /_p/tour.js.
-- The people group is "Team Members" (toggle "Team Members / Tools", visitor headings TEAM MEMBERS / TOOLS).
+- The people group is also "Team" (Jeremy, 2026-12-14: toggle "Team / Tools", visitor headings TEAM / TOOLS).
   Buttons: "+ Team Member", "+ Tool", "Next: Add Your Team".
 
 ## Fonts step (review, 2026-10-27)

@@ -354,7 +354,7 @@
   // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
   function talentGroups() {
     var c = tour.credits || [];
-    return [['Team Members', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
+    return [['Team', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
   }
   function talentInto(body) {
     var groups = talentGroups(), both = groups[0][1].length && groups[1][1].length;
@@ -383,7 +383,7 @@
     var groups = talentGroups(), people = groups[0][1].length, tools = groups[1][1].length;
     showCard(-1, function (c) {
       c.classList.add('pt-end');
-      c.appendChild(el('p', 'pt-title', people && tools ? 'Team Members & Tools' : people ? 'Team Members' : 'Tools'));
+      c.appendChild(el('p', 'pt-title', people && tools ? 'Team & Tools' : people ? 'Team' : 'Tools'));
       var list = el('div', 'pt-endlist'); talentInto(list); c.appendChild(list);
       var row = el('div', 'pt-row');
       row.appendChild(el('span', 'pt-grow'));
