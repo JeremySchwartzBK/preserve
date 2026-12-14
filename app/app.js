@@ -1,6 +1,6 @@
 // Preserve app screens: sign in, dashboard, new Preserve, review (look and feel, Tour, Talent, accept), Preserve details, plan.
 // (A "Preserve" is what the code calls a copy; the word copy stays out of what people read, where it reads as page text.)
-// Plain JS, no build step. Routes: #/ dashboard, #/new, #/copy/<id>, #/plan.
+// Plain JS, no build step. Routes: #/ dashboard, #/new, #/copy/<id>, #/settings (#/plan, its old address, goes there).
 import { store, PLANS } from './store.js';
 import { GOOGLE } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
@@ -134,7 +134,7 @@ window.preserveNoShot = noShot;
 
 function shell(body, { back } = {}) {
   app.innerHTML = `<header class="top"><a href="#/" class="brand">Preserve</a>
-    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Back</a>` : ''}<a href="#/plan">${esc(store.plan().name)}<span class="wide-only"> plan</span></a>
+    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Back</a>` : ''}<a href="#/settings">Settings</a>
     <button class="link" id="out">Sign out</button></nav></header>
     <main>${body}</main>
     <dialog id="cdlg"></dialog>
@@ -1238,7 +1238,7 @@ async function pickFile(kind, c) {
     if (kind === 'voice') {
       const err = await store.setVoice(f.name, data);
       if (err) return toast(err);
-      view.draftVoiceOff = false; toast('Writing voice saved'); copyPage(c.id);
+      view.draftVoiceOff = false; toast('Writing voice saved'); c ? copyPage(c.id) : settingsPage();
     } else {
       view.draftBrief = pdf ? { name: f.name, pdf: String(data).split(',')[1] || '' } : { name: f.name, text: data };
       copyPage(c.id);
@@ -1318,7 +1318,7 @@ function wireCred(id) {
   });
 }
 
-// Adobe Fonts on the plan page: connected or not, and the way to disconnect (it applies to every Preserve).
+// Adobe Fonts in Account settings: connected or not, and the way to disconnect (it applies to every Preserve).
 function adobeSection() {
   if (!store.adobe) return '';
   const a = store.adobe();
@@ -1330,14 +1330,38 @@ function adobeSection() {
     <div class="row">${!a || a.state !== 'ok' ? `<button class="btn small" id="adconnect">${a ? 'Connect again' : 'Connect Adobe Fonts'}</button>` : ''}${a ? '<button class="btn small secondary" id="addisc">Disconnect</button>' : ''}</div></section>`;
 }
 
-// 5. Plan ------------------------------------------------------------------------------------------------------
-function planPage() {
+// 5. Account settings ------------------------------------------------------------------------------------------
+// One page for what belongs to the studio rather than to one Preserve (Jeremy, 2026-12-14; plan
+// https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7). It replaces the old plan page (#/plan now opens it). The writing
+// voice here is the same record as the slot on a Preserve's Tour tab, so a change in either place shows in both. Brand,
+// the Tour's end button, the Preserve balance and the payment card join it in later steps.
+function voiceSection() {
+  if (!store.voice) return '';
+  const v = store.voice();
+  return `<section class="card setbox" id="voice"><h2>Writing voice</h2>
+    <p class="sub">${v ? `Tours we write for you use ${esc(v.name || 'your file')}, saved ${day(v.at)}.` : 'Upload a file that describes or shows how you write, such as voice.md, and Tours we write for you will sound like you.'}</p>
+    <div class="row"><button class="btn small ${v ? 'secondary' : ''}" data-up="voice">${v ? 'Upload a new one' : 'Upload writing voice'}</button></div>
+    <p class="fine">${v ? 'A new one is used on all your Preserves from now on.' : 'A text or Markdown file. You can also upload it from the Tour tab of any Preserve.'}</p></section>`;
+}
+function profileSection() {
+  const me = store.me() || {}, st = store.studio?.() || {};
+  return `<section class="card setbox" id="profile"><h2>Profile and sign-in</h2>
+    <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Studio</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
+    <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
+}
+function settingsPage() {
   const cur = store.plan();
-  shell(`<div class="head"><div><h1>Your plan</h1><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div></div>
+  shell(`<div class="head"><div><h1>Account settings</h1><p class="sub">These apply to all your Preserves.</p></div></div>
+    ${profileSection()}
+    ${voiceSection()}
+    ${adobeSection()}
+    <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
     <section class="plans">${PLANS.map((p) => `<div class="plan ${p.id === cur.id ? 'cur' : ''}"><h2>${p.name}</h2><div class="price">${p.price ? `$${p.price}<small>/month</small>` : 'Free'}</div><p>${p.blurb}</p>
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
-    ${adobeSection()}`, { back: '#/' });
+    <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
+  if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
+  app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
     if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'All your Preserves switch to substitutes for Adobe fonts. Connect again any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitutes now.'); }
@@ -1359,7 +1383,8 @@ function route() {
   if (!store.me()) return signIn();
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/plan') return planPage();
+  if (h === '/settings') return settingsPage();
+  if (h === '/plan') { location.hash = '#/settings'; return; }
   if (h.startsWith('/copy/')) return copyPage(h.split('/')[2]);
   if (h !== '/') location.hash = '#/';
   dashboard();

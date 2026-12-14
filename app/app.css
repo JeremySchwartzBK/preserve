@@ -235,6 +235,8 @@ details.dismissed{margin:4px 0 12px}details.dismissed summary{cursor:pointer;col
 .adobe .steps { margin: 12px 0; padding-left: 20px; display: grid; gap: 6px; }
 .adobe #adkey { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border: 1px solid var(--line, #ccc); border-radius: 8px; margin-top: 4px; }
 .adobebox { margin-top: 24px; }
+.setbox { margin-top: 24px; } .adobebox .row { margin-top: 12px; } .sethead { margin: 40px 0 16px; } .sethead h2 { margin: 0 0 4px; } .setbox h2 { margin: 0 0 6px; } .setbox .row { margin-top: 12px; } .setbox .fine { margin: 10px 0 0; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 10px 0 0; } .facts dt { color: var(--sub); } .facts dd { margin: 0; }
 .fgroup{margin:14px 0 8px;font-size:.9rem;color:var(--ink)}.fgroup:first-of-type{margin-top:4px}
 /* Pending card: progress bar and time left instead of the steps (2026-11-24). The picture is a button: it opens nothing. */
 button.shot{width:100%;padding:0;border:0;font:inherit;color:inherit;cursor:default;text-align:inherit}
