@@ -619,6 +619,7 @@ restart();
 // Hub, Dec 7 audit: 3 to 4 px at a 13.5 px stroke), measured from the words themselves, not the spaces where lines wrap.
 // A block hidden when the page loads (a caption on a slideshow's later slide, Ontario Lacrosse 2026-12-10) has no size to
 // measure then, so its shapes are placed again whenever a block holding shapes changes size, as when its slide shows.
+// A highlight round no text draws nothing live, so a mark saved for it is hidden (a stray yellow bar, 2026-12-14).
 const SHAPES_SCRIPT = `<script id="preserve-shapes">(function(){
 var RING=/circle|oval|ellipse|box|rect|bracket|bubble|cloud/i;
 function rects(el){var out=[],w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),t,r=document.createRange(),re=/\\S+/g,m;while(t=w.nextNode()){re.lastIndex=0;while(m=re.exec(t.nodeValue)){r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);[].push.apply(out,[].slice.call(r.getClientRects()))}}return out.length?out:[].slice.call(el.getClientRects())}
@@ -640,7 +641,7 @@ var spans=host.querySelectorAll('[class*="text-highlight"]');var nodes=[].filter
 var groups=[];nodes.forEach(function(n){if(n.getAttribute('data-index')==='0'||!groups.length)groups.push([]);groups[groups.length-1].push(n)});
 groups.forEach(function(grp,g){if(g>=spans.length)grp.forEach(function(n){n.style.display='none'})});
 [].forEach.call(spans,function(sp,g){var grp=groups[g];if(!grp||!grp.length)return;var shape=grp[0].getAttribute('data-shape')||'',fs=parseFloat(getComputedStyle(sp).fontSize)||16;
-var ls=lines(sp,hr);if(!ls.length)return;var sh=moved(sp,host);ls.forEach(function(l){l.left-=sh.x;l.right-=sh.x;l.top-=sh.y});
+var ls=lines(sp,hr);if(!ls.length){grp.forEach(function(n){n.style.display='none'});return}var sh=moved(sp,host);ls.forEach(function(l){l.left-=sh.x;l.right-=sh.x;l.top-=sh.y});
 if(RING.test(shape)){var o=orig(grp[0]),L=Math.min.apply(null,ls.map(function(l){return l.left})),R=Math.max.apply(null,ls.map(function(l){return l.right})),T=ls[0].top,B=ls[ls.length-1].top+ls[ls.length-1].height;
 var px=Math.max(0,(o.w-(R-L))/2),py=Math.max(0,(o.h-(B-T))/2);if(ls.length>1||o.w<R-L){px=fs*0.3;py=fs*0.2}
 ls=[{left:L-px,right:R+px,top:T-py,height:B-T+2*py,ring:1}]}
