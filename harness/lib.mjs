@@ -300,6 +300,13 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
+    // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
+    // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && e.children.length) {
+      const shown = [...e.children].filter((c) => { const b = c.getBoundingClientRect(); return b.width && b.height && getComputedStyle(c).visibility !== 'hidden'; });
+      if (shown.length && shown.every((c) => c.hasAttribute('data-preserve-promo') || (/cookie|consent/i.test(c.className?.toString?.() || '') && COOKIES.test(c.innerText || '') && c.querySelector('button,[role="button"],a')))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     // A pinned layer over the whole window that lets taps through itself and only places a box inside it (a consent
     // box held in a window-sized, see-through holder: flora.ai's "Cookie preferences", gap row 190, kept on every
     // screen of the copy) is as big as what it shows, not as big as its holder.
@@ -318,6 +325,16 @@ export function markPromos() {
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
     if (text && text.length < (inner ? 2000 : 800) && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && (inner || e).querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // The small pinned control a consent app leaves behind once its notice is answered or hidden: no words, only
+    // buttons whose spoken labels are all about cookies or consent (consent.studio's two round buttons, "Open cookie
+    // preferences" and "Open cookie overview", stayed in the corner of Eddie Rocket's copy; gap row 179). Pressing
+    // one can only open the consent app's own windows, which the copy does not carry. Parts of the holder that are
+    // not showing (the app's closed windows) don't count.
+    if (!inner && !text && area < innerWidth * innerHeight * 0.03 && s.visibility !== 'hidden') {
+      const btns = [...e.querySelectorAll('button,[role="button"],a')].filter((b) => b.getBoundingClientRect().width);
+      const said = (b) => (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
+      if (btns.length && btns.length <= 4 && btns.every((b) => /\bcookies?\b|\bconsent\b/i.test(said(b))) && ![...e.querySelectorAll('input,video,iframe,img')].some((x) => x.getBoundingClientRect().width)) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     const closeBtn = () => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
     // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
     // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
