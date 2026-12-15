@@ -555,6 +555,36 @@ export const ANIMATED_IMAGE_RECTS = async () => {
   return out;
 };
 
+// Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
+// Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
+// comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
+// the motion check. A wall of small photos gliding sideways behind a heading filled a site's first screen: two photos
+// of the live page were 28% apart, the copy, which looks and moves the same, 47% from the reference, and it was held
+// (Jubilee Housing, Dec 15, gap row 226). Only an animation that never ends and changes where the part is drawn or
+// how much of it shows counts; the box is everywhere the part gets to in one round, inside whatever clips it.
+export const ENDLESS_MOTION_RECTS = () => {
+  const out = [], MOVES = /^(transform|translate|rotate|scale|left|right|top|bottom|margin|opacity|clip-path|background-position|offset-distance)/;
+  for (const a of document.getAnimations ? document.getAnimations() : []) {
+    try {
+      const fx = a.effect, e = fx && fx.target; if (!e || !e.isConnected || a.playState !== 'running') continue;
+      const t = fx.getComputedTiming(); if (t.iterations !== Infinity || !(t.duration > 0)) continue;
+      if (!fx.getKeyframes().some((k) => Object.keys(k).some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()))))) continue;
+      // Everywhere the part gets to in one round, not only where it is now: looked at along the round and put back.
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const at = a.currentTime;
+      const see = () => { const r = e.getBoundingClientRect(); x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); };
+      see();
+      if (typeof at === 'number') { try { const base = at - (at % t.duration); for (let i = 0; i <= 8; i++) { a.currentTime = base + t.duration * Math.min(i / 8, 0.999); see(); } } finally { a.currentTime = at; } }
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p); if (!/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) continue;
+        const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom);
+      }
+      x0 = Math.max(x0, 0); x1 = Math.min(x1, document.documentElement.clientWidth);
+      if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
+    } catch {}
+  }
+  return out;
+};
+
 // Blocks holding a picture that is itself animated (a GIF, an animated WebP): ids of the innermost blocks, as the motion
 // check names them. Such a picture moves by design, whatever moment two photos of it happen to catch: one that holds a
 // frame for a few seconds read as still on one look and moving on the next (Ken Edits, Jamesy World, Nov 28 re-run).
