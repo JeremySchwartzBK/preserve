@@ -2173,6 +2173,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
       if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
@@ -2205,6 +2206,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
       // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
       $('.TextShape-node').each((_, el) => { const st = $(el).attr('style') || '', w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/.exec(st); if (w && h) $(el).attr('data-pv-tsw', w[1]).attr('data-pv-tsh', h[1]); });
+      // Shapes are drawn again around their words by the script below at any width: their sizes are its to write, not
+      // the width tables' (the two disagreed at 1920 wide on a page with sixteen underlines and circles).
+      $('[data-pv-tsw]').each((_, el) => { $(el).removeAttr('data-pv-ws'); $(el).find('[data-pv-ws]').removeAttr('data-pv-ws'); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
       // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,

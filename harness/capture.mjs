@@ -3496,6 +3496,8 @@ export async function shadowStills(page, outDir, prof, info) {
 // (data-pv-ws: property -> [[width, value, step?], ...]); the copy reads the table at the visitor's width
 // (build.mjs WIDTH_SIZES_SCRIPT), in a straight line between two widths, or at once from one to the next where the
 // live page jumps (a grid going from two columns to three).
+// Custom properties are left out: our stylesheet step works their values into its rules at the capture width, so a
+// table that moved them changed the page before that step and not after it (a stylesheet mismatch at 1920 wide).
 // Each table carries the capture width under "~": the copy only takes a value over while it still reads as saved, so
 // a part one of our own players moves (a carousel's slides) is the player's from its first move on.
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
@@ -3509,7 +3511,7 @@ const WS_SNAP = (ownsPad) => {
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
     if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit')) continue;
     const o = {};
-    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--image-component-container-')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (!Object.keys(o).length && !e.__pvWs) continue;
     if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
