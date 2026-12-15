@@ -709,6 +709,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         }
         // One that can't be closed again and covers much of the screen would trap the visitor: left out.
         if (!undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
+        // A link that names nothing, changes a little and has no way back is a dead or scroll-only link, not an opener
+        // (Ontario Lacrosse's four "#insta" icons were kept as a state of three small changes, 2026-12-15).
+        if (keep && c.why === 'script-link' && !undo.esc && !undo.close && !undo.out) { skip('link that opens nothing'); keep = false; }
       }
     }
     if (keep && !(await alive())) { out.error = 'the page started over while we clicked'; break; }
