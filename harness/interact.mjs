@@ -332,6 +332,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // Attribute changes and added elements under the whole page, from start() to stop().
   const start = () => page.evaluate(() => {
     window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
+    // An empty part the page takes out and makes anew in the same place is the page's own upkeep, not the press's doing:
+    // Squarespace's moving background art makes its drawing surface again whenever the page's width changes, which a
+    // window that locks the page's scrolling does. Read as "the press replaces part of the page", all seven of
+    // Capstones' pop-up windows were left out in about one run in three, and our undo put the old, dead surface back
+    // (2026-12-15). Such a pair is left out of what was added and what was taken out: -> [added, removed].
+    window.__pvUntwin = (added, removed) => {
+      const tw = new Set();
+      const rem = removed.filter(([n, t]) => {
+        if (n.isConnected || n.firstElementChild || (n.textContent || '').trim()) return true;
+        const x = added.find((x) => !tw.has(x) && x.isConnected && x.parentElement === t && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim());
+        if (!x) return true; tw.add(x); return false;
+      });
+      return [tw.size ? added.filter((x) => !tw.has(x)) : added, rem];
+    };
     window.__pvMo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') {
@@ -362,7 +376,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       const d = {}; for (const a in o) { const nv = e.getAttribute(a); if (nv !== o[a]) d[a] = [o[a], nv]; }
       if (Object.keys(d).length) ch.push([e, d]);
     }
-    const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
+    const [added, removed] = window.__pvUntwin(window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n))), window.__pvM.removed);
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
     // How each looked inside while open, at its fullest: a framework can empty an added part before taking it out
     // (ramp.com's video window lost its player on closing, and opened as an empty dark sheet in the copy, 2026-12-14).
@@ -372,10 +386,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // press's doing: kept as "added", it went back in hidden for good, and Ontario Lacrosse's hero slideshow
     // turned into an empty blue area two slides out of three (2026-12-10). Revert still puts moved ones back.
     const fresh = added.filter((n) => window.__pvM.first.get(n) !== 'r');
-    const removed = window.__pvM.removed;
     // Only content counts as taken out: a picture, a drawing, or more than a few words (not a helper element or a tooltip).
     const ov = window.__pvOvSel, promo = (n, t) => { if (!ov) return false; try { return n.matches(ov) || !!n.querySelector(ov) || !!(t && t.closest && t.closest(ov)); } catch { return false; } };
-    const big = ([n, t]) => !n.isConnected && !n.__pvKept && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
+    // (Not a drawing surface on its own: only the page's code can fill one, and code that takes one out is making it anew,
+    // at once or a moment later; see __pvUntwin.)
+    const big = ([n, t]) => !n.isConnected && !n.__pvKept && n.tagName !== 'CANVAS' && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
     window.__pvLast = { ch, added, fresh, removed };
     // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
     // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
@@ -423,11 +438,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const U = window.__pvU;
     // What our presses took out of the page goes back where it sat, last out first: a "close" button on an
     // announcement bar removed the bar (Lantern, 2026-12-08), and the copy was saved without it.
+    const twinOf = (n, p) => [...p.children].find((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim());
+    for (const n of window.__pvPutBack || []) if (n.isConnected && n.parentElement && twinOf(n, n.parentElement)) n.remove();
     const back = (list) => {
       // Last out first, but elements taken out in one go (one change record) go back in the order they stood.
       const groups = []; for (const x of list) { const g = groups[groups.length - 1]; if (g && g[0][3] === x[3]) g.push(x); else groups.push([x]); }
-      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n)) { try { p.insertBefore(n, next && next.parentNode === p ? next : null); } catch {} }
+      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n)) {
+        // An empty part the page has since made anew stays out; one put back is remembered, to go again should the page
+        // make its own a moment later (see __pvUntwin).
+        const empty = !n.firstElementChild && !(n.textContent || '').trim();
+        if (empty && twinOf(n, p)) continue;
+        try { p.insertBefore(n, next && next.parentNode === p ? next : null); if (empty) (window.__pvPutBack ||= []).push(n); } catch {}
+      }
     };
+    if (U && window.__pvUntwin) [U.added, U.removed] = window.__pvUntwin(U.added, U.removed);
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
     if (window.__pvLast) for (const [e, d] of window.__pvLast.ch.concat(window.__pvLast.rest || [])) for (const a in d) note(e, a, d[a][0], d[a][1]);
     if (U) {
@@ -739,6 +763,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (keep && c.k === 'h' && undo.leave && !ruleOff('hoverMovement') && Date.now() - t0 < budgetMs) {
       const mv = await movement(c.i, p, away).catch(() => null);
       if (mv && Object.keys(mv).length) st.mv = mv;
+      // That second visit is a short one, and a menu can ignore a pointer that leaves while it is still opening: it
+      // then stays open, our undo takes its "open" marks off, and what its own script animation holds in view is left
+      // lying over the header, so every other menu link reads as covered (Jubilee Housing's menu, gap row 220:
+      // one of three menus kept). The pointer goes back, stays as long as a visitor reading it would, and leaves.
+      if (!ruleOff('hoverReleave') && !(await closed())) {
+        await page.mouse.move(p.x, p.y, { steps: 4 }); await sleep(1200); await settle();
+        await page.mouse.move(away.x, away.y, { steps: 3 }); out.releave = (out.releave || 0) + ((await closed()) ? 1 : 100);
+      }
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
@@ -771,6 +803,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
 
+  // An empty part our undo put back that the page has made anew by now (see __pvUntwin) goes again.
+  await page.evaluate(() => { for (const n of window.__pvPutBack || []) { const p = n.parentElement; if (n.isConnected && p && [...p.children].some((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim())) n.remove(); } }).catch(() => {});
   // What lay over the last few we couldn't press, for the record.
   if (out.skipped['covered or off screen']) out.coveredBy = await page.evaluate(() => window.__pvCoveredBy || null).catch(() => null);
   if (out.error) return out;
