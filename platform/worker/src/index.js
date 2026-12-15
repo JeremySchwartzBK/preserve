@@ -34,8 +34,8 @@ const AI_BOTS = ['GPTBot', 'ChatGPT-User', 'CCBot', 'ClaudeBot', 'anthropic-ai',
 // platform/tour/tour.js, which is served the same way.
 const WORDING = {
   // One note for every press that goes nowhere (Jeremy, 2026-12-15): with inner pages, some links work and some don't.
-  linkNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel have been preserved, but some links and functionality have been disabled.',
-  formNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel have been preserved, but some links and functionality have been disabled.',
+  linkNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
+  formNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
   removed: ['Preserve removed', 'This Preserve has been removed.'],
   paused: ['Preserve paused', 'This Preserve is paused for now.'],
   notFound: ['Not found', 'There’s no Preserve at this address.'],

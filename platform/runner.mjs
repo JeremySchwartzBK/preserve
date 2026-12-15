@@ -456,7 +456,7 @@ async function main() {
     const rows = await sql(`select a.studio_id, a.kit_id, a.state, a.families, a.checked_at,
         a.state = 'checking' or a.checked_at is null or a.checked_at < now() - interval '1 day' as due,
         coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts,
-        coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(b.fonts) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
+        coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(coalesce(b.applied->'fonts', '{}')) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
       from studio_adobe a where a.secret_id is not null`);
     for (const a of rows) {
       // The studio's brand fonts from Adobe (schema-brand-fonts.sql) go in the kit too, used on a Preserve or not.
@@ -489,8 +489,8 @@ async function main() {
         (select jsonb_build_object('state', a.state, 'kit', a.kit_id, 'families', a.families, 'accepted_too', a.accepted_too,
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
-        (select jsonb_build_object('on', b.is_on, 'panel', b.panel, 'ink', b.ink, 'accent', b.accent, 'onAccent', b.on_accent, 'shape', b.shape, 'fonts', b.fonts)
-          from studio_brand b where b.studio_id = c.studio_id) as brand,
+        (select case when b.applied is null then jsonb_build_object('on', false) else b.applied || jsonb_build_object('on', true) end
+          from studio_brand b where b.studio_id = c.studio_id) as brand,  -- what was applied, not the picks being made (schema-brand-apply.sql)
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
@@ -501,7 +501,7 @@ async function main() {
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
         (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and p.meta->>'type' = 'cta' order by p.created_at limit 1) as cta,
-        (select jsonb_build_object('label', b.label, 'url', b.url) from studio_cta b where b.studio_id = c.studio_id) as studio_cta
+        (select b.applied from studio_cta b where b.studio_id = c.studio_id) as studio_cta
       from copy c join studio s on s.id = c.studio_id ${ids ? `where c.id in (${ids.map(lit).join(',')})` : ''}`);
     let stills = 0;
     const brandsSent = new Set();  // a studio's brand is one record (schema-brand.sql): written once a pass, however many of its Preserves changed
