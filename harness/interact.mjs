@@ -739,6 +739,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (keep && c.k === 'h' && undo.leave && !ruleOff('hoverMovement') && Date.now() - t0 < budgetMs) {
       const mv = await movement(c.i, p, away).catch(() => null);
       if (mv && Object.keys(mv).length) st.mv = mv;
+      // That second visit is a short one, and a menu can ignore a pointer that leaves while it is still opening: it
+      // then stays open, our undo takes its "open" marks off, and what its own script animation holds in view is left
+      // lying over the header, so every other menu link reads as covered (Jubilee Housing's menu, gap row 220:
+      // one of three menus kept). The pointer goes back, stays as long as a visitor reading it would, and leaves.
+      if (!ruleOff('hoverReleave') && !(await closed())) {
+        await page.mouse.move(p.x, p.y, { steps: 4 }); await sleep(1200); await settle();
+        await page.mouse.move(away.x, away.y, { steps: 3 }); out.releave = (out.releave || 0) + ((await closed()) ? 1 : 100);
+      }
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
