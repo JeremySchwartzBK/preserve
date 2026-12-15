@@ -1476,14 +1476,9 @@ function brandMatches(b, ap) {
   if (['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (ap[k] || '').toLowerCase())) return false;
   return ['heading', 'body'].every((r) => sameFont(b.fonts?.[r], ap.fonts?.[r]) && !!b.fonts?.[r]?.rights === !!ap.fonts?.[r]?.rights);
 }
-function brandStatus(b) {
-  const ap = store.brand?.()?.applied;
-  return !ap ? 'Visitors see the standard look.' : brandMatches(b, ap) ? 'Visitors see your brand.' : 'Visitors see your brand as you last applied it. Apply it again to show your latest changes.';
-}
 function brandSection() {
   if (!store.brandReady?.()) return '';
   const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
-  const ap = store.brand()?.applied;
   const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
   const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
   return `<section class="card setbox" id="brand"><h2>Branding</h2>
@@ -1495,8 +1490,7 @@ function brandSection() {
       <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
       ${fontSection(b, ar)}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
-    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button>${ap ? '<button class="btn small secondary" id="bdefault">Apply default styling</button>' : ''}</div>
-    <p class="fine" id="bstatus">${brandStatus(b)}</p></section>`;
+    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
 }
 // A brand's fonts as they can be saved: a free font needs a name, the studio's own files its word on the rights.
 function brandFontProblem(f) {
@@ -1533,7 +1527,7 @@ function wireBrand() {
   const set = (k, v, again) => {
     brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
     if (again) return redraw();
-    $('#bpv').innerHTML = brandPreview(brandDraft); $('#bstatus').textContent = brandStatus(brandDraft);
+    $('#bpv').innerHTML = brandPreview(brandDraft);
   };
   box.querySelectorAll('[data-bc]').forEach((i) => { i.oninput = () => { set(i.dataset.bc, i.value); const t = box.querySelector(`[data-bh="${i.dataset.bc}"]`); if (t) t.value = i.value; }; i.onchange = () => set(i.dataset.bc, i.value, true); });
   box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
@@ -1611,13 +1605,6 @@ const webLink = (raw) => {
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
 let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
-function ctaSetStatus(d) {
-  const ap = store.studioCta?.();
-  if (!ap) return '';
-  const same = webLink(d.url) === ap.url && ((d.label || '').trim() || 'Get in touch') === ap.label;
-  return same ? `Your Tours end with <b>${esc(ap.label)}</b>, which opens ${esc(ap.url.replace(/^https?:\/\//, ''))}.`
-    : `Your Tours still end with <b>${esc(ap.label)}</b>. Apply it again to show your latest changes.`;
-}
 function ctaSection() {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
@@ -1626,7 +1613,6 @@ function ctaSection() {
     <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
       <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
     <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
-    <p class="fine" id="scstatus">${ctaSetStatus(d)}</p>
     <p class="sub">This is a global setting, but you can override it for individual Preserves.</p></section>`;
 }
 async function saveCtaSetNow() {
@@ -1643,7 +1629,6 @@ function wireStudioCta() {
   const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
   const typed = () => {
     ctaSetDraft = { label: $('#scl').value, url: $('#scu').value };
-    $('#scstatus').innerHTML = ctaSetStatus(ctaSetDraft);
     clearTimeout(ctaSetTimer); ctaSetTimer = setTimeout(saveCtaSetAll, 600);
   };
   $('#scl').oninput = typed; $('#scu').oninput = typed;
