@@ -258,9 +258,9 @@ try {
         catch (e) { log('vetting skipped', String(e.message).slice(0, 200)); }
         finally { srv.close(); }
       }
-      // Before the person's first look, findings the check is almost always right about get refinement's own fix
-      // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
-      if (!REFINING && autoFixOn() && p.verdict.reasons?.some((r) => r.spots?.length)) {
+      // Before the person's first look, what the check found gets refinement's own fix, page-wide findings too
+      // (autofix.mjs, Part C, Jeremy 2026-12-07, widened 2026-12-15). Fixed ones never reach review; the rest show as usual.
+      if (!REFINING && autoFixOn() && p.verdict.reasons?.length) {
         try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }
