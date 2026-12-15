@@ -456,10 +456,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // That first look is taken by the page itself, a moment after its content is ready: asked for from here, it came
     // late on a busy machine (three checks side by side), after the copy's opening had already played, and the
     // opening then read as lost though the copy plays it (one check in five of the same saved copy, 2026-12-14).
-    await page.addInitScript(`window.__pvLook=${LOOK};document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){try{window.__pvA0=window.__pvLook(0)}catch(e){}},150)})`);
+    // And more than once (as the content is ready, then 80 and 150 ms on): a copy's opening starts the instant the
+    // page does and is over in about 0.6 s, so one look 150 ms in met it mostly played, and later still on a busy
+    // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
+    // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
+    // from how it settles.
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
-    const own = await page.evaluate(() => window.__pvA0 || null).catch(() => null);
-    const A0 = own ? new Map(own) : await looks();
+    const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
+    const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
+    // The earliest look a part is in.
+    const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
@@ -594,6 +601,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
       // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
       // seems to have come in, so most screens are not scrolled twice.
+      if (!i) for (const [k, b] of B) { const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
       const linked = new Set();
       if (cand.length) {
