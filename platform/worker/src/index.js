@@ -33,8 +33,9 @@ const AI_BOTS = ['GPTBot', 'ChatGPT-User', 'CCBot', 'ClaudeBot', 'anthropic-ai',
 // change", and it covers only our own wording (Jeremy, 2026-11-19). The Tour and Talent panel's words are in
 // platform/tour/tour.js, which is served the same way.
 const WORDING = {
-  linkNote: 'You’re viewing a snapshot of how this page looks and feels. Links to other pages have been disabled.',
-  formNote: 'You’re viewing a snapshot of how this page looks and feels. Forms and checkout have been disabled.',
+  // One note for every press that goes nowhere (Jeremy, 2026-12-15): with inner pages, some links work and some don't.
+  linkNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel have been preserved, but some links and functionality have been disabled.',
+  formNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel have been preserved, but some links and functionality have been disabled.',
   removed: ['Preserve removed', 'This Preserve has been removed.'],
   paused: ['Preserve paused', 'This Preserve is paused for now.'],
   notFound: ['Not found', 'There’s no Preserve at this address.'],

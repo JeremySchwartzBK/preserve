@@ -36,7 +36,7 @@ const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
   const served = await (await fetch(`${base}/live/desktop`)).text();
-  ok('the check serves a page with the viewer’s preview-note script', /snapshot of how this page/.test(served) && /ps-add-to-cart-button/.test(served));
+  ok('the check serves a page with the viewer’s preview-note script', /interactive replica of a real website/.test(served) && /ps-add-to-cart-button/.test(served));
   const live = await probeControls(b, `${base}/live/desktop`, 'desktop');
   ok('arrows, dots and the buy button are found', Object.values(live.controls).some((c) => c.kind === 'next') && (live.counts['page|s1|dot'] || 0) === 3 && Object.values(live.controls).some((c) => c.kind === 'buy'));
   ok('pressing an arrow moves the row on the live page', Object.values(live.controls).some((c) => (c.kind === 'next' || c.kind === 'prev') && c.reacted >= 0.04));

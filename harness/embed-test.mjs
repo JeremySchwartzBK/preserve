@@ -72,7 +72,7 @@ for (const prof of ['mobile', 'desktop']) {
   const link = frame.locator('a[href]:not([href^="#"]):not([href=""])').filter({ visible: true }).first();
   if (await link.count()) {
     await link.click({ timeout: 3000 }).catch(() => {}); await sleep(600);
-    c.linkClick = page.url() === before[0] && frame.url() === before[1] && (await frame.locator('text=/viewing a snapshot of how this page|preview copy of the site/').count()) ? 'notice shown, stayed put' : `page ${page.url()} frame ${frame.url()}`;
+    c.linkClick = page.url() === before[0] && frame.url() === before[1] && (await frame.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count()) ? 'notice shown, stayed put' : `page ${page.url()} frame ${frame.url()}`;
   } else c.linkClick = 'no visible link';
   c.errors = [...new Set(errors)].slice(0, 3);
   await ctx.close();
