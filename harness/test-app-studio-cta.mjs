@@ -1,5 +1,5 @@
-// The Tour's end button set once for the studio in Account settings (schema-tour-button.sql; Jeremy, 2026-12-14): a
-// Tour with no button of its own says it uses the studio's, can take a different one, and can go back to the studio's.
+// One Tour CTA for the studio (Jeremy, 2026-12-15): set in Settings or on any Preserve's Tour tab, which asks first
+// because the change reaches every Preserve.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -49,14 +49,20 @@ await page.fill('#scl', 'Say hello'); await sleep(900);
 assert.equal((await cta()).applied.label, 'Book a call', 'a later change waits for the next Apply');
 await page.fill('#scl', 'Book a call'); await sleep(900);
 await tourTab();
-assert.match(await text(), /ends with your Tour CTA, Book a call/, 'a Tour with no CTA of its own uses the one from Settings');
-assert.equal(await page.locator('#ctau').count(), 0, 'and offers no boxes until asked');
-await page.click('#ctaown'); await sleep(600);
-await page.fill('#ctal', 'See the case study'); await page.fill('#ctau', 'studio.example/kosa'); await page.locator('h2').first().click(); await sleep(800);
-await tourTab();
-assert.deepEqual(await page.evaluate(() => [document.querySelector('#ctal')?.value, document.querySelector('#ctau')?.value]), ['See the case study', 'https://studio.example/kosa'], 'this Preserve keeps a button of its own');
-await page.click('#ctastudio'); await sleep(800);
-assert.match(await text(), /ends with your Tour CTA, Book a call/, 'and can go back to the one from Settings');
+assert.deepEqual(await page.evaluate(() => [document.querySelector('#scl')?.value, document.querySelector('#scu')?.value]), ['Book a call', 'https://studio.example/contact'], 'the Tour tab shows the same CTA as Settings');
+assert.match(await text(), /This CTA is the same on all your Preserves/, 'and says it is shared');
+await page.fill('#scl', 'See the case study'); await sleep(900);
+assert.equal((await cta()).label, 'See the case study', 'typing there saves the studio CTA');
+await page.click('#scapply'); await sleep(400);
+assert.match(await page.locator('#cdlg').innerText(), /Change the CTA on all your Preserves\?[\s\S]*isn’t just for this Preserve/, 'Apply from a Preserve asks first, and says it is for all Preserves');
+await page.locator('#cdlg button.secondary').click(); await sleep(400);
+assert.equal((await cta()).applied.label, 'Book a call', 'cancel applies nothing');
+await page.click('#scapply'); await sleep(400);
+await page.locator('#cdlg button[value=ok]').click(); await sleep(600);
+assert.equal((await cta()).applied.label, 'See the case study', 'yes applies it to all');
+await page.click('#scclear'); await sleep(400);
+assert.match(await page.locator('#cdlg').innerText(), /removes the CTA from all your Preserves, not just this one/, 'Clear from a Preserve says it reaches all of them');
+await page.locator('#cdlg button.secondary').click(); await sleep(400);
 await page.evaluate(() => { location.hash = '#/settings'; }); await sleep(800);
 await page.click('#scclear'); await sleep(400);
 await page.locator('#cdlg button[value=ok]').click(); await sleep(600);
