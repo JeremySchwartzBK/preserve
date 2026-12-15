@@ -1302,6 +1302,21 @@ function fixSharedAdds($) {
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
 // tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+// A pop-up that opens over the whole page (an ordering window, a sign-up) marks the rest of the page "inert" while it
+// is open, so nothing behind it takes a click. We drop the pop-up; the mark it left stayed on the page's own wrapper,
+// and the copy looked right but nothing in it answered: no menu, no link, no hover, on both layouts (two restaurant
+// sites with a food-ordering pop-up; found by Jeremy on the Soda Creek spot check, 2026-12-15). A page at rest never
+// has most of itself switched off, so a part that holds half the page or more loses the mark, and "hidden from screen
+// readers" with it. A small part marked inert (a closed panel, an off-screen slide) is the site's own and stays.
+export function liftInert($) {
+  const all = $('body *').length; let n = 0;
+  $('body [inert]').each((_, e) => {
+    if ($(e).find('*').length < all * 0.5) return;
+    $(e).removeAttr('inert'); if ($(e).attr('aria-hidden') === 'true') $(e).removeAttr('aria-hidden'); n++;
+  });
+  return n;
+}
+
 export function dropCarouselArrowActs($) {
   const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
   const keep = D.filter((d) => !(d.k === 'c' && (d.t || []).some((id) => $(`[data-pv-at="${id}"]`).is('[data-pv-swiper-next],[data-pv-swiper-prev]'))));
@@ -2036,6 +2051,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     const $ = cheerio.load(html);
     // Marketing overlays.
     $(OVERLAY_SELECTORS.join(',')).remove();
+    const lifted = liftInert($); if (lifted) (report.inertLifted ||= {})[outName] = lifted;
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
