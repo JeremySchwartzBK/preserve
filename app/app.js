@@ -1356,7 +1356,7 @@ function adobeSection() {
     : a.state === 'checking' ? 'Connecting…'
     : a.state === 'ok' ? 'Connected. Your Preserves show your Adobe fonts.'
     : 'We can’t reach your Adobe Fonts account, so your Preserves use substitutes for now. Check your Adobe subscription, or connect again with a new token.';
-  return `<section class="card adobebox"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
+  return `<section class="card adobebox" id="adobe"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
     <div class="row">${!a || a.state !== 'ok' ? `<button class="btn small" id="adconnect">${a ? 'Connect again' : 'Connect Adobe Fonts'}</button>` : ''}${a ? '<button class="btn small secondary" id="addisc">Disconnect</button>' : ''}</div></section>`;
 }
 
@@ -1397,11 +1397,13 @@ function brandPreview(b) {
   const r = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] }[b.shape] || ['999px', '12px'];
   const ok = [b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c));
   if (!ok) return '<p class="fine">Pick all four colors to see a preview.</p>';
-  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
-      <div class="bpv-title">A calm first screen</div><p>One line and one picture tell visitors what the practice does.</p>
+  previewFonts(b.fonts);
+  const hf = previewFamily(b.fonts?.heading, '"Preserve Newsreader", Georgia, serif'), bf = previewFamily(b.fonts?.body, '"Preserve Inter", system-ui, sans-serif');
+  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]};font-family:${esc(bf)}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
+      <div class="bpv-title" style="font-family:${esc(hf)}">A calm first screen</div><p>One line and one picture tell visitors what the practice does.</p>
       <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
-    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
-    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]}">You’re viewing a snapshot of how this page looks and feels.</div>`;
+    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
+    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing a snapshot of how this page looks and feels.</div>`;
 }
 // The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
 // browser reads its colors, fonts and button shape, and our best guess fills the slots (unsaved, so nothing changes
@@ -1420,10 +1422,72 @@ function readerBox() {
   if (a && (a.state === 'queued' || a.state === 'working')) return `<div class="breader"><p class="fine"><span class="spin"></span> Reading <b>${esc(siteHost(a.url))}</b>. This usually takes under a minute.</p></div>`;
   const r = a?.state === 'done' ? a.result : null;
   const fonts = r?.fonts ? [r.fonts.heading?.[0]?.family && `${esc(r.fonts.heading[0].family)} for headings`, r.fonts.body?.[0]?.family && `${esc(r.fonts.body[0].family)} for text`].filter(Boolean) : [];
-  return `<div class="breader"><label for="burl"><b>Read colors from my site</b><small>Paste your own site’s address and we’ll find its colors and button shape for you.</small></label>
+  return `<div class="breader"><label for="burl"><b>Read my brand from my site</b><small>Paste your own site’s address and we’ll find its colors, fonts and button shape for you.</small></label>
     <div class="row"><input type="url" id="burl" placeholder="yourstudio.com" value="${esc(a?.url || '')}" spellcheck="false"><button class="btn small secondary" id="bread">${r ? 'Read again' : 'Read my site'}</button></div>
     ${a?.state === 'failed' ? `<p class="fine bad">${esc(a.error || 'We couldn’t read that site.')} You can also pick your colors by hand below.</p>` : ''}
-    ${r ? `<p class="fine">Found on ${esc(siteHost(r.url || a.url))}. Each color below lists what we found; we filled in our best guess. Nothing changes until you save.${fonts.length ? ` Your site uses ${fonts.join(' and ')}; using your fonts on the Tour comes next.` : ''}</p>` : ''}</div>`;
+    ${r ? `<p class="fine">Found on ${esc(siteHost(r.url || a.url))}. Each color below lists what we found; we filled in our best guess. Nothing changes until you save.${fonts.length ? ` Your site uses ${fonts.join(' and ')}; pick how to use them under Fonts.` : ''}</p>` : ''}</div>`;
+}
+// Brand fonts (schema-brand-fonts.sql; Jeremy, 2026-12-15: free, Adobe and the studio's own font files, all in the
+// first version). Each role offers our standard font, what the reader found on the studio's site (with the closest free
+// font when theirs can't be used as it is), or any free font by name. A font from their own site's files needs their
+// word that they may use it on the web, the same choice as on the Fonts step.
+const FONT_ROLES = [['heading', 'Heading font', 'Tour stop titles and names in Team', 'Newsreader'], ['body', 'Text font', 'Everything else: stops, buttons, the snapshot note', 'Inter']];
+const FACE_W = /^([1-9]00( [1-9]00)?|normal|bold)$/;
+const sameFont = (a, b) => (!a && !b) || (!!a && !!b && a.use === b.use && a.family === b.family);
+function fontChoices(role, ar) {
+  const f = ar?.fonts?.brand?.[role], out = [];
+  if (f?.family) {
+    if (f.google) out.push({ k: 'site', label: `${f.family}, from your site`, spec: { use: 'free', family: f.family } });
+    else if (f.kind === 'adobe') out.push({ k: 'site', label: `${f.family}, from Adobe Fonts`, spec: { use: 'adobe', family: f.family }, adobe: true });
+    else if (f.kind === 'upload') {
+      const files = (f.faces || []).map((x) => ({ url: (x.urls || []).find((u) => /\.(woff2?|ttf|otf)(\?|#|$)/i.test(u)) || (x.urls || [])[0], weight: String(x.weight || '400'), style: x.style || 'normal' }))
+        .filter((x) => /^https?:\/\//.test(x.url || '') && FACE_W.test(x.weight) && ['normal', 'italic', 'oblique'].includes(x.style)).slice(0, 12);
+      if (files.length) out.push({ k: 'site', label: `${f.family}, your site’s own font files`, spec: { use: 'upload', family: f.family, files }, upload: true });
+    }
+    if (f.substitute && f.substitute !== f.family) out.push({ k: 'sub', label: `${f.substitute}, the closest free font to ${f.family}`, spec: { use: 'substitute', family: f.substitute, of: f.family } });
+  }
+  return out;
+}
+// The preview loads the chosen fonts where it can: free ones from Google Fonts, the studio's own files from its site
+// (its site may not allow that; the Tour itself serves our copy). Adobe fonts show in the Tour, not here.
+const previewFontsLoaded = new Set();
+function previewFonts(fonts) {
+  for (const role of ['heading', 'body']) {
+    const f = fonts?.[role];
+    if (!f) continue;
+    const key = JSON.stringify(f);
+    if (previewFontsLoaded.has(key)) continue;
+    previewFontsLoaded.add(key);
+    if (f.use === 'free' || f.use === 'substitute') {
+      const l = document.createElement('link'); l.rel = 'stylesheet';
+      l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f.family).replace(/%20/g, '+')}:wght@400;700&display=swap`;
+      l.onerror = () => {}; document.head.append(l);
+    } else if (f.use === 'upload') {
+      const st = document.createElement('style');
+      st.textContent = (f.files || []).map((x) => `@font-face{font-family:"${f.family.replace(/"/g, '')}";src:url("${x.url.replace(/"/g, '%22')}");font-weight:${x.weight};font-style:${x.style};font-display:swap}`).join('');
+      document.head.append(st);
+    }
+  }
+}
+const previewFamily = (f, std) => (f ? `"${f.family.replace(/"/g, '')}", ${std}` : std);
+function fontSection(b, ar) {
+  if (!store.brandFontsReady?.()) return '';
+  const fonts = b.fonts || {}, adobe = store.adobe?.();
+  return `<div class="bfonts"><h3>Fonts</h3>${FONT_ROLES.map(([role, label, hint, std]) => {
+    const cur = fonts[role] || null, list = fontChoices(role, ar);
+    const sel = !cur ? 'std' : list.find((c) => sameFont(c.spec, cur))?.k || 'other';
+    const pick = list.find((c) => c.k === sel);
+    const found = ar?.fonts?.brand?.[role];
+    return `<div class="bslot bfont" data-role="${role}"><span><b>${label}</b><small>${hint}</small></span>
+      <select data-bf="${role}" aria-label="${label}"><option value="std"${sel === 'std' ? ' selected' : ''}>Standard (${std})</option>
+        ${list.map((c) => `<option value="${c.k}"${sel === c.k ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}
+        <option value="other"${sel === 'other' ? ' selected' : ''}>Another free font</option></select>
+      ${sel === 'other' ? `<div class="row"><input type="text" data-bfname="${role}" value="${esc(cur?.family || '')}" placeholder="A Google Fonts name, like Fraunces" maxlength="80" spellcheck="false" aria-label="${label}: a free font’s name"></div>` : ''}
+      ${pick?.adobe && !(adobe && adobe.state !== 'disconnected') ? `<p class="fine bad">${esc(found.family)} comes from Adobe Fonts. <a href="#/settings" data-jump="adobe">Connect Adobe Fonts</a> to use it${found.substitute ? `, or use ${esc(found.substitute)} instead` : ''}.</p>` : ''}
+      ${pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
+      ${!list.length && found?.family ? `<p class="fine">Your site uses ${esc(found.family)}, which we can’t serve. Pick a free font instead.</p>` : ''}
+    </div>`;
+  }).join('')}</div>`;
 }
 function brandSection() {
   if (!store.brandReady?.()) return '';
@@ -1432,13 +1496,14 @@ function brandSection() {
   const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
   const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
   return `<section class="card setbox" id="brand"><h2>Brand</h2>
-    <p class="sub">Your colors and button shape on the Tour and the snapshot note, on all your Preserves. Your Preserved pages themselves never change.</p>
+    <p class="sub">Your colors, fonts and button shape on the Tour and the snapshot note, on all your Preserves. Your Preserved pages themselves never change.</p>
     <label class="switch"><input type="checkbox" id="bon" ${b.on ? 'checked' : ''}><span class="knob"></span><span>Use my brand on my Preserves</span></label>
     ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
         <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c">${found(k)}</label>`).join('')}
       <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}${ar?.shape === k ? ' <small>(your site)</small>' : ''}</label>`).join('')}</div></div>
+      ${fontSection(b, ar)}
       ${probs.map((p) => `<p class="fine bad">${p.what} is hard to read. <button class="link" data-bfix="${p.f}" data-v="${p.fix}">Use ${p.fix} instead</button></p>`).join('')}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
     <div class="row"><button class="btn small" id="bsave">Save brand</button>${brandDraft ? '<button class="btn small secondary" id="bundo">Undo changes</button>' : ''}</div></section>`;
@@ -1453,6 +1518,18 @@ function wireBrand() {
   box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
   box.querySelectorAll('[data-bfix]').forEach((x) => (x.onclick = () => set(x.dataset.bfix, x.dataset.v, true)));
   box.querySelectorAll('[data-bpick]').forEach((x) => (x.onclick = () => set(x.dataset.bpick, x.dataset.v, true)));
+  const ar0 = () => (store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null);
+  const setFont = (role, spec, again = true) => set('fonts', { ...(cur().fonts || {}), [role]: spec }, again);
+  box.querySelectorAll('[data-bf]').forEach((x) => (x.onchange = () => {
+    const role = x.dataset.bf, c = fontChoices(role, ar0()).find((y) => y.k === x.value);
+    if (x.value === 'std') return setFont(role, null);
+    if (x.value === 'other') return setFont(role, { use: 'free', family: '' });
+    setFont(role, c.upload ? { ...c.spec, rights: false } : c.spec);
+  }));
+  box.querySelectorAll('[data-bfname]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfname, { use: 'free', family: x.value.trim().replace(/\s+/g, ' ') })));
+  box.querySelectorAll('[data-bfrights]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfrights, { ...cur().fonts[x.dataset.bfrights], rights: x.checked })));
+  box.querySelectorAll('[data-bfsub]').forEach((x) => (x.onclick = () => setFont(x.dataset.bfsub, fontChoices(x.dataset.bfsub, ar0()).find((y) => y.k === 'sub').spec)));
+  box.querySelectorAll('[data-jump]').forEach((x) => (x.onclick = (e) => { e.preventDefault(); document.getElementById(x.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
   // The reader: ask, then look for the answer every two seconds for up to two minutes. The first time an answer comes
   // in, its best guess fills the form (unsaved).
   const take = (a) => {
@@ -1490,8 +1567,17 @@ function wireBrand() {
     const b = cur();
     if (![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c))) return toast('Pick all four colors first.');
     if (b.on && brandProblems(b).length) return toast('Some text would be hard to read. Use the suggested colors, or pick others.');
+    const f = b.fonts || {};
+    for (const [role, label] of FONT_ROLES) {
+      if (f[role]?.use === 'free' && !/^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/.test(f[role].family || '')) return toast(`Type the name of a free font for the ${label.toLowerCase()}, like Fraunces.`);
+      if (f[role]?.use === 'upload' && !f[role].rights) return toast(`Confirm you have the rights to use ${f[role].family} on the web, or pick another ${label.toLowerCase()}.`);
+    }
     const err = await store.setBrand(b);
     if (err) return toast(err);
+    if (store.brandFontsReady?.() && b.fonts && !['heading', 'body'].every((r) => sameFont(b.fonts[r], store.brand()?.fonts?.[r]) && (b.fonts[r]?.rights ?? null) === (store.brand()?.fonts?.[r]?.rights ?? null))) {
+      const ferr = await store.setBrandFonts(b.fonts);
+      if (ferr) return toast(ferr);
+    }
     brandDraft = null; toast(b.on ? 'Brand saved. Visitors see it on all your Preserves within a few minutes.' : 'Brand saved. It’s off, so visitors see the standard look.'); redraw();
   };
 }

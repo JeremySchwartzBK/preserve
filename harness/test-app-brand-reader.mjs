@@ -42,7 +42,7 @@ assert.equal(await val('accent'), '#c4622d', 'and the accent');
 assert.equal(await page.locator('[name=bshape][value=rounded]').isChecked(), true, 'and the button shape');
 assert.equal(await saved(), null, 'nothing is saved until Save');
 assert.match(await text(), /Found on fieldandferro\.example/, 'it says where it looked');
-assert.match(await text(), /Fraunces for headings and Work Sans for text/, 'and names the fonts it found');
+assert.match(await text(), /Fraunces for headings and Founders Grotesk for text/, 'and names the fonts it found');
 assert.ok(await page.locator('[data-bpick="panel"]').count() >= 3, 'each color offers what was found');
 await page.locator('[data-bpick="panel"][data-v="#ffffff"]').click(); await sleep(500);
 assert.equal(await val('panel'), '#ffffff', 'a found color can be picked');

@@ -313,3 +313,10 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .bslot .bfound { grid-column: 2 / -1; display: flex; gap: 6px; margin-top: -4px; }
 .bchip { width: 22px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.18); cursor: pointer; }
 .bchip.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bfonts { margin: 6px 0 12px; } .bfonts h3 { font-size: .95rem; margin: 8px 0 10px; }
+.bslot.bfont { grid-template-columns: 1fr minmax(0, 1.3fr); }
+.bslot.bfont select { width: 100%; min-width: 0; } .bslot.bfont > .row, .bslot.bfont > p, .bslot.bfont > label.check { grid-column: 1 / -1; margin: 0; }
+.bslot.bfont > .row input { width: 100%; }
+.bslot.bfont > label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; font-size: .9rem; }
+.bslot.bfont > label.check input { width: auto; margin: 0; }
+.bslot.bfont select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; font-size: .9rem; }
