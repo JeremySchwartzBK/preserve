@@ -14,6 +14,9 @@ from urllib.parse import urlparse
 EMAIL = re.compile(r'(?<![\w.+-])([A-Za-z0-9._%+-]+)(@|\s*[\[(]\s*at\s*[\])]\s*)([A-Za-z0-9-]+(?:(?:\.|\s*[\[(]\s*dot\s*[\])]\s*)[A-Za-z0-9-]+)*(?:\.|\s*[\[(]\s*dot\s*[\])]\s*)([A-Za-z]{2,24}))\b', re.I)
 IMG_EXT = re.compile(r'^(png|jpe?g|gif|webp|svg|avif|js|css|woff2?|ttf|otf)$', re.I)
 PHONE = re.compile(r'(?<![\w/#.=-])(\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?([\s.\- ]{0,2})([2-9]\d{2})([\s.\- ])(\d{4})(?![\w-])')
+# A number written the way its own country dials it, with the leading 0 (01483 222022, (02) 9999 9999, 01 23 45 67 89):
+# 9 to 11 digits in two to five groups. The Skin and Wellness Clinic's number stayed in its Preserve (Dec 15 spot check).
+NATIONAL_PHONE = re.compile(r'(?<![\w/#.=:,+-])\(?0\d{1,4}\)?(?:[\s.\- ]\d{2,8}){1,4}(?![\w-]|[.,]\d)')
 INTL_PHONE = re.compile(r'(?<![\w/#.=-])\+(?!1\b)(\d{1,3})((?:[\s.\- ]?\(?\d{1,5}\)?){2,6})(?![\w-])')
 SUFFIX = r'(?:St|Street|Ave|Av|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pl|Place|Ct|Court|Ter|Terrace|Cir|Circle|Pkwy|Parkway|Hwy|Highway|Sq|Square|Plaza|Broadway|Bowery|Row|Trail|Pike|Alley|Loop|Yard|Mews|Close|Gardens|Crescent|Grove|Walk|Rise|Wharf|Quay|Parade|Gate)'
 STREET = re.compile(r'\b\d{1,6}[A-Za-z]?(?:-\d{1,5})?\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:(?:[A-Z0-9][\w\'.-]*\s+){1,4}' + SUFFIX + r'|Broadway|Bowery)\b\.?(?:\s*(?:,\s*)?(?:#|Apt\.?|Suite|Ste\.?|Unit|Fl\.?|Floor|Rm\.?|Room)\s*[\w-]+)?(?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b\.?)?')
@@ -80,6 +83,11 @@ def make(domain):
         if len(digits) < 7: return m.group(0)
         found.append(('phone', m.group(0)))
         return '+' + m.group(1) + re.sub(r'\d', '0', m.group(2))
+    def national(m):
+        digits = re.sub(r'\D', '', m.group(0))
+        if not 9 <= len(digits) <= 11 or not digits.strip('0'): return m.group(0)
+        found.append(('phone', m.group(0)))
+        return re.sub(r'\d', '0', m.group(0))
     def street(m):
         found.append(('address', m.group(0)))
         return '123 Main Street'
@@ -89,7 +97,7 @@ def make(domain):
         return 'Anytown' + m.group(2) + st + m.group(4) + '12345'
     def text(t):
         t = EMAIL.sub(email, t)
-        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t)
+        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t); t = NATIONAL_PHONE.sub(national, t)
         t = STREET.sub(street, t); t = CITY.sub(city, t)
         def sub(rx, to, t):
             def f(m): found.append(('address', m.group(0))); return to(m) if callable(to) else to

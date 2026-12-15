@@ -628,6 +628,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           for (const p of els) {
             const kids = [...p.children].filter((c) => { const r = c.getBoundingClientRect(); return at.has(c) && r.width > 40 && r.height > 20; });
             if (kids.length < 2) continue;
+            // A strip is one row. Tiles in several rows that drift together are a wall being carried sideways (an owner's
+            // stylesheet animation on a grid gallery; Jubilee Housing, gap row 219): the strip's rules cannot say a wall,
+            // and the copy showed a few huge photos in a row. It is left as the wall it is; a stylesheet animation that
+            // carries it is kept with the page's other styles.
+            { const tops = kids.map((c) => c.getBoundingClientRect()).filter((r) => !far(r.left)), hs = tops.map((r) => r.height).sort((a, b) => a - b), h = hs[hs.length >> 1] || 0;
+              if (tops.length > 2 && Math.max(...tops.map((r) => r.top)) - Math.min(...tops.map((r) => r.top)) > h * 0.6) continue; }
             const vs = kids.map((c) => speed(at.get(c))).filter((v) => v !== null);
             if (vs.length < 2 || vs.some((v) => !v)) continue;
             const sorted = [...vs].sort((a, b) => a - b), m = sorted[sorted.length >> 1];

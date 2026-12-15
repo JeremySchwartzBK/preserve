@@ -33,6 +33,13 @@ const RANGE = { desktop: [768, 2560], mobile: [320, 767] };
 const DROP_ATTR = /^data-(definition-name|block-scripts|block-css|block-json|sqsp?-.*|controller|controllers-bound|loader|load|image|image-.*|src|current-styles|current-context|website-component-id|licensed-asset-preview|test|testid|bpo|breakpoints|component-id|stack-component-id|child-ref-id|text-attribute-id|m-id|block-animations-prerender|has-block-animations|fluid-engine.*|preserve-current)$/;
 // Squarespace class prefixes, renamed to neutral ones in the page, its scripts and the generated stylesheet.
 const rename = (c) => c.replace(/^sqsrte-/, 'rte-').replace(/^sqsp-/, 'ps-').replace(/^sqs-/, 'ps-').replace(/^tweak-/, 'tw-');
+// Ids get the same renames as classes, with everything in the markup that points at them (labels, links to a place
+// on the page, aria references). The stylesheet's "#id" selectors are renamed with its other names (renameText), so an
+// id left as it was no longer matched them; and a hidden cart drawer a plug-in adds, with the builder's own cart box
+// inside it (ids only, no classes), held a Preserve for review (gap row 212).
+export const renameIds = (html) => html
+  .replace(/(\s(?:id|for|aria-controls|aria-labelledby|aria-describedby|aria-owns|aria-activedescendant|list|form|headers)=")([^"]*)"/g, (_, a, v) => `${a}${v.split(/(\s+)/).map((x) => (/\S/.test(x) ? rename(x) : x)).join('')}"`)
+  .replace(/(\s(?:href|xlink:href|data-target|data-bs-target)="#)([^"]*)"/g, (_, a, v) => `${a}${rename(v)}"`);
 const renameText = (t) => t.replace(/data-sqsp?-/g, 'data-ps-').replace(/(^|[^\w-])sqsrte-/g, '$1rte-').replace(/(^|[^\w-])sqsp-/g, '$1ps-').replace(/(^|[^\w-])sqs-/g, '$1ps-').replace(/(^|[^\w-])tweak-/g, '$1tw-');
 
 // Attribute changes our scripts make that are motion, not state.
@@ -848,6 +855,7 @@ async function layoutCss(base, stage, layout, report) {
     // Markup kept as text inside an attribute (an image link's caption in data-description, Field Theory): same renames.
     out = out.replace(/(class=&quot;)(.*?)&quot;/g, (_, a, c) => `${a}${c.split(/(\s+)/).map((x) => (/\S/.test(x) ? rename(x) : x)).join('')}&quot;`);
     out = out.replace(/\sdata-sqsp?-/g, (m) => m.replace(/sqsp?-/, 'ps-')).replace(/data-definition-name/g, 'data-component');
+    out = renameIds(out);
     fs.writeFileSync(file, out);
     return { css };
   } finally {

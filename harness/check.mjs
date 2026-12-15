@@ -427,6 +427,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
     const LOOK = (below) => {
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
+      // The one picture that fills this part, if that is what it holds.
+      const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
       for (const e of document.body.getElementsByTagName('*')) {
         if (n > 4000) break;
         if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
@@ -445,7 +447,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
         // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
         // each child then read as moving by itself.
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+        // A picture still arriving, or just arrived: many sites fade each picture in as it finishes loading (a lazy
+        // loader's one-second fade). That is the picture loading, not an entrance of the page's design: a copy whose
+        // pictures are simply there has lost nothing. Read as such it held four of five fresh copies of sites that
+        // otherwise matched live screen for screen (2026-12-15). Its own fade is taken as finished.
+        // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
+        const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
+        const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -461,7 +470,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
