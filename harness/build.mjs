@@ -1424,10 +1424,17 @@ else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
 t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
+// (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,
+// so a press on it counted as "inside", and on a phone, with no Escape key, a window could only be closed by its X.)
+function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)return false;var s=getComputedStyle(n),m=/rgba?\\(([^)]+)\\)/.exec(s.backgroundColor),a=m?m[1].split(',')[3]:1;return s.backgroundImage==='none'&&(s.backgroundColor==='transparent'||(a!==undefined&&parseFloat(a)<0.95))}
+document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target))))set(i,0,1)})},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
-function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode){if(!b&&(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'))b=e;if(e.hasAttribute('data-pv-hide')&&(d.add||[]).indexOf(e.getAttribute('data-pv-at'))>=0){if(!b)return false;var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}}return false}
+// The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on
+// each press: Capstones, 2026-12-15); never the control that opened it.
+function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode)if(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'){b=e;break}
+if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
+var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 

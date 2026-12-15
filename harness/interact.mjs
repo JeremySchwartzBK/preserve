@@ -69,6 +69,15 @@ export const LISTEN_INIT = `(() => {
       return d.set.call(this, fn);
     } });
   }
+  // What the page is still fetching (a press that opens a window may fetch what goes in it): counted, so the recorder
+  // can wait for it. Never in the page's way.
+  const net = window.__pvNet = { seq: 0, open: new Set() };
+  try {
+    const f0 = window.fetch;
+    if (f0) window.fetch = function () { const r = f0.apply(this, arguments); try { const id = ++net.seq; net.open.add(id); const done = () => net.open.delete(id); r.then(done, done); setTimeout(done, 8000); } catch (e) { /* as above */ } return r; };
+    const s0 = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function () { try { const id = ++net.seq; net.open.add(id); const done = () => net.open.delete(id); this.addEventListener('loadend', done); setTimeout(done, 8000); } catch (e) { /* as above */ } return s0.apply(this, arguments); };
+  } catch (e) { /* as above */ }
 })();`;
 
 import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
@@ -210,16 +219,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
   const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links]) => {
     const L = window.__pvL; if (!L) return [];
-    const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
+    const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
+    const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
     const list = [], seen = { h: new Set(), c: new Set() };
     const add = (e, k, why) => {
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
       // Goondiwindi Cotton's phone menu was never tried (Shopify measuring batch e, 2026-12-10).
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
-      if (e.closest(SKIP_IN) || !vis(e)) return;
+      // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
+      // whole card of a row that slides is the card's press, not a control of the row.)
+      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : e.closest(SKIP_IN) || !vis(e)) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the
@@ -240,6 +252,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (deleg.h && prof === 'desktop') for (const e of document.querySelectorAll('[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]')) add(e, 'h', 'page-listener');
     if (deleg.c && !L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
     if (L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
+    // A link whose address is only a note for a script ("#popup=/some-page": nothing on the page carries that name, so
+    // the browser itself does nothing with it) where plugin code listens on the whole page: a plugin that opens a
+    // window with more about what was pressed (Capstones' partner logos, 2026-12-15). One per address: a row of logos
+    // that repeats to fill a strip names each twice.
+    if (L.deleg.c && links) { const got = new Set(); for (const e of document.querySelectorAll('a[href^="#"]')) { const h = e.getAttribute('href'); if (h.length < 3 || got.has(h)) continue; let named = null; try { named = document.getElementById(decodeURIComponent(h.slice(1))) || document.getElementsByName(decodeURIComponent(h.slice(1)))[0]; } catch {} if (named) continue; const was = list.length; add(e, 'c', 'script-link'); if (list.length > was) got.add(h); } }
     // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && !e.matches('button,[role=button],[aria-expanded],[aria-controls],summary,a')) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
     // Controls the site builder's own code listens on have stand-ins of ours, each for its kind, and are not pressed
@@ -270,7 +287,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -450,7 +467,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   }, i);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
   const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i));
-  const press = async (p) => { if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
+  const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.click(); }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
   // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):
@@ -512,7 +529,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
-    const p = await where(c.i); if (!p) { skip('covered or off screen'); continue; }
+    // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
+    // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
+    const p = (await where(c.i)) || (c.why === 'script-link' ? { x: Math.round(vw / 2), y: Math.round(vh / 2), direct: c.i } : null); if (!p) { skip('covered or off screen'); continue; }
     // Somewhere far from it (not the top corner: that is often the header, with menus of its own).
     const away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
     if (c.k === 'h') await page.mouse.move(away.x, away.y);
@@ -524,14 +543,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await sleep(350);
     out.tried++;
     // What changes by itself, first, so it doesn't count.
-    await start(); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
+    await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
     const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
+    const net0 = c.why === 'script-link' ? await page.evaluate(() => (window.__pvNet ? window.__pvNet.seq : 0)).catch(() => 0) : 0;
     if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
     await sleep(450); await settle();
+    // A script-only link's window may be filled from another address: measured once that has arrived and been drawn
+    // (Capstones' third window was measured empty, read as "does not close", and its content landed in the next one).
+    if (c.why === 'script-link') { for (let k = 0; k < 12 && (await page.evaluate((n) => !!window.__pvNet && [...window.__pvNet.open].some((id) => id > n), net0).catch(() => false)); k++) await sleep(400); await sleep(600); await settle(); }
     // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
     // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
     // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
@@ -608,7 +631,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       return was >= 2 && back >= was * 0.8;
     }).catch(() => false);
     // Menus that close after a short delay and then fade out (ramp.com's, about a second) get up to three looks.
-    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (changedPixels(a, b, await shot(), selfMoved) < seen * 0.3 || (SHOP && c.k === 'c' && await undone())) return true; } return false; };
+    // (Looked at where the page stood before the press: a window that closes can leave the page a pixel or two (or a lot) further down,
+    // and Capstones' taller windows then read as "does not close".)
+    // For a script-only link's window, also: what the press put in the page no longer shows. The picture alone
+    // misjudged it on a phone, where the page behind a window that has closed can sit differently (two to five of
+    // Capstones' six windows read as "does not close", and the tries that followed opened one again).
+    const backAsWas = () => page.evaluate(() => {
+      const L = window.__pvLast; if (!L || !L.fresh.length) return false;
+      return L.fresh.every((n) => !n.isConnected || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    }).catch(() => false);
+    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && c.k === 'c' && await undone()) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
@@ -637,7 +669,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         }
       }
       else {
-        const q = await where(c.i);
+        // (Not a second press for a script-only link's window: what is under that spot now is the window itself, and
+        // a press there can follow a link in it or open the next one.)
+        const q = c.why === 'script-link' ? null : await where(c.i);
         if (q) { await press(q); undo.again = await closed(); }
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.
@@ -681,7 +715,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind]) => {
+      st = await page.evaluate(([trig, kind, why]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -689,8 +723,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));
         const added = window.__pvLast.fresh.map((n) => { S.hold.push(n); return S.hold.length - 1; });
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
-        return { t: id(t), k: kind, ch, added, tags, close };
-      }, [c.i, c.k]);
+        // Other links that name the same address open the same thing (a row that repeats its cards).
+        const also = why === 'script-link' ? [...document.querySelectorAll('a[href]')].filter((e) => e !== t && e.getAttribute('href') === t.getAttribute('href')).map(id) : [];
+        return { t: id(t), k: kind, ch, added, tags, close, also };
+      }, [c.i, c.k, c.why]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
@@ -704,6 +740,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
       if (c.k === 'h') hoverKept.add(c.i);
+      if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }
     // What an app framework drew for this hover or press and still shows is closed the visitor's way before anything is
@@ -770,7 +807,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
     const same = data.find((x) => x.sig === sig && !s.added.length);
     if (same) { same.t.push(s.t); continue; }
-    data.push({ sig, k: s.k, t: [s.t], ch, add: s.added, u: s.u, what: s.what, seen: s.seen });
+    data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen });
   }
   const kept = await page.evaluate(([data, permanent]) => {
     const S = window.__pvActs; if (!S) return [];
