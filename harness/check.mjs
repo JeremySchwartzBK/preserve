@@ -425,7 +425,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const looks = (below = 0) => page.evaluate((below) => {
+    const LOOK = (below) => {
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       for (const e of document.body.getElementsByTagName('*')) {
         if (n > 4000) break;
@@ -448,12 +448,18 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
       }
       return [...m].map(([k, v]) => [k, v]);
-    }, below).then((a) => new Map(a)).catch(() => new Map());
+    };
+    const looks = (below = 0) => page.evaluate(LOOK, below).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
+    // That first look is taken by the page itself, a moment after its content is ready: asked for from here, it came
+    // late on a busy machine (three checks side by side), after the copy's opening had already played, and the
+    // opening then read as lost though the copy plays it (one check in five of the same saved copy, 2026-12-14).
+    await page.addInitScript(`window.__pvLook=${LOOK};document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){try{window.__pvA0=window.__pvLook(0)}catch(e){}},150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
-    const A0 = await looks();
+    const own = await page.evaluate(() => window.__pvA0 || null).catch(() => null);
+    const A0 = own ? new Map(own) : await looks();
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
