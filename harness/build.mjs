@@ -1323,6 +1323,25 @@ for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]
 if(c!==v){if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
 fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
 })();</script>`;
+// A dropped overlay that the page's own styles wait for: a rule written for "while this part is not here yet"
+// (":not(:has(.the-bar))", the band Squarespace 7.0 draws to hold an announcement bar's room until the bar loads)
+// starts to apply the moment we drop the part, and the copy gets a band the live page never shows (an empty strip
+// above the whole page, 62 px on a restaurant's Preserve; Dec 15 spot check). Such a part leaves an empty, undrawn
+// shell behind (same tag, id and classes), so those rules read the page as they did at capture. Platform-neutral:
+// only the page's own selectors decide.
+export const waitedFor = (css) => [...String(css).matchAll(/:not\(\s*:has\(((?:[^()]|\([^()]*\))*)\)\s*\)/g)].map((m) => m[1]);
+export function dropOverlays($, selectors, more = []) {
+  const waits = [...more];
+  $('style').each((_, st) => { waits.push(...waitedFor($(st).text())); });
+  const names = new Set(waits.join(' ').match(/[.#][\w-]+/g) || []);
+  let shells = 0;
+  $(selectors).each((_, el) => {
+    const e = $(el); if (!e.parent().length) return;
+    const own = [...String(e.attr('class') || '').split(/\s+/).filter(Boolean).map((c) => '.' + c), ...(e.attr('id') ? ['#' + e.attr('id')] : [])];
+    if (own.some((n) => names.has(n)) && !e.parents(selectors).length) { e.empty(); for (const a of Object.keys(el.attribs || {})) if (a !== 'class' && a !== 'id') e.removeAttr(a); e.attr('hidden', ''); e.attr('style', 'display:none!important'); e.attr('data-pv-gone', ''); shells++; } else e.remove();
+  });
+  return shells;
+}
 
 // A pop-up that opens over the whole page (an ordering window, a sign-up) marks the rest of the page "inert" while it
 // is open, so nothing behind it takes a click. We drop the pop-up; the mark it left stayed on the page's own wrapper,
@@ -2099,11 +2118,14 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const pages = { 'desktop.html': 'rendered-desktop.html', 'mobile.html': 'rendered-mobile.html' };
   const report = { scripts: [] };
   try { CAPTURED = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200).map(([u]) => u)); } catch { CAPTURED = new Set(); }
+  // What the page's stylesheet files wait for (dropOverlays): read once for all layouts.
+  const WAITED = [];
+  try { for (const e of Object.values(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')))) if (e && e.status === 200 && /css/.test(e.ct || '') && e.file) { try { const t = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); if (t.includes(':has(')) WAITED.push(...waitedFor(t)); } catch {} } } catch {}
   for (const [outName, src] of Object.entries(pages)) {
     let html = fs.readFileSync(path.join(siteDir, src), 'utf8');
     const $ = cheerio.load(html);
     // Marketing overlays.
-    $(OVERLAY_SELECTORS.join(',')).remove();
+    const shells = dropOverlays($, OVERLAY_SELECTORS.join(','), WAITED); if (shells) (report.overlayShells ||= {})[outName] = shells;
     const lifted = liftInert($); if (lifted) (report.inertLifted ||= {})[outName] = lifted;
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
