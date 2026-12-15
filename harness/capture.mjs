@@ -3487,6 +3487,128 @@ export async function shadowStills(page, outDir, prof, info) {
 // graphics) live only in the canvas's pixels, which a DOM snapshot can't keep, so the copy showed an empty section
 // (backbipoc, 2026-11-10). Photograph each visible canvas on its own (everything else hidden, transparent around it) and
 // mark it so the export puts the picture in its place, at the canvas's own size and position.
+// Sizes a site's own script works out from the window and writes on its parts in pixels: the columns of a photo wall,
+// the slides of a strip of pictures, the cards of a product grid, the curve of a section's edge. The copy has no such
+// script, so those parts stood at the sizes of the capture window: right at that width, wrong at every other (an empty
+// band beside the gallery on a wide screen, two cards across where the live page shows three, a section edge too
+// shallow; found by eye on the Dec 15 spot check, "a major issue" - Jeremy). Platform-neutral: the page is taken
+// through a row of window widths and every written value that follows the width is kept, per part, as a short table
+// (data-pv-ws: property -> [[width, value, step?], ...]); the copy reads the table at the visitor's width
+// (build.mjs WIDTH_SIZES_SCRIPT), in a straight line between two widths, or at once from one to the next where the
+// live page jumps (a grid going from two columns to three).
+// Each table carries the capture width under "~": the copy only takes a value over while it still reads as saved, so
+// a part one of our own players moves (a carousel's slides) is the player's from its first move on.
+// Left out: what changes by itself with no resize (something playing), what does not come back when the window does
+// (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
+// padding, text fitted to its line, masked pictures).
+const WS_SNAP = (ownsPad) => {
+  const out = {}, G = ['d', 'points', 'viewBox', 'x', 'y', 'width', 'height', 'transform', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'];
+  window.__pvWsN = window.__pvWsN || 0;
+  for (const e of document.body.getElementsByTagName('*')) {
+    const svg = e instanceof SVGElement;
+    if (!svg && !(e.style && e.style.length)) continue;
+    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit')) continue;
+    const o = {};
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--image-component-container-')) continue; const v = e.style.getPropertyValue(p); if (/\d/.test(v) && v.length < 4000) o[p] = v; }
+    if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
+    if (!Object.keys(o).length) continue;
+    if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
+    out[e.__pvWs] = o;
+  }
+  return out;
+};
+const WS_NUM = /-?\d*\.?\d+(?:e-?\d+)?/g;
+const wsNums = (v) => (String(v).match(WS_NUM) || []).map(Number);
+const wsShape = (v) => String(v).replace(WS_NUM, '#');
+// Small numbers (a curve drawn in a box one unit wide) are told apart finely, pixel sizes to about half a pixel.
+const wsSame = (a, b) => { if (a === b) return true; if (a == null || b == null || wsShape(a) !== wsShape(b)) return false; const x = wsNums(a), y = wsNums(b); return x.every((n, i) => Math.abs(n - y[i]) <= (Math.abs(n) < 5 && Math.abs(y[i]) < 5 ? 0.002 : Math.max(0.6, Math.abs(n) * 0.002))); };
+// Between two neighbouring widths: does the value jump (another shape of value, or a change far steeper than on either
+// side), so that a straight line between them would be wrong?
+export function wsJump(S, i) {
+  const a = S[i], b = S[i + 1]; if (wsShape(a[1]) !== wsShape(b[1])) return true;
+  const slope = (p, q) => { const x = wsNums(p[1]), y = wsNums(q[1]); return wsShape(p[1]) === wsShape(q[1]) ? x.map((n, k) => Math.abs(y[k] - n) / (q[0] - p[0])) : null; };
+  const here = slope(a, b), before = i > 0 ? slope(S[i - 1], a) : null, after = i + 2 < S.length ? slope(b, S[i + 2]) : null;
+  if (!before && !after) return false;
+  return here.some((h, k) => { const x = wsNums(a[1])[k], around = Math.max(before ? before[k] : 0, after ? after[k] : 0); return h * (b[0] - a[0]) > Math.max(1.5, Math.abs(x) * 0.08) && h > 4 * around + 1e-4; });
+}
+// The table for one written value: the widths in order, the ones a straight line between their neighbours already
+// gives left out, a jump marked on the width it starts from.
+export function wsTable(S) {
+  S = S.slice().sort((a, b) => a[0] - b[0]);
+  const jump = S.map((_, i) => i < S.length - 1 && wsJump(S, i));
+  const keep = S.map(() => true);
+  for (let i = 1; i < S.length - 1; i++) {
+    if (jump[i - 1] || jump[i]) continue;
+    let a = i - 1; while (a > 0 && !keep[a]) a--;
+    const p = S[a], q = S[i + 1]; if (jump.slice(a, i + 1).some(Boolean) || wsShape(p[1]) !== wsShape(q[1])) continue;
+    const x = wsNums(p[1]), y = wsNums(q[1]), m = wsNums(S[i][1]), t = (S[i][0] - p[0]) / (q[0] - p[0]);
+    if (m.every((n, k) => { const span = Math.abs(y[k] - x[k]); return Math.abs(x[k] + (y[k] - x[k]) * t - n) <= Math.max(span * 0.004, Math.abs(n) < 5 ? 0.0005 : 0.3); })) keep[i] = false;
+  }
+  const out = []; S.forEach((r, i) => { if (keep[i]) out.push(jump[i] ? [r[0], r[1], 1] : [r[0], r[1]]); });
+  // A jump whose far side was left out as "on the line" would lose its mark: marks ride on kept rows only, and a row
+  // next to a jump is always kept (above).
+  return out;
+}
+export async function widthSizes(page, prof) {
+  const vp = page.viewportSize(); if (!vp) return 0;
+  const W = vp.width, H = vp.height;
+  const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
+  const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
+  const snap = () => page.evaluate(WS_SNAP, ownsPad);
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  const s0 = await snap(); await sleep(700); const s0b = await snap();
+  const S = {}, again = {}; let s1;
+  try {
+    for (const w of widths) S[w] = await at(w);
+    // Where the live page jumps between two widths, look again half-way, a few times over: the jump is then known to
+    // within a few dozen pixels of window width.
+    for (let round = 0; round < 4; round++) {
+      const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
+      for (const id in s0) for (const p in s0[id]) {
+        if (s0b[id]?.[p] !== s0[id][p]) continue;
+        const rows = ws.map((w) => [w, w === W ? s0[id][p] : S[w][id]?.[p]]).filter((r) => r[1] != null);
+        for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
+      }
+      if (!more.size || more.size > 6) break;
+      for (const w of more) S[w] = await at(w);
+    }
+    // What a width gave once it must give again: a second visit to two of the widths tells the values that follow the
+    // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
+    for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
+  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
+  const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0;
+  if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
+  for (const id in s0) for (const p in s0[id]) {
+    const base = s0[id][p];
+    if (s0b[id]?.[p] !== base) { moving++; continue; }
+    const rows = [[W, base]]; let differs = false;
+    for (const w in S) { const v = S[w][id]?.[p]; if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
+    if (!differs || rows.length < 3) continue;
+    if (Object.keys(again).some((w) => !wsSame(again[w][id]?.[p], S[w][id]?.[p]))) { moving++; continue; }
+    // Back at its own width the page may write the value in another way than it did on load ("100%" where the first
+    // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
+    // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.
+    const back = s1[id]?.[p];
+    if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
+    if (!wsSame(back, base)) {
+      rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
+      if ((i > 0 && wsJump(r, i - 1)) || (i < r.length - 1 && wsJump(r, i))) { notBack++; if (process.env.PV_DEBUG_WS) console.log('notBack', id, p, JSON.stringify(r).slice(0, 300)); continue; }
+    }
+    // A value the page writes now one way, now another, for the same size ("100%" at some widths, the same width in
+    // pixels at others): the form that reads the same at every width it was seen at is right at any width, and is
+    // what the saved page gets.
+    const forms = {}; for (const r of rows) (forms[wsShape(r[1])] ||= new Set()).add(r[1]);
+    const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
+    if (steady) { (fixed[id] ||= {})[p] = [...steady][0]; continue; }
+    const T = wsTable(rows);
+    if (T.filter((r) => r[2]).length > 2) { notBack++; if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); continue; }
+    (tables[id] ||= {})[p] = T; n++;
+  }
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { if (p[0] === '@') e.setAttribute(p.slice(1), F[id][p]); else e.style.setProperty(p, F[id][p], e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  return parts ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}) } : 0;
+}
+
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header
 // that shrinks as the page scrolls is still growing back for a moment. Ryan Matthew Cohn's was caught mid-way (77 of its
 // 90 pixels), so the copy took the other 13 for padding of the section's own; when the header shrank on scroll the
@@ -4234,6 +4356,7 @@ export async function capture(url, outDir) {
     // Back where a visitor arrives before the page is saved and photographed. A widget that puts the cursor in its own
     // box (Xanadu's signup form, in the footer) scrolls the page to itself, which left the reference pictures of the
     // live page showing the footer, so every comparison of the first screen failed.
+    if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
