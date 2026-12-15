@@ -1852,7 +1852,12 @@ function filesCaptured(t, captured = CAPTURED) {
 // A script that does nothing but add classes to the page root: document.documentElement / document.body
 // .classList.add('a'[, 'b']), one or more times.
 const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.add\(\s*['"][\w-]+['"](?:\s*,\s*['"][\w-]+['"])*\s*\)\s*;?\s*)+)$/;
-const ADDON_CODE = [/\bSKSectionSlider\b/, /\bSKHorizontalScroll\b/];
+// SquareKicker's parts, each played or already settled without its code: the section carousel (SLIDER_SCRIPT), the
+// sideways section (HTRACK_SCRIPT), scroll effects (SETTINGS_FX_SCRIPT, or the sampled record), the style presets (class
+// names the saved page already carries), the top space of side-by-side first sections (in the saved styles; no home
+// page of 34 sites used it) and the start-up call of its pop-up window, which only pages with a pop-up link need.
+// Not on the list: its mouse cursors, which have no player of ours yet.
+const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
