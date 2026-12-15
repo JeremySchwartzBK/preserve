@@ -304,6 +304,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // happened to be showing when the page was saved (De Bildung Academie's fading hero opened on its third picture).
 // How many slides show, and the space between them, follow the window widths the site set the carousel up for
 // (data-pv-swiper "bp", from Swiper's breakpoints: capture.mjs), worked out afresh each time the row is laid out.
+// A self-playing carousel rests on each slide for the site's delay after the slide has arrived, so one round is the
+// delay plus the time the move takes (Eddie Rocket's hero: 3 s rest, 1 s move; the copy changed every 3 s, live every 4).
 // The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
 // can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
 // 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
@@ -341,8 +343,8 @@ var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
 var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll('[data-pv-swiper]').length<2?root.querySelector('.swiper-pagination-current'):null);
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
-var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false;
-function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
+var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
+function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-sw.clientWidth)}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
@@ -360,7 +362,20 @@ if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
-var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')})}
+var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
+// A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's
+// width in the time the site gave a slide, and each slide that has left on one side comes round again on the other,
+// so the row never ends. Laid out afresh with the row (a new window width keeps the place it had reached). Left as
+// a still row where the slides cannot fill the row while one of them comes round.
+function flowLay(){var k=FA[0]&&FA[0].effect?FA[0].effect.getComputedTiming().progress||0:0;FA.forEach(function(a){a.cancel()});FA=[];
+if(!cfg.flow||fade||reduce||window.__pvStill||!wr.animate)return;
+var x0=sl[0].offsetLeft,l=sl[n-1],P=l.offsetLeft+l.offsetWidth-x0+gap,W=sw.clientWidth,ok=P>0;
+sl.forEach(function(e){if(P-e.offsetWidth-gap<W-1)ok=false});if(!ok)return;
+var T={duration:Math.max(1,speed)*n,iterations:Infinity,easing:'linear',direction:cfg.flow.rev?'reverse':'normal'};
+FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate3d('+(-P)+'px,0px,0px)'}],T));
+sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;var to='translate3d('+P+'px,0px,0px)';
+FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
+FA.forEach(function(a){a.currentTime=k*T.duration})}
 var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
@@ -379,7 +394,7 @@ function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
-var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay)}
+var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay+(reduce?0:speed))}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
 if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
 draw(false);restart();
@@ -1056,12 +1071,19 @@ var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(fu
 // The section around it sticks while the row moves left as far as the page has scrolled past the box around that
 // section, until the row's far end is in view; the box is made tall enough for the whole row at this window's width.
 // The row is the content, so it follows the scroll for visitors who ask for less motion too.
+// A row recorded at another pace ("p": the whole row passes while the page scrolls through the box, which the page's
+// code made a set number of windows tall, "bh") keeps that pace and that box height at any window size, and lets go
+// where the site's own rules stop the section sticking (a narrow window: the panels then stack as they do live).
 const HTRACK_SCRIPT = `<script id="preserve-htrack">(function(){
 var items=[];[].forEach.call(document.querySelectorAll('[data-pv-htrack]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-htrack'))}catch(x){return}
-var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;if(!st)return;items.push({e:e,s:st,b:st.parentElement||st,o:+c.o||0})});
+var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;if(!st)return;items.push({e:e,s:st,b:st.parentElement||st,o:+c.o||0,p:c.p?1:0,bh:+c.bh||0})});
 if(!items.length)return;
-function size(){items.forEach(function(it){it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);it.b.style.setProperty('height',(it.max?it.max+innerHeight:it.s.offsetHeight)+'px','important')});paint()}
-function paint(){raf=0;items.forEach(function(it){var s=scrollY-(it.b.getBoundingClientRect().top+scrollY),x=Math.max(-it.max,Math.min(0,it.o-s));it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')})}
+function size(){items.forEach(function(it){it.on=getComputedStyle(it.s).position==='sticky';
+if(it.p){if(!it.on){it.max=0;it.b.style.removeProperty('height');it.e.style.removeProperty('transform');return}it.b.style.setProperty('height',Math.round(it.bh*innerHeight)+'px','important');it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);return}
+it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);it.b.style.setProperty('height',(it.max?it.max+innerHeight:it.s.offsetHeight)+'px','important')});paint()}
+function paint(){raf=0;items.forEach(function(it){var s=scrollY-(it.b.getBoundingClientRect().top+scrollY),x;
+if(it.p){if(!it.on)return;var room=it.b.offsetHeight-it.s.offsetHeight;x=room>0?-it.max*Math.max(0,Math.min(1,s/room)):0}else x=Math.max(-it.max,Math.min(0,it.o-s));
+it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')})}
 var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
 })();</script>`;
 
@@ -1830,6 +1852,7 @@ function filesCaptured(t, captured = CAPTURED) {
 // A script that does nothing but add classes to the page root: document.documentElement / document.body
 // .classList.add('a'[, 'b']), one or more times.
 const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.add\(\s*['"][\w-]+['"](?:\s*,\s*['"][\w-]+['"])*\s*\)\s*;?\s*)+)$/;
+const ADDON_CODE = [/\bSKSectionSlider\b/, /\bSKHorizontalScroll\b/];
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
@@ -1848,6 +1871,13 @@ function ownerScriptKind($, el, captured = CAPTURED) {
     if (ours) return null;
   }
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
+  // An add-on's own code for a part we play ourselves is not the owner's, and we don't ship it: SquareKicker's section
+  // slider was kept as "owner code" together with the carousel library it starts (Beachapalooza, gap row 165). Run
+  // again on the saved page, where its sections already sit inside the carousel, it took the first of them for the
+  // page's first section and added the header's height above it: our stylesheet, measured with it running, kept those
+  // 100 px, and the photo strip sat lower than on the live page. Its sideways section's start-up call was kept without
+  // the code it calls, an error on every load of Eddie Rocket's copy. A list of names, each for a part our own scripts play.
+  if (ADDON_CODE.some((r) => r.test(t))) return null;
   // Code that sends the visitor to another page skips the "snapshot" notice links get (REPLICA_SCRIPT) and lands on a
   // page the Preserve doesn't have. Scrambled code (_0x names) is a paid plugin's, not the owner's; we don't ship it.
   if (/(^|[^\w$])(window\.|document\.|top\.)?location(\.href)?\s*=[^=]|location\.(assign|replace)\s*\(|\b_0x[0-9a-f]{3,}/.test(t)) return null;
