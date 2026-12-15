@@ -292,4 +292,30 @@ set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a')
 select set_studio_cta('Book a call', '');
 select t.is((select count(*) from studio_cta), 0::bigint, 'studio button: an empty link takes it away');
 reset role;
+-- The brand reader (schema-brand-audit.sql): public web addresses only, one ask at a time, members read their own, and
+-- the runner claims each ask once.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select request_brand_audit('ftp://studio.com')$$, 'bad-url');
+select t.fails($$select request_brand_audit('http://localhost:8080')$$, 'bad-url');
+select t.fails($$select request_brand_audit('http://10.0.0.5/')$$, 'bad-url');
+select t.fails($$select request_brand_audit('intranet')$$, 'bad-url');
+select request_brand_audit(' studio.com/about ');
+select t.is((select url || ' ' || state from brand_audit), 'https://studio.com/about queued', 'brand reader: asked, address completed');
+select t.fails($$select request_brand_audit('studio.com')$$, 'busy');
+select t.fails($$insert into brand_audit (studio_id, url) values (my_studio(), 'https://x.com')$$, 'permission denied');
+reset role;
+select t.is((select url from claim_brand_audit('w1', 120)), 'https://studio.com/about', 'brand reader: the runner claims it');
+select t.is((select count(*) from claim_brand_audit('w2', 120)), 0::bigint, 'brand reader: not claimed twice');
+update brand_audit set state = 'done', result = '{"ok":true}', worker_id = null, lease_until = null;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from brand_audit), 0::bigint, 'brand reader: another studio can''t read it');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select request_brand_audit('https://www.studio.com');
+select t.is((select state || ' ' || asks_today || ' ' || (result is null)::text from brand_audit), 'queued 2 true', 'brand reader: asking again replaces the last answer');
+reset role;
+update brand_audit set asks_today = 30, state = 'done';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select request_brand_audit('studio.com')$$, 'too-many');
+reset role;
 \echo database rules: all checks pass

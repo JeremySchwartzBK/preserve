@@ -698,6 +698,33 @@ async function main() {
     }
   }
 
+  // Brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner pasted their own site's address in
+  // Account settings; open it once, write back the colors, fonts and shape found and a best guess for each slot. A few
+  // seconds each, one at a time, beside everything else.
+  let auditsMissing = false;
+  async function audits() {
+    while (!stopping) {
+      let a = null;
+      try { [a] = await sql(`select * from claim_brand_audit(${lit(WORKER)}, 120)`); auditsMissing = false; }
+      catch (e) { if (!auditsMissing) log('brand reader unavailable', String(e.message).slice(0, 120)); auditsMissing = true; }
+      if (!a) { if (once) return; await new Promise((s) => setTimeout(s, auditsMissing ? 60e3 : 2000)); continue; }
+      const key = `audit:${a.studio_id}`;
+      running.set(key, {}); lastBusy = Date.now();
+      try {
+        const { stdout } = await promisify(execFile)('node', ['brand-audit.mjs', a.url], { cwd: HARNESS, timeout: 90e3, env: jobEnv(), maxBuffer: 4e6 });
+        const out = JSON.parse(stdout.trim().split('\n').pop());
+        if (out.ok) await sql(`update brand_audit set state = 'done', finished_at = now(), worker_id = null, lease_until = null, result = ${lit(JSON.stringify(out))}::jsonb, error = null where studio_id = ${lit(a.studio_id)}`);
+        else await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = ${lit(out.error || 'We couldn’t read that site. Try again, or pick your colors by hand.')} where studio_id = ${lit(a.studio_id)}`);
+        log('brand reader', a.url, out.ok ? 'ok' : out.error);
+      } catch (e) {
+        log('brand reader failed', a.url, String(e.message).slice(0, 200));
+        if (a.tries >= 2) await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = 'We couldn’t read that site. Try again, or pick your colors by hand.' where studio_id = ${lit(a.studio_id)}`).catch(() => {});
+        else await sql(`update brand_audit set state = 'queued', worker_id = null, lease_until = null where studio_id = ${lit(a.studio_id)}`).catch(() => {});
+      } finally { running.delete(key); lastBusy = Date.now(); }
+      if (once) return;
+    }
+  }
+
   // Visitors' view: copies whose records changed (serving_outbox, filled by triggers) every few seconds, plus a full
   // pass every hour as a safety net. Capture retention every 15 minutes.
   // With several hosted runners, only the first does the upkeep; the host tells the others (lead=0 on /health, right
@@ -736,7 +763,8 @@ async function main() {
     log('stopping;', running.size, 'job(s) back to the queue');
     for (const [id, ctl] of running) {
       if (ctl.child) stopChild(ctl);
-      if (id.startsWith?.('draft:')) await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null where copy_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
+      if (id.startsWith?.('audit:')) await sql(`update brand_audit set state = 'queued', worker_id = null, lease_until = null where studio_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
+      else if (id.startsWith?.('draft:')) await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null where copy_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
       else await sql(`select release_copy_job(${lit(id)}, ${lit(WORKER)})`).catch((e) => log('release failed', e.message));
     }
     process.exit(0);
@@ -754,6 +782,6 @@ async function main() {
   }
 
   log('runner', WORKER, 'slots', SLOTS, 'pipeline', PIPELINE);
-  await Promise.all([upkeep(), drafts(), ...Array.from({ length: SLOTS }, slot)]);
+  await Promise.all([upkeep(), drafts(), audits(), ...Array.from({ length: SLOTS }, slot)]);
   if (once) await syncServing();
 }

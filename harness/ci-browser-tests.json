@@ -169,6 +169,8 @@
   {"name": "The page picker on New Preserve: menu pages first, the plan's limit, the wait said up front", "file": "test-app-picker.mjs", "secs": 10},
   {"name": "The Tour's button keeps what is typed when the app redraws before it saves", "file": "test-app-cta.mjs", "secs": 10},
   {"name": "A Tour uses the studio's end button unless it has its own, and can go back to it", "file": "test-app-studio-cta.mjs", "secs": 12},
+  {"name": "Account settings reads colors from the studio's site and fills the brand form unsaved", "file": "test-app-brand-reader.mjs", "secs": 14},
+  {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},
   {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10},
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
