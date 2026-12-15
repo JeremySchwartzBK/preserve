@@ -129,6 +129,18 @@ page = await (await get(`/c/${id}/desktop`)).text();
 ok('the studio brand styles our pieces', page.includes('<style id="preserve-brand">') && page.includes('.pt-pill{background:#e8622c;color:#ffffff;border-radius:0}') && page.includes('.preserve-note{background:#e8622c!important'));
 await store.kvPut('brand:acme', { panel: 'red;}body{display:none', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'square' });
 page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand is ignored', !page.includes('preserve-brand'));
+// Brand fonts: files we serve for the heading and body, an Adobe font from the studio's kit, bad values left out.
+await store.put('platform/bf/0123456789ab.woff2', fs.readFileSync(new URL('../fonts/inter.woff2', import.meta.url)), 'font/woff2');
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill',
+  fonts: { heading: { family: 'Preserve Brand Heading', faces: [{ file: '0123456789ab.woff2', weight: '400', style: 'normal' }, { file: '../x.woff2', weight: '700', style: 'normal' }] }, body: { family: 'proxima-nova-1', faces: [] }, kit: 'abc1234' } });
+r = await get(`/c/${id}/desktop`); page = await r.text();
+ok('brand heading font served by us', page.includes('@font-face{font-family:"Preserve Brand Heading";src:url(/_p/bf/0123456789ab.woff2) format("woff2");font-weight:400') && page.includes('.pt-title,.pt-credits dd{font-family:"Preserve Brand Heading","Preserve Newsreader"') && !page.includes('../x.woff2'));
+ok('brand body font from the studio\'s Adobe kit', page.includes('font-family:"proxima-nova-1","Preserve Inter"') && page.includes('https://use.typekit.net/abc1234.css') && /font-src [^;]*use\.typekit\.net/.test(r.headers.get('content-security-policy')));
+r = await get('/_p/bf/0123456789ab.woff2');
+ok('brand font file served, kept for good', r.status === 200 && r.headers.get('content-type') === 'font/woff2' && /immutable/.test(r.headers.get('cache-control')));
+ok('only brand font files by their name', (await get('/_p/bf/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bf/zzz.woff2')).status !== 200);
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', fonts: { heading: { family: 'x";}body{display:none' }, kit: 'x"><b>' } });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('malformed brand fonts are left out', page.includes('preserve-brand') && !page.includes('display:none') && !page.includes('typekit'));
 await store.kvDel('brand:acme');
 page = await (await get(`/c/${id}/desktop`)).text(); ok('no brand, no brand styles', !page.includes('preserve-brand'));
 // The "Your site" / "Preserve" pictures beside a suspected issue: only on the owner's review link (no REVIEW_SECRET

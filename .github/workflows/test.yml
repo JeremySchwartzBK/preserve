@@ -32,6 +32,9 @@ jobs:
       - name: Adobe Fonts calls
         working-directory: platform
         run: node test-adobe.mjs
+      - name: Brand fonts
+        working-directory: platform
+        run: node test-brand-fonts.mjs
       - name: How many runners to start
         working-directory: platform/host
         run: node test-scale.mjs

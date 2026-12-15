@@ -107,6 +107,16 @@ function read() {
     }
     return Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, max).map(([k, w]) => ({ ...JSON.parse(k), weight_: w }));
   };
+  // @font-face rules: read here where the browser lets us, else the sheet's address is fetched afterwards.
+  const faces = [], remote = [];
+  const takeRules = (rules, base) => {
+    for (const r of rules) {
+      if (r instanceof CSSFontFaceRule) faces.push({ family: r.style.getPropertyValue('font-family'), weight: r.style.getPropertyValue('font-weight') || '400', style: r.style.getPropertyValue('font-style') || 'normal', src: r.style.getPropertyValue('src'), base });
+      else if (r.cssRules) takeRules(r.cssRules, base);
+      if (r instanceof CSSImportRule && r.styleSheet) { try { takeRules(r.styleSheet.cssRules, r.styleSheet.href || base); } catch { if (r.href) remote.push(new URL(r.href, base).href); } }
+    }
+  };
+  for (const sh of document.styleSheets) { try { takeRules(sh.cssRules, sh.href || location.href); } catch { if (sh.href) remote.push(sh.href); } }
   const loaded = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => ({ family: f.family.replace(/^["']|["']$/g, ''), weight: f.weight, style: f.style }));
   const sheets = [...document.querySelectorAll('link[rel~=stylesheet][href], script[src]')].map((l) => l.href || l.src);
   const icons = [...document.querySelectorAll('link[rel~=icon], link[rel~=apple-touch-icon], link[rel=mask-icon], meta[property="og:image"]')]
@@ -114,7 +124,7 @@ function read() {
   return {
     bg, text, accent, buttons,
     fonts: { headings: role('h1, h2, h3', 4), body: role('p, li', 4), buttons: buttons.length ? null : null, loaded },
-    sheets, icons, title: document.title, platform: document.querySelector('meta[name=generator]')?.content || '',
+    sheets, faces, remote, icons, title: document.title, platform: document.querySelector('meta[name=generator]')?.content || '',
   };
 }
 
@@ -128,6 +138,70 @@ export function fontSource(family, sheets) {
   return 'unknown';
 }
 const firstFamily = (stack) => String(stack || '').split(',')[0].trim().replace(/^["']|["']$/g, '');
+
+// Brand fonts (Jeremy 2026-12-15: free, Adobe and uploaded fonts all count): each font's files and where they come
+// from. free = an open font (Google Fonts, Squarespace's library of Google fonts, Bunny); adobe = from Adobe Fonts (on
+// the studio's own Adobe account, or on Squarespace's); upload = a file the site serves itself; system = a font every
+// computer has. For an Adobe or uploaded font, the closest free font too (brand-font-match.py), for "Use substitute".
+const unq = (s) => String(s || '').trim().replace(/^["']|["']$/g, '');
+const SYSTEM = /^(-apple-system|system-ui|blinkmacsystemfont|segoe ui|helvetica( neue)?|arial|georgia|times( new roman)?|sans-serif|serif|monospace|verdana|tahoma|trebuchet ms|courier( new)?|ui-sans-serif|ui-serif)$/i;
+function parseFaces(css, base) {
+  const out = [];
+  for (const m of String(css).matchAll(/@font-face\s*{([^}]*)}/gi)) {
+    const prop = (n) => (new RegExp(`(?:^|;)\\s*${n}\\s*:\\s*([^;]+)`, 'i').exec(m[1]) || [])[1];
+    out.push({ family: prop('font-family'), weight: prop('font-weight') || '400', style: prop('font-style') || 'normal', src: prop('src') || '', base });
+  }
+  return out;
+}
+const srcUrls = (src, base) => [...String(src).matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => { try { return new URL(m[1], base).href; } catch { return null; } }).filter((u) => u && /^https?:/.test(u));
+export function fontKind(urls) {
+  if (urls.some((u) => /(^|\.)typekit\.net\//.test(new URL(u).hostname + '/'))) return 'adobe';
+  if (urls.some((u) => /fonts\.gstatic\.com|fonts\.bunny\.net|\/fonts\/libraries\/sqsp\//.test(u))) return 'free';
+  return urls.length ? 'upload' : null;
+}
+async function fetchText(u, ms = 5000) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(u, { signal: c.signal, headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36' } }); return r.ok ? await r.text() : ''; }
+  catch { return ''; } finally { clearTimeout(t); }
+}
+async function onGoogle(family) {
+  return !!(await fetchText('https://fonts.googleapis.com/css2?family=' + encodeURIComponent(family).replace(/%20/g, '+'), 4000)).includes('@font-face');
+}
+async function closestFree(url, family) {
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const tmp = path.join(os.tmpdir(), `bf-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  try {
+    const r = await fetch(url, { headers: { referer: url } }); if (!r.ok) return null;
+    fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+    return JSON.parse(execFileSync('python3', [new URL('./brand-font-match.py', import.meta.url).pathname, tmp, family], { timeout: 20000 }).toString());
+  } catch { return null; } finally { fs.rmSync(tmp, { force: true }); }
+}
+async function fontFiles(raw) {
+  const all = [...raw.faces.map((f) => ({ ...f, urls: srcUrls(f.src, f.base) }))];
+  for (const u of [...new Set(raw.remote)].slice(0, 20)) all.push(...parseFaces(await fetchText(u), u).map((f) => ({ ...f, urls: srcUrls(f.src, f.base) })));
+  const by = {};
+  for (const f of all) { const k = unq(f.family).toLowerCase(); if (!k || !f.urls.length) continue; (by[k] ||= []).push({ weight: String(f.weight).trim(), style: String(f.style).trim(), urls: f.urls }); }
+  return by;
+}
+export async function describeFont(family, by) {
+  const name = unq(family);
+  if (!name) return null;
+  const faces = (by[name.toLowerCase()] || []).slice(0, 12);
+  const urls = faces.flatMap((f) => f.urls);
+  let kind = fontKind(urls);
+  if (!kind) kind = SYSTEM.test(name) ? 'system' : null;
+  const google = kind === 'free' || kind === 'system' ? kind === 'free' : await onGoogle(name);
+  if (!kind) kind = google ? 'free' : 'unknown';
+  const out = { family: name, kind, google, faces: kind === 'upload' ? faces : faces.map(({ urls: u, ...f }) => ({ ...f, urls: u.slice(0, 1) })) };
+  if ((kind === 'adobe' || kind === 'upload') && !google) {
+    const regular = faces.find((f) => /^(400|normal)$/.test(f.weight) && f.style === 'normal') || faces[0];
+    const file = regular?.urls.find((u) => /woff2|woff|ttf|otf/i.test(u)) || regular?.urls[0];
+    const m = file ? await closestFree(file, name) : null;
+    if (m) { out.substitute = m.substitute; out.class = m.kind; }
+  }
+  return out;
+}
 
 function shapeOf(buttons) {
   if (!buttons.length) return null;
@@ -168,6 +242,9 @@ export async function audit(url, { timeout = 25000, shot = null } = {}) {
       body: raw.fonts.body.slice(0, 3).map((f) => ({ family: firstFamily(f.family), stack: f.family, weight: f.weight, style: f.style, source: fontSource(f.family, raw.sheets) })),
       button: buttons[0] ? { family: firstFamily(buttons[0].font), stack: buttons[0].font, weight: buttons[0].weight, upper: buttons[0].upper } : null,
     };
+    const by = await fontFiles(raw);
+    const [headingFont, bodyFont] = await Promise.all([describeFont(fonts.heading[0]?.family, by), describeFont(fonts.body[0]?.family, by)]);
+    fonts.brand = { heading: headingFont, body: bodyFont };
     const icons = raw.icons.filter((i) => i.href && /^https?:/.test(i.href));
     const colors = { backgrounds, texts, accents, buttons: buttons.map(({ area, font, ...b }) => b) };
     return { ok: true, url: page.url(), title: raw.title, platform: raw.platform, colors, fonts, shape, icons, guess: guess({ ...colors, shape }) };

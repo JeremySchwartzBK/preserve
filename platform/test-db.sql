@@ -274,6 +274,26 @@ select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
 select t.is((select count(*) from studio_brand), 0::bigint, 'brand: another studio can''t read it');
 reset role;
+-- Brand fonts (schema-brand-fonts.sql): free, substitute, Adobe (only with a connection) or the studio's own files (only
+-- with its word that it may use them, recorded with who and when).
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_brand_fonts('{"use":"adobe","family":"proxima-nova"}', null)$$, 'adobe-not-connected');
+select t.fails($$select set_studio_brand_fonts('{"use":"upload","family":"Sailec","files":[{"url":"https://studio.com/f.woff2","weight":"400","style":"normal"}]}', null)$$, 'font-rights');
+select t.fails($$select set_studio_brand_fonts('{"use":"upload","family":"Sailec","rights":true,"files":[{"url":"javascript:x","weight":"400","style":"normal"}]}', null)$$, 'bad-font');
+select t.fails($$select set_studio_brand_fonts('{"use":"free","family":"<b>"}', null)$$, 'bad-font');
+select t.fails($$select set_studio_brand_fonts('{"use":"magic","family":"Inter"}', null)$$, 'bad-font');
+reset role;
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_studio_brand_fonts('{"use":"substitute","family":"Inter","of":"Sailec","extra":1}', '{"use":"upload","family":"Sailec","rights":true,"files":[{"url":"https://studio.com/s.woff2","weight":"400","style":"normal"}]}');
+select t.is((select fonts->'heading'->>'use' || ' ' || (fonts->'heading' ? 'extra')::text || ' ' || (fonts->'body'->>'rights_by') from studio_brand), 'substitute false 00000000-0000-0000-0000-00000000000a', 'brand fonts: saved, rights recorded with who');
+select t.is((select panel from studio_brand), '#fff8f0', 'brand fonts: colors kept');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_brand b on b.studio_id = c.studio_id) > 0, true, 'brand fonts: a change queues the studio''s Preserves');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select set_studio_brand_fonts(null, null);
+select t.is((select fonts::text from studio_brand), '{}', 'brand fonts: back to standard');
+reset role;
 -- The studio's Tour end button (schema-tour-button.sql): web addresses only, an empty link takes it away, and a change
 -- queues the studio's Preserves.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');

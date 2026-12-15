@@ -25,6 +25,8 @@ import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
 import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
+import { resolveBrandFonts } from './brand-fonts.mjs';
+import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
 import { knownFrom } from '../harness/fix-known.mjs';
 import { oneItemPerIssue, carryAnswers, sameKind } from './finding-items.mjs';
@@ -453,10 +455,12 @@ async function main() {
   async function adobeUpkeep() {
     const rows = await sql(`select a.studio_id, a.kit_id, a.state, a.families, a.checked_at,
         a.state = 'checking' or a.checked_at is null or a.checked_at < now() - interval '1 day' as due,
-        coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts
+        coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts,
+        coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(b.fonts) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
       from studio_adobe a where a.secret_id is not null`);
     for (const a of rows) {
-      const wanted = adobeFamilies(a.fonts.flat());
+      // The studio's brand fonts from Adobe (schema-brand-fonts.sql) go in the kit too, used on a Preserve or not.
+      const wanted = [...new Set([...adobeFamilies(a.fonts.flat()), ...a.brand_fonts])];
       const missing = wanted.filter((f) => !(f in (a.families || {})));
       if (!a.due && !missing.length) continue;
       try {
@@ -485,7 +489,7 @@ async function main() {
         (select jsonb_build_object('state', a.state, 'kit', a.kit_id, 'families', a.families, 'accepted_too', a.accepted_too,
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
-        (select jsonb_build_object('on', b.is_on, 'panel', b.panel, 'ink', b.ink, 'accent', b.accent, 'onAccent', b.on_accent, 'shape', b.shape)
+        (select jsonb_build_object('on', b.is_on, 'panel', b.panel, 'ink', b.ink, 'accent', b.accent, 'onAccent', b.on_accent, 'shape', b.shape, 'fonts', b.fonts)
           from studio_brand b where b.studio_id = c.studio_id) as brand,
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
@@ -501,6 +505,7 @@ async function main() {
       from copy c join studio s on s.id = c.studio_id ${ids ? `where c.id in (${ids.map(lit).join(',')})` : ''}`);
     let stills = 0;
     const brandsSent = new Set();  // a studio's brand is one record (schema-brand.sql): written once a pass, however many of its Preserves changed
+    const brandFonts = new Map();  // studio -> its brand fonts as served, worked out once a pass
     for (const r of rows) {
       if (!r.latest) continue;
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
@@ -524,6 +529,22 @@ async function main() {
       const kit = adobeKit(r, status, sv.fonts) || (live ? { live } : null);
       // The studio's brand, when it is on (schema-brand.sql). Kept on each Preserve's record only to notice a change.
       const brand = r.brand?.on ? { panel: r.brand.panel, ink: r.brand.ink, accent: r.brand.accent, onAccent: r.brand.onAccent, shape: r.brand.shape } : null;
+      // Its fonts (schema-brand-fonts.sql, brand-fonts.mjs): files fetched and kept only when the choice (or the Adobe kit
+      // behind it) changed since this Preserve's record was written; fontKey records which choice the files are for. A
+      // failed fetch writes no fontKey, so the next pass tries again.
+      if (brand && r.brand.fonts && Object.keys(r.brand.fonts).length) {
+        const key = createHash('sha1').update(JSON.stringify([r.brand.fonts, r.adobe?.state === 'ok' ? [r.adobe.kit, r.adobe.families] : null])).digest('hex').slice(0, 12);
+        if (!brandFonts.has(r.slug)) {
+          if (r.served?.brand?.fontKey === key) brandFonts.set(r.slug, { fonts: r.served.brand.fonts, fontKey: key });
+          else {
+            try { brandFonts.set(r.slug, { fonts: await resolveBrandFonts(r.brand.fonts, r.adobe, { store }), fontKey: key }); }
+            catch (e) { log('brand fonts failed', r.slug, String(e.message).slice(0, 160)); brandFonts.set(r.slug, {}); }
+          }
+        }
+        const got = brandFonts.get(r.slug);
+        if (got.fonts) brand.fonts = got.fonts;
+        if (got.fontKey) brand.fontKey = got.fontKey;
+      }
       const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}), ...(brand ? { brand } : {}) };
       const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((m, kk) => ((m[kk] = v[kk]), m), {}) : v));  // key order differs once stored as jsonb
       // A Preserve needs its desktop still: what the Desktop embed shows on phones, and the dashboard's thumbnail. Made
@@ -711,6 +732,13 @@ async function main() {
       const key = `audit:${a.studio_id}`;
       running.set(key, {}); lastBusy = Date.now();
       try {
+        // The database only takes public-looking addresses; this also turns away a name that points somewhere private.
+        const why = await refuseAddress(a.url);
+        if (why) {
+          await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = 'We can’t read that address. Use your site’s public address.' where studio_id = ${lit(a.studio_id)}`);
+          log('brand reader refused', a.url, why);
+          continue;
+        }
         const { stdout } = await promisify(execFile)('node', ['brand-audit.mjs', a.url], { cwd: HARNESS, timeout: 90e3, env: jobEnv(), maxBuffer: 4e6 });
         const out = JSON.parse(stdout.trim().split('\n').pop());
         if (out.ok) await sql(`update brand_audit set state = 'done', finished_at = now(), worker_id = null, lease_until = null, result = ${lit(JSON.stringify(out))}::jsonb, error = null where studio_id = ${lit(a.studio_id)}`);

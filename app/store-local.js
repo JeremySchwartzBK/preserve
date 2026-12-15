@@ -144,7 +144,16 @@ export const store = {
     return Promise.resolve(null);
   },
   checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
-  setBrand(b) { db.studio.brand = { on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
+  brandFontsReady() { return true; },
+  setBrandFonts(f) {
+    for (const x of [f.heading, f.body]) {
+      if (x?.use === 'adobe' && !this.adobe()) return Promise.resolve('Connect Adobe Fonts first to use a font from Adobe, or pick another font.');
+      if (x?.use === 'upload' && !x.rights) return Promise.resolve('Confirm you have the rights to use your own font on the web, or pick another font.');
+    }
+    db.studio.brand = { on: false, panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill', ...(db.studio.brand || {}), fonts: Object.fromEntries(Object.entries({ heading: f.heading, body: f.body }).filter(([, v]) => v)) };
+    emit(); return Promise.resolve(null);
+  },
+  setBrand(b) { db.studio.brand = { fonts: db.studio.brand?.fonts || {}, on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
   requestTourDraft(id) {
     const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();
@@ -265,7 +274,15 @@ function DEMO_AUDIT(url) {
       accents: [{ color: '#c4622d', share: 0.5 }, { color: '#2f3b33', share: 0.3 }, { color: '#d9cfbf', share: 0.2 }],
       buttons: [{ bg: '#c4622d', ink: '#ffffff', radius: 4, height: 44, words: 'Start a project' }],
     },
-    fonts: { heading: [{ family: 'Fraunces', source: 'free?' }], body: [{ family: 'Work Sans', source: 'free?' }], button: { family: 'Work Sans' } },
+    fonts: {
+      heading: [{ family: 'Fraunces', source: 'free?' }], body: [{ family: 'Founders Grotesk', source: 'site' }], button: { family: 'Founders Grotesk' },
+      // An address with "adobe" in it finds a heading font from Adobe Fonts instead.
+      brand: {
+        heading: /adobe/.test(url) ? { family: 'freight-display-pro', kind: 'adobe', google: false, faces: [], substitute: 'Playfair Display', class: 'serif' } : { family: 'Fraunces', kind: 'free', google: true, faces: [] },
+        body: { family: 'Founders Grotesk', kind: 'upload', google: false, substitute: 'Hanken Grotesk', class: 'sans',
+          faces: [{ weight: '400', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-regular.woff2`] }, { weight: '700', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-bold.woff2`] }] },
+      },
+    },
     shape: 'rounded', icons: [],
     guess: { panel: '#f2ede3', ink: '#2f3b33', accent: '#c4622d', onAccent: '#ffffff', shape: 'rounded' },
   };
