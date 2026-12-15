@@ -409,16 +409,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return mv;
   };
   const states = [];
-  // A control that is both hovered and pressed is hovered first, and not pressed where the hover already opens
-  // something: with a mouse the visitor gets there by hovering. Pressed first, ramp.com's menu bar was left holding
-  // parts of the pressed menu (its framework's own, which we leave in place), "Products" then kept no hover state at
-  // all and the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
-  const order = [], placed = new Set(), hoverKept = new Set();
-  for (const c of cands) {
-    const h = c.k === 'c' && c.pair >= 0 ? cands[c.pair] : null;
-    if (h && h.k === 'h' && !placed.has(h.i)) { placed.add(h.i); order.push(h); }
-    if (!placed.has(c.i)) { placed.add(c.i); order.push(c); }
-  }
+  // Hovers go first, all of them, then the presses; a control is not pressed where its hover already opens something
+  // (with a mouse the visitor gets there by hovering). Pressed first, ramp.com's menu bar was left holding parts of
+  // the pressed menu (its framework's own, which we leave in place): "Products" then kept no hover state at all and
+  // the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
+  const order = [...cands.filter((c) => c.k === 'h'), ...cands.filter((c) => c.k !== 'h')], hoverKept = new Set();
   for (const c of order) {
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
