@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
@@ -432,6 +432,9 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
             const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
             const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
             lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
+            // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
+            // something on a timer is not an entrance, however the looks fell.
+            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k)); }
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.

@@ -1,6 +1,7 @@
 // Builds the copy from a capture. One kind of copy is made, named frozen-opt in folders and addresses: the page as
 // the browser drew it, the site's scripts removed (ours stand in), right-sized images, critical CSS, font
 // preload/swap and image priority hints. (Three other experimental kinds were removed 2026-12-03; none was in use.)
+import { POINTER_FIELD_SCRIPT } from './pointer-fields.mjs';
 import { SCROLLER_SCRIPT } from './scrollers.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -1323,12 +1324,51 @@ if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(y==null)e.removeAttribute(n);els
 // state). Closed by a gesture, it first plays out the goodbye the page's own styles give it (the dimmer fades out
 // over .3s, then live removes it): hidden once its animations that end have ended, at most a second later.
 (d.add||[]).forEach(function(id){var e=at(id);if(!e)return;var h=e.getAttribute('data-pv-hide')||'';clearTimeout(e.__pvBye);
-if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');return}
+if(v){if(h)e.style.setProperty('display',h.replace('!',''),/!$/.test(h)?'important':'');else e.style.removeProperty('display');film(e,1);return}
 if(D.some(function(o,j){return j!==i&&on[j]&&(o.add||[]).indexOf(id)>=0}))return;
+film(e,0);
 function hide(){clearTimeout(e.__pvBye);if(!D.some(function(o,j){return on[j]&&(o.add||[]).indexOf(id)>=0}))e.style.setProperty('display','none','important')}
 var an=fade&&e.getAnimations?e.getAnimations().filter(function(a){var t=a.effect&&a.effect.getComputedTiming&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)}):[];
 if(!an.length)return hide();e.__pvBye=setTimeout(hide,1000);Promise.all(an.map(function(a){return a.finished})).then(hide,hide)})}
-window.__pvAct=function(i,v){set(i,v)};window.__pvActN=D.length;
+// States a timer opens in turn (capture.mjs swaps: a box whose content the site's code trades every few seconds;
+// k:'t', g the box, ms how long each stays). The first of each box shows from the start; the next comes in, with
+// the fade recorded for it, as the one before goes. Not while the box is off screen, for a visitor who asked for
+// less motion, or once a state is set by hand (our stylesheet step and the check show each in turn themselves).
+var G={},byHand=false;D.forEach(function(d,i){if(d.k==='t')(G[d.g]=G[d.g]||[]).push(i)});
+window.__pvAct=function(i,v){byHand=true;var d=D[i];if(d&&d.k==='t'){var L=G[d.g];L.forEach(function(j){if(j!==i)set(j,0)});if(v)set(i,1);else{set(i,0);set(L[0],1)}return}set(i,v)};window.__pvActN=D.length;
+Object.keys(G).forEach(function(g){var L=G[g],k=0,tm=null,vis=true;set(L[0],1);
+if(calm||window.__pvStill||L.length<2)return;
+function arm(){clearTimeout(tm);tm=setTimeout(function(){tm=null;if(byHand)return;if(!vis)return;var a=L[k];k=(k+1)%L.length;set(L[k],1);set(a,0);arm()},Math.max(600,D[L[k]].ms||4000))}
+var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(function(en){vis=en[en.length-1].isIntersecting;if(vis&&!tm)arm()}).observe(box);arm()});
+// A box that plays a show by rewriting itself (plays.mjs: k:'P' holds the period T, each part's texts (x) and
+// written styles (s) with their times; the k:'p' states of the same box g are on through the stretches iv of the
+// period). All on one clock, round and round; what shows at the start is set at once. Not while the box is off
+// screen, for a visitor who asked for less motion, or once a state is set by hand.
+function ptxt(e,v){var G=typeof v==='string'?[v]:v,gi=0,got=false,k=e.firstChild,nx;
+function end(ref){if(!got&&G[gi])e.insertBefore(document.createTextNode(G[gi]),ref);gi++;got=false}
+for(;k;k=nx){nx=k.nextSibling;if(k.nodeType===3){var w=got?'':(G[gi]||'');got=true;if(k.data!==w)k.data=w}else if(k.nodeType===1&&!k.hasAttribute('data-pv-hide'))end(k)}end(null)}
+// A film that starts by itself when its window opens (a "Watch video" window) starts from its beginning as the
+// window is shown, as it does live, and stops when the window closes: hidden, it would play on unseen, with its sound.
+function film(e,v){try{var L=e.querySelectorAll?e.querySelectorAll('video[data-pv-auto]'):[];for(var i=0;i<L.length;i++){var m=L[i];if(v){if(calm||window.__pvStill)continue;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})}else m.pause()}}catch(x){}}
+try{[].forEach.call(document.querySelectorAll('[data-pv-hide] video[autoplay]'),function(m){m.setAttribute('data-pv-auto','');m.removeAttribute('autoplay');m.pause()})}catch(x){}
+function psty(e,v){var h=e.hasAttribute('data-pv-hide'),d=h?e.style.getPropertyValue('display'):'',p=h?e.style.getPropertyPriority('display'):'';e.style.cssText=v;if(h){if(d)e.style.setProperty('display',d,p);else e.style.removeProperty('display')}}
+function isOn(iv,t){for(var q=0;q<iv.length;q++)if(t>=iv[q][0]&&t<iv[q][1])return true;return false}
+var PL={};D.forEach(function(d){if(d.k==='P')PL[d.g]={d:d,a:[]}});D.forEach(function(d,i){if(d.k==='p'&&PL[d.g])PL[d.g].a.push(i)});
+Object.keys(PL).forEach(function(g){var o=PL[g],d=o.d,T=d.T,ev=[],id;
+function zero(){o.a.forEach(function(i){set(i,isOn(D[i].iv,0)?1:0)})}
+zero();if(calm||window.__pvStill||!(T>0))return;
+o.a.forEach(function(i){D[i].iv.forEach(function(v){if(v[0]>0)ev.push([v[0],0,i,1]);if(v[1]<T)ev.push([v[1],-1,i,0])})});
+for(id in d.x||{})(function(e,q){if(e)q.f.forEach(function(f){ev.push([f[0],1,e,f[1]])})})(at(id),d.x[id]);
+for(id in d.s||{})(function(e,q){if(e)q.forEach(function(f){ev.push([f[0],2,e,f[1]])})})(at(id),d.s[id]);
+ev.sort(function(a,b){return a[0]-b[0]||a[1]-b[1]});
+var k=0,t0=performance.now(),vis=true,raf=0,away=0;
+function run(e){if(e[1]<1)set(e[2],e[3]);else if(e[1]===1)ptxt(e[2],e[3]);else psty(e[2],e[3])}
+function tick(){raf=0;if(byHand||!vis)return;var t=performance.now()-t0;
+if(t>=T){while(k<ev.length)run(ev[k++]);t0+=T*Math.floor(t/T);t=performance.now()-t0;k=0;zero()}
+while(k<ev.length&&ev[k][0]<=t)run(ev[k++]);raf=requestAnimationFrame(tick)}
+var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(function(en){var v=en[en.length-1].isIntersecting;if(v===vis)return;vis=v;if(!v)away=performance.now();else{t0+=performance.now()-away;if(!raf)raf=requestAnimationFrame(tick)}}).observe(box);
+window.__pvPlays=(window.__pvPlays||[]);window.__pvPlays.push({T:T,clock:function(){return(performance.now()-t0)%T}});
+raf=requestAnimationFrame(tick)});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
@@ -1347,6 +1387,10 @@ t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(f
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
 document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
+// A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
+// close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
+function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode){if(!b&&(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'))b=e;if(e.hasAttribute('data-pv-hide')&&(d.add||[]).indexOf(e.getAttribute('data-pv-at'))>=0){if(!b)return false;var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}}return false}
+document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
 // Pieces that show once the visitor scrolls down, such as "back to top" buttons (capture.mjs scrollShown,
@@ -2095,6 +2139,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
+      if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
       splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);

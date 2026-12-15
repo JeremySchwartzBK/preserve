@@ -127,6 +127,9 @@ export async function recordInteractions(page, prof, opts = {}) {
   try { return await recordPresses(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}); }
 }
 async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
+  // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
+  // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
+  budgetMs *= Math.min(6, Math.max(1, +process.env.PRESERVE_INTERACT_TIME || 1));
   const { PNG } = await import('pngjs');
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
@@ -202,8 +205,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // round, 2026-12-09). Every platform but Squarespace for now.
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60) }; });
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
   }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
+  if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   out.candidates = cands.length;
@@ -279,6 +283,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     const added = window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n)));
     for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
+    // How each looked inside while open, at its fullest: a framework can empty an added part before taking it out
+    // (ramp.com's video window lost its player on closing, and opened as an empty dark sheet in the copy, 2026-12-14).
+    for (const n of added) { const k = n.getElementsByTagName('*').length; if (!(n.__pvFull >= k)) { n.__pvFull = k; n.__pvSnap = n.innerHTML; } }
     // Only elements new to the page count as added. One that was there before and was only moved (a looping
     // slideshow takes a slide out and puts it back at the other end while we hover something else) is not the
     // press's doing: kept as "added", it went back in hidden for good, and Ontario Lacrosse's hero slideshow
@@ -431,7 +438,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return mv;
   };
   const states = [];
-  for (const c of cands) {
+  // Hovers go first, all of them, then the presses; a control is not pressed where its hover already opens something
+  // (with a mouse the visitor gets there by hovering). Pressed first, ramp.com's menu bar was left holding parts of
+  // the pressed menu (its framework's own, which we leave in place): "Products" then kept no hover state at all and
+  // the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
+  const order = [...cands.filter((c) => c.k === 'h'), ...cands.filter((c) => c.k !== 'h')], hoverKept = new Set();
+  for (const c of order) {
+    if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
+    if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     const p = await where(c.i); if (!p) { skip('covered or off screen'); continue; }
@@ -613,6 +627,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
+      if (c.k === 'h') hoverKept.add(c.i);
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }
     // What an app framework drew for this hover or press and still shows is closed the visitor's way before anything is
@@ -689,6 +704,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       const add = [];
       for (const h of d.add) {
         const n = S.hold[h]; if (!n || !n.__pvParent || !n.__pvParent.isConnected) continue;
+        // Emptied since it was open: what is missing goes back in, in its place (what is still there keeps its numbers).
+        if (n.__pvSnap && n.getElementsByTagName('*').length < n.__pvFull) {
+          const cls = (e) => e.getAttribute('class') || '';
+          const fill = (live, snap) => {
+            const lk = [...live.children]; let li = 0;
+            for (const sc of [...snap.children]) {
+              let j = -1; for (let k = li; k < lk.length; k++) if (lk[k].tagName === sc.tagName && cls(lk[k]) === cls(sc)) { j = k; break; }
+              if (j < 0) live.insertBefore(document.importNode(sc, true), lk[li] || null); else { fill(lk[j], sc); li = j + 1; }
+            }
+          };
+          const t = document.createElement('template'); t.innerHTML = n.__pvSnap; fill(n, t.content);
+        }
         n.__pvParent.insertBefore(n, n.__pvNext && n.__pvNext.parentNode === n.__pvParent ? n.__pvNext : null);
         if (!n.hasAttribute('data-pv-at')) n.setAttribute('data-pv-at', String(S.n++));
         // Hidden by its own inline style (our stylesheet step reads rules, not inline styles); its own display kept.

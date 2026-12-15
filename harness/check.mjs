@@ -381,6 +381,39 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
+// Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by
+// itself while the page stands still? A logo that fades in when its turn comes, or a strip of reviews stepping along
+// every ten seconds, reads as an entrance whenever a look happens to fall on its move, and no short wait tells it from
+// one (girlfriend.com's press logos and review strip, 2026-12-13). Asked only about entrances about to be reported
+// as lost: each cell is gone to, left to settle, and watched for up to thirty seconds (the logos took turns over more than twelve). Returns the keys that moved.
+export async function movesByItself(browser, url, profileName, keys, { ms = 30000, settle = 2500 } = {}) {
+  const out = new Set();
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
+    const look = (r, c) => page.evaluate(([r, c, rows, cols]) => {
+      const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, top = r * ch - scrollY, left = c * cw, m = {};
+      for (const e of document.body.getElementsByTagName('*')) {
+        const b = e.getBoundingClientRect(); if (b.bottom < top || b.top > top + ch || b.right < left || b.left > left + cw || b.width * b.height < 150 || b.width * b.height > innerWidth * innerHeight * 0.6) continue;
+        const s = getComputedStyle(e); if (s.visibility === 'hidden') continue;
+        e.__pvMk = e.__pvMk || ('m' + Math.random().toString(36).slice(2));
+        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate];
+      }
+      return m;
+    }, [r, c, MOTION_ROWS, MOTION_COLS]).catch(() => ({}));
+    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[3] !== b[3]) || Math.abs(a[2] - b[2]) > 0.3);
+    for (const key of keys) {
+      const m = /^in:(\d+):(\d+)$/.exec(key); if (!m) continue;
+      const r = +m[1], c = +m[2];
+      await page.evaluate(([r, rows]) => { const ch = Math.round(innerHeight / rows); scrollTo(0, Math.max(0, r * ch + ch / 2 - innerHeight / 2)); }, [r, MOTION_ROWS]); await sleep(settle);
+      let before = await look(r, c);
+      for (let t = 0; t < ms && !out.has(key); t += 600) { await sleep(600); const now = await look(r, c); for (const k in now) if (moved(before[k], now[k])) { out.add(key); break; } before = now; }
+    }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
+
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
@@ -568,8 +601,18 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
         for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
       }
+      // A part that changes again while the page stands still moves by itself: a slide of a strip that steps along on
+      // a timer, a logo that fades in when its turn comes. Whether one read as an entrance depended on the moment the
+      // looks fell on, differently on the live page and the copy, and held a copy that plays them all (girlfriend.com's
+      // announcement strip and press logos, 2026-12-13). Where something seems to have come in, the screen is watched
+      // a little over three seconds more, and what changed again is left out. Nor does a part count whose middle rests
+      // beside the window (a strip of slides wider than the screen, moved along by its slider).
+      const beside = (b) => b[0] + b[4] / 2 < 0 || b[0] + b[4] / 2 > cw * MOTION_COLS;
+      const seems = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && !linked.has(k) && !beside(b)).map(([k]) => k);
+      const selfMoving = new Set();
+      if (seems.length) for (let t = 0; t < 2; t++) { await sleep(1600); const D = await looks(0.3); for (const k of seems) if (D.has(k) && changed(C.get(k) || B.get(k), D.get(k))) selfMoving.add(k); ahead = D; }
       for (const [k, b] of B) {
-        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k)) continue;
+        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and

@@ -215,6 +215,9 @@
   {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A page drawn by an app framework survives the hover and press tests", "file": "test-acts-framework-owned.mjs", "secs": 20},
+  {"name": "A window a press opens is kept with what it held while open", "file": "test-acts-emptied.mjs", "secs": 20},
+  {"name": "A film in a window a press opens waits for the window", "file": "test-acts-window-film.mjs", "secs": 20},
+  {"name": "A control that opens on hover is hovered first and not pressed", "file": "test-acts-hover-first.mjs", "secs": 20},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A self-playing slideshow moving on around a press is not the press's doing", "file": "test-acts-slideshow-noise.mjs", "secs": 30},
   {"name": "A hover is not given what moved on its own timer elsewhere on the page", "file": "test-acts-hover-elsewhere.mjs", "secs": 30},
@@ -256,6 +259,11 @@
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 60},
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
   {"name": "Which live entrances count as lost in the copy", "file": "test-gate-entrance-match.mjs", "secs": 3},
+  {"name": "Parts that trade their content on a timer keep trading it in the copy", "file": "test-swaps.mjs", "secs": 90},
+  {"name": "Cards that trade places and keep changing inside are kept as a film of one round", "file": "test-box-film.mjs", "secs": 40},
+  {"name": "A film over a box of a set size follows the window", "file": "test-box-film-fit.mjs", "secs": 20},
+  {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
+  {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 60},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
 ]

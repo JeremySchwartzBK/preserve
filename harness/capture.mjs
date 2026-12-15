@@ -12,6 +12,9 @@ import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } f
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
+import { boxFilms } from './box-films.mjs';
+import { plays } from './plays.mjs';
+import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
@@ -2492,6 +2495,15 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
     }
     await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
+    // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
+    // tried to move it, and the row shook on the spot before it set off (ramp.com's three rows of reviews, Jeremy's
+    // review 2026-12-14). The row's place is the ticker's: the entrance keeps only what else it changed (a fade).
+    await page.evaluate((s) => { const e = document.querySelector(s); if (!e || !e.hasAttribute('data-pv-reveal')) return; let d; try { d = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { return; }
+      const place = /^(transform|translate|left|right|top|bottom|margin|inset|offset$|easing$|composite$)/; let left = 0;
+      for (const a of d.a || []) { for (const k of a.k || []) for (const n of Object.keys(k)) if (n !== 'offset' && n !== 'easing' && n !== 'composite' && place.test(n)) delete k[n]; a.k = (a.k || []).filter((k) => Object.keys(k).some((n) => n !== 'offset' && n !== 'easing' && n !== 'composite')); if (a.k.length >= 2) left++; }
+      d.a = (d.a || []).filter((a) => a.k.length >= 2);
+      if (left) e.setAttribute('data-pv-reveal', JSON.stringify(d)); else e.removeAttribute('data-pv-reveal'); }, sel).catch(() => {});
     kept++;
   }
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
@@ -2656,6 +2668,24 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
       }
     });
   }
+  // Parents whose elements were put in and taken out at a steady pace since the page began (CHURN_INIT): the box
+  // around each goes to swaps(), and is not watched as a scene.
+  await page.evaluate(() => { const W = window.__pvSc, C = window.__pvChurn; if (!C) return; const boxes = [];
+    for (const [p, L] of C) { if (L.length < 3 || !p.isConnected || W.skip(p)) continue;
+      // A steady pace: the shortest wait between two swaps was kept to at least twice (longer waits are the times
+      // the box was off screen, where such timers often rest).
+      const d = []; for (let k = 1; k < L.length; k++) d.push(L[k] - L[k - 1]);
+      const m = Math.min(...d); if (m < 900 || m > 20000 || d.filter((x) => x - m < m * 0.2 + 150).length < 2) continue;
+      let g = p; for (; g.parentElement && g.parentElement !== document.body && g.parentElement !== document.documentElement; g = g.parentElement) { const r = g.getBoundingClientRect(); if (r.width >= 280 && r.height >= 180) break; }
+      const r = g.getBoundingClientRect(); if (g === document.body || g === document.documentElement || r.height > innerHeight * 2 || r.width < 40 || r.height < 20) continue;
+      // Parents that swap at the same moments at the same pace are one box: the smallest one around them all.
+      const same = boxes.find((x) => Math.abs(x.m - m) < 150 && Math.abs(x.t - L[L.length - 1]) < 400);
+      if (same) { let a = same.g; while (a && !a.contains(g)) a = a.parentElement; if (a && a !== document.body && a !== document.documentElement && a.getBoundingClientRect().height <= innerHeight * 2) same.g = a; continue; }
+      boxes.push({ g, m, t: L[L.length - 1] }); }
+    let B = boxes.map((x) => x.g); B = B.filter((g, i) => !B.some((x, j) => j !== i && x.contains(g) && (x !== g || j < i)));
+    { const boxes = B;
+    boxes.slice(0, 4).forEach((g) => g.setAttribute('data-preserve-swapbox', ''));
+    W.roots = W.roots.filter((x) => !boxes.some((g) => g === x || g.contains(x) || x.contains(g))); } });
   await page.evaluate(() => { const W = window.__pvSc; W.mo.disconnect(); W.roots.slice(0, 8).forEach((g, i) => g.setAttribute('data-preserve-scn', String(i))); });
   const nRoots = await page.evaluate(() => document.querySelectorAll('[data-preserve-scn]').length);
   const out = { boxes: nRoots, kept: 0, scenes: [], left: [] };
@@ -2726,12 +2756,14 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
       per = await page.evaluate(() => window.__pvSc.period()).catch(() => null);
       if (per && per.T) break;
       if (per && per.bursts < 2 && Date.now() - w0 > 12000) break;
+      // A box that adds and removes elements is not a scene (swaps() looks at it next): no need to watch on.
+      if (Date.now() - w0 >= 7000 && await page.evaluate(() => window.__pvSc.rec.churn > 0).catch(() => false)) { per = null; break; }
     }
     const res = await page.evaluate(([sel, per, n]) => {
       const W = window.__pvSc, R = W.rec, g = document.querySelector(sel); R.mo.disconnect();
       const why = (w) => ({ why: w, churn: R.churn, attrs: R.attrs, an: R.an, parts: R.els.filter((o) => o.s.length || o.x.length || Object.keys(o.g).length).length });
+      if (R.churn) { g.setAttribute('data-preserve-swapbox', ''); return why('adds and removes elements'); }
       if (!per || !per.T) return why(per && per.bursts < 2 ? 'nothing repeats (it had stopped)' : 'no repeat found');
-      if (R.churn) return why('adds and removes elements');
       const T = per.T, now = performance.now() - R.t0;
       // One period, starting just before a burst that follows the longest pause (the seam falls where nothing moves).
       const all = R.els.flatMap((o) => o.s.concat(o.x, ...Object.values(o.g)).map((x) => x[0])).sort((a, b) => a - b);
@@ -3535,6 +3567,153 @@ export async function canvasStills(page, outDir, prof, info) {
   }
 }
 
+// From the page's start: when each element had elements put into it or taken out of it (window.__pvChurn, the last
+// twelve times per parent). scenes() reads it for parents this happens to at a steady pace, the mark of a timer
+// trading their content; a look of a few seconds at each screen is too short to see a swap every five seconds.
+const CHURN_INIT = () => {
+  try {
+    const C = window.__pvChurn = new Map();
+    const go = () => new MutationObserver((ms) => { const t = performance.now(); for (const m of ms) {
+      let any = false; for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME)$/.test(n.tagName)) { any = true; break; }
+      if (!any) for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME)$/.test(n.tagName)) { any = true; break; }
+      if (!any) continue;
+      let L = C.get(m.target); if (!L) { if (C.size > 3000) continue; L = []; C.set(m.target, L); }
+      if (!L.length || t - L[L.length - 1] > 500) { L.push(t); if (L.length > 12) L.shift(); } } }).observe(document.documentElement, { subtree: true, childList: true });
+    if (document.documentElement) go(); else document.addEventListener('readystatechange', go, { once: true });
+  } catch {}
+};
+export { CHURN_INIT };
+
+// Parts that trade their content on a timer (ramp.com's customer stories, 2026-12-13: every five seconds the site's
+// code takes three tiles' pictures, logos and figures out of the page and puts the next three customers' in, fading
+// them up; the code is dropped, so the copy showed whichever set was there, sometimes caught half way). Found by what
+// the box does, whatever built it: scenes() hands over the boxes it saw adding and removing elements by themselves.
+// Each is watched until a set of contents comes round again: every element put in or taken out is kept, with the
+// written styles of the fade that brought it in. The sets then go in the page together, hidden, as recorded states
+// of the kind a hover or a press opens (script#preserve-acts-data, interact.mjs), so every later step treats them as
+// part of the page and our stylesheet writes each one's look; these are opened in turn by a timer (k:'t', g = the
+// box, ms = how long each stays; build.mjs ACT_SCRIPT). The box is then replaced by a copy of itself, which the
+// site's code no longer reaches: left in the page it would have swapped once more before the page was saved.
+// Left as they are, and named in the report: a box with a film, a frame or a canvas in it, and one that does not
+// swap twice while watched. One that changes pictures or texts in place is handed on to plays() (plays.mjs).
+export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 110000 } = {}) {
+  const t00 = Date.now(), out = { boxes: 0, kept: 0, sets: [], left: [] };
+  out.boxes = await page.evaluate(() => { const L = [...document.querySelectorAll('[data-preserve-swapbox]')]; L.forEach((e, i) => e.setAttribute('data-preserve-swapbox', String(i))); return L.length; }).catch(() => 0);
+  if (!out.boxes) return out;
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  await page.mouse.move(2, 300).catch(() => {});
+  for (let i = 0; i < out.boxes && out.kept < maxBoxes; i++) {
+    if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
+    const sel = `[data-preserve-swapbox="${i}"]`;
+    const start = await page.evaluate((sel) => {
+      const g = document.querySelector(sel); if (!g) return null;
+      const r = g.getBoundingClientRect(), at = { y: Math.round(r.top + scrollY), h: Math.round(r.height) };
+      if (g.querySelector('canvas,video,iframe')) return { ...at, why: 'holds a film, a frame or a drawing' };
+      scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2)));
+      const W = window.__pvSw = { t0: performance.now(), g, nodes: [], by: new Map(), sw: [], st: new Map(), inPlace: 0 };
+      const el = (n) => n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(n.tagName);
+      W.sig = (n) => (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 300) + '|' + [...(n.matches('img,source') ? [n] : []), ...n.querySelectorAll('img,source')].map((x) => x.getAttribute('src') || x.getAttribute('srcset') || '').join(',');
+      // Inside something already kept whole (an element put in or taken out during the watch)?
+      W.inside = (p) => { for (let a = p; a; a = a.parentElement) if (W.by.has(a)) return true; return false; };
+      const mark = (t) => { const l = W.sw[W.sw.length - 1]; if (l === undefined || t - l > 700) W.sw.push(t); };
+      W.mo = new MutationObserver((ms) => { const t = performance.now() - W.t0; for (const m of ms) {
+        if (m.type === 'childList') {
+          if (W.inside(m.target)) continue;
+          let any = false;
+          for (const n of m.removedNodes) { if (!el(n)) { if (n.nodeType === 3 && n.textContent.trim()) W.inPlace++; continue; } let o = W.by.get(n); if (!o) { o = { n, parent: m.target, next: m.nextSibling, tIn: -1 }; W.by.set(n, o); W.nodes.push(o); } o.tOut = t; o.sig = W.sig(n); any = true; }
+          for (const n of m.addedNodes) { if (!el(n)) { if (n.nodeType === 3 && n.textContent.trim()) W.inPlace++; continue; } const o = W.by.get(n); if (o) { delete o.tOut; continue; } const q = { n, parent: m.target, next: m.nextSibling, tIn: t }; W.by.set(n, q); W.nodes.push(q); any = true; }
+          if (any) mark(t);
+        } else if (m.type === 'characterData') { if (!W.inside(m.target.parentElement)) W.inPlace++; }
+        else if (m.attributeName === 'style') { const e = m.target; let L = W.st.get(e); if (!L) { L = [[-1, m.oldValue || '']]; W.st.set(e, L); } const v = e.getAttribute('style') || ''; if (L[L.length - 1][1] !== v) L.push([t, v]); }
+        else if (!W.inside(m.target) && m.target.getAttribute(m.attributeName) !== m.oldValue) W.inPlace++;
+      } });
+      W.mo.observe(g, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true, attributeFilter: ['style', 'src', 'srcset'] });
+      // The sets so far: set k is what stood between swap k-1 and swap k. Has the set showing now been seen before?
+      W.alive = (k) => { const a = k ? W.sw[k - 1] : -1e9, b = k < W.sw.length ? W.sw[k] : 1e12; return W.nodes.filter((o) => (k ? o.tIn >= 0 && o.tIn <= a + 700 || o.tIn < a : o.tIn < 0) && (o.tOut === undefined || o.tOut >= b)); };
+      W.cycle = () => { const now = performance.now() - W.t0, n = W.sw.length; if (!n || now - W.sw[n - 1] < 1200) return null;
+        const sigs = []; for (let k = 0; k <= n; k++) sigs.push(W.alive(k).map((o) => (o.tOut === undefined ? W.sig(o.n) : o.sig)).join('§'));
+        if (!sigs[n]) return null;
+        for (let j = 0; j < n; j++) if (sigs[j] === sigs[n]) return { j, k: n };
+        return null; };
+      W.iv = setInterval(() => { if (!W.found) W.found = W.cycle(); }, 150);
+      return at;
+    }, sel).catch(() => null);
+    if (!start) continue;
+    if (start.why) { out.left.push(start); continue; }
+    let cyc = null; const w0 = Date.now();
+    while (Date.now() - w0 < watchMs) {
+      await sleep(1500);
+      const st = await page.evaluate(() => { const W = window.__pvSw; return { c: W.found || null, n: W.sw.length, inPlace: W.inPlace }; }).catch(() => null);
+      if (!st) break;
+      if (st.c) { cyc = st.c; break; }
+      // Texts or pictures changed where they stand: not a swap of sets (plays() looks at it next), no need to watch on.
+      if (st.inPlace > 2) break;
+      if (!st.n && Date.now() - w0 > 16000) break;
+    }
+    const res = await page.evaluate(([sel, cyc]) => {
+      const W = window.__pvSw, g = W.g; W.mo.disconnect(); clearInterval(W.iv);
+      const n = W.sw.length, why = (w) => ({ why: w, swaps: n, inPlace: W.inPlace });
+      if (W.inPlace > 2) { g.setAttribute('data-preserve-playbox', ''); return why('changes pictures or texts in place'); }
+      if (n < 2) return why(n ? 'swapped once only' : 'did not swap');
+      // No set came round while we watched: the whole sets seen are played round as they are.
+      const looped = !!cyc; if (!cyc) cyc = { j: 1, k: n };
+      if (cyc.k - cyc.j < 2) return why('one set only');
+      const start = (s) => (s ? W.sw[s - 1] : -1e9), dw = []; for (let s = Math.max(1, cyc.j); s < cyc.k; s++) dw.push(W.sw[s] - W.sw[s - 1]);
+      const mid = [...dw].sort((a, b) => a - b)[dw.length >> 1], dwell = (s) => (s ? W.sw[s] - W.sw[s - 1] : mid);
+      const sets = []; for (let s = cyc.j; s < cyc.k; s++) sets.push({ s, nodes: W.alive(s) });
+      if (sets.some((x) => !x.nodes.length)) return why('a set with nothing in it');
+      const all = [...new Set(sets.flatMap((x) => x.nodes))];
+      if (all.length > 150) return why('too many parts');
+      const probe = document.createElement('i');
+      const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k); return o; };
+      const at = (L, t) => { let v = L[0][1]; for (const x of L) { if (x[0] <= t) v = x[1]; else break; } return v; };
+      // Each kept element back in the page where it was, with the written styles it had while its set stood.
+      const first = new Map(); for (const x of sets) for (const o of x.nodes) if (!first.has(o)) first.set(o, x.s);
+      for (const o of all) {
+        if (!o.n.isConnected) { if (!o.parent.isConnected) return why('a part’s place is gone'); o.parent.insertBefore(o.n, o.next && o.next.parentNode === o.parent ? o.next : null); }
+        const s = first.get(o), q = start(s) + Math.max(dwell(s) * 0.7, dwell(s) - 400);
+        for (const [e, L] of W.st) if (o.n === e || o.n.contains(e)) { const v = at(L, s ? q : -1); if (v) e.setAttribute('style', v); else e.removeAttribute('style'); }
+      }
+      // What the site's code put in after the last set kept (the first set again, in new elements) is not ours.
+      for (const o of W.nodes) if (!all.includes(o) && o.n.isConnected && g.contains(o.n)) o.n.remove();
+      let N = 0; for (const e of document.querySelectorAll('[data-pv-at]')) { const v = +e.getAttribute('data-pv-at'); if (v >= N) N = v + 1; }
+      if (window.__pvActs && window.__pvActs.n > N) N = window.__pvActs.n;
+      const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(N++)); return e.getAttribute('data-pv-at'); };
+      const box = id(g), acts = [];
+      for (const x of sets) {
+        const ch = {}, a = start(x.s), end = a + Math.min(1800, dwell(x.s) - 300);
+        // The fade that brings the set in: written styles from the swap until they rest, on what came in with it
+        // and on what stays in the box throughout.
+        if (x.s) { let k = 0; for (const [e, L] of W.st) {
+          if (k >= 40) break;
+          const own = x.nodes.find((o) => o.n === e || o.n.contains(e)); if (own ? first.get(own) !== x.s && own.tIn < a : W.inside(e)) continue;
+          const F = L.filter(([t]) => t >= a && t <= end); if (F.length < 4) continue;
+          const fr = F.map(([t, v]) => [Math.round(t - a), decl(v)]), last = fr[fr.length - 1][1];
+          const names = [...new Set(fr.flatMap((f) => Object.keys(f[1])))].filter((p) => !/^(transition|animation|will-change|pointer-events|display|visibility|z-index)/.test(p) && fr.some((f) => (f[1][p] || '') !== (last[p] || '')) && !fr.some((f) => /url\(/.test(f[1][p] || ''))).slice(0, 12);
+          if (!names.length) continue;
+          let f = fr.map(([t, d]) => [t, names.map((p) => (d[p] || '').replace(/-?\d+\.\d{3,}/g, (m) => String(+(+m).toFixed(2))))]);
+          if (f.length > 24) f = Array.from({ length: 24 }, (_, q) => f[Math.round(q * (f.length - 1) / 23)]);
+          const d = f[f.length - 1][0]; if (d < 80) continue;
+          ch[id(e)] = { m: [null, { d, k: names, f }] }; k++; } }
+        acts.push({ k: 't', g: box, ms: Math.round(dwell(x.s)), t: [], ch, add: x.nodes.map((o) => id(o.n)), u: {} });
+      }
+      for (const o of all) { const e = o.n; e.setAttribute('data-pv-hide', e.style.getPropertyValue('display') + (e.style.getPropertyPriority('display') ? '!' : '')); e.style.setProperty('display', 'none', 'important'); }
+      if (window.__pvActs) window.__pvActs.n = N;
+      // The box as it now stands takes the box's place; the site's code goes on working the one taken out.
+      g.removeAttribute('data-preserve-swapbox'); const c = g.cloneNode(true); g.replaceWith(c);
+      let el = document.getElementById('preserve-acts-data');
+      if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
+      let D = []; try { D = JSON.parse(el.textContent || '[]'); } catch {}
+      el.textContent = JSON.stringify(D.concat(acts));
+      return { sets: acts.length, looped, ms: acts.map((x) => x.ms), parts: all.length, moves: acts.map((x) => Object.keys(x.ch).length) };
+    }, [sel, cyc]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    if (res && res.sets) { out.kept++; out.sets.push({ y: start.y, h: start.h, ...res }); } else if (res) out.left.push({ y: start.y, h: start.h, ...res });
+  }
+  await page.evaluate((y) => { document.querySelectorAll('[data-preserve-swapbox]').forEach((e) => e.removeAttribute('data-preserve-swapbox')); delete window.__pvSw; scrollTo(0, y); }, y0).catch(() => {});
+  await sleep(300);
+  return out;
+}
+
 // A canvas that keeps drawing by itself (ramp.com's product walk-through, 2026-12-13: a Lottie animation painted on a
 // canvas; the copy showed one frozen frame of it) is kept as a short silent film of its own pixels, played round where
 // the picture of it would stand. Found by what the canvas does, whatever draws it: its pixels keep changing with nothing
@@ -3900,6 +4079,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
+    if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -3965,8 +4145,11 @@ export async function capture(url, outDir) {
     if (!ruleOff('scenes')) (info.scenes ||= {})[prof] = await scenes(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (prof === 'desktop' && !ruleOff('pointerFields')) (info.pointerFields ||= {})[prof] = await pointerFields(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('videoPlayers')) (info.videoPlayers ||= {})[prof] = await finishVideoPlayers(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -3975,6 +4158,7 @@ export async function capture(url, outDir) {
     await canvasStills(page, outDir, prof, info);
     if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('canvasFilms')) (info.canvasFilms ||= {})[prof] = await canvasFilms(page, outDir, prof, info).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('boxFilms')) (info.boxFilms ||= {})[prof] = await boxFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
