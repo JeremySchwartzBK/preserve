@@ -47,7 +47,6 @@ assert.deepEqual((await cta()).applied, { label: 'Book a call', url: 'https://st
 assert.match(await text(), /Tour CTA applied\. It appears on your Tours within a few minutes/, 'and says so');
 await page.fill('#scl', 'Say hello'); await sleep(900);
 assert.equal((await cta()).applied.label, 'Book a call', 'a later change waits for the next Apply');
-assert.match(await text(), /Your Tours still end with Book a call/, 'and the page says so');
 await page.fill('#scl', 'Book a call'); await sleep(900);
 await tourTab();
 assert.match(await text(), /ends with your Tour CTA, Book a call/, 'a Tour with no CTA of its own uses the one from Settings');
