@@ -1,0 +1,32 @@
+// Hosts the copy runner on Cloudflare Containers (decided 2026-10-18). Deploy from this folder:
+//   npx wrangler@4.151.1 deploy
+// Secrets (npx wrangler secret put <NAME>): DATABASE_URL (the runner's database role), CLOUDFLARE_API_TOKEN (R2 read and
+// write for copies and captures), WAKE_SECRET (shared with the database trigger that wakes the runner). Optional, for AI in
+// refinements (harness/ai-pins.mjs): ANTHROPIC_API_KEY, and PRESERVE_AI set to "on" (the switch; any other value or none is off).
+// Optional, for alert emails (src/alerts.js; all three or none): RESEND_API_KEY, ALERT_TO (comma-separated), ALERT_FROM.
+{
+  "name": "preserve-runner",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Keep the host's logs (wake-ups, the minute check, alerts) so a problem can be looked up afterwards.
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "Runner",
+      "image": "registry.cloudflare.com/1dcf2dbf05caa4963ed872ff035bc9db/preserve-runner:03082584a626",
+      // 4 vCPU / 12 GiB / 20 GB: two copy jobs at a time (RUNNER_SLOTS=2 in the image).
+      "instance_type": "standard-4",
+      // Up to this many runners at once; RUNNERS_MAX below decides how many the host actually starts.
+      "max_instances": 3
+    }
+  ],
+  // How many runners the host may have awake when a queue builds up (src/scale.js). 1 = one runner, as before.
+  "vars": { "RUNNERS_MAX": "1",
+    // Public: the app's own Supabase address and publishable key (app/config.js), to check sign-ins for /page-check.
+    "SUPABASE_URL": "https://uzgprpbhhrctklzumikn.supabase.co", "SUPABASE_KEY": "sb_publishable_jTU8T_Yd-vjaiZ9ysU94ww_2pJzFvCL" },
+  "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "Runner" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Runner"] }],
+  // The safety net: once a minute, start the runner if there's work it hasn't picked up.
+  "triggers": { "crons": ["* * * * *"] }
+}
