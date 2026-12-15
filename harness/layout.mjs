@@ -107,7 +107,7 @@ const measure = () => {
         }
       }
       b.lines = tops.size;
-      const pics = [];
+      const pics = [], full = [];
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
         // A text highlight (Squarespace's marker or underline drawn behind words) belongs to the words, not a picture:
@@ -146,10 +146,14 @@ const measure = () => {
         // on the angle of the moment, 312 px in the copy and 248 on the live page for the same 248 px picture: its
         // own laid-out size is compared instead (Shopify round 3).
         const turned = (() => { for (let a = p; a && a !== el.parentElement; a = a.parentElement) { const m = /^matrix\(([^)]+)\)/.exec(getComputedStyle(a).transform || ''); if (m) { const v = m[1].split(',').map(Number); if (Math.abs(v[1]) > 0.01 || Math.abs(v[2]) > 0.01) return true; } } return false; })();
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) full.push([Math.round(q0.width), Math.round(q0.height)]);
         if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(turned && p.offsetWidth > 0 ? [Math.round(p.offsetWidth), Math.round(p.offsetHeight)] : [Math.round(q.width), Math.round(q.height)]);
         paint.push(box(q));
       }
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
+      // Each picture's whole size too, before the window's or a holder's edge cuts it: a strip that glides shows a
+      // different slice of its pictures at every moment (see compareLayout).
+      if (full.length) b.picsFull = full.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
@@ -333,7 +337,11 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const ls = lb.sec && secs(live, lb.sec), cs = lb.sec && secs(copy, lb.sec);
     if (ls && cs && !lb.moves && !cb.moves && lb.rx != null && cb.rx != null && (Math.abs(lb.rx - cb.rx) > Math.max(L.movePx, L.move * ls.box.w) || Math.abs(lb.ry - cb.ry) > Math.max(L.movePx, L.move * ls.box.h)))
       out['part-moved'].push({ at: at(k, lb), detail: `${where}${name} sits ${Math.round(cb.rx - lb.rx)} px across, ${Math.round(cb.ry - lb.ry)} px down from where it is on the live page` });
-    const lp = lb.pics?.[0], cp = cb.pics?.[0];
+    // In a part that travels by itself the edge of the window or of its holder cuts each picture at a different place
+    // from moment to moment: Beachapalooza's gliding photo strip read as "249 px wide, 176 on the live page" for
+    // pictures that are 347 px on both (2026-12-15). There the pictures' whole sizes are compared.
+    const gl = (lb.moves || cb.moves) && lb.picsFull && cb.picsFull;
+    const lp = gl ? lb.picsFull[0] : lb.pics?.[0], cp = gl ? cb.picsFull[0] : cb.pics?.[0];
     if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
