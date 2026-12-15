@@ -153,7 +153,7 @@ export const COUNT_INIT = () => {
     const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
     if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
   };
-  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
 };
 export function noteCountUps() {
