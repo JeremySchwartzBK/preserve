@@ -277,6 +277,7 @@
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10},
   {"name": "A carousel set to glide without pause glides in the copy and never ends; the add-on's own slider code is not kept", "file": "test-swiper-flow.mjs", "secs": 15},
   {"name": "A carousel saved between slides keeps one dot on", "file": "test-capture-swiper-one-dot.mjs", "secs": 4},
+  {"name": "A self-playing carousel is saved on its first slide, with that dot lit", "file": "test-swiper-open-first.mjs", "secs": 3},
   {"name": "An add-on's own code for parts the copy plays itself is not shipped (SquareKicker)", "file": "test-addon-code-dropped.mjs", "secs": 3},
   {"name": "An add-on's start-up call that came before its section gets a second run at capture", "file": "test-capture-late-start.mjs", "secs": 5},
   {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15}

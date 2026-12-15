@@ -1852,6 +1852,30 @@ function filesCaptured(t, captured = CAPTURED) {
 // A script that does nothing but add classes to the page root: document.documentElement / document.body
 // .classList.add('a'[, 'b']), one or more times.
 const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.add\(\s*['"][\w-]+['"](?:\s*,\s*['"][\w-]+['"])*\s*\)\s*;?\s*)+)$/;
+// A carousel that plays by itself opens on its first slide in the copy (SLIDER_SCRIPT), wherever it stood when the
+// page was saved. The saved page is put in that state here, before the stylesheet step measures it: the mark for the
+// slide on show and the dot that is lit go to the first slide. Left where the capture found them, the stylesheet step
+// measured each dot's look with the player already on the first slide, while the saved page still named another dot
+// as the lit one; the player then took the faint look for "lit" and the bright one for the rest. Capstones' and Eddie
+// Rocket's heroes showed four bright dots and a faint one for the slide on show, the reverse of the live page
+// (gap row 168, 2026-12-15).
+function openOnFirst($) {
+  $('[data-pv-swiper]').each((_, sw) => {
+    let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
+    if (!cfg.autoplay || $(sw).hasClass('swiper-vertical') || $(sw).attr('data-pv-states') !== undefined) return;
+    const wr = $(sw).find('.swiper-wrapper').first(); if (!wr.length) return;
+    const sl = wr.children('.swiper-slide').toArray(); if (sl.length < 2) return;
+    const ri = (e, i) => { const v = $(e).attr('data-swiper-slide-index'); return v != null && v !== '' ? +v : i; };
+    let first = sl.findIndex((e, i) => !/swiper-slide-duplicate(\s|$)/.test($(e).attr('class') || '') && ri(e, i) === 0); if (first < 0) first = 0;
+    if (sl.some((e) => $(e).hasClass('swiper-slide-active'))) sl.forEach((e, i) => $(e).toggleClass('swiper-slide-active', i === first));
+    // Its own dots: not those of a carousel inside one of its slides.
+    const dots = $(sw).find('.swiper-pagination-bullet').filter((_, b) => $(b).closest('[data-pv-swiper]')[0] === sw).toArray();
+    if (dots.length < 2 || !dots.some((b) => $(b).hasClass('swiper-pagination-bullet-active'))) return;
+    const on = ri(sl[first], first) % dots.length;
+    dots.forEach((b, i) => { $(b).toggleClass('swiper-pagination-bullet-active', i === on); if (i === on) $(b).attr('aria-current', 'true'); else $(b).removeAttr('aria-current'); });
+  });
+}
+
 // SquareKicker's parts, each played or already settled without its code: the section carousel (SLIDER_SCRIPT), the
 // sideways section (HTRACK_SCRIPT), scroll effects (SETTINGS_FX_SCRIPT, or the sampled record), the style presets (class
 // names the saved page already carries), the top space of side-by-side first sections (in the saved styles; no home
@@ -2022,7 +2046,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2141,6 +2165,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       if ($('svg.sqs-shape').filter((_, e) => !!$(e).attr('viewBox')).length) $('body').append(SHAPE_FIT_SCRIPT);
       $('body').append(MENU_SCRIPT);
+      openOnFirst($);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
