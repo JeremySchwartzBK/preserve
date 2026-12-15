@@ -305,6 +305,7 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .bpv-note { padding: 10px 14px; font-weight: 500; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 .ctaset { display: grid; grid-template-columns: 220px 1fr; gap: 10px; margin-top: 14px; } .ctaset input { margin: 0; }
 @media (max-width: 640px) { .ctaset { grid-template-columns: 1fr; } }
+.ctabox .ctaset { grid-template-columns: 1fr; gap: 6px; margin-top: 8px; } .ctabox .row { margin-top: 8px; }
 /* The brand reader (2026-12-15): the address box, and under each color what was found on the studio's site. */
 .breader { margin: 14px 0 2px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg, #faf9fb); }
 .breader label b { display: block; font-size: .92rem; } .breader label small { display: block; color: var(--sub); font-size: .82rem; font-weight: 400; margin: 2px 0 8px; }
