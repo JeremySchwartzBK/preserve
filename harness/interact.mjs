@@ -146,6 +146,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
   }).catch(() => 0);
   const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; };
+  // Parts that put elements in and take them out by themselves (a hero that types prompts and swaps pictures on its
+  // own clock), found by watching the page for a few seconds first. What happens inside them while we press is
+  // theirs, not the press's: flora.ai's hero added reply lines while a header menu was hovered, so each menu read as
+  // "replaces part of the page" and only one of its two menus was kept (2026-12-14).
+  out.busy = await page.evaluate(() => new Promise((res) => {
+    const seen = new Set();
+    const mo = new MutationObserver((ms) => { for (const m of ms) { const t = m.type === 'characterData' ? m.target.parentElement : m.target; if (t && t !== document.body && t !== document.documentElement) seen.add(t); } });
+    mo.observe(document.body, { subtree: true, childList: true, characterData: true });
+    setTimeout(() => { mo.disconnect(); let n = 0; for (const t of seen) if (t.isConnected && !t.querySelector('[data-preserve-busy]')) { t.setAttribute('data-preserve-busy', ''); n++; } res(n); }, 5000);
+  })).catch(() => 0);
   // Candidates: elements plugin code listens on, then (when a plugin listens on the whole page) buttons and other
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
@@ -201,7 +211,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   out.candidates = cands.length;
-  if (!cands.length) return out;
+  // A part seen changing in those few seconds stands for the whole of what moves with it: flora.ai's hero runs a 25 s
+  // loop, and the parts it had not reached yet in the watch (its picture, its row of chips) still read as a hover
+  // "replacing part of the page". The mark goes up to the largest holder that holds none of the parts we test.
+  if (out.busy) await page.evaluate(() => {
+    for (const t of [...document.querySelectorAll('[data-preserve-busy]')]) {
+      let e = t; while (e.parentElement && e.parentElement !== document.body && !/^(HEADER|NAV|MAIN)$/.test(e.parentElement.tagName) && !e.parentElement.querySelector('[data-preserve-ic]')) e = e.parentElement;
+      if (e !== t) { t.removeAttribute('data-preserve-busy'); e.setAttribute('data-preserve-busy', ''); }
+    }
+  }).catch(() => {});
+  if (!cands.length) { await page.evaluate(() => document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'))).catch(() => {}); return out; }
 
   // Nothing leaves the page while we click: navigations get an empty "no content" answer (the browser then stays on the
   // page; refusing them outright would swap the page for an error page), new windows don't open, forms don't send.
@@ -212,6 +231,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await page.unroute('**/*', block).catch(() => {});
     await page.evaluate(() => {
       document.querySelectorAll('[data-preserve-ic]').forEach((e) => e.removeAttribute('data-preserve-ic'));
+      document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'));
       if (window.__pvOpen) { window.open = window.__pvOpen; removeEventListener('click', window.__pvStopNav); removeEventListener('submit', window.__pvStopSub, true); }
     }).catch(() => {});
   }
@@ -237,7 +257,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           const a = m.attributeName;
           if (/^data-(preserve|pv)-/.test(a)) continue;
           const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
-        } else {
+        } else if (m.target.closest && m.target.closest('[data-preserve-busy]')) { continue; } else {
           // Elements the page takes out are remembered with where they sat, so a press that swaps part of the page for
           // something else (a colour swatch that rebuilds a product card's pictures) can be undone in full: Spence's
           // phone copy kept the new pictures hidden and had lost the old ones, leaving its product cards empty
@@ -276,6 +296,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const ov = window.__pvOvSel, promo = (n, t) => { if (!ov) return false; try { return n.matches(ov) || !!n.querySelector(ov) || !!(t && t.closest && t.closest(ov)); } catch { return false; } };
     const big = ([n, t]) => !n.isConnected && !n.__pvKept && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
     window.__pvLast = { ch, added, fresh, removed };
+    // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
+    // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
+    // first menu closes, once our watch is over: flora.ai's two header menus share one panel, which had no "hidden"
+    // when Product opened and got one when it closed, so the copy saved the panel hidden and Product opened into it
+    // unseen (2026-12-14). The state puts back what each holder had while open (see HOLDER_ATTRS below).
+    // The direct holder's own style too: the panel flora.ai shares between its menus is placed under each menu by
+    // an inline style the page writes on opening and leaves there, so the copy kept the last menu's place for both.
+    for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].concat(e === n.parentElement ? ['style'] : []).map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
@@ -283,6 +311,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
+        else if (m.target.closest && m.target.closest('[data-preserve-busy]')) continue;
         else {
           for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
           for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
@@ -631,6 +660,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (out.error) return out;
   // Into the page: the states as data for our stand-in (one change list per state, same triggers merged), elements a
   // plugin added back in their place, hidden.
+  // HOLDER_ATTRS: a holder of what a state adds that differs now from how it was while the state was open (hidden,
+  // inert or aria-hidden on any holder, the direct holder's style) gets that change in the state.
+  const held = await page.evaluate((adds) => {
+    const S = window.__pvActs; if (!S) return [];
+    const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
+    return adds.map((list) => {
+      const out = {};
+      for (const h of list) { const n = S.hold[h]; for (const [e, was] of (n && n.__pvAnc) || []) {
+        if (!e.isConnected) continue;
+        for (const a in was) { const now = e.getAttribute(a); if (now === was[a]) continue; const o = (out[id(e)] ||= {}); if (!(a in o)) o[a] = [now, was[a]]; } } }
+      return Object.entries(out);
+    });
+  }, states.map((s) => s.added)).catch(() => []);
+  states.forEach((s, i) => { for (const [eid, d] of held[i] || []) { const e = s.ch.find(([x]) => x === eid); if (!e) s.ch.push([eid, d]); else for (const a in d) if (!(a in e[1])) e[1][a] = d[a]; } });
   const data = [], permanent = {};
   for (const s of states) {
     const ch = {};
@@ -683,6 +726,22 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         add.push(n.getAttribute('data-pv-at'));
       }
       res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u });
+    }
+    // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
+    // same kind as one a state adds (same tag and class names) is a copy the page drew earlier and kept: it is hidden
+    // in the copy the same way state parts are until their state. The holder's own content stays as it is.
+    // flora.ai's menus keep the last groups they showed inside their shared panel (left there by our pointer sweeps
+    // and tests, hidden with the panel on live); once a state showed the panel again in the copy, Product opened
+    // with Resources' links and a second Product group beside it (2026-12-14).
+    const mine = new Set(), holders = new Set(), kind = (e) => e.tagName + '|' + e.getAttribute('class');
+    for (const d of data) for (const h of d.add) { const n = S.hold[h]; if (n) { mine.add(n); if (n.parentElement) holders.add(n.parentElement); } }
+    for (const p of holders) {
+      if (p === document.body || p.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const kinds = new Set([...p.children].filter((c) => mine.has(c)).map(kind));
+      for (const c of p.children) {
+        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !kinds.has(kind(c))) continue;
+        c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
+      }
     }
     let el = document.getElementById('preserve-acts-data');
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }

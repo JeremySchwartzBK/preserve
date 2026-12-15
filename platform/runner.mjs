@@ -485,6 +485,8 @@ async function main() {
         (select jsonb_build_object('state', a.state, 'kit', a.kit_id, 'families', a.families, 'accepted_too', a.accepted_too,
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
+        (select jsonb_build_object('on', b.is_on, 'panel', b.panel, 'ink', b.ink, 'accent', b.accent, 'onAccent', b.on_accent, 'shape', b.shape)
+          from studio_brand b where b.studio_id = c.studio_id) as brand,
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
@@ -494,15 +496,17 @@ async function main() {
         coalesce((select jsonb_agg(jsonb_build_object('role', coalesce(p.meta->>'role', ''), 'name', p.body, 'url', p.meta->>'url', 'type', p.meta->>'type') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
         (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
-          from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and p.meta->>'type' = 'cta' order by p.created_at limit 1) as cta
+          from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and p.meta->>'type' = 'cta' order by p.created_at limit 1) as cta,
+        (select jsonb_build_object('label', b.label, 'url', b.url) from studio_cta b where b.studio_id = c.studio_id) as studio_cta
       from copy c join studio s on s.id = c.studio_id ${ids ? `where c.id in (${ids.map(lit).join(',')})` : ''}`);
     let stills = 0;
+    const brandsSent = new Set();  // a studio's brand is one record (schema-brand.sql): written once a pass, however many of its Preserves changed
     for (const r of rows) {
       if (!r.latest) continue;
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}),
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // its own button, else the studio's (schema-tour-button.sql)
         // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
         ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
@@ -518,7 +522,9 @@ async function main() {
       const swaps = fontSwaps(sv.fonts, r.font_choices, r.studio_fonts);
       const live = adobeLive(status, r.adobe, sv.fonts, r.font_choices);
       const kit = adobeKit(r, status, sv.fonts) || (live ? { live } : null);
-      const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}) };
+      // The studio's brand, when it is on (schema-brand.sql). Kept on each Preserve's record only to notice a change.
+      const brand = r.brand?.on ? { panel: r.brand.panel, ink: r.brand.ink, accent: r.brand.accent, onAccent: r.brand.onAccent, shape: r.brand.shape } : null;
+      const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}), ...(brand ? { brand } : {}) };
       const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((m, kk) => ((m[kk] = v[kk]), m), {}) : v));  // key order differs once stored as jsonb
       // A Preserve needs its desktop still: what the Desktop embed shows on phones, and the dashboard's thumbnail. Made
       // once per version in review (so a refinement gets a new one) and again when it goes live (fonts as chosen), a few
@@ -532,6 +538,10 @@ async function main() {
       await setCopy(store, { id: r.id, version: want.v, status, studio: r.slug, name: r.name, ...layout });
       if (r.live_version && r.name) await setNames(store, { studio: r.slug, id: r.id, current: r.name, old: r.old });
       if (canon(want.adobe ?? null) !== canon(r.served?.adobe ?? null)) await (want.adobe ? store.kvPut(`adobe:${r.id}`, want.adobe) : store.kvDel(`adobe:${r.id}`).catch(() => {}));
+      if (canon(want.brand ?? null) !== canon(r.served?.brand ?? null) && !brandsSent.has(r.slug)) {
+        await (want.brand ? store.kvPut(`brand:${r.slug}`, want.brand) : store.kvDel(`brand:${r.slug}`).catch(() => {}));
+        brandsSent.add(r.slug);
+      }
       if (canon(want.tour) !== canon(r.served?.tour ?? null)) await (want.tour ? store.kvPut(`tour:${r.id}`, want.tour) : store.kvDel(`tour:${r.id}`).catch(() => {}));
       if (canon(want.fonts) !== canon(r.served?.fonts ?? null)) {
         // An uploaded font goes beside the Preserve first (shared files never change, so it is written once).

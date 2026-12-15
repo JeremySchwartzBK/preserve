@@ -15,7 +15,7 @@ async function open(url, w, h, copy) {
   const u = copy && url.includes('{L}') ? url.replace('{L}', mobile ? 'mobile' : 'desktop') : copy ? url.replace(/\/(desktop|mobile)?(\?|$)/, '/' + (mobile ? 'mobile' : 'desktop') + '$2') : url;
   await page.goto(u, { waitUntil: 'load', timeout: 90000 }).catch((e) => console.error('goto', e.message.split('\n')[0]));
   await sleep(2500);
-  if (!copy) await page.addStyleTag({ content: '.sqs-popup-overlay,.sqs-announcement-bar-dropzone,.sqs-cookie-banner-v2,[data-preserve-promo]{display:none!important}' }).catch(() => {});
+  if (!copy) await page.addStyleTag({ content: '.sqs-popup-overlay,.sqs-announcement-bar-dropzone:not(:has(nav, h1, [data-content-field="site-title"])),.sqs-cookie-banner-v2,[data-preserve-promo]{display:none!important}' }).catch(() => {});
   const H = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y < H; y += 400) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(500);

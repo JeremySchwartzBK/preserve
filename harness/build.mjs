@@ -1070,6 +1070,8 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 // shrinking through the middle. Still for visitors who ask for less motion.
 // A piece the live page eases into place after the scroll stops (a smoothed effect: "scrub" in GSAP's terms) carries the
 // pace it eased at (data-pv-scroll-s, the time constant in ms): the copy lets it trail the scroll the same way.
+// Inside a box the window holds (position: fixed) the measure is the section it keeps step with (data-pv-scroll-a -> data-pv-sa),
+// else the scroll itself, from the top of the page, as capture took it.
 const SCROLL_FX_SCRIPT = `<script id="preserve-scroll-fx">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
 function dec(m){if(!m||m==='none')return{x:0,y:0,r:0,sx:1,sy:1};var v=(m.slice(m.indexOf('(')+1).match(/-?[\\d.e-]+/g)||[]).map(Number);if(v.length===16)return{m3:v};if(v.length!==6)return{raw:m};
@@ -1077,12 +1079,13 @@ var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c
 var items=[];
 [].forEach.call(document.querySelectorAll('[data-pv-scroll]'),function(e){var pts;try{pts=JSON.parse(e.getAttribute('data-pv-scroll'))}catch(x){return}if(!pts||pts.length<2)return;
 var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev.raw==null){while(t.r-prev.r>Math.PI)t.r-=2*Math.PI;while(t.r-prev.r<-Math.PI)t.r+=2*Math.PI}prev=t;return{y:p[0],t:t,o:p[2],b:p[3]||0,w:p[4]||0}});
-var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;
-items.push({e:e,p:pts,hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,base:st?st.parentElement||st:e.parentElement||e})});
+var st=null,fx=false;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement){var ps=getComputedStyle(x).position;if(ps==='sticky')st=x;if(ps==='fixed')fx=true}
+var sa=e.getAttribute('data-pv-scroll-a'),sb=sa!=null&&document.querySelector('[data-pv-sa="'+sa+'"]');if(sb)fx=false;
+items.push({e:e,p:pts,hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r);return[t.sx*c,t.sx*n,0,0,-t.sy*n,t.sy*c,0,0,0,0,1,0,t.x,t.y,0,1]}
-function look(it){var top=it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.p,i=0;
+function look(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.p,i=0;
 if(s<=p[0].y)return p[0];if(s>=p[p.length-1].y)return p[p.length-1];while(i<p.length-2&&p[i+1].y<s)i++;
 var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);if(A.t.raw!=null||B.t.raw!=null)return k<0.5?A:B;
 if(A.t.m3||B.t.m3){var ma=m3(A.t),mb=m3(B.t);return{t:{m3:ma.map(function(v,j){return lerp(v,mb[j],k)})},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}

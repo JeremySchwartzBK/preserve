@@ -54,7 +54,7 @@ const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export const PLANS = [
   { id: 'free', name: 'Starter', price: 0, copies: 1, blurb: 'One Live Preserve to try it out.' },
-  { id: 'studio', name: 'Studio', price: 12, copies: 10, blurb: 'Ten Live Preserves, Tour and Talent on every one.' },
+  { id: 'studio', name: 'Studio', price: 12, copies: 10, blurb: 'Ten Live Preserves, Tour and Team on every one.' },
   { id: 'agency', name: 'Agency', price: 39, copies: 50, blurb: 'Fifty Live Preserves for a whole portfolio.' },
 ];
 
@@ -125,6 +125,12 @@ export const store = {
   draftsOn: () => true,
   voice() { return db.studio.voice || null; },
   setVoice(name) { db.studio.voice = { name, at: now() }; emit(); return Promise.resolve(null); },
+  brandReady() { return true; },
+  studioCtaReady() { return true; },
+  studioCta() { return db.studio.cta || null; },
+  setStudioCta(label, url) { db.studio.cta = url ? { label: (label || '').trim().slice(0, 24) || 'Get in touch', url } : null; emit(); return Promise.resolve(null); },
+  brand() { return db.studio.brand || null; },
+  setBrand(b) { db.studio.brand = { on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
   requestTourDraft(id) {
     const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();

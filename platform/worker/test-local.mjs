@@ -123,6 +123,14 @@ r = await get(`/c/${id}/desktop`); page = await r.text();
 ok('a malformed kit id is ignored', !page.includes('typekit') && !r.headers.get('content-security-policy').includes('typekit') && !page.includes('gilmer-un3uon-1'));
 await store.kvDel(`adobe:${id}`);
 r = await get(`/c/${id}/desktop`); ok('no kit, no Adobe in the page rules', !r.headers.get('content-security-policy').includes('typekit'));
+// The studio's brand (schema-brand.sql): one record for the studio, read on every visit; bad values are ignored.
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'square' });
+page = await (await get(`/c/${id}/desktop`)).text();
+ok('the studio brand styles our pieces', page.includes('<style id="preserve-brand">') && page.includes('.pt-pill{background:#e8622c;color:#ffffff;border-radius:0}') && page.includes('.preserve-note{background:#e8622c!important'));
+await store.kvPut('brand:acme', { panel: 'red;}body{display:none', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'square' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand is ignored', !page.includes('preserve-brand'));
+await store.kvDel('brand:acme');
+page = await (await get(`/c/${id}/desktop`)).text(); ok('no brand, no brand styles', !page.includes('preserve-brand'));
 // The "Your site" / "Preserve" pictures beside a suspected issue: only on the owner's review link (no REVIEW_SECRET
 // here, so any ?review= counts), never to visitors, and only names the runner makes.
 await store.put(`copies/${id2}/v2/p/home/findings/0-site.webp`, Buffer.from('RIFFxxxxWEBP'), 'image/webp');

@@ -55,7 +55,7 @@ const js = (s) => JSON.stringify(s).replace(/[\u0080-\uffff<>]/g, (c) => '\\u' +
 // Preserve (BLS Child Development Center, Jeremy's spot check 2026-12-11; gap row 174), while the check, which served
 // the copy's own script, saw the note.
 const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
-var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
+var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');if(!a)return;
 if(a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action],[aria-controls]')||a.closest('[data-pv-actc]'))return;
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
@@ -63,6 +63,35 @@ e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
 export const currentReplica = (html) => html.replace(/<script id="preserve-replica">[\s\S]*?<\/script>/, () => REPLICA_SCRIPT);
+
+// The studio's brand (lookup brand:<studio>, schema-brand.sql), when it has turned it on: colors and button shape for
+// what we lay over the page (the Tour button, panel, cards and stop markers, and the "snapshot" note). One record per
+// studio, read on every visit, so a change shows on all its Preserves, accepted ones included. Added after the Tour's
+// own styles, so these win; the note's colors are set inline, so they carry !important. The page itself is untouched.
+// Values are checked here too, since they go into a stylesheet.
+const HEX = /^#[0-9a-f]{6}$/i;
+const RADIUS = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] };  // [buttons, panel and cards]
+export function brandCss(b) {
+  if (!b || ![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX.test(c || '')) || !RADIUS[b.shape]) return '';
+  const { panel: P, ink: T, accent: A, onAccent: O } = b, [btn, box] = RADIUS[b.shape];
+  const muted = `color-mix(in srgb,${T} 62%,${P})`, line = `color-mix(in srgb,${T} 14%,${P})`, hover = `color-mix(in srgb,${T} 7%,${P})`;
+  return `<style id="preserve-brand">${[
+    `.pt-card,.pt-panel,.pt-panel.pt-sheet{background:${P};color:${T};border-radius:${box}}`,
+    `.pt-stops button,.pt-credits a,.pt-group,.pt-tab[aria-selected=true]{color:${T}}`,
+    `.pt-tab[aria-selected=true]{border-bottom-color:${T}}`,
+    `.pt-step,.pt-page,.pt-tab,.pt-credits dt,.pt-x,.pt-lead{color:${muted}}`,
+    `.pt-tabs,.pt-intro,.pt-credits div{border-color:${line}}`,
+    `.pt-stops button:hover,.pt-x:hover{background:${hover};color:${T}}`,
+    `.pt-btn{background:${P};color:${T};border-color:${line};border-radius:${btn}}`,
+    `.pt-btn.pt-primary,.pt-cta{background:${A};border-color:${A};color:${O};border-radius:${btn}}`,
+    `.pt-pill{background:${A};color:${O};border-radius:${btn}}`,
+    `.pt-pill i{background:${O};box-shadow:0 0 0 3px color-mix(in srgb,${O} 30%,transparent)}`,
+    `.pt-num,.pt-dot,.pt-dot.pt-light.pt-on{background:${A};color:${O}}`,
+    `.pt-dot::after{border-color:${A}}`,
+    `.pt-dot.pt-on,.pt-dot.pt-light{background:${O};color:${A};border-color:${A}}`,
+    `.preserve-note{background:${A}!important;color:${O}!important;border-radius:${btn === '999px' ? '14px' : btn}!important}`,
+  ].join('')}</style>`;
+}
 
 const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
@@ -266,6 +295,7 @@ async function serveCopy(req, env, ctx, id, rest) {
   const kit = typeof kitId === 'string' && /^[a-z0-9]{4,20}$/.test(kitId) ? kitId : null;
   if (kit && text) text = adobeNames(text, adobeKv.names);
   const fontCss = (fonts?.length ? fontTags(fonts) : '') + (kit ? `<link rel="stylesheet" href="https://use.typekit.net/${kit}.css">` : '');
+  const brand = asset || !file.endsWith('.html') || typeof rec.studio !== 'string' ? '' : brandCss(await lookup(env, `brand:${rec.studio}`));
   if (kit && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
   // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
   // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
@@ -305,7 +335,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }

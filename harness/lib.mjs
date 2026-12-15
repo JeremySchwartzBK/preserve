@@ -78,7 +78,11 @@ export async function applyThrottle(page, profile) {
 
 // Elements Squarespace uses for marketing overlays (announcement bar, promo popup, cookie banner).
 export const OVERLAY_SELECTORS = [
-  '.sqs-announcement-bar-dropzone',
+  // The bar's drop zone, but not one that is the site's header: older templates (Squarespace 7.0, e.g. Marquee on Modern
+  // Human HR, 2026-12-14) put the drop-zone class on the <header> that holds the logo and the menu, and dropping it
+  // dropped the whole top menu from the copy, and from the live picture the check compared it with, so nothing noticed.
+  // The bar itself goes by its own name below wherever it sits.
+  '.sqs-announcement-bar-dropzone:not(:has(nav, h1, [data-content-field="site-title"]))',
   '.sqs-announcement-bar',
   '.sqs-popup-overlay',
   '.sqs-cookie-banner-v2',

@@ -55,6 +55,8 @@ const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringi
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
 const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
+// How many pages of one copy are checked at the same time (1 = one after another, as before).
+const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, argv, { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -66,9 +68,9 @@ function run(cmd, argv, timeoutMs) {
 }
 // Steps that run for an inner page say which page (job.steps[].page); the submitted page's steps look as before.
 let onPage = '';
-async function step(name, fn) {
-  job.step = name; save(); log(name, onPage ? `(${onPage})` : '');
-  const t0 = Date.now(), page = onPage ? { page: onPage } : {};
+async function step(name, fn, on = onPage) {
+  job.step = name; save(); log(name, on ? `(${on})` : '');
+  const t0 = Date.now(), page = on ? { page: on } : {};
   try { const r = await fn(); job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page }); return r; }
   catch (e) { job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page, error: String(e.message).slice(0, 500) }); throw e; }
 }
@@ -186,15 +188,25 @@ async function finish() {
   if (pages.length > 1) job.sharedFiles = await step('shared-files', () => shareFiles(pages));
   // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
   // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
-  for (const p of [...pages]) await forPage(p, async () => { try { p.verdict = await step('quality-check', async () => {
+  // The pages of one copy are checked side by side, up to CHECK_TOGETHER at a time (2026-12-14: a check is mostly
+  // waiting on pages, and one after another a three-page copy took over two hours). Each check is its own process and
+  // is handed its own page's pins, so nothing is shared between them but the machine.
+  const checkOne = async (p) => { try { p.verdict = await step('quality-check', async () => {
     // Scripts of ours switched off for this job (PRESERVE_OFF, rules.mjs) leave the copy before it is checked.
     if (process.env.PRESERVE_OFF) for (const f of ['desktop.html', 'mobile.html']) { const file = path.join(p.stage, f); if (fs.existsSync(file)) fs.writeFileSync(file, stripOff(fs.readFileSync(file, 'utf8'))); }
     const args = path.join(p.siteDir, 'check-job.json');
     fs.writeFileSync(args, JSON.stringify({ id: path.basename(p.stage), url: p.url, siteDir: p.siteDir, copyDir: p.stage, exportReport: p.exportReport, scrubOutput: p.scrub, ownCssReport: p.ownCssReport, steadyReport: p.steadyReport }));
     fs.rmSync(path.join(p.siteDir, 'verdict.json'), { force: true });
-    await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check' });
+    const env = { ...process.env }; if (p.pins) env.PRESERVE_PINS = p.pins; else delete env.PRESERVE_PINS;
+    await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check', env });
     return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
-  }); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } });
+  }, p.path); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } };
+  const waiting = [...pages]; let stopped = null;
+  // Every check that started is waited for, so none is left running behind a job that has already failed.
+  await Promise.all(Array.from({ length: Math.min(CHECK_TOGETHER, waiting.length) }, async () => {
+    while (waiting.length && !stopped) { try { await checkOne(waiting.shift()); } catch (e) { stopped = e; } }
+  }));
+  if (stopped) throw stopped;
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };
 // The copy's verdict is its worst page's; findings keep which page they're on once there is more than one. Fonts are
