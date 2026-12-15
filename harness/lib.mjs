@@ -534,3 +534,7 @@ export function lastWords(text) {
   const i = lines.findIndex((l) => /^\s*(Uncaught )?\w*Error: /.test(l));
   return (i >= 0 ? [lines[i].trim(), ...lines.slice(i + 1).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(0, 1).map((l) => l.trim())] : lines.slice(-3)).join(' | ').slice(0, 400);
 }
+
+// An address of a saved file named in owner code, quotes included: group 1 is the quote (with its backslash when the
+// code sits inside a string of its own), group 2 the address. export-static.mjs swaps group 2 for the copy's file.
+export const ownerRef = (variant) => new RegExp(`(\\\\?['"\`])(/${variant}/x/[^'"\`\\s\\\\]+)\\1`, 'g');
