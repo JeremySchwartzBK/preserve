@@ -511,8 +511,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
     // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
     // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
-    const went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
-    if (went) { out.goto = (out.goto || 0) + 1; await sleep(300); await settle(); }
+    let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
+    if (went) { await sleep(300); await settle(); }
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
     // What is still changing two seconds on, with nothing pressing it, is a drawing that animates itself and happened
     // to start or pause around the press (AI Fringe's pulsing circles, a Lottie: its paths were taken for the click's
@@ -555,6 +555,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
     const seen = changedPixels(a, b, cshot, selfMoved);
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
+    // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
+    // with the page back where it was, what it opened still shows.
+    if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
+    if (went) out.goto = (out.goto || 0) + 1;
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
