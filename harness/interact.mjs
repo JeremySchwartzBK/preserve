@@ -72,6 +72,46 @@ export const LISTEN_INIT = `(() => {
 import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
+// In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
+// on the control (data-pv-goto) as a place the copy can find again at any window size: the top or the end of the page,
+// or an edge of a part of the page (marked data-pv-goto-at), with what is left over in px. The page is then put back
+// where it was. Links to a named place on the page are not ours: those already work. A control as big as a section
+// (a listener on a whole area) is left alone, so presses elsewhere in it keep doing what they do.
+export async function pressScroll([i, y0]) {
+  if (Math.abs(scrollY - y0) < 60) return false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let y = scrollY, still = 0;
+  for (let k = 0; k < 24 && still < 2; k++) { await wait(150); if (Math.abs(scrollY - y) < 1) still++; else still = 0; y = scrollY; }
+  const back = () => scrollTo({ top: y0, left: scrollX, behavior: 'instant' });
+  const t = document.querySelector(`[data-preserve-ic~="${i}"]`);
+  if (!t || Math.abs(scrollY - y0) < 60) { back(); return false; }
+  const tr = t.getBoundingClientRect();
+  if (tr.width * tr.height > innerWidth * innerHeight * 0.25) { back(); return false; }
+  const a = t.closest('a[href]'), h = (a && a.getAttribute('href')) || '';
+  if (/^#./.test(h)) { let g = null; try { g = document.getElementById(decodeURIComponent(h.slice(1))); } catch {} if (g) { back(); return false; } }
+  const max = document.documentElement.scrollHeight - innerHeight;
+  let goal = null;
+  if (scrollY <= 2) goal = { top: 1 };
+  else if (scrollY >= max - 2) goal = { end: 1 };
+  else {
+    // An edge of a wide part of the page that now sits at the top of the window: the outermost one that fits best.
+    let best = null;
+    for (const e of document.querySelectorAll('body *')) {
+      if (e.closest('[data-preserve-busy]')) continue;
+      const r = e.getBoundingClientRect(); if (r.width < innerWidth * 0.6 || r.height < 40) continue;
+      if (/fixed|sticky/.test(getComputedStyle(e).position)) continue;
+      for (const [edge, v] of [['t', r.top], ['b', r.bottom]]) { const d = Math.abs(v); if (d <= 200 && (!best || d < best.d - 0.5)) best = { e, edge, d, o: -v }; }
+    }
+    if (!best) { back(); return false; }
+    const n = String((window.__pvGotoN = (window.__pvGotoN || 0) + 1));
+    if (!best.e.hasAttribute('data-pv-goto-at')) best.e.setAttribute('data-pv-goto-at', n);
+    goal = { t: best.e.getAttribute('data-pv-goto-at'), e: best.edge, o: Math.round(best.o) };
+  }
+  t.setAttribute('data-pv-goto', JSON.stringify(goal));
+  back();
+  return true;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
 // Attributes a picture's loader sets when it comes into view.
@@ -465,8 +505,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
+    const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
     await sleep(450); await settle();
+    // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
+    // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
+    // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
+    const went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
+    if (went) { out.goto = (out.goto || 0) + 1; await sleep(300); await settle(); }
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
     // What is still changing two seconds on, with nothing pressing it, is a drawing that animates itself and happened
     // to start or pause around the press (AI Fringe's pulsing circles, a Lottie: its paths were taken for the click's
@@ -510,12 +556,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const seen = changedPixels(a, b, cshot, selfMoved);
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     if (left) skip('goes to another page');
+    else if (went) { skip('scrolls the page'); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
