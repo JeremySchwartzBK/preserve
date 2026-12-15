@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -104,7 +104,10 @@ async function ref(u, from, pfx = 'a/') {
 // in turn, named from its host's root ("/three@0.170.0/es2022/three.mjs" on esm.sh): those come too, each import then
 // naming its file beside it. Any other file (a 3D model) is also written as a script holding its bytes (<file>.b64.js),
 // which the owner's fetch reads (build.mjs OWNER_FETCH): a Preserve makes no connections.
-const OWNER_REF = new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s]+)\\1`, 'g');
+// An address inside text that is itself inside a string (JSON a framework pushes as a string: \"/x/a.webp\") keeps the
+// backslash before each of its quotes (flora.ai, 2026-12-14: the closing one was taken as part of the address and lost,
+// and the script no longer parsed).
+const OWNER_REF = ownerRef(VARIANT);
 const modMemo = new Map();
 const ownerFetched = {};
 function remoteOf(local) { return 'https://' + local.slice(`/${VARIANT}/x/`.length); }
@@ -157,7 +160,7 @@ async function ownerFiles(code) {
 // picture the code asks for at its exported file (a file the copy already swapped is found by its name).
 let manifestUrls = null;
 async function ownerPictures(code) {
-  const dirs = [...new Set([...code.matchAll(new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s?#]+/)\\1`, 'g'))].map((m) => m[2]))];
+  const dirs = [...new Set([...code.matchAll(new RegExp(`(\\\\?['"\`])(/${VARIANT}/x/[^'"\`\\s?#\\\\]+/)\\1`, 'g'))].map((m) => m[2]))];
   if (!dirs.length) return {};
   if (!manifestUrls) { try { manifestUrls = Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([u, e]) => /^https?:/.test(u) && e && e.status === 200 && /^image\//.test(e.ct || '')).map(([u]) => u); } catch { manifestUrls = []; } }
   const out = {};
