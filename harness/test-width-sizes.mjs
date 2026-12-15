@@ -10,6 +10,7 @@ import { widthSizes, wsTable } from './capture.mjs';
 import { WIDTH_SIZES_SCRIPT } from './build.mjs';
 
 assert.deepEqual(wsTable([[1024, '512px'], [1280, '640px'], [1440, '720px'], [1920, '960px']]), [[1024, '512px'], [1920, '960px']], 'widths on the line between their neighbours are left out');
+assert.equal(wsTable([[1512, '30.4577%'], [1632, '30.5556%'], [1728, '30.8176%'], [1920, '30.9237%'], [2560, '31.1111%']]).length, 5, 'a curve in percent keeps its points: a third of a percent of a wide row is pixels');
 assert.deepEqual(wsTable([[1024, '46.8%'], [1280, '47.4%'], [1440, '47.7%'], [1536, '47.9%'], [1632, '30.6%'], [1728, '30.8%'], [1920, '31.0%']]).filter((r) => r[2]).map((r) => r[0]), [1536], 'a jump is marked on the width it starts from');
 
 const BODY = `<style>body{margin:0}#wall{position:relative}#wall figure{position:absolute;margin:0;background:#888}#edge{display:block;width:100%;height:80px}</style>
@@ -18,12 +19,12 @@ const BODY = `<style>body{margin:0}#wall{position:relative}#wall figure{position
 <div id="spin" style="width:40px;height:40px;background:#c33"></div><p id="plain" style="margin-top:12px">Words</p>`;
 const SITE = `<!doctype html><body>${BODY}<script>
 function lay(){var w=document.documentElement.clientWidth,cols=w>=1600?3:2,gap=20,cw=(w-gap*(cols+1))/cols;
-[].forEach.call(document.querySelectorAll('#wall figure'),function(f,i){f.style.width=cw+'px';f.style.height=cw*0.75+'px';f.style.transform='translate('+(gap+(i%cols)*(cw+gap))+'px, '+(Math.floor(i/cols)*(cw*0.75+gap))+'px)'});
+[].forEach.call(document.querySelectorAll('#wall figure'),function(f,i){if(i%cols===0)f.style.outlineStyle='dashed';else f.style.removeProperty('outline-style');f.style.width=cw+'px';f.style.height=cw*0.75+'px';f.style.transform='translate('+(gap+(i%cols)*(cw+gap))+'px, '+(Math.floor(i/cols)*(cw*0.75+gap))+'px)'});
 document.getElementById('wall').style.height=Math.ceil(6/cols)*(cw*0.75+gap)+'px';
 document.getElementById('edge').setAttribute('viewBox','0 0 '+w+' 80');
 document.getElementById('curve').setAttribute('d','M0,80 L0,'+(w*0.03).toFixed(2)+' Q'+w/2+',0 '+w+','+(w*0.03).toFixed(2)+' L'+w+',80 Z')}
 lay();addEventListener('resize',lay);var a=0;setInterval(function(){a+=7;document.getElementById('spin').style.transform='rotate('+a+'deg)'},100);</script></body>`;
-const look = () => { const b = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)); }; return { figs: [...document.querySelectorAll('#wall figure')].map(b), wall: b(document.getElementById('wall')), d: document.getElementById('curve').getAttribute('d').match(/-?\d*\.?\d+/g).map((n) => Math.round(n)), plain: b(document.getElementById('plain'))[1] }; };
+const look = () => { const b = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)); }; return { figs: [...document.querySelectorAll('#wall figure')].map(b), first: [...document.querySelectorAll('#wall figure')].map((f) => (f.style.outlineStyle === 'dashed' ? 1 : 0)), wall: b(document.getElementById('wall')), d: document.getElementById('curve').getAttribute('d').match(/-?\d*\.?\d+/g).map((n) => Math.round(n)), plain: b(document.getElementById('plain'))[1] }; };
 
 const browser = await launch();
 try {

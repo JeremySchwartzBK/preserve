@@ -1315,12 +1315,12 @@ function val(S,w){var i=0;while(i<S.length-2&&w>S[i+1][0])i++;var a=S[i],b=S[i+1
 var na=a[1].match(N)||[],nb=b[1].match(N)||[];
 if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return w<(a[0]+b[0])/2?a[1]:b[1];
 var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
-function get(e,p){return p.charAt(0)==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p)}
-function near(a,b){if(a==null||b==null)return false;if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
+function get(e,p){return (p.charAt(0)==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
+function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
 function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
 if(!own){own=o[2]={};for(var q in T)if(q!=='~')own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0}
-for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p])){own[p]=0;continue}var v=val(T[p],w);
-if(p.charAt(0)==='@'){if(c!==v)e.setAttribute(p.slice(1),v)}else if(c!==v)e.style.setProperty(p,v,e.style.getPropertyPriority(p));own[p]=get(e,p)||1}})}
+for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
+if(c!==v){if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
 fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
 })();</script>`;
 

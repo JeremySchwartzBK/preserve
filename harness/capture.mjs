@@ -3506,18 +3506,19 @@ const WS_SNAP = (ownsPad) => {
   window.__pvWsN = window.__pvWsN || 0;
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
-    if (!svg && !(e.style && e.style.length)) continue;
+    if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
     if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit')) continue;
     const o = {};
-    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--image-component-container-')) continue; const v = e.style.getPropertyValue(p); if (/\d/.test(v) && v.length < 4000) o[p] = v; }
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--image-component-container-')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
-    if (!Object.keys(o).length) continue;
+    if (!Object.keys(o).length && !e.__pvWs) continue;
     if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
     out[e.__pvWs] = o;
   }
   return out;
 };
 const WS_NUM = /-?\d*\.?\d+(?:e-?\d+)?/g;
+const WS_UNIT = /-?\d*\.?\d+(?:e-?\d+)?([a-z%]*)/g;
 const wsNums = (v) => (String(v).match(WS_NUM) || []).map(Number);
 const wsShape = (v) => String(v).replace(WS_NUM, '#');
 // Small numbers (a curve drawn in a box one unit wide) are told apart finely, pixel sizes to about half a pixel.
@@ -3541,8 +3542,10 @@ export function wsTable(S) {
     if (jump[i - 1] || jump[i]) continue;
     let a = i - 1; while (a > 0 && !keep[a]) a--;
     const p = S[a], q = S[i + 1]; if (jump.slice(a, i + 1).some(Boolean) || wsShape(p[1]) !== wsShape(q[1])) continue;
-    const x = wsNums(p[1]), y = wsNums(q[1]), m = wsNums(S[i][1]), t = (S[i][0] - p[0]) / (q[0] - p[0]);
-    if (m.every((n, k) => { const span = Math.abs(y[k] - x[k]); return Math.abs(x[k] + (y[k] - x[k]) * t - n) <= Math.max(span * 0.004, Math.abs(n) < 5 ? 0.0005 : 0.3); })) keep[i] = false;
+    // A third of a pixel off the line is nothing; a third of a percent of a wide row is five pixels (a product grid
+    // came out 4 px narrow per card): only pixel lengths get the loose measure.
+    const x = wsNums(p[1]), y = wsNums(q[1]), m = wsNums(S[i][1]), t = (S[i][0] - p[0]) / (q[0] - p[0]), px = [...String(S[i][1]).matchAll(WS_UNIT)].map((u) => u[1] === 'px');
+    if (m.every((n, k) => Math.abs(x[k] + (y[k] - x[k]) * t - n) <= (px[k] ? 0.3 : Math.abs(n) * 0.0005 + 0.0005))) keep[i] = false;
   }
   const out = []; S.forEach((r, i) => { if (keep[i]) out.push(jump[i] ? [r[0], r[1], 1] : [r[0], r[1]]); });
   // A jump whose far side was left out as "on the line" would lose its mark: marks ride on kept rows only, and a row
@@ -3565,9 +3568,9 @@ export async function widthSizes(page, prof) {
     // within a few dozen pixels of window width.
     for (let round = 0; round < 4; round++) {
       const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
-      for (const id in s0) for (const p in s0[id]) {
-        if (s0b[id]?.[p] !== s0[id][p]) continue;
-        const rows = ws.map((w) => [w, w === W ? s0[id][p] : S[w][id]?.[p]]).filter((r) => r[1] != null);
+      for (const id in s0) for (const p of new Set([...Object.keys(s0[id]), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
+        if ((s0b[id]?.[p] ?? '') !== (s0[id][p] ?? '')) continue;
+        const rows = ws.map((w) => [w, w === W ? s0[id][p] ?? '' : S[w][id] ? S[w][id][p] ?? '' : null]).filter((r) => r[1] != null);
         for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
       }
       if (!more.size || more.size > 6) break;
@@ -3579,33 +3582,39 @@ export async function widthSizes(page, prof) {
   } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
   const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0;
   if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
-  for (const id in s0) for (const p in s0[id]) {
-    const base = s0[id][p];
-    if (s0b[id]?.[p] !== base) { moving++; continue; }
+  // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
+  // at two across and not at three) reads '' where it is not written, and the copy takes it off there.
+  const seen = {}; for (const snap of [s0, ...Object.values(S)]) for (const id in snap) for (const p in snap[id]) (seen[id] ||= new Set()).add(p);
+  const at0 = (snap, id, p) => (snap[id] ? snap[id][p] ?? '' : null);
+  for (const id in seen) for (const p of seen[id]) {
+    const base = at0(s0, id, p); if (base == null) continue;
+    if (at0(s0b, id, p) !== base) { moving++; continue; }
     const rows = [[W, base]]; let differs = false;
-    for (const w in S) { const v = S[w][id]?.[p]; if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
+    for (const w in S) { const v = at0(S[w], id, p); if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
     if (!differs || rows.length < 3) continue;
-    if (Object.keys(again).some((w) => !wsSame(again[w][id]?.[p], S[w][id]?.[p]))) { moving++; continue; }
+    if (Object.keys(again).some((w) => !wsSame(at0(again[w], id, p), at0(S[w], id, p)))) { moving++; continue; }
     // Back at its own width the page may write the value in another way than it did on load ("100%" where the first
     // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
     // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.
-    const back = s1[id]?.[p];
+    const back = at0(s1, id, p);
     if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
     if (!wsSame(back, base)) {
       rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
       if ((i > 0 && wsJump(r, i - 1)) || (i < r.length - 1 && wsJump(r, i))) { notBack++; if (process.env.PV_DEBUG_WS) console.log('notBack', id, p, JSON.stringify(r).slice(0, 300)); continue; }
     }
-    // A value the page writes now one way, now another, for the same size ("100%" at some widths, the same width in
-    // pixels at others): the form that reads the same at every width it was seen at is right at any width, and is
-    // what the saved page gets.
-    const forms = {}; for (const r of rows) (forms[wsShape(r[1])] ||= new Set()).add(r[1]);
-    const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
-    if (steady) { (fixed[id] ||= {})[p] = [...steady][0]; continue; }
     const T = wsTable(rows);
-    if (T.filter((r) => r[2]).length > 2) { notBack++; if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); continue; }
+    if (T.filter((r) => r[2]).length > 2) {
+      // A value the page writes now one way, now another, for the same size ("100%" at some widths, the same width
+      // in pixels at others, in no order): the form that reads the same at every width it was seen at is right at
+      // any width, and is what the saved page gets. Anything else that jumps about is left as saved.
+      const forms = {}; for (const r of rows) (forms[wsShape(r[1])] ||= new Set()).add(r[1]);
+      const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && [...f][0] !== '' && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
+      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
+      continue;
+    }
     (tables[id] ||= {})[p] = T; n++;
   }
-  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { if (p[0] === '@') e.setAttribute(p.slice(1), F[id][p]); else e.style.setProperty(p, F[id][p], e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
   return parts ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}) } : 0;
 }
 
