@@ -270,5 +270,8 @@
   {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
   {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 60},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
-  {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
+  {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10},
+  {"name": "A carousel set to glide without pause glides in the copy and never ends; the add-on's own slider code is not kept", "file": "test-swiper-flow.mjs", "secs": 15},
+  {"name": "An add-on's start-up call that came before its section gets a second run at capture", "file": "test-capture-late-start.mjs", "secs": 5},
+  {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15}
 ]

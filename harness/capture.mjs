@@ -87,6 +87,40 @@ export async function markRestartedVideos(page) {
   }).catch(() => 0);
 }
 
+// Start-up code that ran before the part of the page it works on had arrived, run once more. An add-on's start-up call
+// written into the page waits a fixed moment and then looks for its section; on a slow load the section is not there
+// yet, the call finds nothing and quietly gives up, and the page stays as if the add-on were not installed. Obsidian
+// Direct Care (gap rows 164 and 178): its two SquareKicker section sliders started on 4 of 8 loads of the live page
+// from here; on the others the sections they join (which the owner hides) lay open, 1,500 px of page a visitor on a
+// good connection never sees, and one of two copies saved the same day had them. This is a list of hints and nothing
+// else: each names how such a call is recognised in the page's own code, which part it is for, and how to tell that
+// it has run. A call whose part is there and untouched is given its second chance the only way a page can: its own
+// script, as written, runs again. Nothing of the add-on is kept or copied, and a page with no such call is left alone.
+export const LATE_STARTS = [
+  { name: 'section slider', call: /\bSKSectionSlider\(\s*(['"])(.+?)\1/g, done: '.sk-section-slider', ready: '.swiper-initialized' },
+];
+export async function lateStarts(page, hints = LATE_STARTS) {
+  const out = [];
+  for (const h of hints) {
+    const { n, had } = await page.evaluate(({ src, flags, done, ready }) => {
+      let n = 0; const had = document.querySelectorAll(done + (ready || '')).length;
+      for (const sc of document.querySelectorAll('script:not([src])')) {
+        const t = sc.textContent; if (t.length > 20000) continue;
+        const re = new RegExp(src, flags), parts = []; let m; while ((m = re.exec(t))) { try { parts.push(...document.querySelectorAll(m[2])); } catch {} }
+        // Only a script all of whose parts are untouched: one that has started any of them is not run twice.
+        if (!parts.length || parts.some((e) => e.closest(done))) continue;
+        const again = document.createElement('script'); again.textContent = t; sc.after(again); again.remove(); n++;
+      }
+      return { n, had };
+    }, { src: h.call.source, flags: h.call.flags, done: h.done, ready: h.ready }).catch(() => ({ n: 0, had: 0 }));
+    if (!n) continue;
+    // Up to 8 s for what it starts to be running (its library may still be on its way).
+    const ok = await page.waitForFunction(({ done, ready, n }) => document.querySelectorAll(done + (ready || '')).length >= n, { done: h.done, ready: h.ready, n: had + n }, { timeout: 8000 }).then(() => true).catch(() => false);
+    out.push({ name: h.name, again: n, started: ok });
+  }
+  return out;
+}
+
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -94,7 +128,7 @@ export async function markRestartedVideos(page) {
 export function noteSwipers() {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -209,18 +243,27 @@ export function snapshotDom() {
       } }
     // Autoplay as the site set it up, not whether it is running now: a touch during capture stops it on phones
     // (Studiomama's hero, 2026-11-23, then stayed static in the phone Preserve).
-    const p = w.params, a = p.autoplay, ap = a && (a === true || a.enabled !== false) && (a.delay || a === true) ? a.delay || 3000 : 0;
+    // A carousel set to move on without any pause (autoplay with a delay of nothing) at an even pace glides like a
+    // ticker: recorded as "flow" (with its direction), where it used to be saved as "no autoplay" and stood still
+    // (Beachapalooza's photo strip and four more of Vative's sites, gap row 165). With an uneven pace it is plain
+    // autoplay, one slide after another.
+    const p = w.params, a = p.autoplay, apOn = a && (a === true || a.enabled !== false), wr0 = [...el.children].find((c) => c.classList.contains('swiper-wrapper'));
+    // (A count of slides written as text, "1", is a count all the same: SquareKicker's section sliders. Taken for
+    // slides the site sizes itself, each kept the width of the window it was saved in.)
+    const spvN = typeof p.slidesPerView === 'number' ? p.slidesPerView : typeof p.slidesPerView === 'string' && /^\d+(\.\d+)?$/.test(p.slidesPerView.trim()) ? +p.slidesPerView : null;
+    const flow = apOn && a !== true && !a.delay && p.speed > 0 && p.effect !== 'fade' && wr0 && getComputedStyle(wr0).transitionTimingFunction === 'linear' ? { rev: a.reverseDirection ? 1 : 0 } : null;
+    const ap = flow ? 0 : apOn && a !== true && !a.delay ? Math.max(1, p.speed || 0) : apOn && (a.delay || a === true) ? a.delay || 3000 : 0;
     // How many slides it shows, and the space between them, at each window width the site set it up for (Swiper's
     // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
     // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
     // four; Shopify round 3, 2026-12-11). Every platform but Squarespace for now (known here by noteSwipers running).
     let bp = null;
     if (window.__pvSwiperNote) try {
-      const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : v === 'auto' ? null : '-');
+      const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? +v : v === 'auto' ? null : '-');
       const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
       if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
     } catch {}
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: typeof p.slidesPerView === 'number' ? p.slidesPerView : null, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}) }));
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
   }
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
@@ -1818,6 +1861,13 @@ export async function scrollLinked(page) {
         if (t === 'matrix(1, 0, 0, 1, 0, 0)' && cs.transform === 'none') t = 'none';
       }
     }
+    // A row its page moves by writing its "left" rather than a transform, inside a box that sticks (Eddie Rocket's
+    // sideways section, a SquareKicker add-on's: the copy's second panel could not be reached, 2026-12-15): read as the
+    // move a transform would make, so the sideways-row rule below can see it. Used for that rule and nothing else.
+    if (t === 'none' && /^-?[\d.]+px$/.test(e.style.left)) {
+      let st = false; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') { st = true; break; }
+      if (st || e.hasAttribute('data-preserve-sll')) { e.setAttribute('data-preserve-sll', ''); const l = Math.round(parseFloat(e.style.left) * 100) / 100; if (l) t = `matrix(1, 0, 0, 1, ${l}, 0)`; }
+    }
     // A blur that clears as the piece comes up (Kelly's service cards, 2026-12-11: shown by the recorded fade but left
     // blurred for good). Only a plain blur is read; any other filter stays as saved.
     const bl = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
@@ -1964,15 +2014,24 @@ export async function scrollLinked(page) {
       for (const [j, y] of ys.entries()) { const m = samples[j][i][0]; const v = m === 'none' ? [1, 0, 0, 1, 0, 0] : (m.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
         if (v.length !== 6 || v[0] !== 1 || v[1] !== 0 || v[2] !== 0 || v[3] !== 1 || Math.abs(v[5]) > 0.5) return null; tx.push([y - top, v[4]]); }
       const lo = Math.min(...tx.map((t) => t[1])); if (Math.abs(lo + max) > Math.max(4, max * 0.03)) return null;
-      const mid = tx.filter((t) => t[1] < -2 && t[1] > lo + 2).map((t) => t[1] + t[0]); if (mid.length < 3) return null;
-      const o = mid.slice().sort((a, b) => a - b)[mid.length >> 1]; if (mid.some((c) => Math.abs(c - o) > 6)) return null;
-      return { o: Math.round(o) };
+      const between = tx.filter((t) => t[1] < -2 && t[1] > lo + 2);
+      const mid = between.map((t) => t[1] + t[0]);
+      const o = mid.slice().sort((a, b) => a - b)[mid.length >> 1];
+      if (mid.length >= 3 && !mid.some((c) => Math.abs(c - o) > 6)) return { o: Math.round(o) };
+      // Or at another pace: the whole row passes while the page scrolls through the box around the sticky section,
+      // however tall the page's code made that box (Eddie Rocket's: two panels pass in one window height of scrolling,
+      // the box two windows tall at every window size). Kept as that rule ("p"), with the box's height in windows.
+      const box = s.parentElement, room = box ? box.offsetHeight - s.offsetHeight : 0;
+      if (!box || room < 50 || between.length < 2 || !/^[\d.]+px$/.test(box.style.height)) return null;
+      if (between.some((t) => Math.abs(t[1] + max * Math.min(1, Math.max(0, t[0] / room))) > Math.max(6, max * 0.01))) return null;
+      return { p: 1, bh: Math.round(box.offsetHeight / innerHeight * 1000) / 1000 };
     };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;
       const top = anchor(e, i), pts = [];
       const tr = track(e, i, top);
-      if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); continue; }
+      if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); if (e.hasAttribute('data-preserve-sll')) e.style.left = '0px'; continue; }
+      if (e.hasAttribute('data-preserve-sll')) continue;
       const blur = samples.some((s) => s[i][2] > 0);
       // A fifth value, the written width, only for a piece whose width changes down the page.
       const varies = (q) => samples.every((s) => s[i][q] >= 0) && samples.some((s) => Math.abs(s[i][q] - samples[0][i][q]) > 0.05);
@@ -1987,7 +2046,7 @@ export async function scrollLinked(page) {
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
-    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh]').forEach((e) => { e.removeAttribute('data-preserve-slw'); e.removeAttribute('data-preserve-slh'); });
+    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll]').forEach((e) => { e.removeAttribute('data-preserve-slw'); e.removeAttribute('data-preserve-slh'); e.removeAttribute('data-preserve-sll'); });
     scrollTo(0, 0);
   }, [keep, ys, samples]);
   await sleep(600);
@@ -4098,6 +4157,7 @@ export async function capture(url, outDir) {
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
     const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
+    if (!ruleOff('lateStarts')) { const ls = await lateStarts(page).catch(() => []); if (ls.length) { (info.lateStarts ||= {})[prof] = ls; await sleep(1000); } }
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
