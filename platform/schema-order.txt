@@ -20,3 +20,4 @@ schema-inner-pages.sql
 schema-title-names.sql
 schema-brand.sql
 schema-tour-button.sql
+schema-brand-audit.sql

@@ -1403,17 +1403,42 @@ function brandPreview(b) {
     <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
     <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]}">You’re viewing a snapshot of how this page looks and feels.</div>`;
 }
+// The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
+// browser reads its colors, fonts and button shape, and our best guess fills the slots (unsaved, so nothing changes
+// until they press Save). Each slot also offers what was found.
+let auditPoll = null, auditApplied = null;
+const siteHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
+function auditFound(r, k) {
+  if (!r?.colors) return [];
+  const c = r.colors, btn = (c.buttons || []).map((x) => ({ bg: x.bg, ink: x.ink }));
+  const pool = { panel: c.backgrounds, ink: c.texts, accent: [...btn.map((x) => ({ color: x.bg })), ...(c.accents || [])], onAccent: [...btn.map((x) => ({ color: x.ink })), ...(c.texts || [])] }[k] || [];
+  return [...new Set(pool.map((x) => x?.color).filter((x) => HEX6.test(x || '')))].slice(0, 5);
+}
+function readerBox() {
+  if (!store.brandAuditReady?.()) return '';
+  const a = store.brandAudit?.();
+  if (a && (a.state === 'queued' || a.state === 'working')) return `<div class="breader"><p class="fine"><span class="spin"></span> Reading <b>${esc(siteHost(a.url))}</b>. This usually takes under a minute.</p></div>`;
+  const r = a?.state === 'done' ? a.result : null;
+  const fonts = r?.fonts ? [r.fonts.heading?.[0]?.family && `${esc(r.fonts.heading[0].family)} for headings`, r.fonts.body?.[0]?.family && `${esc(r.fonts.body[0].family)} for text`].filter(Boolean) : [];
+  return `<div class="breader"><label for="burl"><b>Read colors from my site</b><small>Paste your own site’s address and we’ll find its colors and button shape for you.</small></label>
+    <div class="row"><input type="url" id="burl" placeholder="yourstudio.com" value="${esc(a?.url || '')}" spellcheck="false"><button class="btn small secondary" id="bread">${r ? 'Read again' : 'Read my site'}</button></div>
+    ${a?.state === 'failed' ? `<p class="fine bad">${esc(a.error || 'We couldn’t read that site.')} You can also pick your colors by hand below.</p>` : ''}
+    ${r ? `<p class="fine">Found on ${esc(siteHost(r.url || a.url))}. Each color below lists what we found; we filled in our best guess. Nothing changes until you save.${fonts.length ? ` Your site uses ${fonts.join(' and ')}; using your fonts on the Tour comes next.` : ''}</p>` : ''}</div>`;
+}
 function brandSection() {
   if (!store.brandReady?.()) return '';
   const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   const probs = brandProblems(b);
+  const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
+  const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
   return `<section class="card setbox" id="brand"><h2>Brand</h2>
     <p class="sub">Your colors and button shape on the Tour and the snapshot note, on all your Preserves. Your Preserved pages themselves never change.</p>
     <label class="switch"><input type="checkbox" id="bon" ${b.on ? 'checked' : ''}><span class="knob"></span><span>Use my brand on my Preserves</span></label>
+    ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
-        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c"></label>`).join('')}
-      <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c">${found(k)}</label>`).join('')}
+      <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}${ar?.shape === k ? ' <small>(your site)</small>' : ''}</label>`).join('')}</div></div>
       ${probs.map((p) => `<p class="fine bad">${p.what} is hard to read. <button class="link" data-bfix="${p.f}" data-v="${p.fix}">Use ${p.fix} instead</button></p>`).join('')}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
     <div class="row"><button class="btn small" id="bsave">Save brand</button>${brandDraft ? '<button class="btn small secondary" id="bundo">Undo changes</button>' : ''}</div></section>`;
@@ -1427,6 +1452,38 @@ function wireBrand() {
   box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
   box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
   box.querySelectorAll('[data-bfix]').forEach((x) => (x.onclick = () => set(x.dataset.bfix, x.dataset.v, true)));
+  box.querySelectorAll('[data-bpick]').forEach((x) => (x.onclick = () => set(x.dataset.bpick, x.dataset.v, true)));
+  // The reader: ask, then look for the answer every two seconds for up to two minutes. The first time an answer comes
+  // in, its best guess fills the form (unsaved).
+  const take = (a) => {
+    if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
+    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess }; return true;
+  };
+  const poll = () => {
+    clearTimeout(auditPoll);
+    const until = Date.now() + 120e3;
+    const tick = async () => {
+      const a = await store.checkBrandAudit().catch(() => null);
+      if (!$('#brand')) return;
+      if (a && (a.state === 'queued' || a.state === 'working')) {
+        if (Date.now() < until) { auditPoll = setTimeout(tick, 2000); return; }
+        toast('Reading your site is taking longer than usual. Try again in a minute, or pick your colors by hand.');
+      }
+      auditPoll = null; take(a); redraw();
+    };
+    auditPoll = setTimeout(tick, 2000);
+  };
+  const st = store.brandAudit?.()?.state;
+  if (st === 'queued' || st === 'working') { if (!auditPoll) poll(); }
+  if ($('#bread')) $('#bread').onclick = async () => {
+    const u = $('#burl').value.trim();
+    if (!u) return toast('Paste your site’s address first.');
+    auditApplied = null;
+    const err = await store.requestBrandAudit(u);
+    if (err) return toast(err);
+    redraw(); poll();
+  };
+  if ($('#burl')) $('#burl').onkeydown = (e) => { if (e.key === 'Enter') $('#bread').click(); };
   $('#bon').onchange = () => set('on', $('#bon').checked, true);
   if ($('#bundo')) $('#bundo').onclick = () => { brandDraft = null; redraw(); };
   $('#bsave').onclick = async () => {
