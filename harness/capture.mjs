@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -87,40 +87,6 @@ export async function markRestartedVideos(page) {
   }).catch(() => 0);
 }
 
-// Start-up code that ran before the part of the page it works on had arrived, run once more. An add-on's start-up call
-// written into the page waits a fixed moment and then looks for its section; on a slow load the section is not there
-// yet, the call finds nothing and quietly gives up, and the page stays as if the add-on were not installed. Obsidian
-// Direct Care (gap rows 164 and 178): its two SquareKicker section sliders started on 4 of 8 loads of the live page
-// from here; on the others the sections they join (which the owner hides) lay open, 1,500 px of page a visitor on a
-// good connection never sees, and one of two copies saved the same day had them. This is a list of hints and nothing
-// else: each names how such a call is recognised in the page's own code, which part it is for, and how to tell that
-// it has run. A call whose part is there and untouched is given its second chance the only way a page can: its own
-// script, as written, runs again. Nothing of the add-on is kept or copied, and a page with no such call is left alone.
-export const LATE_STARTS = [
-  { name: 'section slider', call: /\bSKSectionSlider\(\s*(['"])(.+?)\1/g, done: '.sk-section-slider', ready: '.swiper-initialized' },
-];
-export async function lateStarts(page, hints = LATE_STARTS) {
-  const out = [];
-  for (const h of hints) {
-    const { n, had } = await page.evaluate(({ src, flags, done, ready }) => {
-      let n = 0; const had = document.querySelectorAll(done + (ready || '')).length;
-      for (const sc of document.querySelectorAll('script:not([src])')) {
-        const t = sc.textContent; if (t.length > 20000) continue;
-        const re = new RegExp(src, flags), parts = []; let m; while ((m = re.exec(t))) { try { parts.push(...document.querySelectorAll(m[2])); } catch {} }
-        // Only a script all of whose parts are untouched: one that has started any of them is not run twice.
-        if (!parts.length || parts.some((e) => e.closest(done))) continue;
-        const again = document.createElement('script'); again.textContent = t; sc.after(again); again.remove(); n++;
-      }
-      return { n, had };
-    }, { src: h.call.source, flags: h.call.flags, done: h.done, ready: h.ready }).catch(() => ({ n: 0, had: 0 }));
-    if (!n) continue;
-    // Up to 8 s for what it starts to be running (its library may still be on its way).
-    const ok = await page.waitForFunction(({ done, ready, n }) => document.querySelectorAll(done + (ready || '')).length >= n, { done: h.done, ready: h.ready, n: had + n }, { timeout: 8000 }).then(() => true).catch(() => false);
-    out.push({ name: h.name, again: n, started: ok });
-  }
-  return out;
-}
-
 // An add-on can shut its carousel down before the page is saved (Elfsight's reviews row on Antonis ends its Swiper
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
@@ -197,6 +163,8 @@ export function noteSplitText(html) {
   }
   return n;
 }
+
+export { LATE_STARTS, lateStarts };
 
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {

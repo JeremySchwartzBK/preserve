@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { lateStarts } from './capture.mjs';
+import { hideOverlays } from './lib.mjs';
 
 const html = `<!doctype html><body><script>
 window.calls = 0;
@@ -27,5 +28,9 @@ assert.deepEqual(await st(), { calls: 3, other: 1, early: true, late: true, wrap
 assert.deepEqual(await lateStarts(page), [], 'a second look changes nothing');
 const plain = await browser.newPage(); await plain.setContent('<!doctype html><body><section>x</section><script>var a = 1;</script></body>');
 assert.deepEqual(await lateStarts(plain), [], 'a page with no such call is left alone');
+// The check brings a live page to the same state before it looks at it (lib.mjs hideOverlays).
+const live = await browser.newPage(); await live.setContent(html); await live.waitForTimeout(800);
+await hideOverlays(live);
+assert.equal(await live.evaluate(() => !!document.querySelector('.sk-section-slider.swiper-initialized > [data-section-id=late]')), true, 'the check\'s live page gets the missed call too');
 await browser.close();
 console.log('capture-late-start: ok');
