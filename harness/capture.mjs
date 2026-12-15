@@ -264,6 +264,15 @@ export function snapshotDom() {
       if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
     } catch {}
     el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
+    // One dot is on, the one for the slide on show. A page saved while its carousel was changing slides (or after one
+    // of our own recorders put a dot's classes back as it had found them) carried two dots marked "on": the copy's
+    // styles were then measured for the wrong one, and Eddie Rocket's hero showed four bright dots and a faint one for
+    // the slide on show, the reverse of the live page (gap row 168, 2026-12-15).
+    try {
+      const bl = [...el.querySelectorAll('.swiper-pagination-bullet')].filter((b) => b.closest('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized') === el);
+      const k = Number.isFinite(w.realIndex) ? w.realIndex : -1;
+      if (bl.length > 1 && k >= 0 && k < bl.length && bl.filter((b) => b.classList.contains('swiper-pagination-bullet-active')).length !== 1) bl.forEach((b, i) => { b.classList.toggle('swiper-pagination-bullet-active', i === k); if (i === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    } catch {}
   }
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
