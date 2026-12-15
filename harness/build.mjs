@@ -1394,6 +1394,19 @@ function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode){if(
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
+// Controls whose press takes the visitor to another place on the page (interact.mjs pressScroll, data-pv-goto): the
+// top, the end, or an edge of a marked part (data-pv-goto-at) plus what was left over, found again at this window size;
+// "bar" means the edge stops under whatever stays at the top of the window (a header that follows the scroll).
+export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
+addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
+var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
+var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
+else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
+if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}
+y=(c.e==='b'?r.bottom:r.top)+scrollY+(c.o||0)-bar}
+ev.preventDefault();ev.stopPropagation();scrollTo({top:y,behavior:'smooth'})},true);
+})();</script>`;
+
 // Pieces that show once the visitor scrolls down, such as "back to top" buttons (capture.mjs scrollShown,
 // data-pv-scrollshow: how far down they show, how they display, whether clicking goes back to the top).
 const SCROLL_SHOW_SCRIPT = `<script id="preserve-scroll-show">(function(){
@@ -2144,6 +2157,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       countedNumbers($);
       splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
+      if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);

@@ -35,8 +35,8 @@ export const LISTEN_INIT = `(() => {
   const SQ = /(^|\\.)(squarespace\\.com|sqspcdn\\.com|squarespace-cdn\\.com)(:|\\/|$)/;
   const KIND = { click: 'c', mousedown: 'c', mouseup: 'c', pointerdown: 'c', pointerup: 'c', touchstart: 'c', touchend: 'c',
     mouseenter: 'h', mouseover: 'h', pointerenter: 'h', pointerover: 'h' };
-  const reg = new Map(), deleg = { c: 0, h: 0 };
-  window.__pvL = { reg, deleg };
+  const reg = new Map(), deleg = { c: 0, h: 0 }, own = new Set();
+  window.__pvL = { reg, deleg, own };
   const orig = EventTarget.prototype.addEventListener;
   const fromPlugin = () => {
     const lim = Error.stackTraceLimit; Error.stackTraceLimit = 40;
@@ -52,6 +52,8 @@ export const LISTEN_INIT = `(() => {
         if (this instanceof Element) { const r = reg.get(this) || {}; r[k] = 1; reg.set(this, r); }
         else if (this === document || this === window) deleg[k]++;
       }
+      // What the site builder's own code listens on for a press is noted apart (see "own-scroll" below).
+      else if (k === 'c' && this instanceof Element) own.add(this);
     } catch (e) { /* never get in the page's way */ }
     return orig.call(this, type, fn, o);
   };
@@ -71,6 +73,54 @@ export const LISTEN_INIT = `(() => {
 
 import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+
+// In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
+// on the control (data-pv-goto) as a place the copy can find again at any window size: the top or the end of the page,
+// or an edge of a part of the page (marked data-pv-goto-at), with what is left over in px. The page is then put back
+// where it was. Links to a named place on the page are not ours: those already work. A control as big as a section
+// (a listener on a whole area) is left alone, so presses elsewhere in it keep doing what they do.
+export async function pressScroll([i, y0]) {
+  if (Math.abs(scrollY - y0) < 60) return false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let y = scrollY, still = 0;
+  for (let k = 0; k < 24 && still < 2; k++) { await wait(150); if (Math.abs(scrollY - y) < 1) still++; else still = 0; y = scrollY; }
+  const back = () => scrollTo({ top: y0, left: scrollX, behavior: 'instant' });
+  const t = document.querySelector(`[data-preserve-ic~="${i}"]`);
+  if (!t || Math.abs(scrollY - y0) < 60) { back(); return false; }
+  const tr = t.getBoundingClientRect();
+  if (tr.width * tr.height > innerWidth * innerHeight * 0.25) { back(); return false; }
+  const a = t.closest('a[href]'), h = (a && a.getAttribute('href')) || '';
+  if (/^#./.test(h)) { let g = null; try { g = document.getElementById(decodeURIComponent(h.slice(1))); } catch {} if (g) { back(); return false; } }
+  const max = document.documentElement.scrollHeight - innerHeight;
+  let goal = null;
+  if (scrollY <= 2) goal = { top: 1 };
+  else if (scrollY >= max - 2) goal = { end: 1 };
+  else {
+    // An edge of a wide part of the page that now sits at the top of the window, or just under a bar that stays at the
+    // top (a banner's arrow stops with the banner's end under the site's header): the largest part whose edge is there.
+    // Failing that, the nearest edge, with how far off it is. Parts that stay put in the window are no place to go.
+    const memo = new WeakMap(), stays = (e) => { if (!e || e === document.body || e === document.documentElement) return false; if (memo.has(e)) return memo.get(e); const v = /fixed|sticky/.test(getComputedStyle(e).position) || stays(e.parentElement); memo.set(e, v); return v; };
+    let bar = 0;
+    for (let e = document.elementFromPoint(innerWidth / 2, 2); e && e !== document.body; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) { const r = e.getBoundingClientRect(); if (r.top <= 2 && r.height < innerHeight * 0.4) bar = Math.max(bar, r.bottom); }
+    let best = null;
+    for (const e of document.querySelectorAll('body *')) {
+      const r = e.getBoundingClientRect(); if (r.width < innerWidth * 0.6 || r.height < 40) continue;
+      if (e.closest('[data-preserve-busy]') || stays(e)) continue;
+      for (const [edge, v] of [['t', r.top], ['b', r.bottom]]) for (const under of bar ? [bar, 0] : [0]) {
+        const d = Math.abs(v - under), exact = d <= 3, area = r.width * r.height;
+        if (d > 200) continue;
+        if (!best || (exact && !best.exact) || (exact === best.exact && (exact ? area > best.area : d < best.d - 0.5))) best = { e, edge, d, exact, area, o: exact ? 0 : -v, bar: exact && under > 0 };
+      }
+    }
+    if (!best) { back(); return false; }
+    const n = String((window.__pvGotoN = (window.__pvGotoN || 0) + 1));
+    if (!best.e.hasAttribute('data-pv-goto-at')) best.e.setAttribute('data-pv-goto-at', n);
+    goal = { t: best.e.getAttribute('data-pv-goto-at'), e: best.edge, o: Math.round(best.o), ...(best.bar ? { bar: 1 } : {}) };
+  }
+  t.setAttribute('data-pv-goto', JSON.stringify(goal));
+  back();
+  return true;
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PX = 48;
@@ -160,7 +210,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
   const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
     const list = [], seen = { h: new Set(), c: new Set() };
@@ -192,6 +242,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
     // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && !e.matches('button,[role=button],[aria-expanded],[aria-controls],summary,a')) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
+    // Controls the site builder's own code listens on have stand-ins of ours, each for its kind, and are not pressed
+    // here. One kind had none: a control that takes the visitor elsewhere on the page (a banner's "scroll down" arrow).
+    // A few small ones that name themselves that way are pressed last, and kept only if the page moves (pressScroll).
+    if (goto) {
+      // (Not the arrows of a slideshow or the openers of a menu, which say "arrow" and "down" too.)
+      const SAYS = /scroll|jump|(^|[^a-z])(down|top)([^a-z]|$)/i, NOT = /prev|next|slide|carousel|gallery|drop|menu|nav|play|pause|close|cart|search/i; let n = 0;
+      for (const e of L.own || []) {
+        if (n >= 4) break;
+        if (!e.isConnected || e.matches('a[href],button[type=submit],input,select,textarea,video,audio,img') || e.querySelector('a[href],input,video,iframe')) continue;
+        const says = [e.className && e.className.toString(), e.id, e.getAttribute('aria-label'), e.getAttribute('title'), (e.textContent || '').trim().slice(0, 40)].join(' ');
+        const r = e.getBoundingClientRect(); if (!SAYS.test(says) || NOT.test(says) || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
+        const was = list.length; add(e, 'c', 'own-scroll'); if (list.length > was) n++;
+      }
+    }
     // Nested candidates on the same element tree with the same gesture: keep the outermost (one hover, one state).
     // Except a plain box that only listens for the controls inside it: a header whose wrapper takes the clicks for
     // its menu button was pressed in its middle, on the logo, which "goes to another page", and the menu button
@@ -206,7 +270,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -465,8 +529,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
+    const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
     await sleep(450); await settle();
+    // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
+    // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
+    // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
+    let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
+    if (went) { await sleep(300); await settle(); }
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
     // What is still changing two seconds on, with nothing pressing it, is a drawing that animates itself and happened
     // to start or pause around the press (AI Fringe's pulsing circles, a Lottie: its paths were taken for the click's
@@ -509,13 +579,19 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
     const seen = changedPixels(a, b, cshot, selfMoved);
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
+    // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
+    // with the page back where it was, what it opened still shows.
+    if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
+    if (went) out.goto = (out.goto || 0) + 1;
     if (left) skip('goes to another page');
+    else if (went) { skip('scrolls the page'); }
+    else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && c.why !== 'own-scroll' && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
