@@ -1302,6 +1302,28 @@ function fixSharedAdds($) {
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
 // tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+// Sizes the site's own script worked out from the window (capture.mjs widthSizes, data-pv-ws): each such part carries,
+// per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
+// read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
+// them (marked 1) or writes another kind of value. Runs before our other scripts, and again when the window changes.
+// A value is ours only while it reads as we left it: one that no longer stands as saved when the copy opens, or that
+// something else has written since our last turn (a carousel player moving its slides), is left to whoever wrote it.
+export const WIDTH_SIZES_SCRIPT = `<script id="preserve-width-sizes">(function(){
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-ws]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-ws')),null])}catch(x){}});if(!L.length)return;
+var N=/-?\\d*\\.?\\d+(?:e-?\\d+)?/g;
+function val(S,w){var i=0;while(i<S.length-2&&w>S[i+1][0])i++;var a=S[i],b=S[i+1];if(!b)return a[1];
+var na=a[1].match(N)||[],nb=b[1].match(N)||[];
+if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return w<(a[0]+b[0])/2?a[1]:b[1];
+var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
+function get(e,p){return (p.charAt(0)==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
+function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
+function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
+if(!own){own=o[2]={};for(var q in T)if(q!=='~')own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0}
+for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
+if(c!==v){if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
+fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
+})();</script>`;
+
 // A pop-up that opens over the whole page (an ordering window, a sign-up) marks the rest of the page "inert" while it
 // is open, so nothing behind it takes a click. We drop the pop-up; the mark it left stayed on the page's own wrapper,
 // and the copy looked right but nothing in it answered: no menu, no link, no hover, on both layouts (two restaurant
@@ -2182,6 +2204,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
+      if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT.replace('var CW=1440;', `var CW=${PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width};`));
@@ -2214,6 +2238,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
       // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
       $('.TextShape-node').each((_, el) => { const st = $(el).attr('style') || '', w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/.exec(st); if (w && h) $(el).attr('data-pv-tsw', w[1]).attr('data-pv-tsh', h[1]); });
+      // Shapes are drawn again around their words by the script below at any width: their sizes are its to write, not
+      // the width tables' (the two disagreed at 1920 wide on a page with sixteen underlines and circles).
+      $('[data-pv-tsw]').each((_, el) => { $(el).removeAttr('data-pv-ws'); $(el).find('[data-pv-ws]').removeAttr('data-pv-ws'); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
       // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,

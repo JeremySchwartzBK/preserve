@@ -13,7 +13,9 @@ import { diffPct } from './check.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
-export const WIDTHS = { desktop: [1024], mobile: [360] };
+// 1728: a window wider than the capture's. Sizes a site's script writes from the window stood at the capture width in
+// the copy and nothing looked above it (a gallery with an empty band beside it; Dec 15 spot check).
+export const WIDTHS = { desktop: [1024, 1728], mobile: [360] };
 const BASE = { desktop: 1440, mobile: 390 };
 
 async function scrollThrough(page) {

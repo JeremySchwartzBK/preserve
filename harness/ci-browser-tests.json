@@ -190,6 +190,7 @@
   {"name": "The entrance check sees an opening though it hears late that the page is ready", "file": "test-motion-first-look.mjs", "secs": 40},
   {"name": "Words reaching into an empty spot are not a missing part", "file": "test-motion-blank-edge.mjs", "secs": 90},
   {"name": "A silent film the site starts again goes round in the copy", "file": "test-capture-restarted-video.mjs", "secs": 60},
+  {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 60},
   {"name": "Boxes made inside split text keep rules written with named values", "file": "test-own-css-split-boxes.mjs", "secs": 60},
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
   {"name": "The first screen's opening animations play as the copy opens", "file": "test-intros.mjs", "secs": 40},
