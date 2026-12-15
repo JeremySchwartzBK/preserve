@@ -246,12 +246,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // here. One kind had none: a control that takes the visitor elsewhere on the page (a banner's "scroll down" arrow).
     // A few small ones that name themselves that way are pressed last, and kept only if the page moves (pressScroll).
     if (goto) {
-      const SAYS = /scroll|arrow|chevron|jump|(^|[^a-z])(down|top)([^a-z]|$)/i; let n = 0;
+      // (Not the arrows of a slideshow or the openers of a menu, which say "arrow" and "down" too.)
+      const SAYS = /scroll|jump|(^|[^a-z])(down|top)([^a-z]|$)/i, NOT = /prev|next|slide|carousel|gallery|drop|menu|nav|play|pause|close|cart|search/i; let n = 0;
       for (const e of L.own || []) {
         if (n >= 4) break;
         if (!e.isConnected || e.matches('a[href],button[type=submit],input,select,textarea,video,audio,img') || e.querySelector('a[href],input,video,iframe')) continue;
         const says = [e.className && e.className.toString(), e.id, e.getAttribute('aria-label'), e.getAttribute('title'), (e.textContent || '').trim().slice(0, 40)].join(' ');
-        const r = e.getBoundingClientRect(); if (!SAYS.test(says) || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
+        const r = e.getBoundingClientRect(); if (!SAYS.test(says) || NOT.test(says) || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
         const was = list.length; add(e, 'c', 'own-scroll'); if (list.length > was) n++;
       }
     }
