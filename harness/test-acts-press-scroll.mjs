@@ -2,7 +2,7 @@
 // "scroll down" arrow that glides to the end of the banner), opens nothing, so nothing was recorded and it did nothing
 // in the copy (shared-fix cause no-stand-in:page-banner-scroll-down-arrow, 2026-12-14). The recorder now keeps where
 // the page came to rest (interact.mjs pressScroll) and our stand-in goes there (build.mjs GOTO_SCRIPT), found again at
-// another window size. A "to the top" button works the same way; a link to a named place on the page is left alone.
+// another window size, under a header that follows the scroll if the live page stopped there. A "to the top" button works the same way; a link to a named place on the page is left alone.
 // Usage: node test-acts-press-scroll.mjs
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
@@ -10,13 +10,13 @@ import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
 import { GOTO_SCRIPT } from './build.mjs';
 
 const SITE = `<!doctype html><html><head><style>html{scroll-behavior:smooth}body{margin:0;font:16px sans-serif}
-#banner{height:90vh;background:#234;position:relative}.arrow{position:absolute;left:50%;bottom:20px;width:60px;height:40px;margin-left:-30px;background:#fc0;cursor:pointer}
+#bar{position:fixed;top:0;left:0;right:0;height:8vh;background:#fff;z-index:5}#banner{height:90vh;background:#234;position:relative}.arrow{position:absolute;left:50%;bottom:20px;width:60px;height:40px;margin-left:-30px;background:#fc0;cursor:pointer}
 section{height:700px;border-top:1px solid #999}#up{display:block;width:120px;height:40px;margin:20px auto;background:#c33}#named{display:inline-block;margin:20px;padding:10px}</style></head><body>
-<div id="banner"><div class="arrow" id="down"></div></div>
+<div id="bar">Site</div><div id="banner"><div class="arrow" id="down"></div></div>
 <section id="one">One <a id="named" href="#three">To three</a></section><section id="two">Two</section><section id="three">Three <span id="up" role="button"></span></section>
 <script src="https://theme.test/site.js"></script></body></html>`;
 const THEME = `document.addEventListener('DOMContentLoaded', function () {
-  document.getElementById('down').addEventListener('click', function () { var b = document.getElementById('banner'); window.scrollTo({ top: b.getBoundingClientRect().bottom + window.pageYOffset, behavior: 'smooth' }); });
+  document.getElementById('down').addEventListener('click', function () { var b = document.getElementById('banner'); window.scrollTo({ top: b.getBoundingClientRect().bottom + window.pageYOffset - document.getElementById('bar').offsetHeight, behavior: 'smooth' }); });
   document.getElementById('up').addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
 });`;
 
@@ -42,8 +42,8 @@ try {
   await copy.setContent(html); await sleep(200);
   assert.equal(await copy.evaluate(() => scrollY), 0);
   await copy.click('#down'); await sleep(1500);
-  const got = await copy.evaluate(() => ({ y: scrollY, want: document.getElementById('banner').getBoundingClientRect().bottom + scrollY }));
-  assert.ok(Math.abs(got.y - got.want) <= 2 && got.y > 400, `the arrow goes to the end of the banner in the copy: ${got.y} vs ${got.want}`);
+  const got = await copy.evaluate(() => ({ y: scrollY, want: document.getElementById('banner').getBoundingClientRect().bottom + scrollY - document.getElementById('bar').offsetHeight }));
+  assert.ok(Math.abs(got.y - got.want) <= 2 && got.y > 400, `the arrow stops with the banner's end under the bar that stays at the top, at this window's sizes: ${got.y} vs ${got.want}`);
   await copy.evaluate(() => document.getElementById('up').scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(200);
   await copy.click('#up'); await sleep(1500);
   assert.equal(await copy.evaluate(() => scrollY), 0, 'the other button goes back to the top');

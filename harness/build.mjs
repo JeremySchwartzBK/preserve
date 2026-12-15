@@ -1395,12 +1395,15 @@ document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&
 })();</script>`;
 
 // Controls whose press takes the visitor to another place on the page (interact.mjs pressScroll, data-pv-goto): the
-// top, the end, or an edge of a marked part (data-pv-goto-at) plus what was left over, found again at this window size.
+// top, the end, or an edge of a marked part (data-pv-goto-at) plus what was left over, found again at this window size;
+// "bar" means the edge stops under whatever stays at the top of the window (a header that follows the scroll).
 export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
 addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
 var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
 var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
-else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect();y=(c.e==='b'?r.bottom:r.top)+scrollY+(c.o||0)}
+else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
+if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}
+y=(c.e==='b'?r.bottom:r.top)+scrollY+(c.o||0)-bar}
 ev.preventDefault();ev.stopPropagation();scrollTo({top:y,behavior:'smooth'})},true);
 })();</script>`;
 
