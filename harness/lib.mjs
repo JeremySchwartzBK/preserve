@@ -164,9 +164,66 @@ export async function hideOverlays(page) {
   // check that the copy, like most loads of the live page, keeps folded away, and the copy was held for a part that
   // "shows on the live page but stays empty in the copy" (2026-12-15).
   await lateStarts(page).catch(() => []);
+  await embedStandIns(page).catch(() => []);
   await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+}
+
+// An embed that another company's server draws, and that never arrived. A booking form is the case that started this
+// list: the restaurant's page carries a script from the booking service, which writes a small form into the page
+// (party size, date, time, a button). The service turns away browsers that come from a data centre, ours included, so
+// at capture the box stayed empty, the copy had no form where every visitor of the live site sees one (The Babe, Dec 15
+// spot check, gap row 209), and the check, which sees the live page the same way, agreed with the copy. Where the
+// script is in the page and nothing was drawn for it, a plain stand-in of our own takes the place: the size the
+// service's own loader gives for the layout asked for in the script's address, its fields as they first show, and a
+// button that only brings up the snapshot note. Keyed on the embed's address alone, whatever the site is built with;
+// nothing of the service's is fetched or kept. Run on the live page by capture and by the check alike (hideOverlays),
+// so both see the same page; a later run takes the stand-in away again if the real form did arrive after all.
+export const EMBED_STAND_INS = [
+  { name: 'booking form', src: '(^|//)(www\\.)?opentable\\.[a-z.]+/widget/reservation/loader', drawn: 'iframe[src*="opentable."],[id^="ot-widget-container"]',
+    sizes: { standard: { standard: [224, 301], tall: [288, 490], wide: [840, 350] }, button: { standard: [210, 113] }, waitlist: { standard: [224, 203], wide: [840, 350] }, multi: { standard: [224, 358], tall: [288, 547], wide: [872, 120] } },
+    title: 'Make a Reservation', button: 'Find a Table' },
+];
+export async function embedStandIns(page, hints = EMBED_STAND_INS) {
+  return page.evaluate((hints) => {
+    const out = [], now = performance.now();
+    for (const h of hints) {
+      const re = new RegExp(h.src, 'i');
+      for (const sc of document.querySelectorAll('script[src]')) {
+        const src = sc.getAttribute('src') || ''; if (!re.test(src)) continue;
+        const box = sc.parentElement; if (!box || box === document.head || box.closest('head')) continue;
+        const real = [...box.querySelectorAll(h.drawn)].some((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 30; });
+        const mine = box.querySelector(':scope > [data-pv-embed-standin]');
+        if (real) { if (mine) mine.remove(); continue; }
+        if (mine) continue;
+        const t = performance.getEntriesByType('resource').find((e) => e.name.split('?')[0].endsWith(src.split('?')[0].replace(/^https?:/, '')));
+        if (document.readyState !== 'complete' || (t && now - t.responseEnd < 1500)) continue;
+        let q; try { q = new URL(src, location.href).searchParams; } catch { continue; }
+        // The service's loader gives the wide layout only to a window at least that wide, and its narrow one otherwise.
+        const type = h.sizes[q.get('type')] ? q.get('type') : 'standard', of = h.sizes[type];
+        const wide = q.get('theme') === 'wide' && of.wide && matchMedia(`(min-width: ${of.wide[0]}px)`).matches;
+        const [w, ht] = wide ? of.wide : (q.get('theme') !== 'wide' && of[q.get('theme')]) || of.standard, dark = q.get('dark') === 'true';
+        const ink = '#2d333f', card = dark ? ink : '#fff', fg = dark ? '#fff' : ink, line = '#d8d9db', F = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+        const day = new Date().toLocaleDateString(q.get('lang') || undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        const f = document.createElement('form');
+        f.setAttribute('data-pv-embed-standin', h.name); f.setAttribute('aria-label', h.title);
+        // The holder stands where the service's frame would: its size, and like a frame it neither shrinks nor grows
+        // with the box around it. The form itself fills it in the narrow layouts and sits across its middle in the wide
+        // one (the room above and below is where the service's own lists would drop open; the restaurant's page gives the
+        // frame a box only as tall as the form and centres the frame on it).
+        f.setAttribute('style', `all:initial;box-sizing:border-box;display:inline-flex;flex-direction:column;justify-content:center;flex:none;width:${w}px;height:${ht}px;overflow:hidden;vertical-align:bottom;font:400 16px/1.4 ${F}`);
+        const cell = (txt, i) => `<span style="all:initial;box-sizing:border-box;display:block;flex:1 1 0;min-width:0;padding:12px 14px;background:#fff;color:${ink};font:400 16px/24px ${F};white-space:nowrap;overflow:hidden;border:0 solid ${line};${wide ? `border-left-width:${i ? 1 : 0}px` : `border-top-width:${i ? 1 : 0}px`}">${txt}</span>`;
+        const press = `<button type="submit" style="all:initial;box-sizing:border-box;display:block;flex:${wide ? '1 1 0' : 'none'};padding:12px 14px;text-align:center;cursor:pointer;background:${dark ? '#f1f2f4' : '#da3743'};color:${dark ? ink : '#fff'};font:700 16px/24px ${F};white-space:nowrap">${h.button}</button>`;
+        f.innerHTML = `<span style="all:initial;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:12px;width:100%;${wide ? '' : 'height:100%;'}padding:16px;background:${card};font:inherit">`
+          + (type === 'button' ? '' : `<span style="all:initial;display:block;text-align:center;color:${fg};font:700 18px/24px ${F}">${h.title}</span>`)
+          + `<span style="all:initial;display:flex;flex-direction:${wide ? 'row' : 'column'};border-radius:4px;overflow:hidden;border:1px solid ${dark ? 'transparent' : line};font:inherit">${type === 'button' ? '' : cell(day, 0) + cell('7:00 PM', 1) + cell('2 people', 2)}${press}</span></span>`;
+        f.addEventListener('submit', (e) => e.preventDefault());
+        sc.after(f); out.push({ name: h.name, w, h: ht });
+      }
+    }
+    return out;
+  }, hints);
 }
 
 // Start-up code that ran before the part of the page it works on had arrived, run once more. An add-on's start-up call
