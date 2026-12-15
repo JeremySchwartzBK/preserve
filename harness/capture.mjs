@@ -4225,10 +4225,16 @@ export async function capture(url, outDir) {
   const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
   const videos = new Map();
 
+  // Answers of "busy, try later" (429, 502, 503, 504) to what a page's own scripts ask their own site for, per page:
+  // see "loaded again" below.
+  const busy = new Map(), stayedBusy = new Set();
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
-    if (u.startsWith('data:') || manifest[u]) return;
+    try { const st = r.status(), q = r.request(); if ((st === 429 || (st >= 502 && st <= 504)) && /^(xhr|fetch)$/.test(q.resourceType()) && q.method() === 'GET' && new URL(u).host === new URL(page.url()).host) { if (!busy.has(page)) busy.set(page, new Set()); busy.get(page).add(u); } } catch { /* a page mid-navigation */ }
+    if (u.startsWith('data:')) return;
     const status = r.status();
+    // (A "busy" answer saved earlier gives way to a real one.)
+    if (manifest[u] && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
     if (status >= 300 && status < 400) return;
     let body;
     try { body = await r.body(); } catch { return; }
@@ -4276,6 +4282,19 @@ export async function capture(url, outDir) {
     if (!resp) { await ctx.close(); continue; }
     // Never a bot check saved as the page: waited out, tried again, and if it stays the capture stops with the reason.
     if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+    // Loaded again, once, when the site answered "busy, try later" to something the page's own scripts asked it for:
+    // a part a script fills from another address of the site (a plugin's row of panels kept on another page) stays
+    // empty after such an answer, and was saved empty. Valesco's phone layout lost its five panels that way, the site
+    // answering 503 to the second layout's request (2026-12-15). Not for an address that stayed busy the last time.
+    { const was = [...(busy.get(page) || [])].filter((u) => !stayedBusy.has(u));
+      if (was.length && !ruleOff('busyReload')) {
+        busy.delete(page); await sleep(4000);
+        const r2 = await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => null);
+        if (r2) { resp = r2; await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {}); }
+        const still = [...(busy.get(page) || [])]; for (const u of still) stayedBusy.add(u);
+        (info.busyReload ||= {})[prof] = { asked: was.length, still: still.length };
+        if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+      } }
     info.finalUrl = page.url();
     info.status = resp.status();
     const home = new URL(page.url()); let left = null;
