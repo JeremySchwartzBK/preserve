@@ -92,6 +92,8 @@
   {"name": "A fade-in that starts low on the first screen is recorded", "file": "test-reveal-first-screen.mjs", "secs": 24},
   {"name": "The still kept for an embedded widget is not counted as a picture", "file": "test-layout-still-not-picture.mjs", "secs": 5},
   {"name": "A turned picture is compared by its laid-out size", "file": "test-layout-turned-picture.mjs", "secs": 25},
+  {"name": "Pictures in a gliding strip are compared by their whole size", "file": "test-layout-gliding-picture.mjs", "secs": 25},
+  {"name": "A carousel library whose carousels the copy plays is no frozen-animations note", "file": "test-detect-played-carousel.mjs", "secs": 3},
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
   {"name": "A dots-only carousel is recorded by stepping it with the arrow keys", "file": "test-carousel-keys.mjs", "secs": 30},
@@ -268,5 +270,9 @@
   {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
   {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 60},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
-  {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10}
+  {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10},
+  {"name": "A carousel set to glide without pause glides in the copy and never ends; the add-on's own slider code is not kept", "file": "test-swiper-flow.mjs", "secs": 15},
+  {"name": "A carousel saved between slides keeps one dot on", "file": "test-capture-swiper-one-dot.mjs", "secs": 4},
+  {"name": "An add-on's start-up call that came before its section gets a second run at capture", "file": "test-capture-late-start.mjs", "secs": 5},
+  {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15}
 ]

@@ -235,7 +235,11 @@ export function detect(siteDir, exportReport) {
   // secondary nav bar ("subnav") is plain links once drawn, which the capture keeps.
   const wmPlugins = [...markup.matchAll(/data-wm-plugin="([\w-]+)"/g)].map((m) => m[1]).filter((p) => !['subnav'].includes(p));
   const ownerSrc = [...body.matchAll(/<script\b[^>]*src="([^"]+)"/gi)].map((m) => m[1]).filter((s) => /cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|assets\.codepen\.io|githack|github\.io|squarewebsites|sqspthemes|squarespacewebsites|ghost-plugins|will-myers|willmyers|kerbco|schwartz-edmisten|spark-plugin|static1\.squarespace\.com\/static\/[0-9a-f]{24}\/t\/.*\.js|storage\.googleapis\.com\/squarestylist/i.test(s) && !/jquery[.-]?[0-9.]*(\.min)?\.js|recaptcha/i.test(s))
-    .filter((s) => !/codepen\.io\/3198845|willmyer|willmyethewebsiteguy/i.test(s) || wmPlugins.length);
+    .filter((s) => !/codepen\.io\/3198845|willmyer|willmyethewebsiteguy/i.test(s) || wmPlugins.length)
+    // A carousel library whose carousels the copy plays with its own player (capture.mjs data-pv-swiper, build.mjs
+    // SLIDER_SCRIPT) leaves nothing frozen: Beachapalooza's gliding photo strip carried this note for the Swiper file
+    // (2026-12-15). It still counts where the page has a carousel the capture did not record.
+    .filter((s) => !/\/swiper(@[\d.]+)?\/|swiper-bundle|swiper(\.min)?\.js/i.test(s) || !/data-pv-swiper=/.test(markup) || [...markup.matchAll(/<[^>]*class="[^"]*\bswiper-initialized\b[^>]*>/g)].some((m) => !/data-pv-swiper=/.test(m[0])));
   if (owner.length || ownerSrc.length) found[5] = `owner code needing jQuery/Squarespace: ${owner.length} inline, ${ownerSrc.length} external (${ownerSrc.slice(0, 3).join(', ').slice(0, 160)})`;
   // Frames saved as real content (frames.mjs) are not pictures: no note for them.
   const stills = (exportReport?.stills || []).filter((s) => s.src !== 'saved frame');
