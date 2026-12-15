@@ -3614,8 +3614,19 @@ export async function widthSizes(page, prof) {
     }
     (tables[id] ||= {})[p] = T; n++;
   }
+  // The tour leaves no trace: a size that is not as it stood before it, and got no table, is put back (a slideshow
+  // sizes its hidden slides only when it shows them, so they kept the last width's size: 565 px pictures saved for a
+  // 513 px box). Sizes only: what a slideshow changes when it moves on by itself (which slide shows) is its own.
+  const SIZE = /^(width|height|left|top|right|bottom|inset|min-|max-|margin|padding|font-size|line-height|flex-basis|gap$)/;
+  let putBack = 0;
+  for (const id in seen) for (const p of seen[id]) {
+    if (!SIZE.test(p) || tables[id]?.[p] || (fixed[id] && p in fixed[id])) continue;
+    const base = at0(s0, id, p), back = at0(s1, id, p);
+    if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
+    (fixed[id] ||= {})[p] = base; putBack++;
+  }
   const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
-  return parts ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}) } : 0;
+  return parts || putBack ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}) } : 0;
 }
 
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header

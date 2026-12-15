@@ -16,14 +16,14 @@ assert.deepEqual(wsTable([[1024, '46.8%'], [1280, '47.4%'], [1440, '47.7%'], [15
 const BODY = `<style>body{margin:0}#wall{position:relative}#wall figure{position:absolute;margin:0;background:#888}#edge{display:block;width:100%;height:80px}</style>
 <div id="wall">${Array.from({ length: 6 }, (_, i) => `<figure id="f${i}"></figure>`).join('')}</div>
 <svg id="edge" preserveAspectRatio="none"><path id="curve" fill="#246"></path></svg>
-<div id="spin" style="width:40px;height:40px;background:#c33"></div><p id="plain" style="margin-top:12px">Words</p>`;
+<div id="lazy" style="width:720px;height:10px;background:#3c3"></div><div id="spin" style="width:40px;height:40px;background:#c33"></div><p id="plain" style="margin-top:12px">Words</p>`;
 const SITE = `<!doctype html><body>${BODY}<script>
 function lay(){var w=document.documentElement.clientWidth,cols=w>=1600?3:2,gap=20,cw=(w-gap*(cols+1))/cols;
 [].forEach.call(document.querySelectorAll('#wall figure'),function(f,i){if(i%cols===0)f.style.outlineStyle='dashed';else f.style.removeProperty('outline-style');f.style.width=cw+'px';f.style.height=cw*0.75+'px';f.style.transform='translate('+(gap+(i%cols)*(cw+gap))+'px, '+(Math.floor(i/cols)*(cw*0.75+gap))+'px)'});
 document.getElementById('wall').style.height=Math.ceil(6/cols)*(cw*0.75+gap)+'px';
 document.getElementById('edge').setAttribute('viewBox','0 0 '+w+' 80');
 document.getElementById('curve').setAttribute('d','M0,80 L0,'+(w*0.03).toFixed(2)+' Q'+w/2+',0 '+w+','+(w*0.03).toFixed(2)+' L'+w+',80 Z')}
-lay();addEventListener('resize',lay);var a=0;setInterval(function(){a+=7;document.getElementById('spin').style.transform='rotate('+a+'deg)'},100);</script></body>`;
+lay();addEventListener('resize',lay);var widest=1440;addEventListener('resize',function(){var w=document.documentElement.clientWidth;if(w>widest){widest=w;document.getElementById('lazy').style.width=w/2+'px'}});var a=0;setInterval(function(){a+=7;document.getElementById('spin').style.transform='rotate('+a+'deg)'},100);</script></body>`;
 const look = () => { const b = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)); }; return { figs: [...document.querySelectorAll('#wall figure')].map(b), first: [...document.querySelectorAll('#wall figure')].map((f) => (f.style.outlineStyle === 'dashed' ? 1 : 0)), wall: b(document.getElementById('wall')), d: document.getElementById('curve').getAttribute('d').match(/-?\d*\.?\d+/g).map((n) => Math.round(n)), plain: b(document.getElementById('plain'))[1] }; };
 
 const browser = await launch();
@@ -37,6 +37,8 @@ try {
   assert.ok(info.moving >= 1, 'the part that turns by itself is seen as moving');
   const marks = await live.evaluate(() => ({ spin: document.getElementById('spin').hasAttribute('data-pv-ws'), plain: document.getElementById('plain').hasAttribute('data-pv-ws'), f: JSON.parse(document.getElementById('f2').getAttribute('data-pv-ws')) }));
   assert.equal(marks.spin, false, 'and is left alone');
+  assert.equal(info.putBack, 1, 'a size the tour changed for good is put back');
+  assert.equal(await live.evaluate(() => document.getElementById('lazy').style.width), '720px', 'as it stood before the tour');
   assert.equal(marks.plain, false, 'a written value that never follows the window gets no table');
   const jumps = marks.f.width.filter((r) => r[2]).map((r) => r[0]);
   assert.equal(jumps.length, 1, 'one jump in the figure widths');
