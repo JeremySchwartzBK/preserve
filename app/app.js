@@ -1403,7 +1403,7 @@ function brandPreview(b) {
       <div class="bpv-title" style="font-family:${esc(hf)}">A calm first screen</div><p>One line and one picture tell visitors what the practice does.</p>
       <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
     <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
-    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing a snapshot of how this page looks and feels.</div>`;
+    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing an interactive replica of a real website: The original website’s look and feel have been preserved, but some links and functionality have been disabled.</div>`;
 }
 // The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
 // browser reads its colors, fonts and button shape, and our best guess fills the slots (unsaved, so nothing changes
