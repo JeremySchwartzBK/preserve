@@ -16,9 +16,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const page = (designed) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px;padding:40px;box-sizing:border-box}
 img.lazy{display:block;width:400px;height:300px;background:#ccc;opacity:0;transition:opacity 1s}img.lazy.loaded{opacity:1}
 #card{margin-left:700px;width:400px;height:300px;background:#36c;${designed ? 'opacity:0;transform:translateY(40px);transition:opacity .6s,transform .6s' : ''}}#card.in{opacity:1;transform:none}</style>
-<section>Top</section><section><img class="lazy" data-src="/slow.png" alt=""></section><section><div id="card">Card</div></section><section>End</section>
-<script>var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;var t=e.target;io.unobserve(t);if(t.tagName==='IMG'){t.onload=function(){t.classList.add('loaded')};t.src=t.getAttribute('data-src')}else t.classList.add('in')})},{threshold:0.2});
-document.querySelectorAll('img.lazy,#card').forEach(function(e){io.observe(e)})</script>`;
+<section>Top</section><section><img class="lazy" data-src="/slow.png" alt=""><div class="frame" style="margin-top:40px;width:400px;height:300px;opacity:0;transition:opacity 1s"><img data-src="/slow.png" alt="" style="display:block;width:400px;height:300px" class="inframe"></div></section><section><div id="card">Card</div></section><section>End</section>
+<script>var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;var t=e.target;io.unobserve(t);if(t.tagName==='IMG'){t.onload=function(){t.classList.add('loaded');if(t.parentElement.className==='frame')t.parentElement.style.opacity=1};t.src=t.getAttribute('data-src')}else t.classList.add('in')})},{threshold:0.2});
+document.querySelectorAll('img.lazy,img.inframe,#card').forEach(function(e){io.observe(e)})</script>`;
 fs.writeFileSync(path.join(root, 'p', 'desktop.html'), page(true));
 fs.mkdirSync(path.join(root, 'q'));
 fs.writeFileSync(path.join(root, 'q', 'desktop.html'), page(false));
