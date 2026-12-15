@@ -88,6 +88,7 @@
   {"name": "Addresses inside owner code keep their quotes when swapped", "file": "test-owner-ref-escaped.mjs", "secs": 2},
   {"name": "Hints about the live site are left out of the copy", "file": "test-build-hint-links.mjs", "secs": 2},
   {"name": "A dropped pop-up does not leave the page dead to clicks", "file": "test-build-inert.mjs", "secs": 2},
+  {"name": "Ids get the same renames as classes, with what points at them", "file": "test-own-css-ids.mjs", "secs": 2},
   {"name": "A dropped overlay the page's styles wait for leaves an undrawn shell", "file": "test-build-overlay-shell.mjs", "secs": 2},
   {"name": "A page that slides sideways under a swipe is not a lost drag", "file": "test-behavior-page-pans.mjs", "secs": 40},
   {"name": "A late picture whose address has a blank for the width is asked for at a real width", "file": "test-capture-width-blank.mjs", "secs": 3},
