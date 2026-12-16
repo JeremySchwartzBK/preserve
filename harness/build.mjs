@@ -95,7 +95,7 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A rounded rectangle is drawn afresh for its box on every resize, as Squarespace does, so its corners keep their size
 // in pixels: stretched, its corners narrowed below the capture width and showed past a picture rounded the same way
 // sitting on it (Bowen Island Kayaking's tour cards, a white edge on the curved corner; gap row 142).
-const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
+export const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
 var S=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).filter(function(s){var t=s.getAttribute('style')||'';return /(^|;)\\s*(width|height)\\s*:\\s*100%/.test(t)&&/(^|;)\\s*(width|height)\\s*:\\s*[\\d.]+px/.test(t)});
 if(!S.length)return;
 function fit(){S.forEach(function(s){var v=(s.getAttribute('viewBox')||'').trim().split(/[\\s,]+/).map(parseFloat),ar=v[2]/v[3],c=s.parentElement;if(!(ar>0)||!c)return;

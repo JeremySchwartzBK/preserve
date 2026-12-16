@@ -3573,7 +3573,11 @@ const WS_SNAP = (ownsPad) => {
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
-    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit')) continue;
+    // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
+    // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
+    // width got the path for that width inside the box of the capture width: a panel 150 px too narrow, its words
+    // running off its edge (found by the go-live check and on a second site, 2026-12-16).
+    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
     const o = {};
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
