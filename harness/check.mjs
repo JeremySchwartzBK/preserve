@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
 
 
 
@@ -801,7 +801,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
   // block given the provider's still (build.mjs EMBED_SCRIPT, gap 130): the live block often draws nothing in the
   // capture browser while the copy shows the still (caoa.ca, 2026-12-08 check).
-  const videoRects = () => page.evaluate(() => [...document.querySelectorAll('video, [data-pv-embed]')].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20));
+  // And a background video box (capture.mjs mediaBackgrounds, data-pv-bgvideo; live, the provider's player in a
+  // .sqs-video-background box or one we would mark the same way): the provider often will not start it in our
+  // browser, so one live look shows the film, the next a blank box, and the copy its still (22nd of Never's YouTube
+  // hero read as 68% of the first screen differing, a false hold; Soda Creek spot check, 2026-12-15).
+  const videoRects = () => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20), VIDEO_AREAS);
   out.videoMask = await videoRects().catch(() => []);
   // Scroll through, then look for broken images and elements stuck invisible (scroll animations that never ran).
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
