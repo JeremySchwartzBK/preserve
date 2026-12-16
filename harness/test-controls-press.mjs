@@ -1,0 +1,52 @@
+// The control check also presses plain parts the page gives a hand cursor (controls.mjs, kind "press"): side tabs made
+// of divs that open a panel on the live page and do nothing in the copy are caught; a faithful copy and a part that
+// sends the visitor to another page raise nothing, and a copy with one part more is still compared (gap row 218). Made-up pages.
+// Usage: node test-controls-press.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launch } from './lib.mjs';
+import { serve } from './gate.mjs';
+import { probeControls, compareControls } from './controls.mjs';
+
+let failed = 0;
+const ok = (name, cond) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); if (!cond) failed++; };
+const page = ({ dead = false, extra = false } = {}) => `<!doctype html><html><head><style>
+body{margin:0;font:16px sans-serif;background:#eee} main{position:relative;height:900px}
+.tab{position:absolute;top:0;bottom:0;width:50px;cursor:pointer;right:0} .tab:hover{filter:brightness(1.1)}
+#t1{right:100px;background:#06c} #t2{right:50px;background:#cc8} #t3{right:0;background:#ccd}
+.panel{position:absolute;top:0;bottom:0;left:300px;right:150px;display:none} .panel.on{display:block}
+#p1{background:#036} #p2{background:#993} #p3{background:#99b}
+.go{margin:20px;width:200px;height:60px;background:#444;color:#fff;cursor:pointer} p{margin:20px;width:240px}
+</style></head><body><section data-section-id="s1"><main><p>Words of the page that stay where they are.</p>
+<div class="go" id="go">More about us</div>${extra ? '<div class="go" id="go2">Another</div>' : ''}
+<div class="panel" id="p1"></div><div class="panel" id="p2"></div><div class="panel" id="p3"></div>
+<div class="tab" id="t1"><span>The practice</span></div><div class="tab" id="t2"><span>Our services</span></div><div class="tab" id="t3"><span>Contact</span></div>
+</main></section><script>
+document.getElementById('go').addEventListener('click', function(){ location.href = 'about:blank#away'; });
+${dead ? '' : "[1,2,3].forEach(function(k){document.getElementById('t'+k).addEventListener('click',function(){document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on')});document.getElementById('p'+k).classList.add('on')})});"}
+</script></body></html>`;
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
+const b = await launch();
+try {
+  const live = await probeControls(b, `${base}/live/desktop`, 'desktop');
+  const tabs = Object.values(live.controls).filter((c) => c.kind === 'press' && /practice|services|Contact/.test(c.label));
+  ok('the side tabs are found as plain pressable parts', tabs.length === 3);
+  ok('pressing one changes the live page', tabs.some((c) => c.reacted >= 0.05));
+  ok('a part that sends the visitor away is noted as leaving', Object.values(live.controls).some((c) => c.kind === 'press' && /More about/.test(c.label) && (c.left || c.reacted == null)));
+  const same = compareControls(live, await probeControls(b, `${base}/live/desktop`, 'desktop', { isCopy: true }), 'desktop');
+  ok('a faithful copy raises nothing', Object.values(same).every((l) => !l.length));
+  const dead = compareControls(live, await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true }), 'desktop');
+  ok('tabs that do nothing in the copy are caught', dead['control-does-nothing'].some((x) => /practice|services/.test(x.detail)));
+  ok('the part that leaves the page is not held against the copy', !dead['control-does-nothing'].some((x) => /More about/.test(x.detail)));
+  const extra = compareControls(live, await probeControls(b, `${base}/extra/desktop`, 'desktop', { isCopy: true }), 'desktop');
+  ok('a copy with one plain part more is still compared, by the parts’ words', extra['control-does-nothing'].some((x) => /practice|services/.test(x.detail)));
+  process.env.PRESERVE_OFF = 'pressCheck';
+  const off = await probeControls(b, `${base}/live/desktop`, 'desktop');
+  ok('the switch turns it off', !Object.values(off.controls).some((c) => c.kind === 'press'));
+} finally { await b.close(); srv.close(); }
+console.log(failed ? `${failed} FAILED` : 'ok');
+process.exit(failed ? 1 : 0);
