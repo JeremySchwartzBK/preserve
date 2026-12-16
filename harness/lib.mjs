@@ -566,7 +566,7 @@ export const ENDLESS_MOTION_RECTS = () => {
   const out = [], MOVES = /^(transform|translate|rotate|scale|left|right|top|bottom|margin|opacity|clip-path|background-position|offset-distance)/;
   for (const a of document.getAnimations ? document.getAnimations() : []) {
     try {
-      const fx = a.effect, e = fx && fx.target; if (!e || !e.isConnected || a.playState !== 'running') continue;
+      const fx = a.effect, e = fx && fx.target; if (!e || !e.isConnected || !/running|paused/.test(a.playState)) continue;
       const t = fx.getComputedTiming(); if (t.iterations !== Infinity || !(t.duration > 0)) continue;
       if (!fx.getKeyframes().some((k) => Object.keys(k).some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()))))) continue;
       // Everywhere the part gets to in one round, not only where it is now: looked at along the round and put back.
