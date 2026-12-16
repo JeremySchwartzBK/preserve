@@ -33,8 +33,9 @@ const AI_BOTS = ['GPTBot', 'ChatGPT-User', 'CCBot', 'ClaudeBot', 'anthropic-ai',
 // change", and it covers only our own wording (Jeremy, 2026-11-19). The Tour and Talent panel's words are in
 // platform/tour/tour.js, which is served the same way.
 const WORDING = {
-  linkNote: 'You’re viewing a snapshot of how this page looks and feels. Links to other pages have been disabled.',
-  formNote: 'You’re viewing a snapshot of how this page looks and feels. Forms and checkout have been disabled.',
+  // One note for every press that goes nowhere (Jeremy, 2026-12-15): with inner pages, some links work and some don't.
+  linkNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
+  formNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
   removed: ['Preserve removed', 'This Preserve has been removed.'],
   paused: ['Preserve paused', 'This Preserve is paused for now.'],
   notFound: ['Not found', 'There’s no Preserve at this address.'],
@@ -90,8 +91,31 @@ export function brandCss(b) {
     `.pt-dot::after{border-color:${A}}`,
     `.pt-dot.pt-on,.pt-dot.pt-light{background:${O};color:${A};border-color:${A}}`,
     `.preserve-note{background:${A}!important;color:${O}!important;border-radius:${btn === '999px' ? '14px' : btn}!important}`,
+    brandFontCss(b.fonts),
   ].join('')}</style>`;
 }
+
+// Brand fonts (Jeremy 2026-12-15): a heading font for the Tour's titles and the Team names, a body font for the rest
+// and the snapshot note. Each is a file we serve from /_p/bf/ (a free font, or one the studio vouched for), or an Adobe
+// font from the studio's own kit (brandKit). Ours stay behind them, so the Tour reads well while a font loads.
+const BF_FILE = /^[0-9a-f]{12}\.(woff2|woff|ttf|otf)$/, BF_FAMILY = /^[\w .-]{1,80}$/, BF_FMT = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
+const BF_ROLES = { heading: ['.pt-title,.pt-credits dd', '"Preserve Newsreader",Georgia,serif'], body: ['.pt-layer,.pt-dot,.pt-btn,.pt-cta,.pt-pill,.pt-tab,.pt-num,.preserve-note', '"Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif'] };
+export function brandFontCss(fonts) {
+  if (!fonts || typeof fonts !== 'object') return '';
+  let out = '';
+  for (const [role, [sel, after]] of Object.entries(BF_ROLES)) {
+    const f = fonts[role];
+    if (!f || !BF_FAMILY.test(f.family || '')) continue;
+    for (const x of (Array.isArray(f.faces) ? f.faces : []).slice(0, 12)) {
+      if (!BF_FILE.test(x.file || '') || !/^(\d{3}( \d{3})?|normal|bold)$/.test(x.weight || '') || !/^(normal|italic|oblique)$/.test(x.style || '')) continue;
+      out += `@font-face{font-family:"${f.family}";src:url(/_p/bf/${x.file}) format("${BF_FMT[x.file.split('.').pop()]}");font-weight:${x.weight};font-style:${x.style};font-display:swap}`;
+    }
+    out += `${sel}{font-family:"${f.family}",${after}!important}`;
+  }
+  return out;
+}
+// The studio's Adobe kit, when a brand font comes from it.
+export const brandKit = (b) => (b?.fonts && typeof b.fonts.kit === 'string' && /^[a-z0-9]{4,20}$/.test(b.fonts.kit) ? b.fonts.kit : null);
 
 const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
@@ -295,8 +319,10 @@ async function serveCopy(req, env, ctx, id, rest) {
   const kit = typeof kitId === 'string' && /^[a-z0-9]{4,20}$/.test(kitId) ? kitId : null;
   if (kit && text) text = adobeNames(text, adobeKv.names);
   const fontCss = (fonts?.length ? fontTags(fonts) : '') + (kit ? `<link rel="stylesheet" href="https://use.typekit.net/${kit}.css">` : '');
-  const brand = asset || !file.endsWith('.html') || typeof rec.studio !== 'string' ? '' : brandCss(await lookup(env, `brand:${rec.studio}`));
-  if (kit && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
+  const brandRec = asset || !file.endsWith('.html') || typeof rec.studio !== 'string' ? null : await lookup(env, `brand:${rec.studio}`);
+  const bkit = brandKit(brandRec) && brandKit(brandRec) !== kit ? brandKit(brandRec) : null;
+  const brand = brandRec ? brandCss(brandRec) + (bkit ? `<link rel="stylesheet" href="https://use.typekit.net/${bkit}.css">` : '') : '';
+  if ((kit || bkit) && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
   // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
   // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
   const reviewLink = !asset && url(req).searchParams.has('review');
@@ -373,6 +399,13 @@ export default {
       const obj = await env.COPIES.get(`platform/fonts/${font[1]}.woff2`);
       if (!obj) return new Response(null, { status: 404 });
       return new Response(obj.body, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': ROBOTS } });
+    }
+    // Brand font files (runner.mjs brandFonts): named by their content, so they never change.
+    const bf = /^\/_p\/bf\/([0-9a-f]{12})\.(woff2|woff|ttf|otf)$/.exec(url.pathname);
+    if (bf) {
+      const obj = await env.COPIES.get(`platform/bf/${bf[1]}.${bf[2]}`);
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': `font/${bf[2]}`, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-robots-tag': ROBOTS } });
     }
     if (url.pathname === '/_p/tour.js') {
       const obj = await env.COPIES.get('platform/tour.js');

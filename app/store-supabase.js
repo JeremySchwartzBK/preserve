@@ -10,9 +10,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'bad-color': 'Pick each color again: one of them isn’t a color we can use.', 'bad-shape': 'Pick a button shape.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'bad-color': 'Pick each color again: one of them isn’t a color we can use.', 'bad-shape': 'Pick a button shape.', 'busy': 'We’re still studying your site. Give it a few more seconds.', 'too-many': 'You’ve imported from sites 30 times today. Try again tomorrow, or pick your colors by hand.', 'no-link': 'Add the link the Tour CTA opens.', 'no-brand': 'Pick your brand colors first.', 'adobe-not-connected': 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.', 'font-rights': 'Confirm you have the rights to use your own font on the web, or pick another font.', 'bad-font': 'One of the fonts can’t be used. Pick it again, or pick another font.' };
 
-let drafts = new Map(), draftsOn = false, voice = null, brand = null, brandOn = false, studioCta = null, studioCtaOn = false;
+let fontsOn = false, drafts = new Map(), draftsOn = false, voice = null, brand = null, brandOn = false, studioCta = null, studioCtaOn = false, audit = null, auditOn = false;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
 // 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
@@ -24,6 +24,8 @@ let signedInAs = null;   // who the data on screen belongs to
 const justUploaded = {};
 const listeners = new Set();
 const emit = () => listeners.forEach((f) => f());
+const AUDIT_COLS = 'url,state,result,error,requested_at,finished_at';
+const auditOf = (r) => ({ url: r.url, state: r.state, result: r.result, error: r.error, at: r.requested_at, done: r.finished_at });
 const say = (e) => { const m = e?.message || String(e); return ERRORS[m] ?? (m === 'daily-limit' ? `Your studio has made ${studio?.daily_limit ?? 20} new Preserves in the last 24 hours, which is the limit. You can make more tomorrow. Refinements aren’t counted.` : m === 'plan-limit' ? `Your ${planOf().name} plan’s Live Preserves are all in use. Archive a Live Preserve or upgrade your plan first.` : unsaid(m)); };
 // Anything without a sentence of its own: a database code ("not-allowed") or a network failure never shows as it is
 // (product QA, 2026-12-09).
@@ -39,7 +41,7 @@ async function refresh() {
   if (!session) { signedInAs = null; me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
   signedInAs = uid;
-  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq] = await Promise.all([
+  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
     sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at,pages), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
@@ -54,9 +56,13 @@ async function refresh() {
     sb.from('studio_voice').select('file_name,updated_at').maybeSingle(),
     // The studio's brand (schema-brand.sql). Asked for on its own, so the app works before that table exists: until
     // then Account settings doesn't offer it.
-    sb.from('studio_brand').select('is_on,panel,ink,accent,on_accent,shape').maybeSingle(),
+    sb.from('studio_brand').select('panel,ink,accent,on_accent,shape,applied').maybeSingle(),
     // The studio's Tour end button (schema-tour-button.sql), asked for on its own for the same reason.
-    sb.from('studio_cta').select('label,url').maybeSingle(),
+    sb.from('studio_cta').select('label,url,applied').maybeSingle(),
+    // The brand reader's latest answer (schema-brand-audit.sql), on its own for the same reason.
+    sb.from('brand_audit').select(AUDIT_COLS).maybeSingle(),
+    // The brand's fonts (schema-brand-fonts.sql), on their own for the same reason.
+    sb.from('studio_brand').select('fonts').maybeSingle(),
   ]);
   if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
@@ -67,8 +73,10 @@ async function refresh() {
   draftsOn = !td.error;
   voice = sv ? { name: sv.file_name, at: sv.updated_at } : null;
   brandOn = !bq.error;
-  studioCtaOn = !scq.error; studioCta = scq.data ? { label: scq.data.label, url: scq.data.url } : null;
-  brand = bq.data ? { on: bq.data.is_on, panel: bq.data.panel, ink: bq.data.ink, accent: bq.data.accent, onAccent: bq.data.on_accent, shape: bq.data.shape } : null;
+  studioCtaOn = !scq.error; studioCta = scq.data ? { label: scq.data.label, url: scq.data.url, applied: scq.data.applied || null } : null;
+  auditOn = !baq.error; audit = baq.data ? auditOf(baq.data) : null;
+  brand = bq.data ? { panel: bq.data.panel, ink: bq.data.ink, accent: bq.data.accent, onAccent: bq.data.on_accent, shape: bq.data.shape, fonts: bfq.data?.fonts || {}, applied: bq.data.applied || null } : null;
+  fontsOn = !bfq.error;
   drafts = new Map((td.data || []).map((d) => [d.copy_id, { state: d.state, error: d.error, at: d.requested_at }]));
   const next = (cs || []).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
@@ -151,6 +159,7 @@ function fontsOf(r, last) {
 
 // A refusal because the Preserve moved on (refined or accepted in another tab or window) also brings the page up to
 // date, so it shows where the Preserve stands instead of the old buttons (product QA, 2026-12-09).
+const quiet = async (fn, args) => { const { error } = await sb.rpc(fn, args); if (error) throw error; };
 const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { if (/not-ready|not-in-review/.test(error.message || '')) await refresh(); throw error; } await refresh(); return data; };
 const act = (fn, args) => rpc(fn, args).catch((e) => alert(say(e)));
 
@@ -201,14 +210,29 @@ export const store = {
   // extra: { useVoice, brief (text), briefPdf (base64), briefName }. Without extra, the older two-value ask.
   requestTourDraft: (id, source, extra) => rpc('request_tour_draft', { cid: id, src: source || '', ...(extra ? { use_voice: extra.useVoice !== false, brief: extra.brief || '', brief_name: extra.briefName || '', brief_pdf: extra.briefPdf || '' } : {}) }).then(() => null, say),
   voice: () => voice,
-  // The studio's brand: null until it saves one. brandReady() is false until schema-brand.sql is applied.
+  // The studio's brand: its saved picks (autosaved as the owner picks) and, under applied, what visitors see (null =
+  // the standard look; schema-brand-apply.sql). brandReady() is false until schema-brand.sql is applied.
   brandReady: () => brandOn,
-  // The studio's Tour end button: null when it has none; studioCtaReady() is false until schema-tour-button.sql is applied.
+  // The studio's Tour CTA: studioCta() is what Tours show (null when none is applied); studioCtaDraft() the saved text
+  // and link. studioCtaReady() is false until schema-tour-button.sql is applied.
   studioCtaReady: () => studioCtaOn,
-  studioCta: () => studioCta,
-  setStudioCta: (label, url) => rpc('set_studio_cta', { label_t: label || '', url_t: url || '' }).then(() => null, say),
+  studioCta: () => studioCta?.applied || null,
+  studioCtaDraft: () => (studioCta ? { label: studioCta.label, url: studioCta.url } : null),
+  // Saving as the owner types: no reload, so the form isn't redrawn under them.
+  setStudioCta: (label, url) => quiet('set_studio_cta', { label_t: label || '', url_t: url || '' }).then(() => { studioCta = { applied: null, ...(studioCta || {}), label: (label || '').trim().slice(0, 24), url: (url || '').trim() }; return null; }, say),
+  applyStudioCta: () => rpc('apply_studio_cta', {}).then(() => null, say),
+  clearStudioCta: () => rpc('clear_studio_cta', {}).then(() => null, say),
   brand: () => brand,
-  setBrand: (b) => rpc('set_studio_brand', { turn_on: !!b.on, panel_c: b.panel, ink_c: b.ink, accent_c: b.accent, on_accent_c: b.onAccent, shape_c: b.shape }).then(() => null, say),
+  // The brand reader (schema-brand-audit.sql): ask for an address, then check on the answer every few seconds.
+  brandAuditReady: () => auditOn,
+  brandAudit: () => audit,
+  requestBrandAudit: (url) => rpc('request_brand_audit', { site: url || '' }).then(() => null, say),
+  async checkBrandAudit() { const { data } = await sb.from('brand_audit').select(AUDIT_COLS).maybeSingle(); audit = data ? auditOf(data) : null; return audit; },
+  brandFontsReady: () => fontsOn,
+  setBrandFonts: (f) => quiet('set_studio_brand_fonts', { heading: f.heading || null, body: f.body || null }).then(() => { brand = { applied: null, ...(brand || {}), fonts: Object.fromEntries(Object.entries({ heading: f.heading, body: f.body }).filter(([, v]) => v)) }; return null; }, say),
+  setBrand: (b) => quiet('set_studio_brand', { turn_on: false, panel_c: b.panel, ink_c: b.ink, accent_c: b.accent, on_accent_c: b.onAccent, shape_c: b.shape }).then(() => { brand = { applied: null, fonts: {}, ...(brand || {}), panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; return null; }, say),
+  // true: visitors see the saved picks; false: the standard look (the picks stay saved).
+  applyBrand: (on) => rpc('apply_studio_brand', { use_brand: !!on }).then(() => null, say),
   setVoice: (name, text) => rpc('set_studio_voice', { fname: name, txt: text }).then(() => null, say),
   // Keeping a suggestion makes it a Tour stop (or the intro card); its words can be changed on the way.
   async keepPin(id, pid, f) {

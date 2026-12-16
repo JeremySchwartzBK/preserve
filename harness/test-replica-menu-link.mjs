@@ -18,7 +18,7 @@ const b = await launch(), u = `http://127.0.0.1:${srv.address().port}/`;
 try {
   const page = await b.newPage({ viewport: { width: 1200, height: 800 } });
   await page.goto(u);
-  const note = () => page.locator('text=/viewing a snapshot of how this page/').count();
+  const note = () => page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website/').count();
   await page.click('#open'); await sleep(200);
   assert.equal(await page.evaluate(() => window.opened), 1, 'a button that opens something still does'); assert.equal(await note(), 0, 'and shows no note');
   await page.click('#spot'); await sleep(200);

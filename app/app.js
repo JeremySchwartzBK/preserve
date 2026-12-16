@@ -713,8 +713,7 @@ function refinedItem(c, p) {
     ${mine ? `<small>${esc(LAYOUT_NAME[p.layout] || p.layout || '')}</small>${aiNote(p)}` : ''}
     <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
-// The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
-const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
+// Old Preserve-level Tour buttons were Talent rows of type 'cta' (retired 2026-12-15: one studio CTA, schema-cta-global.sql); still kept out of Team.
 // AI-written Tour (Jeremy, 2026-12-07; schema-tour-draft.sql). The draft arrives as suggestions (kind 'tour-draft') that
 // visitors never see: an intro card (meta.intro, no spot on the page) and stops. The designer keeps, edits or discards
 // each. A kept intro is a 'tour' row with no spot, shown to visitors as the Tour's first card.
@@ -920,10 +919,10 @@ function panel(c, review) {
       ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
-      ${ctaBox(c)}
+      ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
-    wireCta(c);
+    wireStudioCta(() => copyPage(c.id));
     wireDraft(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
@@ -1177,14 +1176,6 @@ const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', '
 const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
-// The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
-let ctaQ = Promise.resolve();
-// What is typed in the button's two boxes and not saved yet, for one Preserve. The panel is redrawn whenever anything
-// saves or reloads, and the boxes used to be refilled from what was saved: button text typed before the link (it can't
-// be saved without one) was wiped, and so was a link not yet saved (Kerstin's user test, 2026-12-14). They show this
-// until it is saved.
-let ctaDraft = null;
-const ctaShown = (c) => (ctaDraft?.id === c.id ? ctaDraft : { l: ctaOf(c)?.body || '', u: ctaOf(c)?.meta?.url || '' });
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
 function draftBox(c) {
@@ -1273,49 +1264,6 @@ function wireDraft(c) {
   }));
 }
 
-// The button on the last stop: this Preserve's own, or the studio's from Account settings (schema-tour-button.sql).
-// With a studio button and none of its own, the tab says so and offers a different one for this Preserve only.
-function ctaBox(c) {
-  const sc = store.studioCta?.(), own = ctaOf(c), mine = own || !sc || view.ctaOwn === c.id || ctaDraft?.id === c.id;
-  const head = '<h3>Button on the last stop <span class="opt">optional</span></h3>';
-  if (!mine) return `<div class="ctabox">${head}<p class="fine">This Tour ends with your studio’s button, <b>${esc(sc.label)}</b>, which opens ${esc(sc.url.replace(/^https?:\/\//, ''))}.</p>
-    <p class="fine"><a href="#/settings">Change it for all your Preserves</a> · <button class="link" id="ctaown">Use a different button here</button></p></div>`;
-  return `<div class="ctabox">${head}<p class="fine">Visitors tap it to go to your link in a new tab.</p>
-    <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(own?.body || '')}" aria-label="Button text">
-    <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(own?.meta?.url || '')}" aria-label="Button link">
-    ${sc ? '<p class="fine"><button class="link" id="ctastudio">Use my studio’s button instead</button></p>' : store.studioCtaReady?.() ? '<p class="fine">To use one button on all your Preserves, set it in <a href="#/settings">Account settings</a>.</p>' : ''}</div>`;
-}
-function wireCta(c) {
-  if ($('#ctaown')) $('#ctaown').onclick = () => { view.ctaOwn = c.id; copyPage(c.id); setTimeout(() => $('#ctal')?.focus()); };
-  if ($('#ctastudio')) $('#ctastudio').onclick = () => (ctaQ = ctaQ.then(async () => {
-    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    ctaDraft = null; view.ctaOwn = null;
-    if (cur) await store.removePin(c.id, cur.id);
-    toast('This Tour now ends with your studio’s button'); copyPage(c.id);
-  }).catch(() => {}));
-  if (ctaDraft?.id === c.id && $('#ctau')) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
-  const typed = () => ({ id: c.id, l: $('#ctal')?.value ?? '', u: $('#ctau')?.value ?? '' });
-  const save = () => (ctaQ = ctaQ.then(async () => {
-    if (!$('#ctau') || ctaDraft?.id !== c.id) return;
-    const sent = ctaDraft, label = sent.l.trim(), raw = sent.u.trim();
-    // Visitors' button opens web pages only (tour.js). An email address used to become "https://name@studio.com" and
-    // a broken button (product QA, 2026-12-09), so it is turned down with a word instead.
-    if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) { toast('Use a web address for the button, such as your contact page.'); return; }
-    const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
-    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    // Text with no link yet stays in the box until there is a link to save it with.
-    if (!url) { if (cur) { await store.removePin(c.id, cur.id); if (ctaDraft === sent && !label) ctaDraft = null; } return; }
-    const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
-    // Once saved, the boxes show what was saved, unless more was typed while it saved.
-    if (ctaDraft === sent) ctaDraft = { ...sent, saving: true };
-    const mine = ctaDraft;
-    const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
-    if (ok && ctaDraft === mine) { ctaDraft = null; if (view.tab === 'tour' && $('#ctau')) { $('#ctal').value = ctaShown(store.copy(c.id) || c).l; $('#ctau').value = ctaShown(store.copy(c.id) || c).u; } }
-    if (ok) toast('Button saved');
-  }).catch(() => {}));
-  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) { e.oninput = () => (ctaDraft = typed()); e.onchange = () => { ctaDraft = typed(); save(); }; } });
-}
-
 function wireCred(id) {
   app.querySelectorAll('.cred').forEach((row) => {
     const get = (f) => row.querySelector(`[data-f="${f}"]`).value.trim();
@@ -1352,11 +1300,11 @@ function wireCred(id) {
 function adobeSection() {
   if (!store.adobe) return '';
   const a = store.adobe();
-  const state = !a ? 'Not connected. Preserves use substitutes for Adobe fonts.'
+  const state = !a ? 'Connect to use Adobe fonts on your Preserves.'
     : a.state === 'checking' ? 'Connecting…'
-    : a.state === 'ok' ? 'Connected. Your Preserves show your Adobe fonts.'
-    : 'We can’t reach your Adobe Fonts account, so your Preserves use substitutes for now. Check your Adobe subscription, or connect again with a new token.';
-  return `<section class="card adobebox"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
+    : a.state === 'ok' ? 'Connected. Your Preserves can use Adobe fonts.'
+    : 'We can’t reach your Adobe Fonts account. Check your Adobe subscription, or connect again with a new token.';
+  return `<section class="card adobebox" id="adobe"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
     <div class="row">${!a || a.state !== 'ok' ? `<button class="btn small" id="adconnect">${a ? 'Connect again' : 'Connect Adobe Fonts'}</button>` : ''}${a ? '<button class="btn small secondary" id="addisc">Disconnect</button>' : ''}</div></section>`;
 }
 
@@ -1368,129 +1316,310 @@ function adobeSection() {
 // The studio's brand (schema-brand.sql; plan https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7): colors and button shape
 // for the Tour and the "snapshot" note on all the studio's Preserves, accepted ones included. Off until turned on. This
 // step takes colors typed in or picked by hand; reading them from the studio's own site, fonts and the favicon come later.
-const BRAND_DEFAULT = { on: false, panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill' };
-const BRAND_SLOTS = [['panel', 'Panel background', 'Behind the Tour’s text'], ['ink', 'Text', 'The Tour’s words'],
-  ['accent', 'Accent', 'Tour button, stop markers, main buttons'], ['onAccent', 'Text on accent', 'Words on the accent color']];
-const BRAND_SHAPES = [['square', 'Square'], ['rounded', 'Slightly rounded'], ['pill', 'Pill']];
+const BRAND_DEFAULT = { panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill' };
+const BRAND_SLOTS = [['panel', 'Tour card background', 'Behind the Tour’s words'], ['ink', 'Tour card text', 'The Tour’s words'],
+  ['accent', 'Tour navigation', 'Tour button, stop markers, Back and Next'], ['onAccent', 'Tour navigation text', 'Words on the Tour navigation color']];
+const BRAND_SHAPES = [['square', 'Square'], ['rounded', 'Rounded corners'], ['pill', 'Pill']];
 const HEX6 = /^#[0-9a-f]{6}$/i;
-let brandDraft = null;  // the form's values while it is open; dropped on save
-// How readable one color is on another (WCAG contrast ratio, 1 to 21). 4.5 is the usual floor for text.
-function contrast(a, b) {
-  const lum = (h) => { const [r, g, bl] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-}
-// For a pair that is hard to read: the text color moved toward black or white until it reads, keeping its hue.
-function readableOn(bg, fg) {
-  for (const toWhite of contrast(bg, '#000000') > contrast(bg, '#ffffff') ? [false, true] : [true, false]) {
-    for (let k = 0.1; k <= 1.001; k += 0.1) {
-      const c = '#' + [1, 3, 5].map((i) => { const v = parseInt(fg.slice(i, i + 2), 16); return Math.round(v + ((toWhite ? 255 : 0) - v) * k).toString(16).padStart(2, '0'); }).join('');
-      if (contrast(bg, c) >= 4.5) return c;
-    }
-  }
-  return contrast(bg, '#000000') > contrast(bg, '#ffffff') ? '#000000' : '#ffffff';
-}
-const brandProblems = (b) => [['ink', 'panel', 'Text on the panel background'], ['onAccent', 'accent', 'Text on the accent color']]
-  .filter(([f, g]) => HEX6.test(b[f]) && HEX6.test(b[g]) && contrast(b[f], b[g]) < 4.5)
-  .map(([f, g, what]) => ({ f, what, fix: readableOn(b[g], b[f]) }));
+let brandDraft = null;  // the form's values while picks are being saved
+// Picks save as they are made (schema-brand-apply.sql); visitors see them only after "Apply brand to all Preserves".
+let brandTimer = null, brandSaving = Promise.resolve(null);
 function brandPreview(b) {
   const r = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] }[b.shape] || ['999px', '12px'];
   const ok = [b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c));
   if (!ok) return '<p class="fine">Pick all four colors to see a preview.</p>';
-  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
-      <div class="bpv-title">A calm first screen</div><p>One line and one picture tell visitors what the practice does.</p>
+  previewFonts(b.fonts);
+  const hf = previewFamily(b.fonts?.heading, '"Preserve Newsreader", Georgia, serif'), bf = previewFamily(b.fonts?.body, '"Preserve Inter", system-ui, sans-serif');
+  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]};font-family:${esc(bf)}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
+      <div class="bpv-title" style="font-family:${esc(hf)}">A warm welcome</div><p>One line and one picture tell visitors what the practice does.</p>
       <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
-    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
-    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]}">You’re viewing a snapshot of how this page looks and feels.</div>`;
+    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
+    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.</div>`;
+}
+// The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
+// browser reads its colors, fonts and button shape, and our best guess fills the slots (unsaved, so nothing changes
+// until they press Save). Each slot also offers what was found.
+let auditPoll = null, auditApplied = null;
+const siteHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
+function auditFound(r, k) {
+  if (!r?.colors) return [];
+  const c = r.colors, btn = (c.buttons || []).map((x) => ({ bg: x.bg, ink: x.ink }));
+  const pool = { panel: c.backgrounds, ink: c.texts, accent: [...btn.map((x) => ({ color: x.bg })), ...(c.accents || [])], onAccent: [...btn.map((x) => ({ color: x.ink })), ...(c.texts || [])] }[k] || [];
+  return [...new Set(pool.map((x) => x?.color).filter((x) => HEX6.test(x || '')))].slice(0, 5);
+}
+function readerBox() {
+  if (!store.brandAuditReady?.()) return '';
+  const a = store.brandAudit?.();
+  if (a && (a.state === 'queued' || a.state === 'working')) return `<div class="breader"><p class="fine"><span class="spin"></span> Studying <b>${esc(siteHost(a.url))}</b>. This usually takes under a minute.</p></div>`;
+  const r = a?.state === 'done' ? a.result : null;
+  return `<div class="breader"><label for="burl"><b>Import my brand</b><small>Paste your own site’s address and we’ll import its colors, fonts and button shape.</small></label>
+    <div class="row"><input type="url" id="burl" placeholder="yourstudio.com" value="${esc(a?.url || '')}" spellcheck="false"><button class="btn small secondary" id="bread">${r ? 'Import again' : 'Import brand elements'}</button></div>
+    ${a?.state === 'failed' ? `<p class="fine bad">${esc(a.error || 'We couldn’t read that site.')} You can also pick your colors by hand below.</p>` : ''}</div>`;
+}
+// Brand fonts (schema-brand-fonts.sql; Jeremy, 2026-12-15: free, Adobe and the studio's own font files, all in the
+// first version). Each role offers our standard font, what the reader found on the studio's site (with the closest free
+// font when theirs can't be used as it is), or any free font by name. A font from their own site's files needs their
+// word that they may use it on the web, the same choice as on the Fonts step.
+const FONT_ROLES = [['heading', 'Headline font', 'Tour stop titles and names in Team', 'Newsreader'], ['body', 'Text font', 'Everything else: stops, buttons and the visitor note', 'Inter']];
+const FACE_W = /^([1-9]00( [1-9]00)?|normal|bold)$/;
+const sameFont = (a, b) => (!a && !b) || (!!a && !!b && a.use === b.use && a.family === b.family);
+function fontChoices(role, ar) {
+  const f = ar?.fonts?.brand?.[role], out = [];
+  if (f?.family) {
+    if (f.google) out.push({ k: 'site', label: `${f.family}, from your site`, spec: { use: 'free', family: f.family } });
+    else if (f.kind === 'adobe') out.push({ k: 'site', label: `${f.family}, from Adobe Fonts`, spec: { use: 'adobe', family: f.family }, adobe: true });
+    else if (f.kind === 'upload') {
+      const files = (f.faces || []).map((x) => ({ url: (x.urls || []).find((u) => /\.(woff2?|ttf|otf)(\?|#|$)/i.test(u)) || (x.urls || [])[0], weight: String(x.weight || '400'), style: x.style || 'normal' }))
+        .filter((x) => /^https?:\/\//.test(x.url || '') && FACE_W.test(x.weight) && ['normal', 'italic', 'oblique'].includes(x.style)).slice(0, 12);
+      if (files.length) out.push({ k: 'site', label: `${f.family}, your site’s own font files`, spec: { use: 'upload', family: f.family, files }, upload: true });
+    }
+    if (f.substitute && f.substitute !== f.family) out.push({ k: 'sub', label: `${f.substitute}, the closest free font to ${f.family}`, spec: { use: 'substitute', family: f.substitute, of: f.family } });
+  }
+  return out;
+}
+// The preview loads the chosen fonts where it can: free ones from Google Fonts, the studio's own files from its site
+// (its site may not allow that; the Tour itself serves our copy). Adobe fonts show in the Tour, not here.
+const previewFontsLoaded = new Set();
+function previewFonts(fonts) {
+  for (const role of ['heading', 'body']) {
+    const f = fonts?.[role];
+    if (!f) continue;
+    const key = JSON.stringify(f);
+    if (previewFontsLoaded.has(key)) continue;
+    previewFontsLoaded.add(key);
+    if (f.use === 'free' || f.use === 'substitute') {
+      const l = document.createElement('link'); l.rel = 'stylesheet';
+      l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f.family).replace(/%20/g, '+')}:wght@400;700&display=swap`;
+      l.onerror = () => {}; document.head.append(l);
+    } else if (f.use === 'upload') {
+      const st = document.createElement('style');
+      st.textContent = (f.files || []).map((x) => `@font-face{font-family:"${f.family.replace(/"/g, '')}";src:url("${x.url.replace(/"/g, '%22')}");font-weight:${x.weight};font-style:${x.style};font-display:swap}`).join('');
+      document.head.append(st);
+    }
+  }
+}
+const previewFamily = (f, std) => (f ? `"${f.family.replace(/"/g, '')}", ${std}` : std);
+function fontSection(b, ar) {
+  if (!store.brandFontsReady?.()) return '';
+  const fonts = b.fonts || {}, adobe = store.adobe?.();
+  return `<div class="bfonts">${FONT_ROLES.map(([role, label, hint, std]) => {
+    const cur = fonts[role] || null, list = fontChoices(role, ar);
+    const sel = !cur ? 'std' : list.find((c) => sameFont(c.spec, cur))?.k || 'other';
+    const pick = list.find((c) => c.k === sel);
+    const found = ar?.fonts?.brand?.[role];
+    return `<div class="bslot bfont" data-role="${role}"><span><b>${label}</b><small>${hint}</small></span>
+      <select data-bf="${role}" aria-label="${label}"><option value="std"${sel === 'std' ? ' selected' : ''}>Standard (${std})</option>
+        ${list.map((c) => `<option value="${c.k}"${sel === c.k ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}
+        <option value="other"${sel === 'other' ? ' selected' : ''}>Another free font</option></select>
+      ${sel === 'other' ? `<div class="row"><input type="text" data-bfname="${role}" value="${esc(cur?.family || '')}" placeholder="A Google Fonts name, like Fraunces" maxlength="80" spellcheck="false" aria-label="${label}: a free font’s name"></div>` : ''}
+      ${pick?.adobe && !(adobe && adobe.state !== 'disconnected') ? `<p class="fine bad">${esc(found.family)} comes from Adobe Fonts. <a href="#/settings" data-jump="adobe">Connect Adobe Fonts</a> to use it${found.substitute ? `, or use ${esc(found.substitute)} instead` : ''}.</p>` : ''}
+      ${pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
+      ${!list.length && found?.family ? `<p class="fine">Your site uses ${esc(found.family)}, which we can’t serve. Pick a free font instead.</p>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+// The picks match what was last applied (colors, shape and fonts).
+function brandMatches(b, ap) {
+  if (!ap) return false;
+  if (['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (ap[k] || '').toLowerCase())) return false;
+  return ['heading', 'body'].every((r) => sameFont(b.fonts?.[r], ap.fonts?.[r]) && !!b.fonts?.[r]?.rights === !!ap.fonts?.[r]?.rights);
 }
 function brandSection() {
   if (!store.brandReady?.()) return '';
   const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
-  const probs = brandProblems(b);
-  return `<section class="card setbox" id="brand"><h2>Brand</h2>
-    <p class="sub">Your colors and button shape on the Tour and the snapshot note, on all your Preserves. Your Preserved pages themselves never change.</p>
-    <label class="switch"><input type="checkbox" id="bon" ${b.on ? 'checked' : ''}><span class="knob"></span><span>Use my brand on my Preserves</span></label>
+  const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
+  const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
+  return `<section class="card setbox" id="brand"><h2>Branding</h2>
+    <p class="sub">Customize visitor Tours with your brand elements.</p>
+    ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
-        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c"></label>`).join('')}
+        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c">${found(k)}</label>`).join('')}
       <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
-      ${probs.map((p) => `<p class="fine bad">${p.what} is hard to read. <button class="link" data-bfix="${p.f}" data-v="${p.fix}">Use ${p.fix} instead</button></p>`).join('')}
+      ${fontSection(b, ar)}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
-    <div class="row"><button class="btn small" id="bsave">Save brand</button>${brandDraft ? '<button class="btn small secondary" id="bundo">Undo changes</button>' : ''}</div></section>`;
+    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
 }
+// A brand's fonts as they can be saved: a free font needs a name, the studio's own files its word on the rights.
+function brandFontProblem(f) {
+  for (const [role, label] of FONT_ROLES) {
+    if (f?.[role]?.use === 'free' && !/^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/.test(f[role].family || '')) return `Type the name of a free font for the ${label.toLowerCase()}, like Fraunces.`;
+    if (f?.[role]?.use === 'adobe' && !(store.adobe?.() && store.adobe().state !== 'disconnected')) return 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.';
+    if (f?.[role]?.use === 'upload' && !f[role].rights) return `Confirm you have the rights to use ${f[role].family} on the web, or pick another ${label.toLowerCase()}.`;
+  }
+  return null;
+}
+// Saves what can be saved of the picks; a half-made choice (a font name not typed yet) waits. Returns an error or null.
+async function saveBrandNow() {
+  const b = brandDraft, st = store.brand() || {};
+  if (!b) return null;
+  if ([b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c)) && ['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (st[k] || '').toLowerCase())) {
+    const err = await store.setBrand(b);
+    if (err) { toast(err); return err; }
+  }
+  // A role whose choice isn't finished keeps what was saved before.
+  const fonts = b.fonts && Object.fromEntries(['heading', 'body'].map((r) => [r, brandFontProblem({ [r]: b.fonts[r] }) ? st.fonts?.[r] || null : b.fonts[r] || null]));
+  if (store.brandFontsReady?.() && fonts && !['heading', 'body'].every((r) => sameFont(fonts[r], st.fonts?.[r]) && (fonts[r]?.rights ?? null) === (st.fonts?.[r]?.rights ?? null))) {
+    const err = await store.setBrandFonts(fonts);
+    if (err) { toast(err); return err; }
+  }
+  if (brandDraft === b && brandMatches(b, { ...store.brand(), fonts: store.brand()?.fonts || {} })) brandDraft = null;
+  return null;
+}
+const saveBrandSoon = () => { clearTimeout(brandTimer); brandTimer = setTimeout(() => { brandSaving = brandSaving.then(saveBrandNow, saveBrandNow); }, 500); };
+const saveBrandAll = () => { clearTimeout(brandTimer); return (brandSaving = brandSaving.then(saveBrandNow, saveBrandNow)); };
 function wireBrand() {
   const box = $('#brand'); if (!box) return;
   const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
-  const set = (k, v, again) => { brandDraft = { ...cur(), [k]: v }; if (again) return redraw(); $('#bpv').innerHTML = brandPreview(brandDraft); };
+  const set = (k, v, again) => {
+    brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
+    if (again) return redraw();
+    $('#bpv').innerHTML = brandPreview(brandDraft);
+  };
   box.querySelectorAll('[data-bc]').forEach((i) => { i.oninput = () => { set(i.dataset.bc, i.value); const t = box.querySelector(`[data-bh="${i.dataset.bc}"]`); if (t) t.value = i.value; }; i.onchange = () => set(i.dataset.bc, i.value, true); });
   box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
   box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
-  box.querySelectorAll('[data-bfix]').forEach((x) => (x.onclick = () => set(x.dataset.bfix, x.dataset.v, true)));
-  $('#bon').onchange = () => set('on', $('#bon').checked, true);
-  if ($('#bundo')) $('#bundo').onclick = () => { brandDraft = null; redraw(); };
-  $('#bsave').onclick = async () => {
+  box.querySelectorAll('[data-bpick]').forEach((x) => (x.onclick = () => set(x.dataset.bpick, x.dataset.v, true)));
+  const ar0 = () => (store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null);
+  const setFont = (role, spec, again = true) => set('fonts', { ...(cur().fonts || {}), [role]: spec }, again);
+  box.querySelectorAll('[data-bf]').forEach((x) => (x.onchange = () => {
+    const role = x.dataset.bf, c = fontChoices(role, ar0()).find((y) => y.k === x.value);
+    if (x.value === 'std') return setFont(role, null);
+    if (x.value === 'other') return setFont(role, { use: 'free', family: '' });
+    setFont(role, c.upload ? { ...c.spec, rights: false } : c.spec);
+  }));
+  box.querySelectorAll('[data-bfname]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfname, { use: 'free', family: x.value.trim().replace(/\s+/g, ' ') })));
+  box.querySelectorAll('[data-bfrights]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfrights, { ...cur().fonts[x.dataset.bfrights], rights: x.checked })));
+  box.querySelectorAll('[data-bfsub]').forEach((x) => (x.onclick = () => setFont(x.dataset.bfsub, fontChoices(x.dataset.bfsub, ar0()).find((y) => y.k === 'sub').spec)));
+  box.querySelectorAll('[data-jump]').forEach((x) => (x.onclick = (e) => { e.preventDefault(); document.getElementById(x.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  // The reader: ask, then look for the answer every two seconds for up to two minutes. The first time an answer comes
+  // in, its best guess fills the form and is saved (not applied).
+  const take = (a) => {
+    if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
+    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess }; saveBrandSoon(); return true;
+  };
+  const poll = () => {
+    clearTimeout(auditPoll);
+    const until = Date.now() + 120e3;
+    const tick = async () => {
+      const a = await store.checkBrandAudit().catch(() => null);
+      if (!$('#brand')) return;
+      if (a && (a.state === 'queued' || a.state === 'working')) {
+        if (Date.now() < until) { auditPoll = setTimeout(tick, 2000); return; }
+        toast('Importing from your site is taking longer than usual. Try again in a minute, or pick your colors by hand.');
+      }
+      auditPoll = null; take(a); redraw();
+    };
+    auditPoll = setTimeout(tick, 2000);
+  };
+  const st = store.brandAudit?.()?.state;
+  if (st === 'queued' || st === 'working') { if (!auditPoll) poll(); }
+  if ($('#bread')) $('#bread').onclick = async () => {
+    const u = $('#burl').value.trim();
+    if (!u) return toast('Paste your site’s address first.');
+    auditApplied = null;
+    const err = await store.requestBrandAudit(u);
+    if (err) return toast(err);
+    redraw(); poll();
+  };
+  if ($('#burl')) $('#burl').onkeydown = (e) => { if (e.key === 'Enter') $('#bread').click(); };
+  $('#bapply').onclick = async () => {
     const b = cur();
     if (![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c))) return toast('Pick all four colors first.');
-    if (b.on && brandProblems(b).length) return toast('Some text would be hard to read. Use the suggested colors, or pick others.');
-    const err = await store.setBrand(b);
+    const fp = brandFontProblem(b.fonts);
+    if (fp) return toast(fp);
+    if (!brandDraft) brandDraft = b;  // a studio that never picked saves the standard colors first
+    if (await saveBrandAll()) return;
+    if (!store.brand()) { const err = await store.setBrand(b); if (err) return toast(err); }
+    const err = await store.applyBrand(true);
     if (err) return toast(err);
-    brandDraft = null; toast(b.on ? 'Brand saved. Visitors see it on all your Preserves within a few minutes.' : 'Brand saved. It’s off, so visitors see the standard look.'); redraw();
+    brandDraft = null; toast('Brand applied. Visitors see it on all your Preserves within a few minutes.'); redraw();
+  };
+  if ($('#bdefault')) $('#bdefault').onclick = async () => {
+    await saveBrandAll();
+    const err = await store.applyBrand(false);
+    if (err) return toast(err);
+    toast('Default styling applied. Visitors see the standard look within a few minutes, and your brand picks stay saved.'); redraw();
   };
 }
-// The Tour's end button for all the studio's Preserves (schema-tour-button.sql; Jeremy, 2026-12-14). A Preserve with
-// its own button keeps it; the Tour tab offers to go back to this one.
+// The Tour CTA for all the studio's Preserves (schema-tour-button.sql, schema-brand-apply.sql; Jeremy, 2026-12-14/15).
+// Saved as typed; Tours show it only after "Apply CTA to all Preserves". A Preserve with its own CTA keeps it; the Tour
+// tab offers to go back to this one.
 const webLink = (raw) => {
   raw = (raw || '').trim();
   if (!raw) return '';
   if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) return null;  // the button opens web pages only (tour.js)
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
-function ctaSection() {
+let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
+// One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
+// too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
+function ctaSection(inTour) {
   if (!store.studioCtaReady?.()) return '';
-  const s = store.studioCta();
-  return `<section class="card setbox" id="cta"><h2>Tour end button</h2>
-    <p class="sub">The button on the last stop of your Tours, such as “Book a call” linking to your contact page. Change it here and every Tour that uses it changes too.</p>
-    <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text, e.g. Book a call" value="${esc(s?.label || '')}" aria-label="Button text">
-      <input id="scu" placeholder="Link, e.g. your contact page" value="${esc(s?.url || '')}" aria-label="Button link"></div>
-    <div class="row"><button class="btn small" id="scsave">Save button</button>${s ? '<button class="btn small secondary" id="scdel">Remove</button>' : ''}</div>
-    <p class="fine">A Preserve can still have a button of its own, set on its Tour tab.</p></section>`;
+  const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
+  const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
+  return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
+    <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
+    <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
+      <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
+    <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
+    ${inTour ? '<p class="fine">This CTA is the same on all your Preserves.</p>' : ''}</section>`;
 }
-function wireStudioCta() {
+async function saveCtaSetNow() {
+  const d = ctaSetDraft;
+  if (!d) return null;
+  const err = await store.setStudioCta(d.label, d.url);
+  if (err) { toast(err); return err; }
+  if (ctaSetDraft === d) ctaSetDraft = null;
+  return null;
+}
+const saveCtaSetAll = () => { clearTimeout(ctaSetTimer); return (ctaSetSaving = ctaSetSaving.then(saveCtaSetNow, saveCtaSetNow)); };
+function wireStudioCta(again = settingsPage) {
   if (!$('#cta')) return;
-  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
-  $('#scsave').onclick = async () => {
-    const url = webLink($('#scu').value);
-    if (url === null) return toast('Use a web address for the button, such as your contact page.');
-    if (!url) return toast('Add the link the button opens.');
-    const err = await store.setStudioCta($('#scl').value.trim(), url);
-    if (err) return toast(err);
-    toast('Button saved. Your Tours show it within a few minutes.'); redraw();
+  const redraw = () => { const y = scrollY; again(); scrollTo(0, y); };
+  const typed = () => {
+    ctaSetDraft = { label: $('#scl').value, url: $('#scu').value };
+    clearTimeout(ctaSetTimer); ctaSetTimer = setTimeout(saveCtaSetAll, 600);
   };
-  if ($('#scdel')) $('#scdel').onclick = async () => {
-    if (!(await confirmCard({ title: 'Remove the Tour end button?', body: 'Tours without a button of their own will end without one.', ok: 'Remove' }))) return;
-    const err = await store.setStudioCta('', '');
+  $('#scl').oninput = typed; $('#scu').oninput = typed;
+  $('#scapply').onclick = async () => {
+    const label = $('#scl').value.trim(), url = webLink($('#scu').value);
+    if (url === null) return toast('Use a web address for the button, such as your contact page.');
+    if (!url) return toast('Add the link the Tour CTA opens.');
+    // From a Preserve's Tour tab it isn't obvious the change reaches every Tour (Jeremy, 2026-12-15), so it asks first.
+    if (again !== settingsPage && !(await confirmCard({ title: 'Change the CTA on all your Preserves?', body: `Every Tour will end with “${label || 'Get in touch'}”, linking to ${url.replace(/^https?:\/\//, '')}. This isn’t just for this Preserve.`, ok: 'Apply to all Preserves' }))) return;
+    ctaSetDraft = { label, url };
+    if (await saveCtaSetAll()) return;
+    const err = await store.applyStudioCta();
     if (err) return toast(err);
-    toast('Button removed.'); redraw();
+    toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
+  };
+  if ($('#scclear')) $('#scclear').onclick = async () => {
+    if (!(await confirmCard({ title: 'Clear your Tour CTA?', body: again === settingsPage ? 'Your Tours will end without a CTA.' : 'This removes the CTA from all your Preserves, not just this one.', ok: 'Clear' }))) return;
+    clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
+    const err = await store.clearStudioCta();
+    if (err) return toast(err);
+    toast('Tour CTA cleared.'); redraw();
   };
 }
 function voiceSection() {
   if (!store.voice) return '';
   const v = store.voice();
   return `<section class="card setbox" id="voice"><h2>Writing voice</h2>
-    <p class="sub">${v ? `Tours we write for you use ${esc(v.name || 'your file')}, saved ${day(v.at)}.` : 'Upload a file that describes or shows how you write, such as voice.md, and Tours we write for you will sound like you.'}</p>
+    <p class="sub">${v ? `Tours we write for you use ${esc(v.name || 'your file')}, saved ${day(v.at)}.` : 'Upload a file that describes your writing voice (such as voice.md) so that AI-generated Tours sound like your brand.'}</p>
     <div class="row"><button class="btn small ${v ? 'secondary' : ''}" data-up="voice">${v ? 'Upload a new one' : 'Upload writing voice'}</button></div>
-    <p class="fine">${v ? 'A new one is used on all your Preserves from now on.' : 'A text or Markdown file. You can also upload it from the Tour tab of any Preserve.'}</p></section>`;
+    ${v ? '<p class="fine">This document will be used to guide AI writing.</p>' : ''}</section>`;
 }
 function profileSection() {
   const me = store.me() || {}, st = store.studio?.() || {};
-  return `<section class="card setbox" id="profile"><h2>Profile and sign-in</h2>
-    <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Studio</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
+  return `<section class="card setbox" id="profile"><h2>Account</h2>
+    <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Business</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
     <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
 }
 function settingsPage() {
   const cur = store.plan();
-  shell(`<div class="head"><div><h1>Account settings</h1><p class="sub">These apply to all your Preserves.</p></div></div>
+  shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
     ${brandSection()}
     ${ctaSection()}
@@ -1507,7 +1636,7 @@ function settingsPage() {
   wireStudioCta();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
-    if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'All your Preserves switch to substitutes for Adobe fonts. Connect again any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitutes now.'); }
+    if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'We’ll use substitutes for any Adobe fonts on your Preserves. Reconnect at any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitute fonts.'); }
   };
   app.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => {
     const p = PLANS.find((x) => x.id === b.dataset.p);

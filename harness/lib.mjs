@@ -133,6 +133,10 @@ export const OVERLAY_SELECTORS = [
   // page's own code (The Dial's "brings the world to you", 2026-11-28, opened partway through the check). Forms placed
   // in the page's content stay.
   'body > .mcforms-wrapper',
+  // Kajabi's pop-up form: written into the page's content where its embed code sits, shown later as a window-sized
+  // dimmed layer (tobemagnetic.com's "Uplevel Your Inbox", spot check 2, 2026-12-16: kept open over the whole copy on
+  // both layouts, nothing under it could be pressed). Its inline form (kajabi-form--inline) stays.
+  '.kajabi-form--popup',
   // inKind's rewards offer ("Get $20"), a sheet that slides up a few seconds in on phones (Borrachito, 2026-11-28), in an
   // element of its own over a see-through layer, so the dimmed-layer test in markPromos doesn't catch it.
   'inkind-modal-drawer',
@@ -164,9 +168,66 @@ export async function hideOverlays(page) {
   // check that the copy, like most loads of the live page, keeps folded away, and the copy was held for a part that
   // "shows on the live page but stays empty in the copy" (2026-12-15).
   await lateStarts(page).catch(() => []);
+  await embedStandIns(page).catch(() => []);
   await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+}
+
+// An embed that another company's server draws, and that never arrived. A booking form is the case that started this
+// list: the restaurant's page carries a script from the booking service, which writes a small form into the page
+// (party size, date, time, a button). The service turns away browsers that come from a data centre, ours included, so
+// at capture the box stayed empty, the copy had no form where every visitor of the live site sees one (The Babe, Dec 15
+// spot check, gap row 209), and the check, which sees the live page the same way, agreed with the copy. Where the
+// script is in the page and nothing was drawn for it, a plain stand-in of our own takes the place: the size the
+// service's own loader gives for the layout asked for in the script's address, its fields as they first show, and a
+// button that only brings up the snapshot note. Keyed on the embed's address alone, whatever the site is built with;
+// nothing of the service's is fetched or kept. Run on the live page by capture and by the check alike (hideOverlays),
+// so both see the same page; a later run takes the stand-in away again if the real form did arrive after all.
+export const EMBED_STAND_INS = [
+  { name: 'booking form', src: '(^|//)(www\\.)?opentable\\.[a-z.]+/widget/reservation/loader', drawn: 'iframe[src*="opentable."],[id^="ot-widget-container"]',
+    sizes: { standard: { standard: [224, 301], tall: [288, 490], wide: [840, 350] }, button: { standard: [210, 113] }, waitlist: { standard: [224, 203], wide: [840, 350] }, multi: { standard: [224, 358], tall: [288, 547], wide: [872, 120] } },
+    title: 'Make a Reservation', button: 'Find a Table' },
+];
+export async function embedStandIns(page, hints = EMBED_STAND_INS) {
+  return page.evaluate((hints) => {
+    const out = [], now = performance.now();
+    for (const h of hints) {
+      const re = new RegExp(h.src, 'i');
+      for (const sc of document.querySelectorAll('script[src]')) {
+        const src = sc.getAttribute('src') || ''; if (!re.test(src)) continue;
+        const box = sc.parentElement; if (!box || box === document.head || box.closest('head')) continue;
+        const real = [...box.querySelectorAll(h.drawn)].some((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 30; });
+        const mine = box.querySelector(':scope > [data-pv-embed-standin]');
+        if (real) { if (mine) mine.remove(); continue; }
+        if (mine) continue;
+        const t = performance.getEntriesByType('resource').find((e) => e.name.split('?')[0].endsWith(src.split('?')[0].replace(/^https?:/, '')));
+        if (document.readyState !== 'complete' || (t && now - t.responseEnd < 1500)) continue;
+        let q; try { q = new URL(src, location.href).searchParams; } catch { continue; }
+        // The service's loader gives the wide layout only to a window at least that wide, and its narrow one otherwise.
+        const type = h.sizes[q.get('type')] ? q.get('type') : 'standard', of = h.sizes[type];
+        const wide = q.get('theme') === 'wide' && of.wide && matchMedia(`(min-width: ${of.wide[0]}px)`).matches;
+        const [w, ht] = wide ? of.wide : (q.get('theme') !== 'wide' && of[q.get('theme')]) || of.standard, dark = q.get('dark') === 'true';
+        const ink = '#2d333f', card = dark ? ink : '#fff', fg = dark ? '#fff' : ink, line = '#d8d9db', F = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+        const day = new Date().toLocaleDateString(q.get('lang') || undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        const f = document.createElement('form');
+        f.setAttribute('data-pv-embed-standin', h.name); f.setAttribute('aria-label', h.title);
+        // The holder stands where the service's frame would: its size, and like a frame it neither shrinks nor grows
+        // with the box around it. The form itself fills it in the narrow layouts and sits across its middle in the wide
+        // one (the room above and below is where the service's own lists would drop open; the restaurant's page gives the
+        // frame a box only as tall as the form and centres the frame on it).
+        f.setAttribute('style', `all:initial;box-sizing:border-box;display:inline-flex;flex-direction:column;justify-content:center;flex:none;width:${w}px;height:${ht}px;overflow:hidden;vertical-align:bottom;font:400 16px/1.4 ${F}`);
+        const cell = (txt, i) => `<span style="all:initial;box-sizing:border-box;display:block;flex:1 1 0;min-width:0;padding:12px 14px;background:#fff;color:${ink};font:400 16px/24px ${F};white-space:nowrap;overflow:hidden;border:0 solid ${line};${wide ? `border-left-width:${i ? 1 : 0}px` : `border-top-width:${i ? 1 : 0}px`}">${txt}</span>`;
+        const press = `<button type="submit" style="all:initial;box-sizing:border-box;display:block;flex:${wide ? '1 1 0' : 'none'};padding:12px 14px;text-align:center;cursor:pointer;background:${dark ? '#f1f2f4' : '#da3743'};color:${dark ? ink : '#fff'};font:700 16px/24px ${F};white-space:nowrap">${h.button}</button>`;
+        f.innerHTML = `<span style="all:initial;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:12px;width:100%;${wide ? '' : 'height:100%;'}padding:16px;background:${card};font:inherit">`
+          + (type === 'button' ? '' : `<span style="all:initial;display:block;text-align:center;color:${fg};font:700 18px/24px ${F}">${h.title}</span>`)
+          + `<span style="all:initial;display:flex;flex-direction:${wide ? 'row' : 'column'};border-radius:4px;overflow:hidden;border:1px solid ${dark ? 'transparent' : line};font:inherit">${type === 'button' ? '' : cell(day, 0) + cell('7:00 PM', 1) + cell('2 people', 2)}${press}</span></span>`;
+        f.addEventListener('submit', (e) => e.preventDefault());
+        sc.after(f); out.push({ name: h.name, w, h: ht });
+      }
+    }
+    return out;
+  }, hints);
 }
 
 // Start-up code that ran before the part of the page it works on had arrived, run once more. An add-on's start-up call
@@ -300,6 +361,13 @@ export function markPromos() {
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
+    // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
+    // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && e.children.length) {
+      const shown = [...e.children].filter((c) => { const b = c.getBoundingClientRect(); return b.width && b.height && getComputedStyle(c).visibility !== 'hidden'; });
+      if (shown.length && shown.every((c) => c.hasAttribute('data-preserve-promo') || (/cookie|consent/i.test(c.className?.toString?.() || '') && COOKIES.test(c.innerText || '') && c.querySelector('button,[role="button"],a')))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     // A pinned layer over the whole window that lets taps through itself and only places a box inside it (a consent
     // box held in a window-sized, see-through holder: flora.ai's "Cookie preferences", gap row 190, kept on every
     // screen of the copy) is as big as what it shows, not as big as its holder.
@@ -318,6 +386,16 @@ export function markPromos() {
     // A cookie notice from a consent app we have no name for: pinned, under half the window, says "cookies" and has a
     // button (Avada's bar across a third of Besame Cosmetics' phone page, 2026-12-09).
     if (text && text.length < (inner ? 2000 : 800) && COOKIES.test(text) && CONSENT.test(text) && s.visibility !== 'hidden' && (inner || e).querySelector('button,[role="button"],a')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // The small pinned control a consent app leaves behind once its notice is answered or hidden: no words, only
+    // buttons whose spoken labels are all about cookies or consent (consent.studio's two round buttons, "Open cookie
+    // preferences" and "Open cookie overview", stayed in the corner of Eddie Rocket's copy; gap row 179). Pressing
+    // one can only open the consent app's own windows, which the copy does not carry. Parts of the holder that are
+    // not showing (the app's closed windows) don't count.
+    if (!inner && !text && area < innerWidth * innerHeight * 0.03 && s.visibility !== 'hidden') {
+      const btns = [...e.querySelectorAll('button,[role="button"],a')].filter((b) => b.getBoundingClientRect().width);
+      const said = (b) => (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
+      if (btns.length && btns.length <= 4 && btns.every((b) => /\bcookies?\b|\bconsent\b/i.test(said(b))) && ![...e.querySelectorAll('input,video,iframe,img')].some((x) => x.getBoundingClientRect().width)) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     const closeBtn = () => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || /close|dismiss/i.test(c.className?.toString?.() || ''));
     // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
     // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
@@ -478,6 +556,41 @@ export const ANIMATED_IMAGE_RECTS = async () => {
       if (animated) out.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
     } catch {}
   }));
+  return out;
+};
+
+// Where a video shows: left out of picture comparisons (check.mjs videoMask), because the capture browser cannot play
+// most of them and one look shows the film, the next a blank box or the still. The page's own video elements, an
+// embed given the provider's still (data-pv-embed), and a background video box: ours in the copy (data-pv-bgvideo),
+// the template's on the live page.
+export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url]';
+// Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
+// Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
+// comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
+// the motion check. A wall of small photos gliding sideways behind a heading filled a site's first screen: two photos
+// of the live page were 28% apart, the copy, which looks and moves the same, 47% from the reference, and it was held
+// (Jubilee Housing, Dec 15, gap row 226). Only an animation that never ends and changes where the part is drawn or
+// how much of it shows counts; the box is everywhere the part gets to in one round, inside whatever clips it.
+export const ENDLESS_MOTION_RECTS = () => {
+  const out = [], MOVES = /^(transform|translate|rotate|scale|left|right|top|bottom|margin|opacity|clip-path|background-position|offset-distance)/;
+  for (const a of document.getAnimations ? document.getAnimations() : []) {
+    try {
+      const fx = a.effect, e = fx && fx.target; if (!e || !e.isConnected || !/running|paused/.test(a.playState)) continue;
+      const t = fx.getComputedTiming(); if (t.iterations !== Infinity || !(t.duration > 0)) continue;
+      if (!fx.getKeyframes().some((k) => Object.keys(k).some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()))))) continue;
+      // Everywhere the part gets to in one round, not only where it is now: looked at along the round and put back.
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const at = a.currentTime;
+      const see = () => { const r = e.getBoundingClientRect(); x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); };
+      see();
+      if (typeof at === 'number') { try { const base = at - (at % t.duration); for (let i = 0; i <= 8; i++) { a.currentTime = base + t.duration * Math.min(i / 8, 0.999); see(); } } finally { a.currentTime = at; } }
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p); if (!/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) continue;
+        const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom);
+      }
+      x0 = Math.max(x0, 0); x1 = Math.min(x1, document.documentElement.clientWidth);
+      if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
+    } catch {}
+  }
   return out;
 };
 

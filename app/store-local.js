@@ -127,10 +127,48 @@ export const store = {
   setVoice(name) { db.studio.voice = { name, at: now() }; emit(); return Promise.resolve(null); },
   brandReady() { return true; },
   studioCtaReady() { return true; },
-  studioCta() { return db.studio.cta || null; },
-  setStudioCta(label, url) { db.studio.cta = url ? { label: (label || '').trim().slice(0, 24) || 'Get in touch', url } : null; emit(); return Promise.resolve(null); },
+  studioCta() { return db.studio.cta?.applied || null; },
+  studioCtaDraft() { return db.studio.cta ? { label: db.studio.cta.label, url: db.studio.cta.url } : null; },
+  // Saved as typed, without a redraw (as the real store); applied or cleared with one.
+  setStudioCta(label, url) { db.studio.cta = { applied: null, ...(db.studio.cta || {}), label: (label || '').trim().slice(0, 24), url: (url || '').trim() }; save(db); return Promise.resolve(null); },
+  applyStudioCta() {
+    const c = db.studio.cta;
+    if (!c?.url) return Promise.resolve('Add the link the Tour CTA opens.');
+    if (!/^https?:\/\/[^\s/]+\.[^\s]+$/.test(c.url)) return Promise.resolve('That doesn’t look like a web address.');
+    c.applied = { label: c.label || 'Get in touch', url: c.url }; emit(); return Promise.resolve(null);
+  },
+  clearStudioCta() { db.studio.cta = null; emit(); return Promise.resolve(null); },
   brand() { return db.studio.brand || null; },
-  setBrand(b) { db.studio.brand = { on: !!b.on, panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; emit(); return Promise.resolve(null); },
+  // Demo brand reader: a made-up studio site, read in two seconds; an address with "broken" in it fails.
+  brandAuditReady() { return true; },
+  brandAudit() { return db.studio.audit || null; },
+  requestBrandAudit(url) {
+    url = (url || '').trim(); if (!/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(url)) return Promise.resolve('That doesn’t look like a web address.');
+    if (!/^https?:/i.test(url)) url = 'https://' + url;
+    db.studio.audit = { url, state: 'working', at: now() }; emit();
+    setTimeout(() => {
+      db.studio.audit = /broken/.test(url) ? { url, state: 'failed', error: 'We couldn’t open that address. Check it and try again.', at: now() } : { url, state: 'done', at: now(), result: DEMO_AUDIT(url) };
+      emit();
+    }, 2000);
+    return Promise.resolve(null);
+  },
+  checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
+  brandFontsReady() { return true; },
+  setBrandFonts(f) {
+    for (const x of [f.heading, f.body]) {
+      if (x?.use === 'adobe' && !this.adobe()) return Promise.resolve('Connect Adobe Fonts first to use a font from Adobe, or pick another font.');
+      if (x?.use === 'upload' && !x.rights) return Promise.resolve('Confirm you have the rights to use your own font on the web, or pick another font.');
+    }
+    db.studio.brand = { applied: null, panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill', ...(db.studio.brand || {}), fonts: Object.fromEntries(Object.entries({ heading: f.heading, body: f.body }).filter(([, v]) => v)) };
+    save(db); return Promise.resolve(null);
+  },
+  setBrand(b) { db.studio.brand = { applied: null, fonts: {}, ...(db.studio.brand || {}), panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; save(db); return Promise.resolve(null); },
+  applyBrand(on) {
+    const b = db.studio.brand;
+    if (on && !b) return Promise.resolve('Pick your brand colors first.');
+    if (b) b.applied = on ? { panel: b.panel, ink: b.ink, accent: b.accent, onAccent: b.onAccent, shape: b.shape, fonts: { ...(b.fonts || {}) } } : null;
+    emit(); return Promise.resolve(null);
+  },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
   requestTourDraft(id) {
     const c = this.copy(id); c.tourDraft = { state: 'working', at: now() }; emit();
@@ -240,3 +278,27 @@ export const store = {
     });
   },
 };
+
+// What the demo brand reader "finds" (the shape of harness/brand-audit.mjs's answer).
+function DEMO_AUDIT(url) {
+  return {
+    ok: true, url, title: 'Field & Ferro Studio',
+    colors: {
+      backgrounds: [{ color: '#f2ede3', share: 0.62 }, { color: '#ffffff', share: 0.21 }, { color: '#2f3b33', share: 0.12 }, { color: '#d9cfbf', share: 0.05 }],
+      texts: [{ color: '#2f3b33', share: 0.7 }, { color: '#6b675f', share: 0.2 }, { color: '#ffffff', share: 0.1 }],
+      accents: [{ color: '#c4622d', share: 0.5 }, { color: '#2f3b33', share: 0.3 }, { color: '#d9cfbf', share: 0.2 }],
+      buttons: [{ bg: '#c4622d', ink: '#ffffff', radius: 4, height: 44, words: 'Start a project' }],
+    },
+    fonts: {
+      heading: [{ family: 'Fraunces', source: 'free?' }], body: [{ family: 'Founders Grotesk', source: 'site' }], button: { family: 'Founders Grotesk' },
+      // An address with "adobe" in it finds a heading font from Adobe Fonts instead.
+      brand: {
+        heading: /adobe/.test(url) ? { family: 'freight-display-pro', kind: 'adobe', google: false, faces: [], substitute: 'Playfair Display', class: 'serif' } : { family: 'Fraunces', kind: 'free', google: true, faces: [] },
+        body: { family: 'Founders Grotesk', kind: 'upload', google: false, substitute: 'Hanken Grotesk', class: 'sans',
+          faces: [{ weight: '400', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-regular.woff2`] }, { weight: '700', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-bold.woff2`] }] },
+      },
+    },
+    shape: 'rounded', icons: [],
+    guess: { panel: '#f2ede3', ink: '#2f3b33', accent: '#c4622d', onAccent: '#ffffff', shape: 'rounded' },
+  };
+}

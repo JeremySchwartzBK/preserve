@@ -267,29 +267,113 @@ select t.fails($$insert into studio_brand (studio_id) values (my_studio())$$, 'p
 reset role;
 delete from serving_outbox;
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select apply_studio_brand(true)$$, 'no-brand');
 select set_studio_brand(true, ' #FFF8F0 ', '#2b2118', '#E8622C', '#ffffff', 'rounded');
-select t.is((select panel || accent || shape || is_on::text from studio_brand), '#fff8f0#e8622croundedtrue', 'brand: saved, colors in lower case');
+select t.is((select panel || accent || shape || is_on::text || (applied is null)::text from studio_brand), '#fff8f0#e8622croundedfalsetrue', 'brand: saved, colors in lower case, not applied');
 reset role;
-select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_brand b on b.studio_id = c.studio_id) > 0, true, 'brand: a change queues the studio''s Preserves');
+select t.is((select count(*) from serving_outbox), 0::bigint, 'brand: saving alone queues nothing (schema-brand-apply.sql)');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select apply_studio_brand(true);
+select t.is((select (applied->>'accent') || (applied->>'shape') || is_on::text from studio_brand), '#e8622croundedtrue', 'brand: applied');
+select set_studio_brand(false, '#000000', '#ffffff', '#E8622C', '#ffffff', 'pill');
+select t.is((select (applied->>'panel') || ' ' || panel from studio_brand), '#fff8f0 #000000', 'brand: later picks wait for the next Apply');
+select set_studio_brand(false, '#FFF8F0', '#2b2118', '#E8622C', '#ffffff', 'rounded');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_brand b on b.studio_id = c.studio_id) > 0, true, 'brand: applying queues the studio''s Preserves');
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
 select t.is((select count(*) from studio_brand), 0::bigint, 'brand: another studio can''t read it');
 reset role;
--- The studio's Tour end button (schema-tour-button.sql): web addresses only, an empty link takes it away, and a change
--- queues the studio's Preserves.
+-- Brand fonts (schema-brand-fonts.sql): free, substitute, Adobe (only with a connection) or the studio's own files (only
+-- with its word that it may use them, recorded with who and when).
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
-select t.fails($$select set_studio_cta('Book a call', 'mailto:hi@studio.com')$$, 'bad-url');
+select t.fails($$select set_studio_brand_fonts('{"use":"adobe","family":"proxima-nova"}', null)$$, 'adobe-not-connected');
+select t.fails($$select set_studio_brand_fonts('{"use":"upload","family":"Sailec","files":[{"url":"https://studio.com/f.woff2","weight":"400","style":"normal"}]}', null)$$, 'font-rights');
+select t.fails($$select set_studio_brand_fonts('{"use":"upload","family":"Sailec","rights":true,"files":[{"url":"javascript:x","weight":"400","style":"normal"}]}', null)$$, 'bad-font');
+select t.fails($$select set_studio_brand_fonts('{"use":"free","family":"<b>"}', null)$$, 'bad-font');
+select t.fails($$select set_studio_brand_fonts('{"use":"magic","family":"Inter"}', null)$$, 'bad-font');
 reset role;
 delete from serving_outbox;
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
-select set_studio_cta('  ', 'https://studio.com/contact');
-select t.is((select label || ' ' || url from studio_cta), 'Get in touch https://studio.com/contact', 'studio button: saved, text defaults');
+select set_studio_brand_fonts('{"use":"substitute","family":"Inter","of":"Sailec","extra":1}', '{"use":"upload","family":"Sailec","rights":true,"files":[{"url":"https://studio.com/s.woff2","weight":"400","style":"normal"}]}');
+select t.is((select fonts->'heading'->>'use' || ' ' || (fonts->'heading' ? 'extra')::text || ' ' || (fonts->'body'->>'rights_by') from studio_brand), 'substitute false 00000000-0000-0000-0000-00000000000a', 'brand fonts: saved, rights recorded with who');
+select t.is((select panel from studio_brand), '#fff8f0', 'brand fonts: colors kept');
 reset role;
-select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_cta s on s.studio_id = c.studio_id) > 0, true, 'studio button: a change queues the studio''s Preserves');
+select t.is((select count(*) from serving_outbox), 0::bigint, 'brand fonts: saving alone queues nothing');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select apply_studio_brand(true);
+select t.is((select applied->'fonts'->'heading'->>'family' from studio_brand), 'Inter', 'brand fonts: applied with the colors');
+select set_studio_brand_fonts(null, null);
+select t.is((select fonts::text || ' ' || (applied->'fonts'->'heading'->>'family') from studio_brand), '{} Inter', 'brand fonts: back to standard, applied fonts wait for the next Apply');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_brand b on b.studio_id = c.studio_id) > 0, true, 'brand fonts: applying queues the studio''s Preserves');
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select apply_studio_brand(false);
+select t.is((select (applied is null)::text || is_on::text || panel from studio_brand), 'truefalse#fff8f0', 'brand: default styling applied, picks kept');
+reset role;
+select t.is((select count(*) from serving_outbox) > 0, true, 'brand: default styling queues the studio''s Preserves');
+-- The studio's Tour CTA (schema-tour-button.sql, schema-brand-apply.sql): saved as typed, checked and shown only when
+-- applied (web addresses only, text defaults), only applying or clearing queues the studio's Preserves.
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select apply_studio_cta()$$, 'no-link');
+select set_studio_cta('Book a call', 'mailto:hi@studio.com');
+select t.fails($$select apply_studio_cta()$$, 'bad-url');
+select set_studio_cta('  ', 'https://studio.com/contact');
+select t.is((select '[' || label || '] ' || url || ' ' || (applied is null)::text from studio_cta), '[] https://studio.com/contact true', 'studio CTA: saved as typed, not applied');
+reset role;
+select t.is((select count(*) from serving_outbox), 0::bigint, 'studio CTA: saving alone queues nothing');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select apply_studio_cta();
+select t.is((select (applied->>'label') || ' ' || (applied->>'url') from studio_cta), 'Get in touch https://studio.com/contact', 'studio CTA: applied, text defaults');
+select set_studio_cta('Book a call', '');
+select t.is((select (applied->>'url') || ' [' || url || ']' from studio_cta), 'https://studio.com/contact []', 'studio CTA: an emptied link waits; the applied one stays');
+reset role;
+select t.is((select count(*) from serving_outbox o join copy c on c.id = o.copy_id join studio_cta s on s.studio_id = c.studio_id) > 0, true, 'studio CTA: applying queues the studio''s Preserves');
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
-select t.is((select count(*) from studio_cta), 0::bigint, 'studio button: another studio can''t read it');
+select t.is((select count(*) from studio_cta), 0::bigint, 'studio CTA: another studio can''t read it');
+reset role;
+delete from serving_outbox;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select clear_studio_cta();
+select t.is((select count(*) from studio_cta), 0::bigint, 'studio CTA: Clear takes it away');
+reset role;
+select t.is((select count(*) from serving_outbox) > 0, true, 'studio CTA: clearing queues the studio''s Preserves');
+-- One CTA per studio (schema-cta-global.sql): a studio with Preserve-level CTAs and no studio CTA gets its newest one,
+-- applied, and those Preserves are published again.
+delete from serving_outbox;
+insert into copy_pin (copy_id, kind, body, meta, created_at) select id, 'credit', 'Old one', '{"type":"cta","url":"https://studio.com/old"}', now() - interval '2 days' from copy limit 1;
+insert into copy_pin (copy_id, kind, body, meta, created_at) select id, 'credit', '', '{"type":"cta","url":"https://studio.com/new"}', now() - interval '1 day' from copy limit 1;
+\ir schema-cta-global.sql
+select t.is((select '[' || label || '] ' || (applied->>'label') || ' ' || (applied->>'url') from studio_cta where studio_id = (select studio_id from copy limit 1)), '[] Get in touch https://studio.com/new', 'one CTA: newest Preserve-level CTA becomes the studio''s, applied');
+select t.is((select count(*) from serving_outbox where copy_id = (select id from copy limit 1)), 1::bigint, 'one CTA: that Preserve is published again');
+\ir schema-cta-global.sql
+select t.is((select count(*) from studio_cta where studio_id = (select studio_id from copy limit 1)), 1::bigint, 'one CTA: running it again changes nothing');
+delete from studio_cta; delete from copy_pin where meta->>'type' = 'cta'; delete from serving_outbox;
+-- The brand reader (schema-brand-audit.sql): public web addresses only, one ask at a time, members read their own, and
+-- the runner claims each ask once.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select request_brand_audit('ftp://studio.com')$$, 'bad-url');
+select t.fails($$select request_brand_audit('http://localhost:8080')$$, 'bad-url');
+select t.fails($$select request_brand_audit('http://10.0.0.5/')$$, 'bad-url');
+select t.fails($$select request_brand_audit('intranet')$$, 'bad-url');
+select request_brand_audit(' studio.com/about ');
+select t.is((select url || ' ' || state from brand_audit), 'https://studio.com/about queued', 'brand reader: asked, address completed');
+select t.fails($$select request_brand_audit('studio.com')$$, 'busy');
+select t.fails($$insert into brand_audit (studio_id, url) values (my_studio(), 'https://x.com')$$, 'permission denied');
+reset role;
+select t.is((select url from claim_brand_audit('w1', 120)), 'https://studio.com/about', 'brand reader: the runner claims it');
+select t.is((select count(*) from claim_brand_audit('w2', 120)), 0::bigint, 'brand reader: not claimed twice');
+update brand_audit set state = 'done', result = '{"ok":true}', worker_id = null, lease_until = null;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from brand_audit), 0::bigint, 'brand reader: another studio can''t read it');
 reset role;
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
-select set_studio_cta('Book a call', '');
-select t.is((select count(*) from studio_cta), 0::bigint, 'studio button: an empty link takes it away');
+select request_brand_audit('https://www.studio.com');
+select t.is((select state || ' ' || asks_today || ' ' || (result is null)::text from brand_audit), 'queued 2 true', 'brand reader: asking again replaces the last answer');
+reset role;
+update brand_audit set asks_today = 30, state = 'done';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select request_brand_audit('studio.com')$$, 'too-many');
 reset role;
 \echo database rules: all checks pass

@@ -49,7 +49,13 @@ await page.evaluate((code) => {
 await page.waitForTimeout(300);
 const mid = () => page.evaluate(() => [...document.querySelectorAll('.pic')].findIndex((e) => Math.abs(e.getBoundingClientRect().left - 400) < 3));
 assert.equal(await mid(), 0, 'the player starts on the first slide');
-for (let k = 1; k <= 4; k++) { await page.click('[data-pv-gal-next]'); await page.waitForTimeout(1200); assert.equal(await mid(), k % 4, 'press ' + k + ' rests on slide ' + (k % 4)); }
+for (let k = 1; k <= 3; k++) { await page.click('[data-pv-gal-next]'); await page.waitForTimeout(1200); assert.equal(await mid(), k % 4, 'press ' + k + ' rests on slide ' + (k % 4)); }
+// The press that comes round starts over before it moves: the slide gliding to the middle is the first copy itself, so
+// nothing is swapped once the strip has come to rest (the swap showed as a blink where pictures fade in).
+await page.click('[data-pv-gal-next]'); await page.waitForTimeout(120);
+const coming = await page.evaluate(() => [...document.querySelectorAll('.pic')].findIndex((e) => { const x = e.getBoundingClientRect().left; return x >= 397 && x < 600; }));
+assert.equal(coming, 0, 'mid-move the slide coming to the middle is the first copy, not its twin: ' + coming);
+await page.waitForTimeout(900); assert.equal(await mid(), 0, 'press 4 rests on slide 0');
 await browser.close();
 console.log('capture doubled reel: ok');
 process.exit(0);

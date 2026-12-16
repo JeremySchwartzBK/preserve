@@ -95,7 +95,7 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A rounded rectangle is drawn afresh for its box on every resize, as Squarespace does, so its corners keep their size
 // in pixels: stretched, its corners narrowed below the capture width and showed past a picture rounded the same way
 // sitting on it (Bowen Island Kayaking's tour cards, a white edge on the curved corner; gap row 142).
-const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
+export const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
 var S=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).filter(function(s){var t=s.getAttribute('style')||'';return /(^|;)\\s*(width|height)\\s*:\\s*100%/.test(t)&&/(^|;)\\s*(width|height)\\s*:\\s*[\\d.]+px/.test(t)});
 if(!S.length)return;
 function fit(){S.forEach(function(s){var v=(s.getAttribute('viewBox')||'').trim().split(/[\\s,]+/).map(parseFloat),ar=v[2]/v[3],c=s.parentElement;if(!(ar>0)||!c)return;
@@ -476,7 +476,7 @@ var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
-(cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;if(t[i])e.setAttribute('style',t[i]);else e.removeAttribute('style')})}
+(cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;var kp=e.getAttribute('data-pv-gal-keep')||'',v=t[i]?t[i]+(kp?(/;\\s*$/.test(t[i])?'':';')+kp:''):kp;if(v)e.setAttribute('style',v);else e.removeAttribute('style')})}
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
 function fitH(){if(!fp||!fh.length)return;var m=0,was=fh.map(function(a){return a.style.height});fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});fh.forEach(function(a,i){a.style.height=m>20?m+'px':was[i]})}
 if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(frt);frt=setTimeout(fitH,60)});addEventListener('load',fitH);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitH)}
@@ -539,7 +539,12 @@ function run(to,ms,curve){cancelAnimationFrame(raf);if(reduce||!ms){pos=to;rest(
 var pts=S.ease&&S.ease.pts;function rec(t){if(!pts||pts.length<3)return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 for(var i=1;i<pts.length;i++)if(t<=pts[i][0]){var a=pts[i-1],b=pts[i];return a[1]+(b[1]-a[1])*((t-a[0])/((b[0]-a[0])||1))}return 1}
 function out3(t){return 1-Math.pow(1-t,3)}
-function step(d){var to=lim((tgt!==null?tgt:Math.round(pos))+d*S.by);tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
+// A strip that starts over (S.loop) does so before it moves, as the live page does: a press that would run past the
+// first copies begins from the matching place among them, so the pictures gliding in are the ones that stay, and their
+// own fade plays while they glide instead of as a blink after the strip has come to rest (Spartan's reel, 2026-12-16).
+function step(d){var to=lim((tgt!==null?tgt:Math.round(pos))+d*S.by);
+if(S.inf&&S.loop){var c0=S.cur[0],sh=to<c0?S.loop:to>=c0+S.loop?-S.loop:0;if(sh){pos+=sh;to+=sh}}
+tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
 function bindS(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();step(d);auto()},true)})}
 bindS('data-pv-gal-next',1);bindS('data-pv-gal-prev',-1);
 var timer=null;function auto(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;timer=setTimeout(function tick(){if(!document.hidden&&!d0)step(1);timer=setTimeout(tick,cfg.auto)},cfg.auto)}
@@ -1007,6 +1012,8 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 // with everything already there; Ryan Matthew Cohn, 2026-12-12), a browser animation cannot move it. Such a property
 // is found by running the animation to its end and seeing nothing change; it is then written on the part itself each
 // frame, read from the same animation playing on a hidden stand-in of the part's size, and taken off again at the end.
+// Where a part stands is read as the capture read it: its place as laid out plus the shift of whatever holds it (a
+// photo wall that moves each tile to its place with a transform; The Babe, 2026-12-15).
 const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
 if(window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
 function unseen(e){for(var o=1,i=0;e&&e.nodeType===1&&i<8;e=e.parentElement,i++){var s=getComputedStyle(e);if(s.visibility==='hidden')return true;o*=+s.opacity;if(o<.05)return true}return false}
@@ -1028,9 +1035,11 @@ if(pa.every(function(a){return a.playState==='finished'})){H.forEach(function(p)
 requestAnimationFrame(f)})()}
 function go(o){o.done=true;var H=[];try{H=held(o)}catch(e){}if(H.length)drive(o,H);
 var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
-function top(e){if(!('offsetTop' in e))return e.getBoundingClientRect().top;var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
+function mv(e){if(e.__pvMv)return e.__pvMv;var l=[];for(var n=e.parentElement;n&&n!==document.body;n=n.parentElement){if(n.hasAttribute('data-pv-reveal'))continue;var c=getComputedStyle(n);if(c.transform!=='none'||(c.translate&&c.translate!=='none'))l.push(n)}return e.__pvMv=l}
+function sh(e){var y=0;mv(e).forEach(function(n){var c=getComputedStyle(n);if(c.transform!=='none')try{y+=new DOMMatrix(c.transform).f}catch(x){}if(c.translate&&c.translate!=='none')y+=parseFloat(c.translate.split(' ')[1])||0});return y}
+function top(e){if(!('offsetTop' in e))return e.getBoundingClientRect().top;var y=sh(e);while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
 function upd(){var vh=innerHeight;L.forEach(function(o){if(!o.done&&top(o.el)<vh*(1-o.f))go(o)})}
-var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
+var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',function(){L.forEach(function(o){o.el.__pvMv=0});upd()});upd();
 })();</script>`;
 
 // Squarespace block animations that play as the block comes into view (capture.mjs markBlockAppears, data-pv-appear):
@@ -1302,6 +1311,81 @@ function fixSharedAdds($) {
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
 // tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+// Sizes the site's own script worked out from the window (capture.mjs widthSizes, data-pv-ws): each such part carries,
+// per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
+// read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
+// them (marked 1) or writes another kind of value. Runs before our other scripts, and again when the window changes.
+// A value is ours only while it reads as we left it: one that no longer stands as saved when the copy opens, or that
+// something else has written since our last turn (a carousel player moving its slides), is left to whoever wrote it.
+export const WIDTH_SIZES_SCRIPT = `<script id="preserve-width-sizes">(function(){
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-ws]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-ws')),null])}catch(x){}});if(!L.length)return;
+var N=/-?\\d*\\.?\\d+(?:e-?\\d+)?/g;
+function val(S,w){var i=0;while(i<S.length-2&&w>S[i+1][0])i++;var a=S[i],b=S[i+1];if(!b)return a[1];
+var na=a[1].match(N)||[],nb=b[1].match(N)||[];
+if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return w<(a[0]+b[0])/2?a[1]:b[1];
+var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
+function get(e,p){return (p.charAt(0)==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
+function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
+function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
+if(!own){own=o[2]={};for(var q in T)if(q!=='~')own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0}
+for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
+if(c!==v){if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
+fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
+})();</script>`;
+// A dropped overlay that the page's own styles wait for: a rule written for "while this part is not here yet"
+// (":not(:has(.the-bar))", the band Squarespace 7.0 draws to hold an announcement bar's room until the bar loads)
+// starts to apply the moment we drop the part, and the copy gets a band the live page never shows (an empty strip
+// above the whole page, 62 px on a restaurant's Preserve; Dec 15 spot check). Such a part leaves an empty, undrawn
+// shell behind (same tag, id and classes), so those rules read the page as they did at capture. Platform-neutral:
+// only the page's own selectors decide.
+export const waitedFor = (css) => [...String(css).matchAll(/:not\(\s*:has\(((?:[^()]|\([^()]*\))*)\)\s*\)/g)].map((m) => m[1]);
+export function dropOverlays($, selectors, more = []) {
+  const waits = [...more];
+  $('style').each((_, st) => { waits.push(...waitedFor($(st).text())); });
+  const names = new Set(waits.join(' ').match(/[.#][\w-]+/g) || []);
+  let shells = 0;
+  $(selectors).each((_, el) => {
+    const e = $(el); if (!e.parent().length) return;
+    const own = [...String(e.attr('class') || '').split(/\s+/).filter(Boolean).map((c) => '.' + c), ...(e.attr('id') ? ['#' + e.attr('id')] : [])];
+    if (own.some((n) => names.has(n)) && !e.parents(selectors).length) { e.empty(); for (const a of Object.keys(el.attribs || {})) if (a !== 'class' && a !== 'id') e.removeAttr(a); e.attr('hidden', ''); e.attr('style', 'display:none!important'); e.attr('data-pv-gone', ''); shells++; } else e.remove();
+  });
+  return shells;
+}
+
+// A pop-up that opens over the whole page (an ordering window, a sign-up) marks the rest of the page "inert" while it
+// is open, so nothing behind it takes a click. We drop the pop-up; the mark it left stayed on the page's own wrapper,
+// and the copy looked right but nothing in it answered: no menu, no link, no hover, on both layouts (two restaurant
+// sites with a food-ordering pop-up; found by Jeremy on the Soda Creek spot check, 2026-12-15). A page at rest never
+// has most of itself switched off, so a part that holds half the page or more loses the mark, and "hidden from screen
+// readers" with it. A small part marked inert (a closed panel, an off-screen slide) is the site's own and stays.
+// A film that plays by itself, saved while its player still said "paused" or "stopped" (the player had not started it
+// yet when the page was saved): the player's styles then keep its still picture over the film for good. The player's
+// state names are set to "playing", which is what the copy's film does. Plyr's names on Squarespace's video block
+// (plyr--paused, plyr--stopped), and any player that names its states the same way (gap row 231).
+export function playingState($) {
+  let n = 0;
+  $('video[autoplay]').each((_, v) => {
+    let a = $(v).parent();
+    for (let i = 0; i < 4 && a.length && a[0].tagName !== 'body'; i++, a = a.parent()) {
+      const cls = (a.attr('class') || '').split(/\s+/).filter(Boolean), was = cls.filter((c) => /^.+--(paused|stopped)$/.test(c));
+      if (!was.length) continue;
+      const keep = cls.filter((c) => !was.includes(c));
+      for (const c of was) { const p = c.replace(/--(paused|stopped)$/, '--playing'); if (!keep.includes(p)) keep.push(p); }
+      a.attr('class', keep.join(' ')); n++; break;
+    }
+  });
+  return n;
+}
+
+export function liftInert($) {
+  const all = $('body *').length; let n = 0;
+  $('body [inert]').each((_, e) => {
+    if ($(e).find('*').length < all * 0.5) return;
+    $(e).removeAttr('inert'); if ($(e).attr('aria-hidden') === 'true') $(e).removeAttr('aria-hidden'); n++;
+  });
+  return n;
+}
+
 export function dropCarouselArrowActs($) {
   const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
   const keep = D.filter((d) => !(d.k === 'c' && (d.t || []).some((id) => $(`[data-pv-at="${id}"]`).is('[data-pv-swiper-next],[data-pv-swiper-prev]'))));
@@ -1406,13 +1490,23 @@ t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
-t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+// Pick one of several (tabs; interact.mjs): a press on the set's resting control puts every state of the set away.
+var rests={};D.forEach(function(d){var u=d.u||{};if(u.set!=null&&u.rest!=null)rests[u.rest]=u.set});
+Object.keys(rests).forEach(function(id){var r=at(id);if(r){r.style.cursor='pointer';r.addEventListener('click',function(e){e.preventDefault();D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0,1)})})}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&!inside(d,e.target))set(i,0,1)})},true);
+// (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,
+// so a press on it counted as "inside", and on a phone, with no Escape key, a window could only be closed by its X.)
+function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)return false;var s=getComputedStyle(n),m=/rgba?\\(([^)]+)\\)/.exec(s.backgroundColor),a=m?m[1].split(',')[3]:1;return s.backgroundImage==='none'&&(s.backgroundColor==='transparent'||(a!==undefined&&parseFloat(a)<0.95))}
+document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target))))set(i,0,1)})},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
-function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode){if(!b&&(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'))b=e;if(e.hasAttribute('data-pv-hide')&&(d.add||[]).indexOf(e.getAttribute('data-pv-at'))>=0){if(!b)return false;var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}}return false}
+// The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on
+// each press: Capstones, 2026-12-15); never the control that opened it.
+function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode)if(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'){b=e;break}
+if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
+var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
@@ -1513,6 +1607,35 @@ var mo=new MutationObserver(function(){if(el.textContent!==t0){done=true;mo.disc
 mo.observe(el,{childList:true,characterData:true,subtree:true});
 io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting&&!timer&&!done)timer=setTimeout(function(){io.disconnect();if(!done&&el.textContent===t0){mo.disconnect();el.textContent=end}},4000)})});
 io.observe(el)})})()</script>`;
+// A number the live page counts up when it comes into view (capture.mjs noteCountUps: data-pv-count holds the text it
+// starts from, how long it takes and where it stood at each tenth of the time). Counted again here with our own code,
+// written the way the end value is written (decimals, separators, signs around it). Once only, when it comes into view;
+// left at its end value for a visitor who asked for less motion, and left alone as soon as other code writes the number.
+const COUNT_SCRIPT = `<script id="preserve-count">(function(){
+var els=document.querySelectorAll('[data-pv-count]');if(!els.length||!window.IntersectionObserver)return;
+if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+function shape(t){var m=t.match(/^([^0-9]*)([0-9][0-9.,\\s\\u00a0'\\u2019]*)([^0-9]*)$/);if(!m)return null;var b=m[2],tail=b.match(/[\\s\\u00a0]*$/)[0];b=b.slice(0,b.length-tail.length);
+var last=Math.max(b.lastIndexOf('.'),b.lastIndexOf(',')),dec=0,ds='',ip=b;if(last>=0&&b.length-last-1!==3){dec=b.length-last-1;ds=b.charAt(last);ip=b.slice(0,last)}
+var g=ip.match(/[^0-9]/);return{pre:m[1],suf:tail+m[3],dec:dec,ds:ds,gs:g?g[0]:'',v:parseFloat(ip.replace(/[^0-9]/g,'')+(dec?'.'+b.slice(last+1):''))}}
+[].forEach.call(els,function(el){
+var d;try{d=JSON.parse(el.getAttribute('data-pv-count'))}catch(e){return}
+var w=document.createTreeWalker(el,4),n,at=null,many=false;while((n=w.nextNode()))if(/[0-9]/.test(n.nodeValue)){if(at)many=true;at=n}if(!at||many)return;
+var end=at.nodeValue,E=shape(end.trim()),F=shape(String(d.f).trim());if(!E||!F||!(d.ms>0)||!isFinite(E.v)||!isFinite(F.v))return;
+var lead=end.match(/^\\s*/)[0],trail=end.match(/\\s*$/)[0],P=[0].concat(d.p||[],[1]);
+function text(v){var s=Math.abs(v).toFixed(E.dec).split('.'),i=s[0];if(E.gs)i=i.replace(/\\B(?=(\\d{3})+$)/g,E.gs);return lead+E.pre+i+(E.dec?E.ds+s[1]:'')+E.suf+trail}
+function pace(f){var x=f*(P.length-1),k=Math.min(P.length-2,Math.floor(x));return P[k]+(P[k+1]-P[k])*(x-k)}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.disconnect();
+if(!at.isConnected||at.nodeValue!==end)return;var t0=null,mine=text(F.v);at.nodeValue=mine;
+(function step(now){if(!at.isConnected||at.nodeValue!==mine)return;if(t0===null)t0=now;var f=Math.min(1,(now-t0)/d.ms);
+if(f>=1){at.nodeValue=end;return}mine=text(F.v+(E.v-F.v)*pace(f));at.nodeValue=mine;requestAnimationFrame(step)})(performance.now())})});
+io.observe(el)})})()</script>`;
+// -> how many numbers the copy will count. Not one the site's own kept code counts again itself (countedNumbers).
+export function countUps($) {
+  let n = 0;
+  $('[data-pv-count]').each((_, el) => { const e = $(el); if (e.is('[data-pv-num]') || e.find('[data-pv-num]').length || e.closest('[data-pv-num]').length) { e.removeAttr('data-pv-count'); return; } n++; });
+  if (n) $('body').append(COUNT_SCRIPT);
+  return n;
+}
 // -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
 // with a value had not counted yet: it gets no saved text to fall back on.
 export function countedNumbers($) {
@@ -1751,9 +1874,14 @@ function L(e){var q=e.getBoundingClientRect(),w=q.width,h=q.height,ow=e.offsetWi
 // A picture cut to a shape works the same way, from the shape's proportions (Fred's Eatery's burger at 1920 px).
 var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[style*="'+WV+'"]'),function(e){return (/image-component-container-fit/.test(e.className)||e.hasAttribute('data-pv-mask-r'))&&/px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
 wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
-function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
+// All of them are let go first, then measured, then set: measured one at a time, a cell was still held open by the
+// boxes beside it in its row at their old size, and which size each came out at hung on their order (The Cotswilds'
+// partner logos at 1024 px: 85 px for two of three in a row, 77 on the live page; gap row 225).
+function wfit(){var cw=document.documentElement.clientWidth,go=[];wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
 if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';b.style.height='';return}
-b.style.height='';var q=L(e);if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
+go.push([e,b,r,0,b.style.width,e.style.getPropertyValue(WV)]);b.style.height='';b.style.width='0px';e.style.setProperty(WV,'0px')});
+go.forEach(function(g){g[3]=L(g[0])});
+go.forEach(function(g){var e=g[0],b=g[1],r=g[2],q=g[3];if(!(q.width>0&&q.height>0)){b.style.width=g[4];e.style.setProperty(WV,g[5]);return}var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
 if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
@@ -1852,7 +1980,36 @@ function filesCaptured(t, captured = CAPTURED) {
 // A script that does nothing but add classes to the page root: document.documentElement / document.body
 // .classList.add('a'[, 'b']), one or more times.
 const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.add\(\s*['"][\w-]+['"](?:\s*,\s*['"][\w-]+['"])*\s*\)\s*;?\s*)+)$/;
-const ADDON_CODE = [/\bSKSectionSlider\b/, /\bSKHorizontalScroll\b/];
+// A carousel that plays by itself opens on its first slide in the copy (SLIDER_SCRIPT), wherever it stood when the
+// page was saved. The saved page is put in that state here, before the stylesheet step measures it: the mark for the
+// slide on show and the dot that is lit go to the first slide. Left where the capture found them, the stylesheet step
+// measured each dot's look with the player already on the first slide, while the saved page still named another dot
+// as the lit one; the player then took the faint look for "lit" and the bright one for the rest. Capstones' and Eddie
+// Rocket's heroes showed four bright dots and a faint one for the slide on show, the reverse of the live page
+// (gap row 168, 2026-12-15).
+function openOnFirst($) {
+  $('[data-pv-swiper]').each((_, sw) => {
+    let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
+    if (!cfg.autoplay || $(sw).hasClass('swiper-vertical') || $(sw).attr('data-pv-states') !== undefined) return;
+    const wr = $(sw).find('.swiper-wrapper').first(); if (!wr.length) return;
+    const sl = wr.children('.swiper-slide').toArray(); if (sl.length < 2) return;
+    const ri = (e, i) => { const v = $(e).attr('data-swiper-slide-index'); return v != null && v !== '' ? +v : i; };
+    let first = sl.findIndex((e, i) => !/swiper-slide-duplicate(\s|$)/.test($(e).attr('class') || '') && ri(e, i) === 0); if (first < 0) first = 0;
+    if (sl.some((e) => $(e).hasClass('swiper-slide-active'))) sl.forEach((e, i) => $(e).toggleClass('swiper-slide-active', i === first));
+    // Its own dots: not those of a carousel inside one of its slides.
+    const dots = $(sw).find('.swiper-pagination-bullet').filter((_, b) => $(b).closest('[data-pv-swiper]')[0] === sw).toArray();
+    if (dots.length < 2 || !dots.some((b) => $(b).hasClass('swiper-pagination-bullet-active'))) return;
+    const on = ri(sl[first], first) % dots.length;
+    dots.forEach((b, i) => { $(b).toggleClass('swiper-pagination-bullet-active', i === on); if (i === on) $(b).attr('aria-current', 'true'); else $(b).removeAttr('aria-current'); });
+  });
+}
+
+// SquareKicker's parts, each played or already settled without its code: the section carousel (SLIDER_SCRIPT), the
+// sideways section (HTRACK_SCRIPT), scroll effects (SETTINGS_FX_SCRIPT, or the sampled record), the style presets (class
+// names the saved page already carries), the top space of side-by-side first sections (in the saved styles; no home
+// page of 34 sites used it) and the start-up call of its pop-up window, which only pages with a pop-up link need.
+// Not on the list: its mouse cursors, which have no player of ours yet.
+const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
@@ -2017,7 +2174,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2026,11 +2183,16 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
   const pages = { 'desktop.html': 'rendered-desktop.html', 'mobile.html': 'rendered-mobile.html' };
   const report = { scripts: [] };
   try { CAPTURED = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200).map(([u]) => u)); } catch { CAPTURED = new Set(); }
+  // What the page's stylesheet files wait for (dropOverlays): read once for all layouts.
+  const WAITED = [];
+  try { for (const e of Object.values(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')))) if (e && e.status === 200 && /css/.test(e.ct || '') && e.file) { try { const t = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); if (t.includes(':has(')) WAITED.push(...waitedFor(t)); } catch {} } } catch {}
   for (const [outName, src] of Object.entries(pages)) {
     let html = fs.readFileSync(path.join(siteDir, src), 'utf8');
     const $ = cheerio.load(html);
     // Marketing overlays.
-    $(OVERLAY_SELECTORS.join(',')).remove();
+    const shells = dropOverlays($, OVERLAY_SELECTORS.join(','), WAITED); if (shells) (report.overlayShells ||= {})[outName] = shells;
+    const lifted = liftInert($); if (lifted) (report.inertLifted ||= {})[outName] = lifted;
+    playingState($);
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
@@ -2130,12 +2292,15 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
+      if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT.replace('var CW=1440;', `var CW=${PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width};`));
       if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       if ($('svg.sqs-shape').filter((_, e) => !!$(e).attr('viewBox')).length) $('body').append(SHAPE_FIT_SCRIPT);
       $('body').append(MENU_SCRIPT);
+      openOnFirst($);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
@@ -2156,11 +2321,17 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         const st = ($(el).attr('style') || '').replace(/(^|;)\s*height\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
         $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}height:auto;aspect-ratio:${w} / ${h}`).removeAttr('data-pv-ar');
       });
-      $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); });
+      // A box the slideshow player writes the whole style of at each step (a thumbnail in a strip, dimmed or not:
+      // data-pv-gal-mark) keeps that addition through the steps. Without it the first step took it off again, and
+      // every thumbnail picture filled the whole strip, one over the other, as a smear (Mary Jane's Court, 2026-12-15).
+      $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); if ($(el).attr('data-pv-gal-mark') != null) $(el).attr('data-pv-gal-keep', 'position:relative'); });
       // Each shape's size as captured, written where no later step rewrites it: the stylesheet step saves style
       // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
       // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
       $('.TextShape-node').each((_, el) => { const st = $(el).attr('style') || '', w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/.exec(st); if (w && h) $(el).attr('data-pv-tsw', w[1]).attr('data-pv-tsh', h[1]); });
+      // Shapes are drawn again around their words by the script below at any width: their sizes are its to write, not
+      // the width tables' (the two disagreed at 1920 wide on a page with sixteen underlines and circles).
+      $('[data-pv-tsw]').each((_, el) => { $(el).removeAttr('data-pv-ws'); $(el).find('[data-pv-ws]').removeAttr('data-pv-ws'); });
       $('body').append(SHAPES_SCRIPT);
       const pxPad = (_, el) => /padding-top:\s*[\d.]+px/.test($(el).attr('style') || '');
       // The page's first section, not one inside the header: Field Theory's mega-menu panels are page sections in the header,
@@ -2185,6 +2356,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
+      countUps($);
       splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);

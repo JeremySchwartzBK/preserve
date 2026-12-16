@@ -32,27 +32,24 @@ const text = () => page.evaluate(() => document.body.innerText.replace(/\s+/g, '
 // A card that asks something (connect Adobe Fonts, on a Preserve that uses them) holds the screen until it is answered,
 // as it does for a person: the test takes its quiet choice ("Not now").
 const redraw = () => page.evaluate(() => dispatchEvent(new HashChangeEvent('hashchange')));
-const boxes = () => page.evaluate(() => [document.querySelector('#ctal')?.value, document.querySelector('#ctau')?.value]);
+const boxes = () => page.evaluate(() => [document.querySelector('#scl')?.value, document.querySelector('#scu')?.value]);
 
 await page.goto(base + '/?demo', { waitUntil: 'load' }); await sleep(800);
 await page.getByText('Continue with Google').click(); await sleep(900);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
 if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
 await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
-await page.fill('#ctal', ''); await page.fill('#ctau', ''); await page.locator('h2').first().click(); await sleep(500);
-
-await page.click('#ctal'); await page.keyboard.type('Free consultation');
-await page.click('#ctau'); await page.keyboard.type('studio.example/contact');
-await redraw(); await sleep(500);
-// (Redrawing takes the link box away, which can save it: either way, nothing typed is lost.)
-{ const [l, u] = await boxes(); assert.equal(l, 'Free consultation', 'a redraw before saving keeps the button text'); assert.match(u, /^(https:\/\/)?studio\.example\/contact$/, 'and the link'); }
-await page.locator('h2').first().click(); await sleep(700);
-await redraw(); await sleep(500);
-assert.deepEqual(await boxes(), ['Free consultation', 'https://studio.example/contact'], 'once saved, the boxes show the saved button');
+await page.click('#scl'); await page.keyboard.type('Free consultation');
+await page.click('#scu'); await page.keyboard.type('studio.example/contact');
+await redraw(); await sleep(300);
+assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'], 'a redraw right after typing keeps what was typed');
+await sleep(1000);
 await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1000);
 await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
-assert.deepEqual(await boxes(), ['Free consultation', 'https://studio.example/contact'], 'the button is still there on coming back');
+assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'], 'it saved by itself and is still there on coming back');
+await page.evaluate(() => { location.hash = '#/settings'; }); await sleep(800);
+assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'], 'and Settings shows the same CTA');
 assert.deepEqual(errors, [], 'nothing threw');
 await browser.close(); srv.close();
 console.log('app Tour button: ok');

@@ -38,12 +38,18 @@ try {
   const saved = await page.evaluate(() => { document.getElementById('owner').remove(); return document.body.outerHTML; });
   // The copy: the saved page with our player and without the owner's code.
   const copy = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  await copy.setContent(`<!doctype html><html>${saved.replace('</body>', GALLERY_SCRIPT + '</body>')}</html>`); await copy.waitForTimeout(300);
+  // What the build adds to a mark's style after the steps were read (a thumbnail box made the frame of its picture:
+  // data-pv-gal-keep) stays on through the steps; taken off by the first step, every thumbnail picture of a strip
+  // filled the whole strip (Mary Jane's Court, 2026-12-15).
+  const kept = saved.replace(/(<span class="bar")/, '$1 data-pv-gal-keep="z-index:3"');
+  assert.ok(kept !== saved, 'the mark is found in the saved page');
+  await copy.setContent(`<!doctype html><html>${kept.replace('</body>', GALLERY_SCRIPT + '</body>')}</html>`); await copy.waitForTimeout(300);
   const left = () => copy.evaluate(() => document.querySelector('.bar').style.left);
   const a0 = await left();
   await copy.click('.slick-next'); await copy.waitForTimeout(900); const a = await left();
   await copy.click('.slick-next'); await copy.waitForTimeout(900); const b = await left();
   await copy.click('.slick-prev'); await copy.waitForTimeout(900); const c = await left();
   assert.deepEqual([a0, a, b, c], ['0%', '25%', '50%', '25%'], 'the copy moves the progress mark with its arrows');
+  assert.equal(await copy.evaluate(() => document.querySelector('.bar').style.zIndex), '3', 'and what the build added to the mark stays on');
   console.log('gallery marks: ok');
 } finally { await browser.close(); }

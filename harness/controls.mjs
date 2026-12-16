@@ -23,7 +23,7 @@ export const CONTROL_REACT = 0.04;   // share of the part that must change after
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
 const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve)\b/i;
-const NOTE = /viewing a snapshot of how this page|preview copy of the site/i;
+const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
 function changed(a, b, r) {

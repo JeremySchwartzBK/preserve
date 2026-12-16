@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
 
 
 
@@ -427,6 +427,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
     const LOOK = (below) => {
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
+      // The one picture that fills this part, if that is what it holds.
+      const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
       for (const e of document.body.getElementsByTagName('*')) {
         if (n > 4000) break;
         if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
@@ -445,7 +447,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
         // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
         // each child then read as moving by itself.
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+        // A picture still arriving, or just arrived: many sites fade each picture in as it finishes loading (a lazy
+        // loader's one-second fade). That is the picture loading, not an entrance of the page's design: a copy whose
+        // pictures are simply there has lost nothing. Read as such it held four of five fresh copies of sites that
+        // otherwise matched live screen for screen (2026-12-15). Its own fade is taken as finished.
+        // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
+        const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
+        const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -461,7 +470,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
@@ -469,7 +478,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    if (!isCopy) await hideOverlays(page).catch(() => {});
+    // Hiding the live page's bars and pop-ups, to bring it to the state the copy is saved in, moves what sits below
+    // them: a part 44 px lower in its first look than once settled, by our own doing. With a script that had also
+    // just set the part's position, that read as the part sliding in, and a copy that matches was held for a lost
+    // entrance (a heading with drawn underlines under an announcement bar, 2026-12-16). The first looks are moved
+    // by as much as the hiding moved each part, for parts it did nothing else to.
+    if (!isCopy) {
+      const P = await looks(); await hideOverlays(page).catch(() => {}); const Q = await looks();
+      for (const [k, q] of Q) { const p = P.get(k); if (!p || p[6] !== q[6] || p[2] !== q[2]) continue; const dx = q[0] - p[0], dy = q[1] - p[1]; if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+        for (const M of [...early, A0]) { const a = M.get(k); if (a && !a.__sh) { a[0] += dx; a[1] += dy; a.__sh = 1; } } }
+    }
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), h = await page.evaluate(() => document.documentElement.scrollHeight);
     // A block laid over a video that is playing (a section's background video) moves: which part of the video moves
@@ -714,6 +732,22 @@ export async function probeStuck(browser, url, profileName) {
   finally { await ctx.close(); }
 }
 
+// In the page: the share of the links and buttons on show that take no clicks, because a part around them is marked
+// "inert" or lets the pointer through. A page's own full-page window marks everything behind it this way while it is
+// open; when the window is dropped from the copy and the mark stays, the whole page is dead (gap row 210). `top` says
+// whether something that does take clicks sits at the middle of the first screen (an open window that was kept).
+export function deadControls() {
+  const seen = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[onclick]')].filter((e) => {
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false;
+    const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none';
+  });
+  // Only a mark on the whole page counts for "lets the pointer through": a closed menu's links carry it by design.
+  const off = [document.documentElement, document.body].some((e) => getComputedStyle(e).pointerEvents === 'none');
+  const dead = seen.filter((e) => e.closest('[inert]') || (off && getComputedStyle(e).pointerEvents === 'none')).length;
+  const mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return { controls: seen.length, dead, top: !!mid && mid !== document.body && mid !== document.documentElement };
+}
+
 // In the page: the pictures on show that have no picture to draw. One that reports no size is asked to decode before
 // it counts: a picture whose "sizes" says it shows 1 px wide (a theme's placeholder value for phones) reports a size
 // of 0 although its file loaded and it draws at the width its box gives it (Contourkin's two product pictures, 165 px
@@ -792,7 +826,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
   // block given the provider's still (build.mjs EMBED_SCRIPT, gap 130): the live block often draws nothing in the
   // capture browser while the copy shows the still (caoa.ca, 2026-12-08 check).
-  const videoRects = () => page.evaluate(() => [...document.querySelectorAll('video, [data-pv-embed]')].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20));
+  // And a background video box (capture.mjs mediaBackgrounds, data-pv-bgvideo; live, the provider's player in a
+  // .sqs-video-background box or one we would mark the same way): the provider often will not start it in our
+  // browser, so one live look shows the film, the next a blank box, and the copy its still (22nd of Never's YouTube
+  // hero read as 68% of the first screen differing, a false hold; Soda Creek spot check, 2026-12-15).
+  const videoRects = () => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20), VIDEO_AREAS);
   out.videoMask = await videoRects().catch(() => []);
   // Scroll through, then look for broken images and elements stuck invisible (scroll animations that never ran).
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -804,6 +842,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.stuckAt = stuckAt;
   // Animated pictures too (lib.mjs ANIMATED_IMAGE_RECTS), once the scroll has loaded the lazy ones.
   out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
+  // And parts an endless animation keeps moving (lib.mjs ENDLESS_MOTION_RECTS).
+  out.videoMask.push(...await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => []));
   const stuck = stuckList.length;
   out.stuckInvisible = stuck; out.stuckSamples = stuckList.slice(0, 4);
   // Faces the page actually drew with, once scrolled through (a browser loads a face only when text needs it), so the
@@ -826,6 +866,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     return !i.complete && (r.width === 0 || r.height === 0);
   }).map((i) => window.__preserveAnchor(i.getBoundingClientRect().width > 4 ? i : i.parentElement)));
   out.brokenImages = await page.evaluate(countBrokenImages);
+  out.deadControls = await page.evaluate(deadControls).catch(() => null);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
   const blankCounted = await page.evaluate(`(${blankImages})().map((i) => window.__preserveAnchor(i))`);
@@ -958,7 +999,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
         await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';

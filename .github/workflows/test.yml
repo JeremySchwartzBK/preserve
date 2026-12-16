@@ -32,6 +32,9 @@ jobs:
       - name: Adobe Fonts calls
         working-directory: platform
         run: node test-adobe.mjs
+      - name: Brand fonts
+        working-directory: platform
+        run: node test-brand-fonts.mjs
       - name: How many runners to start
         working-directory: platform/host
         run: node test-scale.mjs
@@ -92,6 +95,9 @@ jobs:
       - name: Two-word street names and stair/door numbers are replaced whole
         working-directory: harness
         run: python3 test-pii-street.py
+      - name: Phone numbers written with a leading 0 are replaced
+        working-directory: harness
+        run: python3 test-pii-phone.py
       - name: A substitute font's capitals take the original's room
         working-directory: harness
         run: python3 test-fit-capitals.py

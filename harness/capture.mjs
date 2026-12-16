@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -130,6 +130,52 @@ export function noteCountedNumbers(html) {
   for (const [k, a] of was) {
     const b = now.get(k); if (!b || b.length !== a.length) continue;
     a.forEach((e, i) => { const t0 = e.textContent.trim(), t1 = b[i].textContent.trim(); if (t0 !== t1) { b[i].setAttribute('data-pv-num0', t0); n++; } });
+  }
+  return n;
+}
+
+// A number the site's code counts up in front of the visitor: a figure that starts at nought when its section comes
+// into view and runs up to its value over a few seconds. Where the copy does not keep that code the figure simply stood
+// there at its end value (Jubilee Housing's four figures, drawn by an add-on, gap row 221). COUNT_INIT, in the page
+// before its scripts, keeps the texts each all-number element went through with their times; noteCountUps, when the
+// layout is saved, marks the ones that counted (data-pv-count: the text it started from, how long it took, and a few
+// points of its pace), for the copy to count again with our own code (build.mjs COUNT_SCRIPT). No platform knowledge:
+// any element whose whole text is a number that passes through four or more rising or falling values.
+export const COUNT_INIT = () => {
+  if (window.__pvCount) return;
+  const isNum = (t) => t.length > 0 && t.length <= 16 && /^[+\-−~<>≈$€£]?\s*\d[\d.,\s '’]*\s*[%+kKmMxX]?\+?$/.test(t);
+  const C = window.__pvCount = { seen: new Map(), isNum };
+  const note = (n) => {
+    let e = n && n.nodeType === 3 ? n.parentElement : n;
+    // The outermost element whose whole text is the number.
+    for (let k = 0; e && k < 3; k++) { const t = (e.textContent || '').trim(); if (!isNum(t)) { e = null; break; } const p = e.parentElement; if (p && (p.textContent || '').trim() === t && p !== document.body) e = p; else break; }
+    if (!e || !e.isConnected) return;
+    const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
+    if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
+  };
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
+};
+export function noteCountUps() {
+  const C = window.__pvCount; if (!C) return 0;
+  const val = (t) => { const m = t.replace(/[\s '’]/g, '').match(/\d[\d.,]*/); if (!m) return NaN; let d = m[0]; const last = Math.max(d.lastIndexOf('.'), d.lastIndexOf(',')); if (last >= 0 && d.length - last - 1 !== 3) d = d.slice(0, last).replace(/[.,]/g, '') + '.' + d.slice(last + 1); else d = d.replace(/[.,]/g, ''); return parseFloat(d); };
+  let n = 0;
+  for (const [e, l] of C.seen) {
+    if (!e.isConnected || l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
+    const end = e.textContent.trim(); if (!C.isNum(end) || end !== l[l.length - 1][1]) continue;
+    // The run that ended at the value the page shows now: back from the last text while each step keeps going the same way
+    // and no step waits longer than a second and a half.
+    const vEnd = val(end); let i = l.length - 1; const dir = Math.sign(vEnd - val(l[i - 1][1])); if (!dir) continue;
+    while (i > 0 && Math.sign(val(l[i][1]) - val(l[i - 1][1])) === dir && l[i][0] - l[i - 1][0] < 1500) i--;
+    const run = l.slice(i); if (run.length < 4) continue;
+    // Set to its start when the page opened and left there until it came into view: that start is where it counts from.
+    let from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    // A counter's first step can land a hair under nought and be written "-0": nought it is, without the sign.
+    if (val(from) === 0 && /^[-−]/.test(from) && !/^[-−]/.test(end)) from = from.replace(/^[-−]\s*/, '');
+    const ms = Math.round(run[run.length - 1][0] - run[0][0]), v0 = val(from); if (ms < 200 || ms > 15000 || !isFinite(v0) || !isFinite(vEnd) || v0 === vEnd) continue;
+    // Its pace: where it stood at each tenth of the time, as a share of the way.
+    const at = (f) => { const t = run[0][0] + ms * f; let k = 0; while (k < run.length - 1 && run[k + 1][0] <= t) k++; return Math.round((val(run[k][1]) - v0) / (vEnd - v0) * 1000) / 1000; };
+    e.setAttribute('data-pv-count', JSON.stringify({ f: from, ms, p: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => at(k / 10)) })); n++;
   }
   return n;
 }
@@ -628,6 +674,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           for (const p of els) {
             const kids = [...p.children].filter((c) => { const r = c.getBoundingClientRect(); return at.has(c) && r.width > 40 && r.height > 20; });
             if (kids.length < 2) continue;
+            // A strip is one row. Tiles in several rows that drift together are a wall being carried sideways (an owner's
+            // stylesheet animation on a grid gallery; Jubilee Housing, gap row 219): the strip's rules cannot say a wall,
+            // and the copy showed a few huge photos in a row. It is left as the wall it is; a stylesheet animation that
+            // carries it is kept with the page's other styles.
+            { const tops = kids.map((c) => c.getBoundingClientRect()).filter((r) => !far(r.left)), hs = tops.map((r) => r.height).sort((a, b) => a - b), h = hs[hs.length >> 1] || 0;
+              if (tops.length > 2 && Math.max(...tops.map((r) => r.top)) - Math.min(...tops.map((r) => r.top)) > h * 0.6) continue; }
             const vs = kids.map((c) => speed(at.get(c))).filter((v) => v !== null);
             if (vs.length < 2 || vs.some((v) => !v)) continue;
             const sorted = [...vs].sort((a, b) => a - b), m = sorted[sorted.length >> 1];
@@ -1255,7 +1307,13 @@ export async function scrollReveals(page) {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
     // (An SVG part has no layout box of its own: where it is drawn.)
-    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    // What holds it may itself be placed by a shift (a photo wall whose script puts every tile at the top of the wall
+    // and moves it to its place with a transform: without the shift every tile below the first row read as sitting
+    // at the wall's top, its start point came out a whole window late, and the copy brought those tiles in only once
+    // the wall's top had left the window; The Babe, 2026-12-15). A holder that turns out to be coming in itself was
+    // shifted by its start pose: its share is noted and taken out again at the end.
+    const shift = (e, own) => { let y = 0; for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n); let d = 0; if (c.transform !== 'none') d += new DOMMatrix(c.transform).f; if (c.translate !== 'none') d += parseFloat(c.translate.split(' ')[1]) || 0; if (!d) continue; y += d; if (own && n.hasAttribute('data-preserve-rv')) own.push([n, d]); } return y; };
+    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
       if (e.__pvRv) return;
@@ -1271,7 +1329,7 @@ export async function scrollReveals(page) {
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
-      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
+      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0, sh: e.__pvSh };
       fresh++;
     };
     // Moved by the site's own script frame by frame (GSAP, Webflow's interactions): nothing the browser lists as an
@@ -1289,7 +1347,7 @@ export async function scrollReveals(page) {
       if (!vary.length) { delete e.__pvTr; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
-      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)) };
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh };
       fresh++;
     };
     let active = 0;
@@ -1344,6 +1402,7 @@ export async function scrollReveals(page) {
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
     const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    for (const e of keep) { const o = e.__pvRv, d = (o.sh || []).reduce((t, [n, y]) => t + (keep.includes(n) ? y : 0), 0) / innerHeight; o.l += d; o.u += d; }
     const G = new Map();
     for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
     for (const e of keep) {
@@ -1442,7 +1501,12 @@ export async function markIntros(page) {
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
-      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      // Inside a slideshow our player runs, its parts are the player's. All but one case: the whole set of slides
+      // fading in once as the page opens (a carousel shown when its script is ready: Canberra Children's Physio, gap
+      // row 222; the copy had it simply there and the entrance check held it). A plain fade on a part that holds the
+      // slides and is not one of them.
+      if (e.closest('[data-pv-gal]') && !(!e.closest('[data-pv-gi]') && e.querySelectorAll('[data-pv-gi]').length >= 2 && l.a.every((x) => !x.pe && x.k.every((f) => Object.keys(f).every((p) => /^(offset|easing|composite|opacity)$/.test(p)))))) continue;
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
@@ -3275,9 +3339,12 @@ export function bgVideoId(u) {
 async function grabVideoFrame(page, v) {
   const fr = page.frames().find((f) => f.url().includes(v.id) && (v.p === 'vimeo' ? /player\.vimeo\.com\/video\//.test(f.url()) : /youtube(-nocookie)?\.com\/embed\//.test(f.url())));
   if (!fr) return null;
-  return fr.evaluate(async () => {
+  // Neither the player nor its frame may hold the capture up: a player that never gets its video leaves play()
+  // waiting for good, and the whole capture sat there until its 20-minute limit (a YouTube background the provider
+  // would not start in our browser; 22nd of Never, 2026-12-16). Three seconds for play to answer, 20 for the lot.
+  const grab = fr.evaluate(async () => {
     const vid = document.querySelector('video'); if (!vid) return null;
-    vid.muted = true; try { await vid.play(); } catch {}
+    vid.muted = true; try { await Promise.race([vid.play(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
     const c = document.createElement('canvas'); let best = null, bestS = -1;
     for (let k = 0; k < 8; k++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -3292,6 +3359,8 @@ async function grabVideoFrame(page, v) {
     }
     return best && bestS > 12 ? best : null;
   }).catch(() => null);
+  let t; const out = await Promise.race([grab, new Promise((r) => { t = setTimeout(() => r(null), 20000); })]); clearTimeout(t);
+  return out;
 }
 export async function mediaBackgrounds(page, request, outDir, manifest) {
   const found = { parallax: 0, liquid: 0, videos: [] };
@@ -3487,6 +3556,164 @@ export async function shadowStills(page, outDir, prof, info) {
 // graphics) live only in the canvas's pixels, which a DOM snapshot can't keep, so the copy showed an empty section
 // (backbipoc, 2026-11-10). Photograph each visible canvas on its own (everything else hidden, transparent around it) and
 // mark it so the export puts the picture in its place, at the canvas's own size and position.
+// Sizes a site's own script works out from the window and writes on its parts in pixels: the columns of a photo wall,
+// the slides of a strip of pictures, the cards of a product grid, the curve of a section's edge. The copy has no such
+// script, so those parts stood at the sizes of the capture window: right at that width, wrong at every other (an empty
+// band beside the gallery on a wide screen, two cards across where the live page shows three, a section edge too
+// shallow; found by eye on the Dec 15 spot check, "a major issue" - Jeremy). Platform-neutral: the page is taken
+// through a row of window widths and every written value that follows the width is kept, per part, as a short table
+// (data-pv-ws: property -> [[width, value, step?], ...]); the copy reads the table at the visitor's width
+// (build.mjs WIDTH_SIZES_SCRIPT), in a straight line between two widths, or at once from one to the next where the
+// live page jumps (a grid going from two columns to three).
+// Custom properties are left out: our stylesheet step works their values into its rules at the capture width, so a
+// table that moved them changed the page before that step and not after it (a stylesheet mismatch at 1920 wide).
+// Each table carries the capture width under "~": the copy only takes a value over while it still reads as saved, so
+// a part one of our own players moves (a carousel's slides) is the player's from its first move on.
+// Left out: what changes by itself with no resize (something playing), what does not come back when the window does
+// (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
+// padding, text fitted to its line, masked pictures).
+const WS_SNAP = (ownsPad) => {
+  const out = {}, G = ['d', 'points', 'viewBox', 'x', 'y', 'width', 'height', 'transform', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'];
+  window.__pvWsN = window.__pvWsN || 0;
+  for (const e of document.body.getElementsByTagName('*')) {
+    const svg = e instanceof SVGElement;
+    if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
+    // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
+    // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
+    // width got the path for that width inside the box of the capture width: a panel 150 px too narrow, its words
+    // running off its edge (found by the go-live check and on a second site, 2026-12-16).
+    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
+    const o = {};
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
+    if (!Object.keys(o).length && !e.__pvWs) continue;
+    if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
+    out[e.__pvWs] = o;
+  }
+  return out;
+};
+const WS_NUM = /-?\d*\.?\d+(?:e-?\d+)?/g;
+const WS_UNIT = /-?\d*\.?\d+(?:e-?\d+)?([a-z%]*)/g;
+const wsNums = (v) => (String(v).match(WS_NUM) || []).map(Number);
+const wsShape = (v) => String(v).replace(WS_NUM, '#');
+// Small numbers (a curve drawn in a box one unit wide) are told apart finely, pixel sizes to about half a pixel.
+const wsSame = (a, b) => { if (a === b) return true; if (a == null || b == null || wsShape(a) !== wsShape(b)) return false; const x = wsNums(a), y = wsNums(b); return x.every((n, i) => Math.abs(n - y[i]) <= (Math.abs(n) < 5 && Math.abs(y[i]) < 5 ? 0.002 : Math.max(0.6, Math.abs(n) * 0.002))); };
+// Between two neighbouring widths: does the value jump (another shape of value, or a change far steeper than on either
+// side), so that a straight line between them would be wrong?
+export function wsJump(S, i) {
+  const a = S[i], b = S[i + 1]; if (wsShape(a[1]) !== wsShape(b[1])) return true;
+  const slope = (p, q) => { const x = wsNums(p[1]), y = wsNums(q[1]); return wsShape(p[1]) === wsShape(q[1]) ? x.map((n, k) => Math.abs(y[k] - n) / (q[0] - p[0])) : null; };
+  const here = slope(a, b), before = i > 0 ? slope(S[i - 1], a) : null, after = i + 2 < S.length ? slope(b, S[i + 2]) : null;
+  if (!before && !after) return false;
+  return here.some((h, k) => { const x = wsNums(a[1])[k], around = Math.max(before ? before[k] : 0, after ? after[k] : 0); return h * (b[0] - a[0]) > Math.max(1.5, Math.abs(x) * 0.08) && h > 4 * around + 1e-4; });
+}
+// The table for one written value: the widths in order, the ones a straight line between their neighbours already
+// gives left out, a jump marked on the width it starts from.
+export function wsTable(S) {
+  S = S.slice().sort((a, b) => a[0] - b[0]);
+  const jump = S.map((_, i) => i < S.length - 1 && wsJump(S, i));
+  const keep = S.map(() => true);
+  for (let i = 1; i < S.length - 1; i++) {
+    if (jump[i - 1] || jump[i]) continue;
+    let a = i - 1; while (a > 0 && !keep[a]) a--;
+    const p = S[a], q = S[i + 1]; if (jump.slice(a, i + 1).some(Boolean) || wsShape(p[1]) !== wsShape(q[1])) continue;
+    // A third of a pixel off the line is nothing; a third of a percent of a wide row is five pixels (a product grid
+    // came out 4 px narrow per card): only pixel lengths get the loose measure.
+    const x = wsNums(p[1]), y = wsNums(q[1]), m = wsNums(S[i][1]), t = (S[i][0] - p[0]) / (q[0] - p[0]), px = [...String(S[i][1]).matchAll(WS_UNIT)].map((u) => u[1] === 'px');
+    if (m.every((n, k) => Math.abs(x[k] + (y[k] - x[k]) * t - n) <= (px[k] ? 0.3 : Math.abs(n) * 0.0005 + 0.0005))) keep[i] = false;
+  }
+  const out = []; S.forEach((r, i) => { if (keep[i]) out.push(jump[i] ? [r[0], r[1], 1] : [r[0], r[1]]); });
+  // A jump whose far side was left out as "on the line" would lose its mark: marks ride on kept rows only, and a row
+  // next to a jump is always kept (above).
+  return out;
+}
+export async function widthSizes(page, prof) {
+  const vp = page.viewportSize(); if (!vp) return 0;
+  const W = vp.width, H = vp.height;
+  const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
+  const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
+  const snap = () => page.evaluate(WS_SNAP, ownsPad);
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  const s0 = await snap(); await sleep(700); const s0b = await snap();
+  const S = {}, again = {}; let s1;
+  try {
+    for (const w of widths) S[w] = await at(w);
+    // Where the live page jumps between two widths, look again half-way, a few times over: the jump is then known to
+    // within a few dozen pixels of window width.
+    for (let round = 0; round < 4; round++) {
+      const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
+      for (const id in s0) for (const p of new Set([...Object.keys(s0[id]), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
+        if ((s0b[id]?.[p] ?? '') !== (s0[id][p] ?? '')) continue;
+        const rows = ws.map((w) => [w, w === W ? s0[id][p] ?? '' : S[w][id] ? S[w][id][p] ?? '' : null]).filter((r) => r[1] != null);
+        for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
+      }
+      if (!more.size || more.size > 6) break;
+      for (const w of more) S[w] = await at(w);
+    }
+    // What a width gave once it must give again: a second visit to two of the widths tells the values that follow the
+    // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
+    for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
+  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
+  const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0;
+  if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
+  // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
+  // at two across and not at three) reads '' where it is not written, and the copy takes it off there.
+  const seen = {}; for (const snap of [s0, ...Object.values(S)]) for (const id in snap) for (const p in snap[id]) (seen[id] ||= new Set()).add(p);
+  const at0 = (snap, id, p) => (snap[id] ? snap[id][p] ?? '' : null);
+  for (const id in seen) for (const p of seen[id]) {
+    const base = at0(s0, id, p); if (base == null) continue;
+    if (at0(s0b, id, p) !== base) { moving++; continue; }
+    const rows = [[W, base]]; let differs = false;
+    for (const w in S) { const v = at0(S[w], id, p); if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
+    if (!differs || rows.length < 3) continue;
+    if (Object.keys(again).some((w) => !wsSame(at0(again[w], id, p), at0(S[w], id, p)))) { moving++; continue; }
+    // Back at its own width the page may write the value in another way than it did on load ("100%" where the first
+    // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
+    // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.
+    const back = at0(s1, id, p);
+    if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
+    if (!wsSame(back, base)) {
+      rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
+      if ((i > 0 && wsJump(r, i - 1)) || (i < r.length - 1 && wsJump(r, i))) { notBack++; if (process.env.PV_DEBUG_WS) console.log('notBack', id, p, JSON.stringify(r).slice(0, 300)); continue; }
+    }
+    const T = wsTable(rows);
+    if (T.filter((r) => r[2]).length > 2) {
+      // A value the page writes now one way, now another, for the same size ("100%" at some widths, the same width
+      // in pixels at others, in no order): the form that reads the same at every width it was seen at is right at
+      // any width, and is what the saved page gets. Anything else that jumps about is left as saved.
+      const forms = {}; for (const r of rows) (forms[wsShape(r[1])] ||= new Set()).add(r[1]);
+      const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && [...f][0] !== '' && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
+      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
+      continue;
+    }
+    (tables[id] ||= {})[p] = T; n++;
+  }
+  // The tour leaves no trace: a size that is not as it stood before it, and got no table, is put back (a slideshow
+  // sizes its hidden slides only when it shows them, so they kept the last width's size: 565 px pictures saved for a
+  // 513 px box). Sizes only: what a slideshow changes when it moves on by itself (which slide shows) is its own.
+  const SIZE = /^(width|height|left|top|right|bottom|inset|min-|max-|margin|padding|font-size|line-height|flex-basis|gap$)/;
+  let putBack = 0;
+  for (const id in seen) for (const p of seen[id]) {
+    if (!SIZE.test(p) || tables[id]?.[p] || (fixed[id] && p in fixed[id])) continue;
+    const base = at0(s0, id, p), back = at0(s1, id, p);
+    if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
+    (fixed[id] ||= {})[p] = base; putBack++;
+  }
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
+  // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
+  // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
+  // came into being during the tour, beside two or more of its kind that were there before it, was not on the page
+  // as it stood: it is saved hidden.
+  const born = await page.evaluate((ids) => { const was = new Set(ids); let k = 0;
+    for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs, p = e.parentElement; if (!id || was.has(id) || !p) continue;
+      if ([...p.children].filter((c) => c !== e && c.tagName === e.tagName && c.__pvWs && was.has(c.__pvWs)).length < 2) continue;
+      e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++; }
+    return k; }, Object.keys(s0)).catch(() => 0);
+  return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}) } : 0;
+}
+
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header
 // that shrinks as the page scrolls is still growing back for a moment. Ryan Matthew Cohn's was caught mid-way (77 of its
 // 90 pixels), so the copy took the other 13 for padding of the section's own; when the header shrank on scroll the
@@ -3554,9 +3781,14 @@ export async function canvasStills(page, outDir, prof, info) {
             const a = v.sitePaletteColor ? v.sitePaletteColor.alpha : (v.alpha ?? 1);
             let hsl = null;
             if (v.sitePaletteColor) hsl = getComputedStyle(sec).getPropertyValue(`--${v.sitePaletteColor.id}-hsl`).trim();
+            // A colour the owner picked by hand is written as a hex name on newer pages ("#030891"), as hue,
+            // saturation and lightness on older ones. Read as the latter, a hex name gave no colour at all and both
+            // ends of the glow came out as the section's text colour (gap rows 233, 235).
+            else if (typeof v.customColor === 'string' && v.customColor.trim()) hsl = '';
             else if (v.customColor || v.hsl) { const h = v.customColor || v.hsl; hsl = `${h.hue},${h.saturation}%,${h.lightness}%`; }
-            if (!hsl) return null;
-            const t = document.createElement('i'); t.style.color = `hsla(${hsl},${a})`; document.body.appendChild(t);
+            if (hsl == null || (hsl === '' && typeof v.customColor !== 'string')) return null;
+            const t = document.createElement('i'); t.style.color = hsl === '' ? v.customColor.trim() : `hsla(${hsl},${a})`;
+            if (!t.style.color) return null; document.body.appendChild(t);
             const rgb = getComputedStyle(t).color; t.remove(); return rgb;
           };
           const c0 = col(g.startColor), c1 = col(g.endColor);
@@ -4075,10 +4307,16 @@ export async function capture(url, outDir) {
   const fetchCtx = await browser.newContext({ ignoreHTTPSErrors: true });
   const videos = new Map();
 
+  // Answers of "busy, try later" (429, 502, 503, 504) to what a page's own scripts ask their own site for, per page:
+  // see "loaded again" below.
+  const busy = new Map(), stayedBusy = new Set();
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
-    if (u.startsWith('data:') || manifest[u]) return;
+    try { const st = r.status(), q = r.request(); if ((st === 429 || (st >= 502 && st <= 504)) && /^(xhr|fetch)$/.test(q.resourceType()) && q.method() === 'GET' && new URL(u).host === new URL(page.url()).host) { if (!busy.has(page)) busy.set(page, new Set()); busy.get(page).add(u); } } catch { /* a page mid-navigation */ }
+    if (u.startsWith('data:')) return;
     const status = r.status();
+    // (A "busy" answer saved earlier gives way to a real one.)
+    if (manifest[u] && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
     if (status >= 300 && status < 400) return;
     let body;
     try { body = await r.body(); } catch { return; }
@@ -4116,6 +4354,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
+    if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -4126,6 +4365,19 @@ export async function capture(url, outDir) {
     if (!resp) { await ctx.close(); continue; }
     // Never a bot check saved as the page: waited out, tried again, and if it stays the capture stops with the reason.
     if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+    // Loaded again, once, when the site answered "busy, try later" to something the page's own scripts asked it for:
+    // a part a script fills from another address of the site (a plugin's row of panels kept on another page) stays
+    // empty after such an answer, and was saved empty. Valesco's phone layout lost its five panels that way, the site
+    // answering 503 to the second layout's request (2026-12-15). Not for an address that stayed busy the last time.
+    { const was = [...(busy.get(page) || [])].filter((u) => !stayedBusy.has(u));
+      if (was.length && !ruleOff('busyReload')) {
+        busy.delete(page); await sleep(4000);
+        const r2 = await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => null);
+        if (r2) { resp = r2; await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {}); }
+        const still = [...(busy.get(page) || [])]; for (const u of still) stayedBusy.add(u);
+        (info.busyReload ||= {})[prof] = { asked: was.length, still: still.length };
+        if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+      } }
     info.finalUrl = page.url();
     info.status = resp.status();
     const home = new URL(page.url()); let left = null;
@@ -4135,6 +4387,7 @@ export async function capture(url, outDir) {
     const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
     if (!ruleOff('lateStarts')) { const ls = await lateStarts(page).catch(() => []); if (ls.length) { (info.lateStarts ||= {})[prof] = ls; await sleep(1000); } }
+    if (!ruleOff('embedStandIns')) { const es = await embedStandIns(page).catch(() => []); if (es.length) (info.embedStandIns ||= {})[prof] = es; }
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
     // widget may already have scrolled it by now.
     const yStart = new URL(url).hash.length > 1 ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
@@ -4234,6 +4487,8 @@ export async function capture(url, outDir) {
     // Back where a visitor arrives before the page is saved and photographed. A widget that puts the cursor in its own
     // box (Xanadu's signup form, in the footer) scrolls the page to itself, which left the reference pictures of the
     // live page showing the footer, so every comparison of the first screen failed.
+    if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
@@ -4243,6 +4498,7 @@ export async function capture(url, outDir) {
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
+    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
