@@ -14,6 +14,8 @@ const live = `<!doctype html><style>body{margin:0;font:30px sans-serif}h1{animat
 <h1 id="h">Hello</h1><p id="p" style="opacity:0">Script slides me</p><h2 id="own" class="preFade">The platform's stand-in brings me in</h2><h2 id="stuck" class="preFade" style="animation:in2 1s .1s both">A rule holds me shown, so the stand-in cannot</h2><p id="held" class="wait">Held unseen until the script starts</p>
 <svg width="200" height="160"><circle id="ring" cx="100" cy="80" r="60" fill="none" stroke="#000" stroke-width="4"/></svg>
 <div id="slides"><div id="s" style="transform:translateX(0)">slide</div></div>
+<div id="car" data-pv-gal="{}"><ul id="list" style="margin:0;padding:0;list-style:none"><li id="li0" data-pv-gi="0">one</li><li id="li1" data-pv-gi="1">two</li></ul></div>
+<style>#list{opacity:0;transition:opacity .3s}#list.ready{opacity:1}#li1{opacity:0;transition:opacity .3s}#li1.on{opacity:1}</style><script>setTimeout(function(){document.getElementById('list').classList.add('ready');document.getElementById('li1').classList.add('on')},80)</script>
 <style>@keyframes in2{from{transform:translateY(30px)}}</style><script>setTimeout(function(){document.getElementById('own').classList.add('fadeIn');document.getElementById('stuck').classList.add('fadeIn')},50);setTimeout(function(){document.getElementById('held').classList.remove('wait')},120);setTimeout(function(){document.getElementById('ring').classList.add('in')},300);
 setTimeout(function(){var p=document.getElementById('p'),t0=performance.now();(function f(){var k=Math.min(1,(performance.now()-t0)/600);p.style.opacity=k;p.style.transform='translateX('+(80*(1-k))+'px)';if(k<1)requestAnimationFrame(f)})()},400);
 var n=0;setInterval(function(){n++;document.getElementById('s').style.transform='translateX('+(n%3)*50+'px)'},1500);</script>`;
@@ -31,9 +33,15 @@ const got = Object.fromEntries(await page.evaluate(() => [...document.querySelec
 assert.ok(got.h && got.p && got.ring, 'the heading, the scripted line and the ring are kept: ' + Object.keys(got));
 assert.ok(got.own, 'the platform entrance is recorded too: ' + Object.keys(got));
 assert.ok(!got.s, 'not the slideshow that steps on its own');
+// A carousel our player runs: the whole set of slides fading in once as the page opens is kept, a slide's own fade is the player's.
+assert.ok(got.list && +got.list.a[0].k[0].opacity === 0 && got.list.a[0].d >= 250 && got.list.a[0].d <= 400, 'the carousel\'s fade-in as it opens is kept: ' + JSON.stringify(got.list || null).slice(0, 200));
+assert.ok(!got.li1, 'not a slide of it');
 assert.ok(!got.held, 'nor a hold the site lifts before it has run (it never played as written)');
 assert.ok(Math.abs(got.h.a[0].dl + got.h.st - 200) < 120, 'the heading keeps its delay: ' + JSON.stringify(got.h).slice(0, 200));
-assert.ok(got.p.st >= 300 && got.p.a[0].d > 400 && got.p.a[0].d < 900, 'the scripted line starts late and runs about 0.6 s: ' + JSON.stringify(got.p).slice(0, 200));
+// Its length is read from the frames the browser drew: on a machine busy with other tests the last frames come late
+// (one run in several on the test server measured just over a second), so the upper bound leaves room for that.
+const pr = got.p.a[0];
+assert.ok(got.p.st >= 300 && pr.d > 400 && pr.d < 1600, 'the scripted line starts late and runs about 0.6 s: ' + JSON.stringify({ st: got.p.st, d: pr.d, n: pr.k.length }));
 const html = await page.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
 copy = '<!doctype html>' + html.replace('id="own" class="preFade fadeIn"', 'id="own" class="preFade"').replace('</body>', REVEAL_SCRIPT + '</body>');
 const c = await browser.newPage({ viewport: { width: 1000, height: 700 } });
