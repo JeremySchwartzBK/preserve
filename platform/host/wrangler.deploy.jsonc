@@ -14,7 +14,7 @@
   "containers": [
     {
       "class_name": "Runner",
-      "image": "registry.cloudflare.com/1dcf2dbf05caa4963ed872ff035bc9db/preserve-runner:03082584a626",
+      "image": "registry.cloudflare.com/1dcf2dbf05caa4963ed872ff035bc9db/preserve-runner:2c5ca95398dc",
       // 4 vCPU / 12 GiB / 20 GB: two copy jobs at a time (RUNNER_SLOTS=2 in the image).
       "instance_type": "standard-4",
       // Up to this many runners at once; RUNNERS_MAX below decides how many the host actually starts.
