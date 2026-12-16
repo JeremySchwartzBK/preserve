@@ -36,7 +36,9 @@ assert.deepEqual(pickSpots(verdict()).map(key), ['broken-images:b1', 'dropdown-b
     { code: 'part-moved', quiet: true, spots: [{ blockId: 'p2', layout: 'desktop' }] },
     { code: 'broken-images', spots: [{ blockId: 'p3', layout: 'mobile' }] } ] };
   assert.deepEqual(pickSpots(v).map(key), ['broken-images:p3', 'differs-at-other-widths:page']);
-  assert.ok(SELF_KINDS.has('own-stylesheet-mismatch'), 'the copy compared with itself is not for this step');
+  assert.ok(!SELF_KINDS.has('own-stylesheet-mismatch') && !SELF_KINDS.has('breaks-on-resize'), 'our own pipeline kinds are tried on that one Preserve (Dec 16)');
+  assert.ok(SELF_KINDS.has('squarespace-styles-left'), 'leftovers in the files are still not for this step');
+  assert.deepEqual(pickSpots({ reasons: [{ code: 'own-stylesheet-mismatch', detail: 'desktop 1.02% at 1920' }, { code: 'breaks-on-resize', detail: 'mobile at 360px' }] }).map(key), ['own-stylesheet-mismatch:page', 'breaks-on-resize:page']);
   assert.equal(pickSpots(verdict(), 2).length, 2, 'the limit on findings holds');
   // A page-wide try: the pin has no block, takes the layout the finding names, and a kept fix clears the finding.
   const got = []; const wideFixer = async ([pin]) => { got.push(pin); return [{ ...pin, fix: { edits: [], adds: [{ file: 'mobile.html', css: 'x{}' }], summary: 'w' }, fixed: { kept: pin.code !== 'broken-images', matches: true, summary: 'narrow window fits again', tokens: {}, turns: 3, ms: 500 } }]; };
