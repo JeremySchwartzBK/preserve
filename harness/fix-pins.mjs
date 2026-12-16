@@ -237,7 +237,7 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
       turns++;
       // A deadline is a hard stop: the model's answer and each tool are cut off when it passes, not only checked between
       // turns (the first copy's 3-minute limit ran 28 s over on SuperCLEAN, Dec 7, a turn that started just before it).
-      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }, Number.isFinite(deadline) ? { timeout: Math.max(1000, deadline - Date.now()) } : undefined).catch((e) => { if (Number.isFinite(deadline) && Date.now() >= deadline - 500) { outOfTime = true; return null; } e.tokens = tokens; e.turns = turns; throw e; });
+      const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', cache_control: { type: 'ephemeral' }, system, tools, messages }, Number.isFinite(deadline) ? { timeout: Math.max(1000, Math.round(deadline - Date.now())) } : undefined).catch((e) => { if (Number.isFinite(deadline) && Date.now() >= deadline - 500) { outOfTime = true; return null; } e.tokens = tokens; e.turns = turns; throw e; });
       if (!res) break;
       tokens.in += res.usage?.input_tokens || 0; tokens.out += res.usage?.output_tokens || 0;
       tokens.cacheRead = (tokens.cacheRead || 0) + (res.usage?.cache_read_input_tokens || 0); tokens.cacheWrite = (tokens.cacheWrite || 0) + (res.usage?.cache_creation_input_tokens || 0);

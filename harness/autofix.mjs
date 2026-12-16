@@ -62,7 +62,7 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
     if (Date.now() >= fixBy || record.usd >= limits.usd) { record.skipped++; continue; }
     record.tried++;
     // Each try gets its share of the time left (two minutes at least), so one hard finding doesn't use up every other's.
-    const tryBy = Math.min(fixBy, Date.now() + Math.max(120e3, (fixBy - Date.now()) / (todo.length - i)));
+    const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(120e3, (fixBy - Date.now()) / (todo.length - i))));
     const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
     let res;
     try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client }); }
