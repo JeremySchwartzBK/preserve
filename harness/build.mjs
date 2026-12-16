@@ -1462,7 +1462,10 @@ t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
-t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&(o.u||{}).again)set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+// Pick one of several (tabs; interact.mjs): a press on the set's resting control puts every state of the set away.
+var rests={};D.forEach(function(d){var u=d.u||{};if(u.set!=null&&u.rest!=null)rests[u.rest]=u.set});
+Object.keys(rests).forEach(function(id){var r=at(id);if(r){r.style.cursor='pointer';r.addEventListener('click',function(e){e.preventDefault();D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0,1)})})}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){if(on[i]&&d.k==='c'&&(d.u||{}).esc)set(i,0,1)})});
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
 // (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,

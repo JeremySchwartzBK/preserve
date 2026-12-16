@@ -193,6 +193,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const shot = async () => PNG.sync.read(await page.screenshot({ scale: 'css' }));
   const t0 = Date.now();
   const out = { candidates: 0, tried: 0, kept: 0, states: [], skipped: {} };
+  const setRest = new Map();
   const SHOP = otherPlatform();
   // How each attribute was before anything here changed it: what PUT_BACK_TAPS puts back. Read from the first change
   // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
@@ -219,7 +220,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
   const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -279,7 +280,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // inside it was never tried (Little Howdy's and Detour Coffee's phone menus, first Shopify round, 2026-12-09).
     // The controls are the candidates then, not the box. Shopify only until a Squarespace site check.
     const CTRL = 'button,[role=button],[aria-expanded],[aria-controls],summary';
-    const boxOnly = new Set(shop ? list.filter((y) => y.k === 'c' && !y.e.matches(CTRL + ',a') && list.some((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL))) : []);
+    // On every platform when the box holds two or more such controls: a row of tabs whose holder takes the clicks was
+    // pressed once, in its middle, "nothing changed", and no tab did anything in the copy (Highgear's services tabs,
+    // a Will Myers plugin, 2026-12-15). Those controls are a set (data-preserve-grp): see "pick one of several" below.
+    const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL));
+    const boxOnly = new Set(list.filter((y) => y.k === 'c' && !y.e.matches(CTRL + ',a') && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
+    if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
@@ -287,7 +293,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -311,7 +317,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   try { return await record(); } finally {
     await page.unroute('**/*', block).catch(() => {});
     await page.evaluate(() => {
-      document.querySelectorAll('[data-preserve-ic]').forEach((e) => e.removeAttribute('data-preserve-ic'));
+      document.querySelectorAll('[data-preserve-ic]').forEach((e) => e.removeAttribute('data-preserve-ic')); document.querySelectorAll('[data-preserve-grp]').forEach((e) => e.removeAttribute('data-preserve-grp'));
       document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'));
       if (window.__pvOpen) { window.open = window.__pvOpen; removeEventListener('click', window.__pvStopNav); removeEventListener('submit', window.__pvStopSub, true); }
     }).catch(() => {});
@@ -693,6 +699,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         }
       }
       else {
+        // Pick one of several (tabs): a press on one control of a set is undone by a press on another, the one whose
+        // content showed before. That one is the set's resting control; the others each get a state, and in the copy a
+        // press on one shows its content and puts the others away (build.mjs ACT_SCRIPT "set").
+        const grp = await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`), g = t && t.getAttribute('data-preserve-grp'); if (g == null) return null; return { g, sibs: [...document.querySelectorAll(`[data-preserve-grp="${g}"]`)].filter((e) => e !== t).map((e) => (e.getAttribute('data-preserve-ic') || '').split(/\s+/).map(Number)) }; }, c.i).catch(() => null);
+        if (grp) {
+          const sibs = grp.sibs.map((ids) => cands.find((x) => x.k === 'c' && ids.includes(x.i))).filter(Boolean).map((x) => x.i);
+          const first = setRest.get(grp.g); if (first !== undefined && sibs.includes(first)) { sibs.splice(sibs.indexOf(first), 1); sibs.unshift(first); }
+          for (const j of sibs.slice(0, 4)) { const qj = await where(j); if (!qj) continue; await press(qj); if (await closed()) { undo.sib = j; setRest.set(grp.g, j); break; } }
+        }
+        if (undo.sib === undefined) {
         // (Not a second press for a script-only link's window: what is under that spot now is the window itself, and
         // a press there can follow a link in it or open the next one.)
         const q = c.why === 'script-link' ? null : await where(c.i);
@@ -732,7 +748,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           if (SHOP && !undo.close && !undo.out) for (const q of [{ x: vw - 4, y: Math.round(vh / 2) }, { x: 4, y: Math.round(vh / 2) }]) { if (undo.out) break; await press(q); undo.out = await closed(); }
         }
         // One that can't be closed again and covers much of the screen would trap the visitor: left out.
-        if (!undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
+        }
+        if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
         // A link that names nothing, changes a little and has no way back is a dead or scroll-only link, not an opener
         // (Ontario Lacrosse's four "#insta" icons were kept as a state of three small changes, 2026-12-15).
         if (keep && c.why === 'script-link' && !undo.esc && !undo.close && !undo.out) { skip('link that opens nothing'); keep = false; }
@@ -742,7 +759,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind, why]) => {
+      st = await page.evaluate(([trig, kind, why, sib]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -752,8 +769,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
         // Other links that name the same address open the same thing (a row that repeats its cards).
         const also = why === 'script-link' ? [...document.querySelectorAll('a[href]')].filter((e) => e !== t && e.getAttribute('href') === t.getAttribute('href')).map(id) : [];
-        return { t: id(t), k: kind, ch, added, tags, close, also };
-      }, [c.i, c.k, c.why]);
+        const rs = sib == null ? null : document.querySelector(`[data-preserve-ic~="${sib}"]`);
+        return { t: id(t), k: kind, ch, added, tags, close, also, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
@@ -774,6 +792,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
+      if (undo.sib !== undefined) { delete undo.sib; if (st.set != null) { undo.set = st.set; undo.rest = st.rest; out.sets = (out.sets || 0) + 1; } }
       if (c.k === 'h') hoverKept.add(c.i);
       if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
