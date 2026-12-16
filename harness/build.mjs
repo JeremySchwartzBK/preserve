@@ -476,7 +476,7 @@ var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
-(cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;if(t[i])e.setAttribute('style',t[i]);else e.removeAttribute('style')})}
+(cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;var kp=e.getAttribute('data-pv-gal-keep')||'',v=t[i]?t[i]+(kp?(/;\\s*$/.test(t[i])?'':';')+kp:''):kp;if(v)e.setAttribute('style',v);else e.removeAttribute('style')})}
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
 function fitH(){if(!fp||!fh.length)return;var m=0,was=fh.map(function(a){return a.style.height});fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});fh.forEach(function(a,i){a.style.height=m>20?m+'px':was[i]})}
 if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(frt);frt=setTimeout(fitH,60)});addEventListener('load',fitH);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitH)}
@@ -2262,7 +2262,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         const st = ($(el).attr('style') || '').replace(/(^|;)\s*height\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
         $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}height:auto;aspect-ratio:${w} / ${h}`).removeAttr('data-pv-ar');
       });
-      $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); });
+      // A box the slideshow player writes the whole style of at each step (a thumbnail in a strip, dimmed or not:
+      // data-pv-gal-mark) keeps that addition through the steps. Without it the first step took it off again, and
+      // every thumbnail picture filled the whole strip, one over the other, as a smear (Mary Jane's Court, 2026-12-15).
+      $('[data-pv-fitbox]').each((_, el) => { const st = ($(el).attr('style') || '').trim(); $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:relative`).removeAttr('data-pv-fitbox'); if ($(el).attr('data-pv-gal-mark') != null) $(el).attr('data-pv-gal-keep', 'position:relative'); });
       // Each shape's size as captured, written where no later step rewrites it: the stylesheet step saves style
       // attributes back from a browser in which the script below has already moved the shapes, and a shape saved at
       // another line's size was then drawn stretched and out of place (BLS's third underline, gap row 173).
