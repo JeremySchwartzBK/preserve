@@ -38,7 +38,10 @@ assert.ok(got.list && +got.list.a[0].k[0].opacity === 0 && got.list.a[0].d >= 25
 assert.ok(!got.li1, 'not a slide of it');
 assert.ok(!got.held, 'nor a hold the site lifts before it has run (it never played as written)');
 assert.ok(Math.abs(got.h.a[0].dl + got.h.st - 200) < 120, 'the heading keeps its delay: ' + JSON.stringify(got.h).slice(0, 200));
-assert.ok(got.p.st >= 300 && got.p.a[0].d > 400 && got.p.a[0].d < 900, 'the scripted line starts late and runs about 0.6 s: ' + JSON.stringify(got.p).slice(0, 200));
+// Its length is read from the frames the browser drew: on a machine busy with other tests the last frames come late
+// (one run in several on the test server measured just over a second), so the upper bound leaves room for that.
+const pr = got.p.a[0];
+assert.ok(got.p.st >= 300 && pr.d > 400 && pr.d < 1600, 'the scripted line starts late and runs about 0.6 s: ' + JSON.stringify({ st: got.p.st, d: pr.d, n: pr.k.length }));
 const html = await page.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
 copy = '<!doctype html>' + html.replace('id="own" class="preFade fadeIn"', 'id="own" class="preFade"').replace('</body>', REVEAL_SCRIPT + '</body>');
 const c = await browser.newPage({ viewport: { width: 1000, height: 700 } });
