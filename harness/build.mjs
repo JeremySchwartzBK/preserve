@@ -1007,6 +1007,8 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 // with everything already there; Ryan Matthew Cohn, 2026-12-12), a browser animation cannot move it. Such a property
 // is found by running the animation to its end and seeing nothing change; it is then written on the part itself each
 // frame, read from the same animation playing on a hidden stand-in of the part's size, and taken off again at the end.
+// Where a part stands is read as the capture read it: its place as laid out plus the shift of whatever holds it (a
+// photo wall that moves each tile to its place with a transform; The Babe, 2026-12-15).
 const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
 if(window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
 function unseen(e){for(var o=1,i=0;e&&e.nodeType===1&&i<8;e=e.parentElement,i++){var s=getComputedStyle(e);if(s.visibility==='hidden')return true;o*=+s.opacity;if(o<.05)return true}return false}
@@ -1028,9 +1030,11 @@ if(pa.every(function(a){return a.playState==='finished'})){H.forEach(function(p)
 requestAnimationFrame(f)})()}
 function go(o){o.done=true;var H=[];try{H=held(o)}catch(e){}if(H.length)drive(o,H);
 var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
-function top(e){if(!('offsetTop' in e))return e.getBoundingClientRect().top;var y=0;while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
+function mv(e){if(e.__pvMv)return e.__pvMv;var l=[];for(var n=e.parentElement;n&&n!==document.body;n=n.parentElement){if(n.hasAttribute('data-pv-reveal'))continue;var c=getComputedStyle(n);if(c.transform!=='none'||(c.translate&&c.translate!=='none'))l.push(n)}return e.__pvMv=l}
+function sh(e){var y=0;mv(e).forEach(function(n){var c=getComputedStyle(n);if(c.transform!=='none')try{y+=new DOMMatrix(c.transform).f}catch(x){}if(c.translate&&c.translate!=='none')y+=parseFloat(c.translate.split(' ')[1])||0});return y}
+function top(e){if(!('offsetTop' in e))return e.getBoundingClientRect().top;var y=sh(e);while(e){y+=e.offsetTop;e=e.offsetParent}return y-scrollY}
 function upd(){var vh=innerHeight;L.forEach(function(o){if(!o.done&&top(o.el)<vh*(1-o.f))go(o)})}
-var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',upd);upd();
+var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});addEventListener('resize',function(){L.forEach(function(o){o.el.__pvMv=0});upd()});upd();
 })();</script>`;
 
 // Squarespace block animations that play as the block comes into view (capture.mjs markBlockAppears, data-pv-appear):

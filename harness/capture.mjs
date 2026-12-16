@@ -1261,7 +1261,13 @@ export async function scrollReveals(page) {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     // The top as laid out, before any shift the start pose adds (La Playa's tiles start 25 px low).
     // (An SVG part has no layout box of its own: where it is drawn.)
-    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; };
+    // What holds it may itself be placed by a shift (a photo wall whose script puts every tile at the top of the wall
+    // and moves it to its place with a transform: without the shift every tile below the first row read as sitting
+    // at the wall's top, its start point came out a whole window late, and the copy brought those tiles in only once
+    // the wall's top had left the window; The Babe, 2026-12-15). A holder that turns out to be coming in itself was
+    // shifted by its start pose: its share is noted and taken out again at the end.
+    const shift = (e, own) => { let y = 0; for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n); let d = 0; if (c.transform !== 'none') d += new DOMMatrix(c.transform).f; if (c.translate !== 'none') d += parseFloat(c.translate.split(' ')[1]) || 0; if (!d) continue; y += d; if (own && n.hasAttribute('data-preserve-rv')) own.push([n, d]); } return y; };
+    const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
       if (e.__pvRv) return;
@@ -1277,7 +1283,7 @@ export async function scrollReveals(page) {
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
-      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0 };
+      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0, sh: e.__pvSh };
       fresh++;
     };
     // Moved by the site's own script frame by frame (GSAP, Webflow's interactions): nothing the browser lists as an
@@ -1295,7 +1301,7 @@ export async function scrollReveals(page) {
       if (!vary.length) { delete e.__pvTr; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
-      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)) };
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh };
       fresh++;
     };
     let active = 0;
@@ -1350,6 +1356,7 @@ export async function scrollReveals(page) {
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
     const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    for (const e of keep) { const o = e.__pvRv, d = (o.sh || []).reduce((t, [n, y]) => t + (keep.includes(n) ? y : 0), 0) / innerHeight; o.l += d; o.u += d; }
     const G = new Map();
     for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
     for (const e of keep) {
@@ -3281,9 +3288,12 @@ export function bgVideoId(u) {
 async function grabVideoFrame(page, v) {
   const fr = page.frames().find((f) => f.url().includes(v.id) && (v.p === 'vimeo' ? /player\.vimeo\.com\/video\//.test(f.url()) : /youtube(-nocookie)?\.com\/embed\//.test(f.url())));
   if (!fr) return null;
-  return fr.evaluate(async () => {
+  // Neither the player nor its frame may hold the capture up: a player that never gets its video leaves play()
+  // waiting for good, and the whole capture sat there until its 20-minute limit (a YouTube background the provider
+  // would not start in our browser; 22nd of Never, 2026-12-16). Three seconds for play to answer, 20 for the lot.
+  const grab = fr.evaluate(async () => {
     const vid = document.querySelector('video'); if (!vid) return null;
-    vid.muted = true; try { await vid.play(); } catch {}
+    vid.muted = true; try { await Promise.race([vid.play(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
     const c = document.createElement('canvas'); let best = null, bestS = -1;
     for (let k = 0; k < 8; k++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -3298,6 +3308,8 @@ async function grabVideoFrame(page, v) {
     }
     return best && bestS > 12 ? best : null;
   }).catch(() => null);
+  let t; const out = await Promise.race([grab, new Promise((r) => { t = setTimeout(() => r(null), 20000); })]); clearTimeout(t);
+  return out;
 }
 export async function mediaBackgrounds(page, request, outDir, manifest) {
   const found = { parallax: 0, liquid: 0, videos: [] };
