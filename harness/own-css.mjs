@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import * as cheerio from 'cheerio';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS } from './lib.mjs';
+import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS } from './lib.mjs';
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -934,7 +934,13 @@ export async function shots(base, layout, name) {
     // A full-page photo can itself make images reload; take it until two in a row agree.
     let shot = await page.screenshot({ fullPage: true });
     for (let k = 0; k < 3; k++) { await ready(); await sleep(500 + 500 * k); const again = await page.screenshot({ fullPage: true }); if (again.equals(shot)) break; shot = again; }
-    const out = { rest: shot, height: await page.evaluate(() => document.documentElement.scrollHeight), widths: {} };
+    // Where parts that an endless animation keeps moving show (lib.mjs ENDLESS_MOTION_RECTS): left out of the comparison
+    // of the two photos. Set back to their start they still need not sit alike: the part may be moved by the page's own
+    // animation under one stylesheet and by our recorded replay of it under the other, and the two begin a hair apart.
+    // A wall of photos gliding across a first screen sat 2 px further left in one photo, the same on every run, and
+    // read as 1.02% of the page looking different (Jubilee Housing, Dec 15). That it moves is the motion check's to see.
+    const moving = async () => { const vw = await page.evaluate(() => document.documentElement.clientWidth).catch(() => 0); return (await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => [])).map((r) => ({ ...r, vw })); };
+    const out = { rest: shot, height: await page.evaluate(() => document.documentElement.scrollHeight), widths: {}, masks: { rest: await moving() } };
     // Other window sizes the layout serves (a resized window, a narrower embed): the copy has to hold up there too.
     const { width: W0, height: H0 } = PROFILES[layout].context.viewport;
     for (const w of EXTRA_WIDTHS[layout]) {
@@ -942,7 +948,7 @@ export async function shots(base, layout, name) {
       await ready(); await sleep(300);
       let s = await page.screenshot({ fullPage: true });
       for (let k = 0; k < 2; k++) { await ready(); await sleep(500); const again = await page.screenshot({ fullPage: true }); if (again.equals(s)) break; s = again; }
-      out.widths[w] = s;
+      out.widths[w] = s; out.masks[w] = await moving();
     }
     await page.setViewportSize({ width: W0, height: H0 }); await sleep(400);
     if (await page.evaluate(() => { const b = [...document.querySelectorAll('.header-burger-btn,[data-controller-overlay="menu"]')].find((x) => x.getBoundingClientRect().width > 0); if (b) b.click(); return !!b; })) { await sleep(1000); out.menu = await page.screenshot(); }
@@ -950,11 +956,17 @@ export async function shots(base, layout, name) {
   } finally { await browser.close(); }
 }
 const EXTRA_WIDTHS = { desktop: [1024, 1280, 1920], mobile: [360, 430] };
-function pctDiff(a, b) {
+export function pctDiff(a, b, masks = []) {
   const A = PNG.sync.read(a), B = PNG.sync.read(b);
   const w = Math.min(A.width, B.width), h = Math.min(A.height, B.height);
   const crop = (I) => { const o = new PNG({ width: w, height: h }); PNG.bitblt(I, o, 0, 0, w, h, 0, 0); return o; };
-  return +(100 * pixelmatch(crop(A).data, crop(B).data, null, w, h, { threshold: 0.1 }) / (w * h)).toFixed(2);
+  const ca = crop(A), cb = crop(B);
+  // Left-out boxes (page measures, with the window width they were taken at) are painted the same in both.
+  for (const m of masks || []) {
+    const k = m.vw ? A.width / m.vw : 1, x0 = Math.max(0, Math.floor(m.x * k)), x1 = Math.min(w, Math.ceil((m.x + m.w) * k)), y0 = Math.max(0, Math.floor(m.y * k)), y1 = Math.min(h, Math.ceil((m.y + m.h) * k));
+    for (let y = y0; y < y1; y++) { ca.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); cb.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); }
+  }
+  return +(100 * pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 }) / (w * h)).toFixed(2);
 }
 
 export async function ownCss(stage) {
@@ -972,7 +984,8 @@ export async function ownCss(stage) {
         await layoutCss(base, stage, layout, r);
         let after = await shots(base, layout, `${layout}.html`);
         // Worst difference of a pair of photo sets: at rest, menu open, and at each extra width.
-        const worst = (b, a) => Math.max(pctDiff(b.rest, a.rest), b.menu && a.menu ? pctDiff(b.menu, a.menu) : 0, ...Object.keys(a.widths).filter((w) => b.widths[w]).map((w) => pctDiff(b.widths[w], a.widths[w])));
+        const mk = (b, a, k) => [...(b.masks?.[k] || []), ...(a.masks?.[k] || [])];
+        const worst = (b, a) => Math.max(pctDiff(b.rest, a.rest, mk(b, a, 'rest')), b.menu && a.menu ? pctDiff(b.menu, a.menu) : 0, ...Object.keys(a.widths).filter((w) => b.widths[w]).map((w) => pctDiff(b.widths[w], a.widths[w], mk(b, a, w))));
         let bad = worst(before, after);
         // A busy machine sometimes photographs a page before every image is painted: look again before calling it different.
         for (let k = 0; k < 2 && bad > 1; k++) {
@@ -982,11 +995,11 @@ export async function ownCss(stage) {
           r.looks = (r.looks || 1) + 1;
         }
         r.height = [before.height, after.height];
-        r.diffPct = pctDiff(before.rest, after.rest);
+        r.diffPct = pctDiff(before.rest, after.rest, mk(before, after, 'rest'));
         if (process.env.OC_DEBUG) for (const [k, v] of [['before', before], ['after', after]]) { fs.writeFileSync(path.join(process.env.OC_DEBUG, `${layout}-${k}.png`), v.rest); if (v.menu) fs.writeFileSync(path.join(process.env.OC_DEBUG, `${layout}-${k}-menu.png`), v.menu); for (const w in v.widths) fs.writeFileSync(path.join(process.env.OC_DEBUG, `${layout}-${w}-${k}.png`), v.widths[w]); }
         if (before.menu && after.menu) r.menuDiffPct = pctDiff(before.menu, after.menu);
         r.widthDiffPct = {};
-        for (const w in after.widths) if (before.widths[w]) r.widthDiffPct[w] = pctDiff(before.widths[w], after.widths[w]);
+        for (const w in after.widths) if (before.widths[w]) r.widthDiffPct[w] = pctDiff(before.widths[w], after.widths[w], mk(before, after, w));
       } catch (e) {
         // This layout keeps Squarespace's stylesheets as exported; the quality check reports it.
         fs.copyFileSync(orig, path.join(stage, `${layout}.html`));
