@@ -1501,7 +1501,12 @@ export async function markIntros(page) {
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
-      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      // Inside a slideshow our player runs, its parts are the player's. All but one case: the whole set of slides
+      // fading in once as the page opens (a carousel shown when its script is ready: Canberra Children's Physio, gap
+      // row 222; the copy had it simply there and the entrance check held it). A plain fade on a part that holds the
+      // slides and is not one of them.
+      if (e.closest('[data-pv-gal]') && !(!e.closest('[data-pv-gi]') && e.querySelectorAll('[data-pv-gi]').length >= 2 && l.a.every((x) => !x.pe && x.k.every((f) => Object.keys(f).every((p) => /^(offset|easing|composite|opacity)$/.test(p)))))) continue;
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };

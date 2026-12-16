@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
@@ -105,6 +105,9 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
         await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
         out[prof] = { firstScreen: await diffPct(path.join(siteDir, `ref-${prof}.png`), path.join(siteDir, `live2-${prof}.png`)), fullPage: await diffPct(path.join(siteDir, `ref-full-${prof}.png`), path.join(siteDir, `live2-full-${prof}.png`)) };
+        // Pictures the live page itself cannot show (an address the owner's site no longer has a file for): the copy
+        // cannot show them either, and is not held for them (gate: broken-images counts what the copy lost).
+        out[prof].brokenImages = await page.evaluate(countBrokenImages).catch(() => 0);
         lap(`live ${prof}: pictures`);
         out[prof].galleries = await probeGalleries(browser, url, prof); lap(`live ${prof}: galleries`); // what the copy's galleries are held to
         out[prof].motion = await probeMotion(browser, url, prof, { focus: pinIds() }); lap(`live ${prof}: motion`); // and the parts that move by themselves
@@ -171,6 +174,8 @@ export const keepRepeated = (first, second) => Object.fromEntries(Object.entries
 // the column: a row of logos that fade in turn by themselves is caught on whichever logo is fading at that moment, a
 // different one on each side (girlfriend.com's press logos, 2026-12-13).
 export const entranceNear = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
+// Pictures that do not load in the copy, less those that do not load on the live page either.
+export function brokenLost(copy, live) { return Math.max(0, (copy || 0) - (live || 0)); }
 export function lostEntrances(liveE, copyE) {
   const band = (E, r, how) => Object.entries(E).filter(([k, v]) => Math.abs(+k.split(':')[1] - r) <= 1 && v.how === how).length;
   return Object.keys(liveE).filter((k) => { if (entranceNear(copyE, k)) return false; const r = +k.split(':')[1], how = liveE[k].how, c = band(copyE, r, how); return !(c > 0 && c >= band(liveE, r, how)); });
@@ -365,7 +370,11 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const L = (s) => `${prof}: ${s}`;
       if (c.loadError) fail('copy-did-not-load', L(c.loadError));
       if (c.externalRequests.length) fail('outside-requests', L(c.externalRequests.join(', ')));
-      if (c.brokenImages > LIMITS.brokenImages) fail('broken-images', L(`${c.brokenImages} images don't load`));
+      // A picture that does not load on the live page either is the page as it stands, not a miss of ours (BLS Child
+      // Development Center: one picture's address answers "not found" on the owner's own site; gap row 213).
+      { const liveBroken = info.liveSelfDiff?.[prof]?.brokenImages || 0, lost = brokenLost(c.brokenImages, liveBroken);
+        if (lost > LIMITS.brokenImages) fail('broken-images', L(`${lost} images don't load`));
+        if (liveBroken) info.liveBrokenImages = { ...(info.liveBrokenImages || {}), [prof]: liveBroken }; }
       if (c.blankImages > LIMITS.blankImages) fail('blank-images', L(`${c.blankImages} images never draw (no file, or too small to load)`));
       if (c.stuckInvisible > LIMITS.stuckInvisible) {
         // Only what is visible on the live page: blocks that stay invisible there too (titles shown on hover, buttons
