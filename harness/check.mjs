@@ -732,6 +732,22 @@ export async function probeStuck(browser, url, profileName) {
   finally { await ctx.close(); }
 }
 
+// In the page: the share of the links and buttons on show that take no clicks, because a part around them is marked
+// "inert" or lets the pointer through. A page's own full-page window marks everything behind it this way while it is
+// open; when the window is dropped from the copy and the mark stays, the whole page is dead (gap row 210). `top` says
+// whether something that does take clicks sits at the middle of the first screen (an open window that was kept).
+export function deadControls() {
+  const seen = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[onclick]')].filter((e) => {
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false;
+    const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none';
+  });
+  // Only a mark on the whole page counts for "lets the pointer through": a closed menu's links carry it by design.
+  const off = [document.documentElement, document.body].some((e) => getComputedStyle(e).pointerEvents === 'none');
+  const dead = seen.filter((e) => e.closest('[inert]') || (off && getComputedStyle(e).pointerEvents === 'none')).length;
+  const mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return { controls: seen.length, dead, top: !!mid && mid !== document.body && mid !== document.documentElement };
+}
+
 // In the page: the pictures on show that have no picture to draw. One that reports no size is asked to decode before
 // it counts: a picture whose "sizes" says it shows 1 px wide (a theme's placeholder value for phones) reports a size
 // of 0 although its file loaded and it draws at the width its box gives it (Contourkin's two product pictures, 165 px
@@ -850,6 +866,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     return !i.complete && (r.width === 0 || r.height === 0);
   }).map((i) => window.__preserveAnchor(i.getBoundingClientRect().width > 4 ? i : i.parentElement)));
   out.brokenImages = await page.evaluate(countBrokenImages);
+  out.deadControls = await page.evaluate(deadControls).catch(() => null);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
   const blankCounted = await page.evaluate(`(${blankImages})().map((i) => window.__preserveAnchor(i))`);

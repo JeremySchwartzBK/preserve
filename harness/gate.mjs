@@ -175,6 +175,10 @@ export const keepRepeated = (first, second) => Object.fromEntries(Object.entries
 // different one on each side (girlfriend.com's press logos, 2026-12-13).
 export const entranceNear = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
 // Pictures that do not load in the copy, less those that do not load on the live page either.
+// A copy most of whose links and buttons take no clicks, with nothing clickable in the middle of the screen: the mark
+// a dropped full-page window left on the page behind it (gap row 210). A window that is still open keeps `top`.
+export function pageTakesNoClicks(d) { return !!d && d.controls >= 3 && d.dead > d.controls / 2 && !d.top; }
+
 export function brokenLost(copy, live) { return Math.max(0, (copy || 0) - (live || 0)); }
 export function lostEntrances(liveE, copyE) {
   const band = (E, r, how) => Object.entries(E).filter(([k, v]) => Math.abs(+k.split(':')[1] - r) <= 1 && v.how === how).length;
@@ -375,6 +379,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       { const liveBroken = info.liveSelfDiff?.[prof]?.brokenImages || 0, lost = brokenLost(c.brokenImages, liveBroken);
         if (lost > LIMITS.brokenImages) fail('broken-images', L(`${lost} images don't load`));
         if (liveBroken) info.liveBrokenImages = { ...(info.liveBrokenImages || {}), [prof]: liveBroken }; }
+      if (pageTakesNoClicks(c.deadControls)) fail('page-takes-no-clicks', L(`${c.deadControls.dead} of ${c.deadControls.controls} links and buttons take no clicks`));
       if (c.blankImages > LIMITS.blankImages) fail('blank-images', L(`${c.blankImages} images never draw (no file, or too small to load)`));
       if (c.stuckInvisible > LIMITS.stuckInvisible) {
         // Only what is visible on the live page: blocks that stay invisible there too (titles shown on hover, buttons
