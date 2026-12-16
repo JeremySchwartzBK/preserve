@@ -3690,7 +3690,17 @@ export async function widthSizes(page, prof) {
     (fixed[id] ||= {})[p] = base; putBack++;
   }
   const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
-  return parts || putBack ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}) } : 0;
+  // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
+  // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
+  // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
+  // came into being during the tour, beside two or more of its kind that were there before it, was not on the page
+  // as it stood: it is saved hidden.
+  const born = await page.evaluate((ids) => { const was = new Set(ids); let k = 0;
+    for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs, p = e.parentElement; if (!id || was.has(id) || !p) continue;
+      if ([...p.children].filter((c) => c !== e && c.tagName === e.tagName && c.__pvWs && was.has(c.__pvWs)).length < 2) continue;
+      e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++; }
+    return k; }, Object.keys(s0)).catch(() => 0);
+  return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}) } : 0;
 }
 
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header
