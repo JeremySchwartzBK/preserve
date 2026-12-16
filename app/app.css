@@ -249,6 +249,7 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .ctabox{margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.ctabox h3{margin:0 0 4px;font-size:.95rem}.ctabox .fine{margin:0 0 8px}.ctabox input{display:block;width:100%;box-sizing:border-box;margin:0 0 6px;font-size:.88rem;padding:7px 9px}
 .brandlink{margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.brandlink h3{margin:0 0 4px;font-size:.95rem}.brandlink .fine{margin:0}
 .framepick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.framecolors{display:flex;gap:10px;margin:0 0 10px}.framecolors button{width:26px;height:26px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px transparent;cursor:pointer;padding:0}.framecolors button.on{box-shadow:0 0 0 2px #1d1a24}
+.framecolors{align-items:center}.fbrandname{font-size:.8rem;color:var(--muted,#6b6b6b);margin-left:-4px}
 .frameprev{display:flex;gap:18px;align-items:flex-end;background:#ece9f2;border-radius:12px;padding:14px;margin:0 0 14px;justify-content:center}.fprev .preserve-embed{height:100%!important;max-height:none!important}.fsite{position:absolute;inset:0;background:linear-gradient(135deg,#c9b8a3,#8f7f6b);display:flex;align-items:flex-end;padding:8px;color:#fff;font-size:12px}
 /* AI-written Tour: the draft box, suggestions (grey S1, S2… like their markers on the page) and the kept intro card. */
 .draftbox,.introbox{margin:12px 0 14px;padding:12px 12px 4px;border:1px solid var(--line);border-radius:10px}.draftbox h3,.introbox h3{margin:0 0 4px;font-size:.95rem}

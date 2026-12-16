@@ -181,6 +181,7 @@
   {"name": "The Tour's button keeps what is typed when the app redraws before it saves", "file": "test-app-cta.mjs", "secs": 10},
   {"name": "A Tour uses the studio's end button unless it has its own, and can go back to it", "file": "test-app-studio-cta.mjs", "secs": 12},
   {"name": "Account settings reads colors from the studio's site and fills the brand form unsaved", "file": "test-app-brand-reader.mjs", "secs": 14},
+  {"name": "New embed codes start from the studio's default frame, with My brand color", "file": "test-app-embed-default.mjs", "secs": 12},
   {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
   {"name": "Account settings offers the site's fonts, their closest free fonts or any free font, and asks for the rights to the studio's own", "file": "test-app-brand-fonts.mjs", "secs": 30},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},
