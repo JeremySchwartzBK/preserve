@@ -169,7 +169,9 @@ export function noteCountUps() {
     while (i > 0 && Math.sign(val(l[i][1]) - val(l[i - 1][1])) === dir && l[i][0] - l[i - 1][0] < 1500) i--;
     const run = l.slice(i); if (run.length < 4) continue;
     // Set to its start when the page opened and left there until it came into view: that start is where it counts from.
-    const from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    let from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    // A counter's first step can land a hair under nought and be written "-0": nought it is, without the sign.
+    if (val(from) === 0 && /^[-−]/.test(from) && !/^[-−]/.test(end)) from = from.replace(/^[-−]\s*/, '');
     const ms = Math.round(run[run.length - 1][0] - run[0][0]), v0 = val(from); if (ms < 200 || ms > 15000 || !isFinite(v0) || !isFinite(vEnd) || v0 === vEnd) continue;
     // Its pace: where it stood at each tenth of the time, as a share of the way.
     const at = (f) => { const t = run[0][0] + ms * f; let k = 0; while (k < run.length - 1 && run[k + 1][0] <= t) k++; return Math.round((val(run[k][1]) - v0) / (vEnd - v0) * 1000) / 1000; };
@@ -3571,7 +3573,11 @@ const WS_SNAP = (ownsPad) => {
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
-    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit')) continue;
+    // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
+    // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
+    // width got the path for that width inside the box of the capture width: a panel 150 px too narrow, its words
+    // running off its edge (found by the go-live check and on a second site, 2026-12-16).
+    if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
     const o = {};
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
@@ -3690,7 +3696,17 @@ export async function widthSizes(page, prof) {
     (fixed[id] ||= {})[p] = base; putBack++;
   }
   const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
-  return parts || putBack ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}) } : 0;
+  // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
+  // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
+  // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
+  // came into being during the tour, beside two or more of its kind that were there before it, was not on the page
+  // as it stood: it is saved hidden.
+  const born = await page.evaluate((ids) => { const was = new Set(ids); let k = 0;
+    for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs, p = e.parentElement; if (!id || was.has(id) || !p) continue;
+      if ([...p.children].filter((c) => c !== e && c.tagName === e.tagName && c.__pvWs && was.has(c.__pvWs)).length < 2) continue;
+      e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++; }
+    return k; }, Object.keys(s0)).catch(() => 0);
+  return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}) } : 0;
 }
 
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header

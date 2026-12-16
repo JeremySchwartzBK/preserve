@@ -95,7 +95,7 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventL
 // A rounded rectangle is drawn afresh for its box on every resize, as Squarespace does, so its corners keep their size
 // in pixels: stretched, its corners narrowed below the capture width and showed past a picture rounded the same way
 // sitting on it (Bowen Island Kayaking's tour cards, a white edge on the curved corner; gap row 142).
-const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
+export const SHAPE_FIT_SCRIPT = `<script id="preserve-shape-fit">(function(){
 var S=[].slice.call(document.querySelectorAll('svg.sqs-shape[viewBox]')).filter(function(s){var t=s.getAttribute('style')||'';return /(^|;)\\s*(width|height)\\s*:\\s*100%/.test(t)&&/(^|;)\\s*(width|height)\\s*:\\s*[\\d.]+px/.test(t)});
 if(!S.length)return;
 function fit(){S.forEach(function(s){var v=(s.getAttribute('viewBox')||'').trim().split(/[\\s,]+/).map(parseFloat),ar=v[2]/v[3],c=s.parentElement;if(!(ar>0)||!c)return;
@@ -1850,9 +1850,14 @@ function L(e){var q=e.getBoundingClientRect(),w=q.width,h=q.height,ow=e.offsetWi
 // A picture cut to a shape works the same way, from the shape's proportions (Fred's Eatery's burger at 1920 px).
 var wel=[].filter.call(document.querySelectorAll('.fluid-image-component-root[style*="'+WV+'"]'),function(e){return (/image-component-container-fit/.test(e.className)||e.hasAttribute('data-pv-mask-r'))&&/px/.test(e.style.getPropertyValue(WV))&&!/px/.test(e.style.getPropertyValue(V))&&e.querySelector('.fluid-image-container')});
 wel.forEach(function(e){e.dataset.pvIw0=parseFloat(e.style.getPropertyValue(WV))});
-function wfit(){var cw=document.documentElement.clientWidth;wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
+// All of them are let go first, then measured, then set: measured one at a time, a cell was still held open by the
+// boxes beside it in its row at their old size, and which size each came out at hung on their order (The Cotswilds'
+// partner logos at 1024 px: 85 px for two of three in a row, 77 on the live page; gap row 225).
+function wfit(){var cw=document.documentElement.clientWidth,go=[];wel.forEach(function(e){var b=e.querySelector('.fluid-image-container'),mr=parseFloat(e.getAttribute('data-pv-mask-r')),r=mr>0?1/mr:parseFloat(e.style.getPropertyValue('--image-component-native-aspect-ratio'));
 if(Math.abs(cw-${captureWidth})<2||!(r>0)){e.style.setProperty(WV,e.dataset.pvIw0+'px');b.style.width='';b.style.height='';return}
-b.style.height='';var q=L(e);if(!(q.width>0&&q.height>0))return;var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
+go.push([e,b,r,0,b.style.width,e.style.getPropertyValue(WV)]);b.style.height='';b.style.width='0px';e.style.setProperty(WV,'0px')});
+go.forEach(function(g){g[3]=L(g[0])});
+go.forEach(function(g){var e=g[0],b=g[1],r=g[2],q=g[3];if(!(q.width>0&&q.height>0)){b.style.width=g[4];e.style.setProperty(WV,g[5]);return}var w=Math.min(q.width,q.height*r);e.style.setProperty(WV,w+'px');b.style.width=w+'px';b.style.height=(w/r)+'px'})}
 if(wel.length){var t0;addEventListener('resize',function(){clearTimeout(t0);t0=setTimeout(wfit,60)});addEventListener('load',wfit);wfit()}
 var els=[].filter.call(document.querySelectorAll('[style*="'+V+'"]'),function(e){return /px/.test(e.style.getPropertyValue(V))&&e.closest('.fe-block')});if(!els.length)return;
 // The box itself (our stylesheet writes the number in as its height), or the element holding the number.
