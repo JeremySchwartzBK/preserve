@@ -133,6 +133,10 @@ export const OVERLAY_SELECTORS = [
   // page's own code (The Dial's "brings the world to you", 2026-11-28, opened partway through the check). Forms placed
   // in the page's content stay.
   'body > .mcforms-wrapper',
+  // Kajabi's pop-up form: written into the page's content where its embed code sits, shown later as a window-sized
+  // dimmed layer (tobemagnetic.com's "Uplevel Your Inbox", spot check 2, 2026-12-16: kept open over the whole copy on
+  // both layouts, nothing under it could be pressed). Its inline form (kajabi-form--inline) stays.
+  '.kajabi-form--popup',
   // inKind's rewards offer ("Get $20"), a sheet that slides up a few seconds in on phones (Borrachito, 2026-11-28), in an
   // element of its own over a see-through layer, so the dimmed-layer test in markPromos doesn't catch it.
   'inkind-modal-drawer',
