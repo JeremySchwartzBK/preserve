@@ -20,7 +20,7 @@ document.querySelectorAll('.n').forEach(function (e) {
   function w(v) { var s = v.toFixed(dec); if (grp) s = s.replace(/\\B(?=(\\d{3})+$)/g, ','); e.textContent = s + suf; }
   w(0);
   new IntersectionObserver(function (es, io) { if (!es[0].isIntersecting) return; io.disconnect(); var t0 = performance.now();
-    (function step(now) { var f = Math.min(1, (now - t0) / 1600); w(to * (1 - Math.pow(1 - f, 3))); if (f < 1) requestAnimationFrame(step); })(t0); }).observe(e);
+    var first = 1; (function step(now) { var f = first ? -0.000002 : Math.min(1, (now - t0) / 1600); first = 0; /* a frame's time can be before the clock's: a hair under nought, written "-0" */ w(to * (1 - Math.pow(1 - f, 3))); if (f < 1) requestAnimationFrame(step); })(t0); }).observe(e);
 });
 // Not a counter: a figure that flips between two values now and then.
 var k = 10; setInterval(function () { document.getElementById('clock').textContent = String(k = k === 10 ? 11 : 10); }, 700);

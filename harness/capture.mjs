@@ -169,7 +169,9 @@ export function noteCountUps() {
     while (i > 0 && Math.sign(val(l[i][1]) - val(l[i - 1][1])) === dir && l[i][0] - l[i - 1][0] < 1500) i--;
     const run = l.slice(i); if (run.length < 4) continue;
     // Set to its start when the page opened and left there until it came into view: that start is where it counts from.
-    const from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    let from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    // A counter's first step can land a hair under nought and be written "-0": nought it is, without the sign.
+    if (val(from) === 0 && /^[-−]/.test(from) && !/^[-−]/.test(end)) from = from.replace(/^[-−]\s*/, '');
     const ms = Math.round(run[run.length - 1][0] - run[0][0]), v0 = val(from); if (ms < 200 || ms > 15000 || !isFinite(v0) || !isFinite(vEnd) || v0 === vEnd) continue;
     // Its pace: where it stood at each tenth of the time, as a share of the way.
     const at = (f) => { const t = run[0][0] + ms * f; let k = 0; while (k < run.length - 1 && run[k + 1][0] <= t) k++; return Math.round((val(run[k][1]) - v0) / (vEnd - v0) * 1000) / 1000; };
