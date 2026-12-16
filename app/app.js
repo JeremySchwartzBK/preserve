@@ -713,8 +713,7 @@ function refinedItem(c, p) {
     ${mine ? `<small>${esc(LAYOUT_NAME[p.layout] || p.layout || '')}</small>${aiNote(p)}` : ''}
     <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
-// The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
-const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
+// Old Preserve-level Tour buttons were Talent rows of type 'cta' (retired 2026-12-15: one studio CTA, schema-cta-global.sql); still kept out of Team.
 // AI-written Tour (Jeremy, 2026-12-07; schema-tour-draft.sql). The draft arrives as suggestions (kind 'tour-draft') that
 // visitors never see: an intro card (meta.intro, no spot on the page) and stops. The designer keeps, edits or discards
 // each. A kept intro is a 'tour' row with no spot, shown to visitors as the Tour's first card.
@@ -920,10 +919,10 @@ function panel(c, review) {
       ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
-      ${ctaBox(c)}
+      ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
-    wireCta(c);
+    wireStudioCta(() => copyPage(c.id));
     wireDraft(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
@@ -1177,14 +1176,6 @@ const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', '
 const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
-// The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
-let ctaQ = Promise.resolve();
-// What is typed in the button's two boxes and not saved yet, for one Preserve. The panel is redrawn whenever anything
-// saves or reloads, and the boxes used to be refilled from what was saved: button text typed before the link (it can't
-// be saved without one) was wiped, and so was a link not yet saved (Kerstin's user test, 2026-12-14). They show this
-// until it is saved.
-let ctaDraft = null;
-const ctaShown = (c) => (ctaDraft?.id === c.id ? ctaDraft : { l: ctaOf(c)?.body || '', u: ctaOf(c)?.meta?.url || '' });
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
 function draftBox(c) {
@@ -1271,49 +1262,6 @@ function wireDraft(c) {
     const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
     noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });
   }));
-}
-
-// The button on the last stop: this Preserve's own, or the studio's from Account settings (schema-tour-button.sql).
-// With a studio button and none of its own, the tab says so and offers a different one for this Preserve only.
-function ctaBox(c) {
-  const sc = store.studioCta?.(), own = ctaOf(c), mine = own || !sc || view.ctaOwn === c.id || ctaDraft?.id === c.id;
-  const head = '<h3>Tour CTA <span class="opt">optional</span></h3>';
-  if (!mine) return `<div class="ctabox">${head}<p class="fine">This Tour ends with your Tour CTA, <b>${esc(sc.label)}</b>, which opens ${esc(sc.url.replace(/^https?:\/\//, ''))}.</p>
-    <p class="fine"><a href="#/settings">Change it for all your Preserves</a> · <button class="link" id="ctaown">Use a different CTA here</button></p></div>`;
-  return `<div class="ctabox">${head}<p class="fine">Visitors tap it to go to your link in a new tab.</p>
-    <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(own?.body || '')}" aria-label="Button text">
-    <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(own?.meta?.url || '')}" aria-label="Button link">
-    ${sc ? '<p class="fine"><button class="link" id="ctastudio">Apply the CTA I set in Settings</button></p>' : store.studioCtaReady?.() ? '<p class="fine">To use one CTA on all your Preserves, set it in <a href="#/settings">Settings</a>.</p>' : ''}</div>`;
-}
-function wireCta(c) {
-  if ($('#ctaown')) $('#ctaown').onclick = () => { view.ctaOwn = c.id; copyPage(c.id); setTimeout(() => $('#ctal')?.focus()); };
-  if ($('#ctastudio')) $('#ctastudio').onclick = () => (ctaQ = ctaQ.then(async () => {
-    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    ctaDraft = null; view.ctaOwn = null;
-    if (cur) await store.removePin(c.id, cur.id);
-    toast('This Tour now ends with the CTA you set in Settings.'); copyPage(c.id);
-  }).catch(() => {}));
-  if (ctaDraft?.id === c.id && $('#ctau')) { $('#ctal').value = ctaDraft.l; $('#ctau').value = ctaDraft.u; }
-  const typed = () => ({ id: c.id, l: $('#ctal')?.value ?? '', u: $('#ctau')?.value ?? '' });
-  const save = () => (ctaQ = ctaQ.then(async () => {
-    if (!$('#ctau') || ctaDraft?.id !== c.id) return;
-    const sent = ctaDraft, label = sent.l.trim(), raw = sent.u.trim();
-    // Visitors' button opens web pages only (tour.js). An email address used to become "https://name@studio.com" and
-    // a broken button (product QA, 2026-12-09), so it is turned down with a word instead.
-    if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) { toast('Use a web address for the button, such as your contact page.'); return; }
-    const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
-    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    // Text with no link yet stays in the box until there is a link to save it with.
-    if (!url) { if (cur) { await store.removePin(c.id, cur.id); if (ctaDraft === sent && !label) ctaDraft = null; } return; }
-    const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
-    // Once saved, the boxes show what was saved, unless more was typed while it saved.
-    if (ctaDraft === sent) ctaDraft = { ...sent, saving: true };
-    const mine = ctaDraft;
-    const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
-    if (ok && ctaDraft === mine) { ctaDraft = null; if (view.tab === 'tour' && $('#ctau')) { $('#ctal').value = ctaShown(store.copy(c.id) || c).l; $('#ctau').value = ctaShown(store.copy(c.id) || c).u; } }
-    if (ok) toast('Button saved');
-  }).catch(() => {}));
-  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) { e.oninput = () => (ctaDraft = typed()); e.onchange = () => { ctaDraft = typed(); save(); }; } });
 }
 
 function wireCred(id) {
@@ -1605,15 +1553,18 @@ const webLink = (raw) => {
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
 let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
-function ctaSection() {
+// One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
+// too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
+function ctaSection(inTour) {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
-  return `<section class="card setbox" id="cta"><h2>Tour CTA</h2>
-    <p class="sub">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
+  const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
+  return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
+    <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
     <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
       <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
     <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
-    <p class="sub">This is a global setting, but you can override it for individual Preserves.</p></section>`;
+    ${inTour ? '<p class="fine">This CTA is the same on all your Preserves.</p>' : ''}</section>`;
 }
 async function saveCtaSetNow() {
   const d = ctaSetDraft;
@@ -1624,9 +1575,9 @@ async function saveCtaSetNow() {
   return null;
 }
 const saveCtaSetAll = () => { clearTimeout(ctaSetTimer); return (ctaSetSaving = ctaSetSaving.then(saveCtaSetNow, saveCtaSetNow)); };
-function wireStudioCta() {
+function wireStudioCta(again = settingsPage) {
   if (!$('#cta')) return;
-  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
+  const redraw = () => { const y = scrollY; again(); scrollTo(0, y); };
   const typed = () => {
     ctaSetDraft = { label: $('#scl').value, url: $('#scu').value };
     clearTimeout(ctaSetTimer); ctaSetTimer = setTimeout(saveCtaSetAll, 600);
@@ -1636,6 +1587,8 @@ function wireStudioCta() {
     const label = $('#scl').value.trim(), url = webLink($('#scu').value);
     if (url === null) return toast('Use a web address for the button, such as your contact page.');
     if (!url) return toast('Add the link the Tour CTA opens.');
+    // From a Preserve's Tour tab it isn't obvious the change reaches every Tour (Jeremy, 2026-12-15), so it asks first.
+    if (again !== settingsPage && !(await confirmCard({ title: 'Change the CTA on all your Preserves?', body: `Every Tour will end with “${label || 'Get in touch'}”, linking to ${url.replace(/^https?:\/\//, '')}. This isn’t just for this Preserve.`, ok: 'Apply to all Preserves' }))) return;
     ctaSetDraft = { label, url };
     if (await saveCtaSetAll()) return;
     const err = await store.applyStudioCta();
@@ -1643,7 +1596,7 @@ function wireStudioCta() {
     toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
   };
   if ($('#scclear')) $('#scclear').onclick = async () => {
-    if (!(await confirmCard({ title: 'Clear your Tour CTA?', body: 'Tours without a CTA of their own will end without one.', ok: 'Clear' }))) return;
+    if (!(await confirmCard({ title: 'Clear your Tour CTA?', body: again === settingsPage ? 'Your Tours will end without a CTA.' : 'This removes the CTA from all your Preserves, not just this one.', ok: 'Clear' }))) return;
     clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
     const err = await store.clearStudioCta();
     if (err) return toast(err);

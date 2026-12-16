@@ -339,6 +339,17 @@ select clear_studio_cta();
 select t.is((select count(*) from studio_cta), 0::bigint, 'studio CTA: Clear takes it away');
 reset role;
 select t.is((select count(*) from serving_outbox) > 0, true, 'studio CTA: clearing queues the studio''s Preserves');
+-- One CTA per studio (schema-cta-global.sql): a studio with Preserve-level CTAs and no studio CTA gets its newest one,
+-- applied, and those Preserves are published again.
+delete from serving_outbox;
+insert into copy_pin (copy_id, kind, body, meta, created_at) select id, 'credit', 'Old one', '{"type":"cta","url":"https://studio.com/old"}', now() - interval '2 days' from copy limit 1;
+insert into copy_pin (copy_id, kind, body, meta, created_at) select id, 'credit', '', '{"type":"cta","url":"https://studio.com/new"}', now() - interval '1 day' from copy limit 1;
+\ir schema-cta-global.sql
+select t.is((select '[' || label || '] ' || (applied->>'label') || ' ' || (applied->>'url') from studio_cta where studio_id = (select studio_id from copy limit 1)), '[] Get in touch https://studio.com/new', 'one CTA: newest Preserve-level CTA becomes the studio''s, applied');
+select t.is((select count(*) from serving_outbox where copy_id = (select id from copy limit 1)), 1::bigint, 'one CTA: that Preserve is published again');
+\ir schema-cta-global.sql
+select t.is((select count(*) from studio_cta where studio_id = (select studio_id from copy limit 1)), 1::bigint, 'one CTA: running it again changes nothing');
+delete from studio_cta; delete from copy_pin where meta->>'type' = 'cta'; delete from serving_outbox;
 -- The brand reader (schema-brand-audit.sql): public web addresses only, one ask at a time, members read their own, and
 -- the runner claims each ask once.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');

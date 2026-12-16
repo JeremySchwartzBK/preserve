@@ -23,3 +23,4 @@ schema-tour-button.sql
 schema-brand-audit.sql
 schema-brand-fonts.sql
 schema-brand-apply.sql
+schema-cta-global.sql
