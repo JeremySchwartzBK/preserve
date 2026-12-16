@@ -1583,6 +1583,35 @@ var mo=new MutationObserver(function(){if(el.textContent!==t0){done=true;mo.disc
 mo.observe(el,{childList:true,characterData:true,subtree:true});
 io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting&&!timer&&!done)timer=setTimeout(function(){io.disconnect();if(!done&&el.textContent===t0){mo.disconnect();el.textContent=end}},4000)})});
 io.observe(el)})})()</script>`;
+// A number the live page counts up when it comes into view (capture.mjs noteCountUps: data-pv-count holds the text it
+// starts from, how long it takes and where it stood at each tenth of the time). Counted again here with our own code,
+// written the way the end value is written (decimals, separators, signs around it). Once only, when it comes into view;
+// left at its end value for a visitor who asked for less motion, and left alone as soon as other code writes the number.
+const COUNT_SCRIPT = `<script id="preserve-count">(function(){
+var els=document.querySelectorAll('[data-pv-count]');if(!els.length||!window.IntersectionObserver)return;
+if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+function shape(t){var m=t.match(/^([^0-9]*)([0-9][0-9.,\\s\\u00a0'\\u2019]*)([^0-9]*)$/);if(!m)return null;var b=m[2],tail=b.match(/[\\s\\u00a0]*$/)[0];b=b.slice(0,b.length-tail.length);
+var last=Math.max(b.lastIndexOf('.'),b.lastIndexOf(',')),dec=0,ds='',ip=b;if(last>=0&&b.length-last-1!==3){dec=b.length-last-1;ds=b.charAt(last);ip=b.slice(0,last)}
+var g=ip.match(/[^0-9]/);return{pre:m[1],suf:tail+m[3],dec:dec,ds:ds,gs:g?g[0]:'',v:parseFloat(ip.replace(/[^0-9]/g,'')+(dec?'.'+b.slice(last+1):''))}}
+[].forEach.call(els,function(el){
+var d;try{d=JSON.parse(el.getAttribute('data-pv-count'))}catch(e){return}
+var w=document.createTreeWalker(el,4),n,at=null,many=false;while((n=w.nextNode()))if(/[0-9]/.test(n.nodeValue)){if(at)many=true;at=n}if(!at||many)return;
+var end=at.nodeValue,E=shape(end.trim()),F=shape(String(d.f).trim());if(!E||!F||!(d.ms>0)||!isFinite(E.v)||!isFinite(F.v))return;
+var lead=end.match(/^\\s*/)[0],trail=end.match(/\\s*$/)[0],P=[0].concat(d.p||[],[1]);
+function text(v){var s=Math.abs(v).toFixed(E.dec).split('.'),i=s[0];if(E.gs)i=i.replace(/\\B(?=(\\d{3})+$)/g,E.gs);return lead+E.pre+i+(E.dec?E.ds+s[1]:'')+E.suf+trail}
+function pace(f){var x=f*(P.length-1),k=Math.min(P.length-2,Math.floor(x));return P[k]+(P[k+1]-P[k])*(x-k)}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.disconnect();
+if(!at.isConnected||at.nodeValue!==end)return;var t0=null,mine=text(F.v);at.nodeValue=mine;
+(function step(now){if(!at.isConnected||at.nodeValue!==mine)return;if(t0===null)t0=now;var f=Math.min(1,(now-t0)/d.ms);
+if(f>=1){at.nodeValue=end;return}mine=text(F.v+(E.v-F.v)*pace(f));at.nodeValue=mine;requestAnimationFrame(step)})(performance.now())})});
+io.observe(el)})})()</script>`;
+// -> how many numbers the copy will count. Not one the site's own kept code counts again itself (countedNumbers).
+export function countUps($) {
+  let n = 0;
+  $('[data-pv-count]').each((_, el) => { const e = $(el); if (e.is('[data-pv-num]') || e.find('[data-pv-num]').length || e.closest('[data-pv-num]').length) { e.removeAttr('data-pv-count'); return; } n++; });
+  if (n) $('body').append(COUNT_SCRIPT);
+  return n;
+}
 // -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
 // with a value had not counted yet: it gets no saved text to fall back on.
 export function countedNumbers($) {
@@ -2294,6 +2323,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
+      countUps($);
       splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);

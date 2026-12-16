@@ -134,6 +134,50 @@ export function noteCountedNumbers(html) {
   return n;
 }
 
+// A number the site's code counts up in front of the visitor: a figure that starts at nought when its section comes
+// into view and runs up to its value over a few seconds. Where the copy does not keep that code the figure simply stood
+// there at its end value (Jubilee Housing's four figures, drawn by an add-on, gap row 221). COUNT_INIT, in the page
+// before its scripts, keeps the texts each all-number element went through with their times; noteCountUps, when the
+// layout is saved, marks the ones that counted (data-pv-count: the text it started from, how long it took, and a few
+// points of its pace), for the copy to count again with our own code (build.mjs COUNT_SCRIPT). No platform knowledge:
+// any element whose whole text is a number that passes through four or more rising or falling values.
+export const COUNT_INIT = () => {
+  if (window.__pvCount) return;
+  const isNum = (t) => t.length > 0 && t.length <= 16 && /^[+\-−~<>≈$€£]?\s*\d[\d.,\s '’]*\s*[%+kKmMxX]?\+?$/.test(t);
+  const C = window.__pvCount = { seen: new Map(), isNum };
+  const note = (n) => {
+    let e = n && n.nodeType === 3 ? n.parentElement : n;
+    // The outermost element whose whole text is the number.
+    for (let k = 0; e && k < 3; k++) { const t = (e.textContent || '').trim(); if (!isNum(t)) { e = null; break; } const p = e.parentElement; if (p && (p.textContent || '').trim() === t && p !== document.body) e = p; else break; }
+    if (!e || !e.isConnected) return;
+    const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
+    if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
+  };
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
+};
+export function noteCountUps() {
+  const C = window.__pvCount; if (!C) return 0;
+  const val = (t) => { const m = t.replace(/[\s '’]/g, '').match(/\d[\d.,]*/); if (!m) return NaN; let d = m[0]; const last = Math.max(d.lastIndexOf('.'), d.lastIndexOf(',')); if (last >= 0 && d.length - last - 1 !== 3) d = d.slice(0, last).replace(/[.,]/g, '') + '.' + d.slice(last + 1); else d = d.replace(/[.,]/g, ''); return parseFloat(d); };
+  let n = 0;
+  for (const [e, l] of C.seen) {
+    if (!e.isConnected || l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
+    const end = e.textContent.trim(); if (!C.isNum(end) || end !== l[l.length - 1][1]) continue;
+    // The run that ended at the value the page shows now: back from the last text while each step keeps going the same way
+    // and no step waits longer than a second and a half.
+    const vEnd = val(end); let i = l.length - 1; const dir = Math.sign(vEnd - val(l[i - 1][1])); if (!dir) continue;
+    while (i > 0 && Math.sign(val(l[i][1]) - val(l[i - 1][1])) === dir && l[i][0] - l[i - 1][0] < 1500) i--;
+    const run = l.slice(i); if (run.length < 4) continue;
+    // Set to its start when the page opened and left there until it came into view: that start is where it counts from.
+    const from = i > 0 && Math.sign(val(run[0][1]) - val(l[i - 1][1])) === dir ? l[i - 1][1] : run[0][1];
+    const ms = Math.round(run[run.length - 1][0] - run[0][0]), v0 = val(from); if (ms < 200 || ms > 15000 || !isFinite(v0) || !isFinite(vEnd) || v0 === vEnd) continue;
+    // Its pace: where it stood at each tenth of the time, as a share of the way.
+    const at = (f) => { const t = run[0][0] + ms * f; let k = 0; while (k < run.length - 1 && run[k + 1][0] <= t) k++; return Math.round((val(run[k][1]) - v0) / (vEnd - v0) * 1000) / 1000; };
+    e.setAttribute('data-pv-count', JSON.stringify({ f: from, ms, p: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => at(k / 10)) })); n++;
+  }
+  return n;
+}
+
 // Text the site's own code splits into lines, words or letters when the page opens (SplitType, GSAP SplitText, hand
 // written): the copy keeps that code, and run a second time on its own output it wrapped every line in a second line
 // box, which then took the look meant for the first (Greater Studio's headings and intro, 11% of the desktop page
@@ -4284,6 +4328,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
+    if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
     record(page);
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
@@ -4427,6 +4472,7 @@ export async function capture(url, outDir) {
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
+    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
