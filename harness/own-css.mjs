@@ -579,6 +579,12 @@ async function layoutCss(base, stage, layout, report) {
       const at = (c, y) => { let s = c.s0; for (const b of c.b) if (b[3] <= y) s = b[2]; return s; };
       const seen = new Set([JSON.stringify(spy.map(([, c]) => at(c, -1)))]);
       const points = [...new Set(spy.flatMap(([, c]) => c.b.map((b) => b[3])))].sort((a, b) => a - b);
+      // What already differs from the page at rest before any of these classes is switched: a part an earlier step
+      // left in another state (a carousel's far slide, its words still waiting to fade in). Such a difference is not
+      // this switch's doing and must not become its rule: the words of a testimonial slide stayed invisible for good
+      // once the page had scrolled, whatever the carousel did (gap row 233).
+      const drift = diffAll(rest, await capture());
+      const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
       for (const y of points) {
         const st = spy.map(([, c]) => at(c, y)), key = JSON.stringify(st);
         if (seen.has(key)) continue; seen.add(key);
@@ -589,7 +595,7 @@ async function layoutCss(base, stage, layout, report) {
         if (Object.keys(ch).length) {
           const d = diffAll(rest, await capture());
           const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
-          for (const i in d) { if (!T.get(+i)) continue; unique.add(+i); for (const ps in d[i]) { stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
+          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
           shown++;
         }
         await revert(ch);

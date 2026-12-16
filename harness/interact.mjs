@@ -286,6 +286,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL));
     const boxOnly = new Set(list.filter((y) => y.k === 'c' && !y.e.matches(CTRL + ',a') && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
     if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
+    // Tabs that are not side by side in the markup: links within the page that name nothing (a script's own
+    // controls), or parts marked as tabs, that share one class name. Each sat in its own panel on a doctor's practice
+    // site (side tabs, gap row 232): a press on one slid its panel over the page, nothing closed it but a press on
+    // another tab, and three of four were left out as "opens over the page and does not close".
+    const nameless = (e) => { if (!e.matches('a[href^="#"]')) return false; const h = e.getAttribute('href').slice(1); if (!h) return true; try { return !(document.getElementById(decodeURIComponent(h)) || document.getElementsByName(decodeURIComponent(h))[0]); } catch { return true; } };
+    if (sets) { let g = 100; const by = new Map(); for (const x of list) { if (x.k !== 'c' || x.e.hasAttribute('data-preserve-grp') || !(x.why === 'script-link' || x.e.getAttribute('role') === 'tab' || nameless(x.e))) continue; const cn = String(x.e.className || '').trim(); if (!cn) continue; const key = x.e.tagName + ' ' + cn; if (!by.has(key)) by.set(key, []); by.get(key).push(x); }
+      for (const m of by.values()) if (m.length >= 2 && m.length <= 8) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
@@ -706,7 +713,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (grp) {
           const sibs = grp.sibs.map((ids) => cands.find((x) => x.k === 'c' && ids.includes(x.i))).filter(Boolean).map((x) => x.i);
           const first = setRest.get(grp.g); if (first !== undefined && sibs.includes(first)) { sibs.splice(sibs.indexOf(first), 1); sibs.unshift(first); }
-          for (const j of sibs.slice(0, 4)) { const qj = await where(j); if (!qj) continue; await press(qj); if (await closed()) { undo.sib = j; setRest.set(grp.g, j); break; } }
+          // (The pointer leaves the other control before the look is compared: its tint under the pointer is not the page's state.)
+          for (const j of sibs.slice(0, 4)) { const qj = await where(j); if (!qj) continue; await press(qj); await page.mouse.move(away.x, away.y, { steps: 3 }); if (await closed()) { undo.sib = j; setRest.set(grp.g, j); break; } }
         }
         if (undo.sib === undefined) {
         // (Not a second press for a script-only link's window: what is under that spot now is the window itself, and
@@ -770,7 +778,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // Other links that name the same address open the same thing (a row that repeats its cards).
         const also = why === 'script-link' ? [...document.querySelectorAll('a[href]')].filter((e) => e !== t && e.getAttribute('href') === t.getAttribute('href')).map(id) : [];
         const rs = sib == null ? null : document.querySelector(`[data-preserve-ic~="${sib}"]`);
-        return { t: id(t), k: kind, ch, added, tags, close, also, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+        // Whether all that changed is the control's own look (its colour under the pointer), nothing beside it.
+        // (and how much of the window the control itself takes, to tell a tint from something that opens out of it).
+        const tr = t.getBoundingClientRect(), own = !added.length && window.__pvLast.ch.every(([e]) => e === t || t.contains(e)) ? (tr.width * tr.height) / (innerWidth * innerHeight) : -1;
+        return { t: id(t), k: kind, ch, added, tags, close, also, own, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
       }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
@@ -793,7 +804,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
       if (undo.sib !== undefined) { delete undo.sib; if (st.set != null) { undo.set = st.set; undo.rest = st.rest; out.sets = (out.sets || 0) + 1; } }
-      if (c.k === 'h') hoverKept.add(c.i);
+      // A hover that only changes the control's own look opens nothing, so its press is still tried: a row of side
+      // tabs that tint under the pointer and open their panels on a press had every press left out as "opens on
+      // hover already", and the copy's tabs did nothing (gap row 232).
+      const ownLook = st.own >= 0 && seen <= st.own * 1.1 + 0.002; delete st.own;
+      if (c.k === 'h' && (!ownLook || ruleOff('pressAfterOwnHover'))) hoverKept.add(c.i);
       if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
     }

@@ -1358,6 +1358,25 @@ export function dropOverlays($, selectors, more = []) {
 // sites with a food-ordering pop-up; found by Jeremy on the Soda Creek spot check, 2026-12-15). A page at rest never
 // has most of itself switched off, so a part that holds half the page or more loses the mark, and "hidden from screen
 // readers" with it. A small part marked inert (a closed panel, an off-screen slide) is the site's own and stays.
+// A film that plays by itself, saved while its player still said "paused" or "stopped" (the player had not started it
+// yet when the page was saved): the player's styles then keep its still picture over the film for good. The player's
+// state names are set to "playing", which is what the copy's film does. Plyr's names on Squarespace's video block
+// (plyr--paused, plyr--stopped), and any player that names its states the same way (gap row 231).
+export function playingState($) {
+  let n = 0;
+  $('video[autoplay]').each((_, v) => {
+    let a = $(v).parent();
+    for (let i = 0; i < 4 && a.length && a[0].tagName !== 'body'; i++, a = a.parent()) {
+      const cls = (a.attr('class') || '').split(/\s+/).filter(Boolean), was = cls.filter((c) => /^.+--(paused|stopped)$/.test(c));
+      if (!was.length) continue;
+      const keep = cls.filter((c) => !was.includes(c));
+      for (const c of was) { const p = c.replace(/--(paused|stopped)$/, '--playing'); if (!keep.includes(p)) keep.push(p); }
+      a.attr('class', keep.join(' ')); n++; break;
+    }
+  });
+  return n;
+}
+
 export function liftInert($) {
   const all = $('body *').length; let n = 0;
   $('body [inert]').each((_, e) => {
@@ -2173,6 +2192,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // Marketing overlays.
     const shells = dropOverlays($, OVERLAY_SELECTORS.join(','), WAITED); if (shells) (report.overlayShells ||= {})[outName] = shells;
     const lifted = liftInert($); if (lifted) (report.inertLifted ||= {})[outName] = lifted;
+    playingState($);
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses

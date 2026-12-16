@@ -3781,9 +3781,14 @@ export async function canvasStills(page, outDir, prof, info) {
             const a = v.sitePaletteColor ? v.sitePaletteColor.alpha : (v.alpha ?? 1);
             let hsl = null;
             if (v.sitePaletteColor) hsl = getComputedStyle(sec).getPropertyValue(`--${v.sitePaletteColor.id}-hsl`).trim();
+            // A colour the owner picked by hand is written as a hex name on newer pages ("#030891"), as hue,
+            // saturation and lightness on older ones. Read as the latter, a hex name gave no colour at all and both
+            // ends of the glow came out as the section's text colour (gap rows 233, 235).
+            else if (typeof v.customColor === 'string' && v.customColor.trim()) hsl = '';
             else if (v.customColor || v.hsl) { const h = v.customColor || v.hsl; hsl = `${h.hue},${h.saturation}%,${h.lightness}%`; }
-            if (!hsl) return null;
-            const t = document.createElement('i'); t.style.color = `hsla(${hsl},${a})`; document.body.appendChild(t);
+            if (hsl == null || (hsl === '' && typeof v.customColor !== 'string')) return null;
+            const t = document.createElement('i'); t.style.color = hsl === '' ? v.customColor.trim() : `hsla(${hsl},${a})`;
+            if (!t.style.color) return null; document.body.appendChild(t);
             const rgb = getComputedStyle(t).color; t.remove(); return rgb;
           };
           const c0 = col(g.startColor), c1 = col(g.endColor);
