@@ -1,6 +1,6 @@
 // Brand fonts (brand-fonts.mjs) against stand-ins for Google Fonts and a studio's site.
 // Run: node platform/test-brand-fonts.mjs
-import { resolveBrandFonts, latinFaces, fontFormat } from './brand-fonts.mjs';
+import { resolveBrandFonts, latinFaces, fontFormat, resolveBrandIcon, iconFormat } from './brand-fonts.mjs';
 
 let fails = 0;
 const ok = (name, cond) => { if (!cond) fails++; console.log(cond ? 'PASS' : 'FAIL', name); };
@@ -16,6 +16,9 @@ const f = async (url, init = {}) => {
   if (u.pathname === '/move.woff') return new Response('', { status: 302, headers: { location: 'http://10.0.0.1/s.woff' } });
   if (u.pathname === '/s.woff') return new Response(Buffer.concat([Buffer.from('wOFF'), Buffer.from([3])]));
   if (u.pathname === '/page.html') return new Response('<html>');
+  if (u.pathname === '/favicon.png') return new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]));
+  if (u.pathname === '/icon.svg') return new Response('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  if (u.pathname === '/icon-move.png') return new Response('', { status: 302, headers: { location: 'http://10.0.0.1/i.png' } });
   return new Response('', { status: 404 });
 };
 const guard = async (url) => (new URL(url).hostname.startsWith('10.') ? 'private address' : null);
@@ -44,5 +47,12 @@ ok('adobe: served by the kit under its kit name', ad.kit === 'abc1234' && ad.hea
 ok('adobe: a family not in the kit yet stays standard', !ad.body);
 ok('adobe: a lapsed connection means standard', (await resolveBrandFonts({ heading: { use: 'adobe', family: 'proxima-nova' } }, { ...adobe, state: 'key-refused' }, { store, fetch: f, guard })) === null);
 
+// The studio's icon for the Tour pill.
+ok('icon format from the file itself', iconFormat(Buffer.from([0, 0, 1, 0, 1]))[0] === 'ico' && iconFormat(Buffer.from('<html><svg>')) === null);
+put.length = 0;
+ok('icon: a PNG kept under its own name', /^[0-9a-f]{12}\.png$/.test(await resolveBrandIcon('https://studio.com/favicon.png', { store, fetch: f, guard })) && /^platform\/bi\/[0-9a-f]{12}\.png$/.test(put[0][0]) && put[0][1] === 'image/png');
+ok('icon: an SVG kept as one', /\.svg$/.test(await resolveBrandIcon('https://studio.com/icon.svg', { store, fetch: f, guard })));
+ok('icon: a page is not a picture', await resolveBrandIcon('https://studio.com/page.html', { store, fetch: f, guard }).then(() => false, (e) => /not a picture/.test(e.message)));
+ok('icon: a redirect to a private address is refused', await resolveBrandIcon('https://studio.com/icon-move.png', { store, fetch: f, guard }).then(() => false, (e) => /refused/.test(e.message)));
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

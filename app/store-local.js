@@ -154,6 +154,8 @@ export const store = {
   },
   checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
   brandFontsReady() { return true; },
+  brandIconReady() { return true; },
+  setBrandIcon(url) { if (!db.studio.brand) return Promise.resolve('Pick your brand colors first.'); db.studio.brand.icon = url || null; save(db); return Promise.resolve(null); },
   setBrandFonts(f) {
     for (const x of [f.heading, f.body]) {
       if (x?.use === 'adobe' && !this.adobe()) return Promise.resolve('Connect Adobe Fonts first to use a font from Adobe, or pick another font.');
@@ -166,7 +168,7 @@ export const store = {
   applyBrand(on) {
     const b = db.studio.brand;
     if (on && !b) return Promise.resolve('Pick your brand colors first.');
-    if (b) b.applied = on ? { panel: b.panel, ink: b.ink, accent: b.accent, onAccent: b.onAccent, shape: b.shape, fonts: { ...(b.fonts || {}) } } : null;
+    if (b) b.applied = on ? { panel: b.panel, ink: b.ink, accent: b.accent, onAccent: b.onAccent, shape: b.shape, fonts: { ...(b.fonts || {}) }, ...(b.icon ? { icon: b.icon } : {}) } : null;
     emit(); return Promise.resolve(null);
   },
   // Demo: the draft takes a few seconds and suggests an intro card and the spots of the first stops already there.
@@ -283,6 +285,8 @@ export const store = {
 function DEMO_AUDIT(url) {
   return {
     ok: true, url, title: 'Field & Ferro Studio',
+    // The demo studio's icon: a small round mark, as a data address since the demo reaches no site.
+    icons: [{ rel: 'icon', href: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#c4622d"/><path d="M10 22V10h12v3h-8v2h6v3h-6v4z" fill="#fff"/></svg>'), sizes: '32x32', type: 'image/svg+xml' }, { rel: 'og:image', href: 'https://example.com/share.jpg' }],
     colors: {
       backgrounds: [{ color: '#f2ede3', share: 0.62 }, { color: '#ffffff', share: 0.21 }, { color: '#2f3b33', share: 0.12 }, { color: '#d9cfbf', share: 0.05 }],
       texts: [{ color: '#2f3b33', share: 0.7 }, { color: '#6b675f', share: 0.2 }, { color: '#ffffff', share: 0.1 }],
@@ -298,7 +302,7 @@ function DEMO_AUDIT(url) {
           faces: [{ weight: '400', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-regular.woff2`] }, { weight: '700', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-bold.woff2`] }] },
       },
     },
-    shape: 'rounded', icons: [],
+    shape: 'rounded',
     guess: { panel: '#f2ede3', ink: '#2f3b33', accent: '#c4622d', onAccent: '#ffffff', shape: 'rounded' },
   };
 }

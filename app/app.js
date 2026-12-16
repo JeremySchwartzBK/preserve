@@ -1333,7 +1333,7 @@ function brandPreview(b) {
   return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]};font-family:${esc(bf)}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
       <div class="bpv-title" style="font-family:${esc(hf)}">A warm welcome</div><p>One line and one picture tell visitors what the practice does.</p>
       <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
-    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="background:${b.onAccent}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
+    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="${b.icon ? `width:22px;height:22px;background:#fff url(&quot;${esc(b.icon)}&quot;) center/16px 16px no-repeat` : `background:${b.onAccent}`}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
     <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.</div>`;
 }
 // The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
@@ -1352,7 +1352,7 @@ function readerBox() {
   const a = store.brandAudit?.();
   if (a && (a.state === 'queued' || a.state === 'working')) return `<div class="breader"><p class="fine"><span class="spin"></span> Studying <b>${esc(siteHost(a.url))}</b>. This usually takes under a minute.</p></div>`;
   const r = a?.state === 'done' ? a.result : null;
-  return `<div class="breader"><label for="burl"><b>Import my brand</b><small>Paste your own site’s address and we’ll import its colors, fonts and button shape.</small></label>
+  return `<div class="breader"><label for="burl"><b>Import my brand</b><small>Paste your own site’s address and we’ll import its colors, fonts, button shape and icon.</small></label>
     <div class="row"><input type="url" id="burl" placeholder="yourstudio.com" value="${esc(a?.url || '')}" spellcheck="false"><button class="btn small secondary" id="bread">${r ? 'Import again' : 'Import brand elements'}</button></div>
     ${a?.state === 'failed' ? `<p class="fine bad">${esc(a.error || 'We couldn’t read that site.')} You can also pick your colors by hand below.</p>` : ''}</div>`;
 }
@@ -1422,7 +1422,24 @@ function fontSection(b, ar) {
 function brandMatches(b, ap) {
   if (!ap) return false;
   if (['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (ap[k] || '').toLowerCase())) return false;
+  if ((b.icon || null) !== (ap.icon || null)) return false;
   return ['heading', 'body'].every((r) => sameFont(b.fonts?.[r], ap.fonts?.[r]) && !!b.fonts?.[r]?.rights === !!ap.fonts?.[r]?.rights);
+}
+// The site's icons the reader found that can stand in for the pill's dot: favicons, the phone home-screen icon and the
+// Safari pinned-tab mark (not the share picture), largest first, at most four.
+function iconChoices(ar) {
+  const size = (i) => Math.max(0, ...String(i.sizes || '').split(/\s+/).map((x) => parseInt(x, 10) || 0)) || (/svg/.test(i.type || i.href) ? 999 : 16);
+  const seen = new Set();
+  return (ar?.icons || []).filter((i) => /(^|\s)(icon|apple-touch-icon|mask-icon)(\s|$)/.test(i.rel || '') && i.href && !seen.has(i.href) && seen.add(i.href))
+    .sort((a, b) => size(b) - size(a)).slice(0, 4).map((i) => i.href);
+}
+function iconSlot(b, ar) {
+  if (!store.brandIconReady?.()) return '';
+  const ch = iconChoices(ar);
+  if (b.icon && !ch.includes(b.icon)) ch.unshift(b.icon);
+  const img = (u) => `<button type="button" class="bicn${b.icon === u ? ' on' : ''}" data-bicon="${esc(u)}" aria-label="Use this icon" aria-pressed="${b.icon === u}"><img src="${esc(u)}" alt="" width="20" height="20" referrerpolicy="no-referrer"></button>`;
+  return `<div class="bslot bicon"><span><b>Tour button icon</b><small>On the “Take the design tour” button</small></span>
+    ${ch.length ? `<div class="bicons"><button type="button" class="bicn bicn-none${b.icon ? '' : ' on'}" data-bicon="" aria-pressed="${!b.icon}">None</button>${ch.map(img).join('')}</div>` : '<small class="bicnhint">Import your brand to use your site’s icon here.</small>'}</div>`;
 }
 function brandSection() {
   if (!store.brandReady?.()) return '';
@@ -1436,6 +1453,7 @@ function brandSection() {
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
         <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c">${found(k)}</label>`).join('')}
       <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+      ${iconSlot(b, ar)}
       ${fontSection(b, ar)}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
     <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
@@ -1455,6 +1473,10 @@ async function saveBrandNow() {
   if (!b) return null;
   if ([b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c)) && ['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (st[k] || '').toLowerCase())) {
     const err = await store.setBrand(b);
+    if (err) { toast(err); return err; }
+  }
+  if (store.brandIconReady?.() && (b.icon || null) !== (st.icon || null) && store.brand()) {
+    const err = await store.setBrandIcon(b.icon || null);
     if (err) { toast(err); return err; }
   }
   // A role whose choice isn't finished keeps what was saved before.
@@ -1481,6 +1503,7 @@ function wireBrand() {
   box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
   box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
   box.querySelectorAll('[data-bpick]').forEach((x) => (x.onclick = () => set(x.dataset.bpick, x.dataset.v, true)));
+  box.querySelectorAll('[data-bicon]').forEach((x) => (x.onclick = () => set('icon', x.dataset.bicon || null, true)));
   const ar0 = () => (store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null);
   const setFont = (role, spec, again = true) => set('fonts', { ...(cur().fonts || {}), [role]: spec }, again);
   box.querySelectorAll('[data-bf]').forEach((x) => (x.onchange = () => {
@@ -1497,7 +1520,7 @@ function wireBrand() {
   // in, its best guess fills the form and is saved (not applied).
   const take = (a) => {
     if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
-    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess }; saveBrandSoon(); return true;
+    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess, ...(iconChoices(a.result)[0] ? { icon: iconChoices(a.result)[0] } : {}) }; saveBrandSoon(); return true;
   };
   const poll = () => {
     clearTimeout(auditPoll);

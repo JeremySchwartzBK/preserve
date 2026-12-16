@@ -49,8 +49,15 @@ await page.locator('[data-bpick="panel"][data-v="#ffffff"]').click(); await slee
 assert.equal(await val('panel'), '#ffffff', 'a found color can be picked');
 await sleep(700);
 assert.equal((await saved())?.panel, '#ffffff', 'a pick saves by itself');
+assert.match((await saved())?.icon || '', /^data:image\/svg/, 'the site\'s icon is picked for the Tour button');
+assert.equal(await page.locator('[data-bicon]').count(), 2, 'icons offered: None and the favicon, not the share picture');
+assert.equal(await page.locator('.bpv-pill i').evaluate((i) => /url\(/.test(i.style.background)), true, 'the preview button shows the icon');
+await page.click('.bicn-none'); await sleep(900);
+assert.equal((await saved())?.icon ?? null, null, 'None takes it off');
+await page.locator('[data-bicon]:not(.bicn-none)').click(); await sleep(900);
 await page.click('#bapply'); await sleep(600);
 assert.equal((await saved())?.applied?.panel, '#ffffff', 'Apply brand to all Preserves applies the picks');
+assert.match((await saved())?.applied?.icon || '', /^data:image\/svg/, 'and the icon with them');
 assert.match(await text(), /Brand applied\. Visitors see it on all your Preserves within a few minutes/, 'and says it takes a few minutes');
 await page.locator('[data-bpick="panel"][data-v="#f2ede3"]').click(); await sleep(900);
 assert.equal((await saved())?.applied?.panel, '#ffffff', 'a later pick waits for the next Apply');

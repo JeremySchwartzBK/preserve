@@ -91,9 +91,16 @@ export function brandCss(b) {
     `.pt-dot::after{border-color:${A}}`,
     `.pt-dot.pt-on,.pt-dot.pt-light{background:${O};color:${A};border-color:${A}}`,
     `.preserve-note{background:${A}!important;color:${O}!important;border-radius:${btn === '999px' ? '14px' : btn}!important}`,
+    brandIconCss(b.icon, O),
     brandFontCss(b.fonts),
   ].join('')}</style>`;
 }
+
+// The studio's icon in place of the pill's dot (schema-brand-icon.sql), on a small round plate so a dark or light icon
+// reads on any brand color (the favicon contact sheet, 2026-12-15).
+const BI_FILE = /^[0-9a-f]{12}\.(png|jpg|gif|webp|ico|svg)$/;
+const BI_TYPE = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', svg: 'image/svg+xml' };
+export const brandIconCss = (icon, plate) => (BI_FILE.test(icon || '') ? `.pt-pill i{width:22px;height:22px;background:#fff url(/_p/bi/${icon}) center/16px 16px no-repeat;box-shadow:0 0 0 2px color-mix(in srgb,${plate} 30%,transparent)}.pt-pill-big i{width:24px;height:24px;background-size:18px 18px}` : '');
 
 // Brand fonts (Jeremy 2026-12-15): a heading font for the Tour's titles and the Team names, a body font for the rest
 // and the snapshot note. Each is a file we serve from /_p/bf/ (a free font, or one the studio vouched for), or an Adobe
@@ -406,6 +413,14 @@ export default {
       const obj = await env.COPIES.get(`platform/bf/${bf[1]}.${bf[2]}`);
       if (!obj) return new Response(null, { status: 404 });
       return new Response(obj.body, { headers: { 'content-type': `font/${bf[2]}`, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-robots-tag': ROBOTS } });
+    }
+    // The studio's icon for the Tour pill (runner.mjs brandIcons): named by its content. An SVG opened on its own runs
+    // nothing: the sandbox and the empty policy keep its scripts from this site.
+    const bi = /^\/_p\/bi\/([0-9a-f]{12})\.(png|jpg|gif|webp|ico|svg)$/.exec(url.pathname);
+    if (bi) {
+      const obj = await env.COPIES.get(`platform/bi/${bi[1]}.${bi[2]}`);
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': BI_TYPE[bi[2]], 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': ROBOTS } });
     }
     if (url.pathname === '/_p/tour.js') {
       const obj = await env.COPIES.get('platform/tour.js');

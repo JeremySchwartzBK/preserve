@@ -141,6 +141,14 @@ ok('brand font file served, kept for good', r.status === 200 && r.headers.get('c
 ok('only brand font files by their name', (await get('/_p/bf/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bf/zzz.woff2')).status !== 200);
 await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', fonts: { heading: { family: 'x";}body{display:none' }, kit: 'x"><b>' } });
 page = await (await get(`/c/${id}/desktop`)).text(); ok('malformed brand fonts are left out', page.includes('preserve-brand') && !page.includes('display:none') && !page.includes('typekit'));
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', icon: '0123456789ab.svg', iconSrc: 'https://acme.com/favicon.svg' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('brand icon on the Tour pill', page.includes('.pt-pill i{width:22px;height:22px;background:#fff url(/_p/bi/0123456789ab.svg)'));
+await store.put('platform/bi/0123456789ab.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'image/svg+xml');
+r = await get('/_p/bi/0123456789ab.svg');
+ok('brand icon served, kept for good, its scripts sandboxed', r.status === 200 && r.headers.get('content-type') === 'image/svg+xml' && /sandbox/.test(r.headers.get('content-security-policy')) && /immutable/.test(r.headers.get('cache-control')));
+ok('only brand icons by their name', (await get('/_p/bi/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bi/zzz.png')).status !== 200);
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', icon: 'x);}body{display:none' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand icon is left out', page.includes('preserve-brand') && !page.includes('/_p/bi/') && !page.includes('display:none'));
 await store.kvDel('brand:acme');
 page = await (await get(`/c/${id}/desktop`)).text(); ok('no brand, no brand styles', !page.includes('preserve-brand'));
 // The "Your site" / "Preserve" pictures beside a suspected issue: only on the owner's review link (no REVIEW_SECRET
