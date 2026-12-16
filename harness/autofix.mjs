@@ -6,9 +6,9 @@
 // ones too. A fix is only kept when the fixer says it matches and the spot measures no further from the live page
 // (fix-pins.mjs), so a wrong try costs time and money, not quality. Left out: findings the AI's look called a false
 // alarm, quiet ones, and kinds that are not about how the copy looks next to the live page (SELF_KINDS: leftovers in
-// the files, or the copy compared with itself), which a fix to the look cannot answer.
+// the files), which a fix to the look cannot answer.
 //
-// Limits per Preserve page: at most 10 findings, about 10 minutes added and about $1.50 of AI. A fix that isn't kept
+// Limits per Preserve page: at most 10 findings, about 15 minutes added and about $1.50 of AI. A fix that isn't kept
 // leaves the copy as it was and the finding shows at review as usual; what was tried rides on the finding, so a later
 // refinement tries something else.
 //
@@ -19,9 +19,12 @@ import { fixPins, fixEnabled } from './fix-pins.mjs';
 
 // Tried first: the kinds people have always confirmed.
 export const CONFIDENT = new Set(['broken-images', 'drag-lost', 'dropdown-broken', 'gallery-does-not-autoplay']);
-// Not about the look next to the live page: leftovers in the copy's files, or the copy compared with itself.
-export const SELF_KINDS = new Set(['squarespace-styles-left', 'squarespace-addresses-left', 'capture-addresses-left', 'outside-requests', 'replica-notice-missing', 'buy-button-no-note', 'own-stylesheet-mismatch', 'breaks-on-resize']);
-export const LIMITS = { findings: 10, ms: 10 * 60e3, usd: 1.5 };
+// Not about the look next to the live page: leftovers in the copy's files. (own-stylesheet-mismatch and breaks-on-resize
+// were here until Dec 16: faults of our own pipeline. Jeremy's yes: the fixer may try them on that one Preserve.)
+export const SELF_KINDS = new Set(['squarespace-styles-left', 'squarespace-addresses-left', 'capture-addresses-left', 'outside-requests', 'replica-notice-missing', 'buy-button-no-note']);
+export const LIMITS = { findings: 10, ms: 15 * 60e3, usd: 1.5 };
+// Each try's share of the time left is at least this (Dec 16: raised from 2 minutes; two tries ran out of their share).
+export const MIN_TRY_MS = 150e3;
 export const autoFixOn = () => process.env.PRESERVE_AUTOFIX === 'on' && fixEnabled();
 
 // List prices per million tokens for the fix step's model (as try-fix-pin.mjs): input $4, output $20, cache read $0.20,
@@ -61,8 +64,8 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
   for (const [i, [r, s]] of todo.entries()) {
     if (Date.now() >= fixBy || record.usd >= limits.usd) { record.skipped++; continue; }
     record.tried++;
-    // Each try gets its share of the time left (two minutes at least), so one hard finding doesn't use up every other's.
-    const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(120e3, (fixBy - Date.now()) / (todo.length - i))));
+    // Each try gets its share of the time left (MIN_TRY_MS at least), so one hard finding doesn't use up every other's.
+    const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(MIN_TRY_MS, (fixBy - Date.now()) / (todo.length - i))));
     const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
     let res;
     try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client }); }
