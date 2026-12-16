@@ -289,5 +289,7 @@
   {"name": "A self-playing carousel is saved on its first slide, with that dot lit", "file": "test-swiper-open-first.mjs", "secs": 3},
   {"name": "An add-on's own code for parts the copy plays itself is not shipped (SquareKicker)", "file": "test-addon-code-dropped.mjs", "secs": 3},
   {"name": "An add-on's start-up call that came before its section gets a second run at capture", "file": "test-capture-late-start.mjs", "secs": 5},
+  {"name": "A booking form its service never sent gets a stand-in of our own; one that arrived is left alone", "file": "test-embed-stand-in.mjs", "secs": 14},
+  {"name": "Parts an endless animation keeps moving are left out of picture comparisons", "file": "test-mask-endless-motion.mjs", "secs": 4},
   {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15}
 ]
