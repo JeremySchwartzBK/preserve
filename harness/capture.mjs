@@ -3288,9 +3288,12 @@ export function bgVideoId(u) {
 async function grabVideoFrame(page, v) {
   const fr = page.frames().find((f) => f.url().includes(v.id) && (v.p === 'vimeo' ? /player\.vimeo\.com\/video\//.test(f.url()) : /youtube(-nocookie)?\.com\/embed\//.test(f.url())));
   if (!fr) return null;
-  return fr.evaluate(async () => {
+  // Neither the player nor its frame may hold the capture up: a player that never gets its video leaves play()
+  // waiting for good, and the whole capture sat there until its 20-minute limit (a YouTube background the provider
+  // would not start in our browser; 22nd of Never, 2026-12-16). Three seconds for play to answer, 20 for the lot.
+  const grab = fr.evaluate(async () => {
     const vid = document.querySelector('video'); if (!vid) return null;
-    vid.muted = true; try { await vid.play(); } catch {}
+    vid.muted = true; try { await Promise.race([vid.play(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
     const c = document.createElement('canvas'); let best = null, bestS = -1;
     for (let k = 0; k < 8; k++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -3305,6 +3308,8 @@ async function grabVideoFrame(page, v) {
     }
     return best && bestS > 12 ? best : null;
   }).catch(() => null);
+  let t; const out = await Promise.race([grab, new Promise((r) => { t = setTimeout(() => r(null), 20000); })]); clearTimeout(t);
+  return out;
 }
 export async function mediaBackgrounds(page, request, outDir, manifest) {
   const found = { parallax: 0, liquid: 0, videos: [] };
