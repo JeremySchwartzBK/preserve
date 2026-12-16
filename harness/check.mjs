@@ -478,7 +478,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    if (!isCopy) await hideOverlays(page).catch(() => {});
+    // Hiding the live page's bars and pop-ups, to bring it to the state the copy is saved in, moves what sits below
+    // them: a part 44 px lower in its first look than once settled, by our own doing. With a script that had also
+    // just set the part's position, that read as the part sliding in, and a copy that matches was held for a lost
+    // entrance (a heading with drawn underlines under an announcement bar, 2026-12-16). The first looks are moved
+    // by as much as the hiding moved each part, for parts it did nothing else to.
+    if (!isCopy) {
+      const P = await looks(); await hideOverlays(page).catch(() => {}); const Q = await looks();
+      for (const [k, q] of Q) { const p = P.get(k); if (!p || p[6] !== q[6] || p[2] !== q[2]) continue; const dx = q[0] - p[0], dy = q[1] - p[1]; if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+        for (const M of [...early, A0]) { const a = M.get(k); if (a && !a.__sh) { a[0] += dx; a[1] += dy; a.__sh = 1; } } }
+    }
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), h = await page.evaluate(() => document.documentElement.scrollHeight);
     // A block laid over a video that is playing (a section's background video) moves: which part of the video moves
