@@ -539,7 +539,12 @@ function run(to,ms,curve){cancelAnimationFrame(raf);if(reduce||!ms){pos=to;rest(
 var pts=S.ease&&S.ease.pts;function rec(t){if(!pts||pts.length<3)return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 for(var i=1;i<pts.length;i++)if(t<=pts[i][0]){var a=pts[i-1],b=pts[i];return a[1]+(b[1]-a[1])*((t-a[0])/((b[0]-a[0])||1))}return 1}
 function out3(t){return 1-Math.pow(1-t,3)}
-function step(d){var to=lim((tgt!==null?tgt:Math.round(pos))+d*S.by);tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
+// A strip that starts over (S.loop) does so before it moves, as the live page does: a press that would run past the
+// first copies begins from the matching place among them, so the pictures gliding in are the ones that stay, and their
+// own fade plays while they glide instead of as a blink after the strip has come to rest (Spartan's reel, 2026-12-16).
+function step(d){var to=lim((tgt!==null?tgt:Math.round(pos))+d*S.by);
+if(S.inf&&S.loop){var c0=S.cur[0],sh=to<c0?S.loop:to>=c0+S.loop?-S.loop:0;if(sh){pos+=sh;to+=sh}}
+tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
 function bindS(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();step(d);auto()},true)})}
 bindS('data-pv-gal-next',1);bindS('data-pv-gal-prev',-1);
 var timer=null;function auto(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;timer=setTimeout(function tick(){if(!document.hidden&&!d0)step(1);timer=setTimeout(tick,cfg.auto)},cfg.auto)}
