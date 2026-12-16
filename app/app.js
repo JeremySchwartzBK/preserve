@@ -919,6 +919,7 @@ function panel(c, review) {
       ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
+      ${brandLink(c)}
       ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
@@ -1576,6 +1577,13 @@ const webLink = (raw) => {
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
 let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
+// The Tour's look is the studio's brand, set in Settings (plan, piece 5): the Tour tab says which look visitors see and
+// links straight to Branding.
+function brandLink(c) {
+  if (!store.brandReady?.()) return '';
+  const on = !!store.brand()?.applied;
+  return `<div class="brandlink"><h3>Tour style</h3><p class="fine">${on ? 'This Tour uses your brand, the same on all your Preserves.' : 'This Tour uses the standard look.'} <a href="#/settings/brand/${esc(c.id)}">${on ? 'Change your brand' : 'Style the Tour with your brand'}</a></p></div>`;
+}
 // One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
 // too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
 function ctaSection(inTour) {
@@ -1640,8 +1648,11 @@ function profileSection() {
     <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Business</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
     <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
 }
+// Opened from a Preserve's "Style the Tour with your brand" (#/settings/brand/<id>): it goes straight to Branding,
+// and Back returns to that Preserve.
+let brandJumped = null;
 function settingsPage() {
-  const cur = store.plan();
+  const cur = store.plan(), from = (/^#\/settings\/brand\/([a-z0-9]+)$/.exec(location.hash) || [])[1];
   shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
     ${brandSection()}
@@ -1652,7 +1663,9 @@ function settingsPage() {
     <section class="plans">${PLANS.map((p) => `<div class="plan ${p.id === cur.id ? 'cur' : ''}"><h2>${p.name}</h2><div class="price">${p.price ? `$${p.price}<small>/month</small>` : 'Free'}</div><p>${p.blurb}</p>
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
-    <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
+    <input type="file" id="tdfile" style="display:none">`, { back: from && store.copy(from) ? `#/copy/${from}` : '#/' });
+  if (from && brandJumped !== location.hash) { brandJumped = location.hash; setTimeout(() => $('#brand')?.scrollIntoView({ block: 'start' })); }
+  if (!from) brandJumped = null;
   if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   wireBrand();
@@ -1678,7 +1691,7 @@ function route() {
   if (!store.me()) return signIn();
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/settings') return settingsPage();
+  if (h === '/settings' || h.startsWith('/settings/brand/')) return settingsPage();
   if (h === '/plan') { location.hash = '#/settings'; return; }
   if (h.startsWith('/copy/')) return copyPage(h.split('/')[2]);
   if (h !== '/') location.hash = '#/';
