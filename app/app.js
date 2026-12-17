@@ -1616,7 +1616,8 @@ function ctaSection(inTour) {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
   // On the Tour tab it starts folded to a preview of the button (Jeremy, 2026-12-17: less busy, but still noticeable).
-  if (inTour && !view.ctaOpen && !ctaSetDraft) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
+  // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
+  if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
     ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
   const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
