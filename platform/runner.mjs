@@ -25,7 +25,7 @@ import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
 import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
-import { resolveBrandFonts } from './brand-fonts.mjs';
+import { resolveBrandFonts, resolveBrandIcon } from './brand-fonts.mjs';
 import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
 import { knownFrom } from '../harness/fix-known.mjs';
@@ -504,6 +504,7 @@ async function main() {
     let stills = 0;
     const brandsSent = new Set();  // a studio's brand is one record (schema-brand.sql): written once a pass, however many of its Preserves changed
     const brandFonts = new Map();  // studio -> its brand fonts as served, worked out once a pass
+    const brandIcons = new Map();  // studio -> its pill icon as served, fetched once a pass
     for (const r of rows) {
       if (!r.latest) continue;
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
@@ -542,6 +543,19 @@ async function main() {
         const got = brandFonts.get(r.slug);
         if (got.fonts) brand.fonts = got.fonts;
         if (got.fontKey) brand.fontKey = got.fontKey;
+      }
+      // Its icon for the Tour pill (schema-brand-icon.sql): fetched again only when the picked address changes. iconSrc
+      // records which address the file is for; a failed fetch leaves the pill's dot and tries again next pass.
+      if (brand && r.brand.icon) {
+        if (!brandIcons.has(r.slug)) {
+          if (r.served?.brand?.iconSrc === r.brand.icon && r.served.brand.icon) brandIcons.set(r.slug, { icon: r.served.brand.icon, iconSrc: r.brand.icon });
+          else {
+            try { brandIcons.set(r.slug, { icon: await resolveBrandIcon(r.brand.icon, { store }), iconSrc: r.brand.icon }); }
+            catch (e) { log('brand icon failed', r.slug, String(e.message).slice(0, 160)); brandIcons.set(r.slug, {}); }
+          }
+        }
+        const got = brandIcons.get(r.slug);
+        if (got.icon) Object.assign(brand, got);
       }
       const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}), ...(brand ? { brand } : {}) };
       const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((m, kk) => ((m[kk] = v[kk]), m), {}) : v));  // key order differs once stored as jsonb

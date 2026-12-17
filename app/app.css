@@ -295,6 +295,8 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .bslot input[type=text] { font: .85rem ui-monospace, monospace; padding: 7px 8px; margin: 0; }
 .bslot.bshape { grid-template-columns: 1fr auto; } .bshapes { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .88rem; }
 .bshapes label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin: 0; } .bshapes input { width: auto; margin: 0; }
+.bslot.bicon { grid-template-columns: 1fr auto; } .bicons { display: flex; gap: 6px; flex-wrap: wrap; } .bicnhint { color: var(--muted, #6b6b6b); font-size: .82rem; }
+.bicn { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: .82rem; } .bicn img { width: 20px; height: 20px; object-fit: contain; display: block; } .bicn.on { border-color: var(--ink, #1d1a24); box-shadow: 0 0 0 1px var(--ink, #1d1a24); }
 .brandpreview { background: repeating-linear-gradient(45deg, #ecebef 0 12px, #e4e2e8 12px 24px); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; font: 400 14px/1.45 "Preserve Inter", system-ui, sans-serif; }
 .bpv-card { width: 100%; box-sizing: border-box; padding: 14px 14px 12px; box-shadow: 0 8px 24px rgba(29,26,36,.16); }
 .bpv-card p { margin: 0 0 10px; } .bpv-step { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; opacity: .65; margin-bottom: 2px; }

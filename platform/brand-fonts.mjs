@@ -99,3 +99,26 @@ export async function resolveBrandFonts(fonts, adobe, opts) {
   }
   return Object.keys(out).length ? out : null;
 }
+
+// The studio's icon for the Tour pill (schema-brand-icon.sql): fetched from the address the brand reader found (the
+// studio's own site), checked to be a picture, kept in R2 at platform/bi/<hash>.<ext> and served from /_p/bi/.
+export function iconFormat(buf) {
+  const h = buf.subarray(0, 12);
+  if (h[0] === 0x89 && h[1] === 0x50 && h[2] === 0x4e && h[3] === 0x47) return ['png', 'image/png'];
+  if (h[0] === 0xff && h[1] === 0xd8) return ['jpg', 'image/jpeg'];
+  if (h.toString('latin1', 0, 4) === 'GIF8') return ['gif', 'image/gif'];
+  if (h.toString('latin1', 0, 4) === 'RIFF' && h.toString('latin1', 8, 12) === 'WEBP') return ['webp', 'image/webp'];
+  if (h[0] === 0 && h[1] === 0 && h[2] === 1 && h[3] === 0) return ['ico', 'image/x-icon'];
+  if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype[^>]*>\s*)?<svg[\s>]/i.test(buf.subarray(0, 2000).toString('utf8'))) return ['svg', 'image/svg+xml'];
+  return null;
+}
+export async function resolveBrandIcon(url, { store, fetch: f = fetch, guard = refuseAddress } = {}) {
+  if (!url) return null;
+  const buf = await get(url, f, guard);
+  if (buf.length > 1e6) throw new Error('icon too large');
+  const fmt = iconFormat(buf);
+  if (!fmt) throw new Error('not a picture');
+  const file = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12)}.${fmt[0]}`;
+  await store.put(`platform/bi/${file}`, buf, fmt[1]);
+  return file;
+}

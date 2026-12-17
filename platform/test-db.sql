@@ -312,6 +312,20 @@ select apply_studio_brand(false);
 select t.is((select (applied is null)::text || is_on::text || panel from studio_brand), 'truefalse#fff8f0', 'brand: default styling applied, picks kept');
 reset role;
 select t.is((select count(*) from serving_outbox) > 0, true, 'brand: default styling queues the studio''s Preserves');
+-- The brand icon on the Tour pill (schema-brand-icon.sql): web addresses only, carried by Apply, cleared with ''.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_brand_icon('javascript:alert(1)')$$, 'bad-url');
+select set_studio_brand_icon('https://studio.com/favicon.png');
+select t.is((select icon || ' ' || coalesce(applied->>'icon', '-') from studio_brand), 'https://studio.com/favicon.png -', 'brand icon: saved, not shown until applied');
+select apply_studio_brand(true);
+select t.is((select applied->>'icon' from studio_brand), 'https://studio.com/favicon.png', 'brand icon: applied with the brand');
+select set_studio_brand_icon('');
+select apply_studio_brand(true);
+select t.is((select (icon is null)::text || (applied ? 'icon')::text from studio_brand), 'truefalse', 'brand icon: taken away');
+select apply_studio_brand(false);
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails($$select set_studio_brand_icon('https://studio.com/favicon.png')$$, 'no-brand');
+reset role;
 -- The studio's Tour CTA (schema-tour-button.sql, schema-brand-apply.sql): saved as typed, checked and shown only when
 -- applied (web addresses only, text defaults), only applying or clearing queues the studio's Preserves.
 delete from serving_outbox;
