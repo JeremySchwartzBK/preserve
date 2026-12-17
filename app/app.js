@@ -28,6 +28,7 @@ const isSaved = (p) => !!(view.saved && Date.now() < view.saved.until
 // One line-icon set (Plum style, 2026-11-20): 16 px grid, 1.25 stroke, round ends.
 const ICON_PATHS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
+  arrow: '<path d="M3 8h10M9 4l4 4-4 4"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
   copy: '<rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5"/>',
   back: '<path d="M13 8H3M7 4L3 8l4 4"/>',
@@ -497,7 +498,7 @@ const toFixAll = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at >
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false };
+  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false, tourPath: null, draftFiles: false, ctaOpen: false };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -915,15 +916,13 @@ function panel(c, review) {
     const lost = pinsFor(c, 'tour').filter((p) => onScreen(c, p) && view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
-      ${draftBox(c)}
-      ${introBox(c)}
-      <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
-      ${pinList(c, 'tour', { edit: true })}
+      ${tourBody(c)}
       ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireStudioCta(() => copyPage(c.id));
     wireDraft(c);
+    wireTourPath(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
@@ -1176,17 +1175,52 @@ const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', '
 const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
+// Two ways into a Tour (Jeremy, 2026-12-17, Version B of https://claude.ai/artifact/GjxM2wR1VSRea6Qkq4qjCE): Generate
+// with AI or Draft manually, each folded away until picked. The AI path is offered until its one draft is asked for;
+// after that the tab is the draft's progress, your stops (above the suggestions) and "+ Tour Stop Manually".
+const SPARK = '<svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5l1.6 4.4 4.4 1.6-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z"/></svg>';
+const PEN = '<svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5l2.5 2.5L6 12.5H3.5V10z"/></svg>';
+const aiOffered = (c) => !!store.draftsOn?.() && !c.tourDraft;
+function tourPath(c) {
+  if (!aiOffered(c)) return 'manual';
+  if (view.tourPath) return view.tourPath;
+  return pinsFor(c, 'tour').length || introOf(c) || view.pinFor === 'tour' ? 'manual' : 'start';
+}
+function tourBody(c) {
+  const path = tourPath(c);
+  if (path === 'start') return `<div class="tpaths">
+    <button class="tpath" data-tpath="ai"><span class="tpic">${SPARK}</span><span><b>Generate with AI</b><small>Share a case study, brief or notes. We suggest an intro and stops; you keep the ones you like.</small></span></button>
+    <button class="tpath" data-tpath="manual"><span class="tpic">${PEN}</span><span><b>Draft manually</b><small>Pick parts of your Preserve and write each stop yourself.</small></span></button></div>`;
+  if (path === 'ai') return draftBox(c);
+  const used = !!c.tourDraft;
+  return `${used ? draftBox(c, 'status') : ''}${introBox(c)}
+    <p>${pinButton('tour', `${ic('plus')} ${used ? 'Tour Stop Manually' : 'Tour Stop'}`)}</p>
+    ${pinList(c, 'tour', { edit: true })}
+    ${aiOffered(c) ? `<button class="tpath slim" data-tpath="ai"><span class="tpic">${SPARK}</span><span>Want a head start? <u>Generate with AI</u></span></button>` : ''}
+    ${used ? draftBox(c, 'suggestions') : ''}`;
+}
+function wireTourPath(c) {
+  $('#panel').querySelectorAll('[data-tpath]').forEach((b) => (b.onclick = () => { view.tourPath = b.dataset.tpath; copyPage(c.id); }));
+  const back = $('#tdback'); if (back) back.onclick = () => { view.tourPath = null; copyPage(c.id); };
+  const files = $('#tdfiles'); if (files) files.onclick = () => { view.draftFiles = true; copyPage(c.id); };
+  const ce = $('#ctaedit'); if (ce) ce.onclick = () => { view.ctaOpen = true; copyPage(c.id); };
+}
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
-function draftBox(c) {
+// part: 'status' (how the draft is going) or 'suggestions' (what came back); left out, the box for asking.
+function draftBox(c, part) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
-  if (!d) return `<div class="draftbox"><h3>Generate Tour with AI</h3><p class="opt">optional</p>
-    <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study you’ve already created or a project brief, or just type in context you’d want a viewer of this Preserve to have." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
-    ${uploadSlots()}
-    <button class="btn small" id="tdgo">Generate Tour with AI</button></div>`;
-  if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
-  if (d.state === 'failed') return `<div class="draftbox"><p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p></div>`;
+  if (!d) return `<div class="draftbox on"><div class="row spread"><h3>${SPARK} Generate with AI</h3><button class="link" id="tdback">Back</button></div>
+    <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study or project brief, or type what you’d want a viewer of this Preserve to know." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
+    ${view.draftFiles || view.draftBrief ? uploadSlots() : '<p><button class="link" id="tdfiles">+ Add your writing voice or a project brief</button></p>'}
+    <button class="btn small" id="tdgo">Generate Tour</button>
+    <p class="fine">Takes about two minutes. AI can draft this Tour once.</p></div>`;
+  if (part === 'status') {
+    if (d.state === 'queued' || d.state === 'working') return '<p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up below. You can keep adding your own stops meanwhile.</p>';
+    if (d.state === 'failed') return `<p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p>`;
+    return '';
+  }
   if (!sug.length) return '';
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
@@ -1250,7 +1284,7 @@ function wireDraft(c) {
     go.disabled = true;
     const b = view.draftBrief;
     const err = await store.requestTourDraft(c.id, ($('#tdsrc')?.value || '').trim(), { useVoice: !view.draftVoiceOff, brief: b?.text || '', briefPdf: b?.pdf || '', briefName: b?.name || '' });
-    if (err) { go.disabled = false; toast(err); } else { view.draftSrc = ''; view.draftBrief = null; view.draftVoiceOff = false; }
+    if (err) { go.disabled = false; toast(err); } else { view.draftSrc = ''; view.draftBrief = null; view.draftVoiceOff = false; view.tourPath = null; view.draftFiles = false; }
   };
   P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, c)));
   const vc = $('#tdvoice'); if (vc) vc.onchange = () => { view.draftVoiceOff = !vc.checked; };
@@ -1581,6 +1615,10 @@ let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null)
 function ctaSection(inTour) {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
+  // On the Tour tab it starts folded to a preview of the button (Jeremy, 2026-12-17: less busy, but still noticeable).
+  if (inTour && !view.ctaOpen && !ctaSetDraft) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
+    <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
+    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
   const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
   return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
