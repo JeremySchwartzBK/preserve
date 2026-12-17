@@ -11,7 +11,8 @@ const SCREEN = 'position:absolute;overflow:hidden;';
 const dots = '<span style="width:10px;height:10px;border-radius:50%;background:#ff5f57"></span><span style="width:10px;height:10px;border-radius:50%;background:#febc2e"></span><span style="width:10px;height:10px;border-radius:50%;background:#28c840"></span>';
 export function shell(frame, layout) {
   const kind = frame?.kind || 'none';
-  const color = LINE_COLORS.some((c) => c[1] === frame?.color) ? frame.color : LINE_COLORS[0][1];
+  // A preset, or the studio's brand color (any six-digit color; anything else falls back to Ink).
+  const color = /^#[0-9a-f]{6}$/i.test(frame?.color || '') ? frame.color : LINE_COLORS[0][1];
   const outer = (css, inner, screen) => ({
     open: `<div class="preserve-embed" style="${BOX};${css}">\n${inner}<div style="${SCREEN}${screen}">`,
     close: '</div>\n</div>',
@@ -19,6 +20,6 @@ export function shell(frame, layout) {
   // Corners (Jeremy, 2026-12-03): a subtle fixed round, or square. 
   const r = frame?.corners === 'square' ? 0 : 10;
   if (kind === 'line') return outer(`background:${color};border-radius:${r}px`, '', `inset:2px;border-radius:${Math.max(0, r - 2)}px`);
-  if (kind === 'browser') return outer('background:#f1eff5;border:1px solid #cfcbd8;box-sizing:border-box;border-radius:${r ? 12 : 0}px', `<div style="position:absolute;top:0;left:0;right:0;height:34px;background:#f1eff5;border-bottom:1px solid #e1dee8;display:flex;align-items:center;gap:6px;padding:0 12px;box-sizing:border-box">${dots}<span style="margin-left:10px;flex:1;height:18px;border-radius:9px;background:#fff"></span></div>`, 'inset:34px 0 0');
+  if (kind === 'browser') return outer(`background:#f1eff5;border:1px solid #cfcbd8;box-sizing:border-box;border-radius:${r ? 12 : 0}px`, `<div style="position:absolute;top:0;left:0;right:0;height:34px;background:#f1eff5;border-bottom:1px solid #e1dee8;display:flex;align-items:center;gap:6px;padding:0 12px;box-sizing:border-box">${dots}<span style="margin-left:10px;flex:1;height:18px;border-radius:9px;background:#fff"></span></div>`, 'inset:34px 0 0');
   return { open: `<div class="preserve-embed" style="${BOX};border-radius:${r}px">`, close: '</div>' };
 }

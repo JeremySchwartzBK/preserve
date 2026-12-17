@@ -158,32 +158,45 @@ function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger 
 }
 // "Copy embed code": three codes. Desktop and Phone always show that layout (a case-study page can show both); Auto
 // picks by the frame's width.
-let embedFrame = { kind: 'none', color: LINE_COLORS[0][1], corners: 'subtle' };  // the last frame picked, kept while the app is open
+let embedFrame = null;  // the last frame picked, kept while the app is open; until then the studio's default (Settings)
+// "My brand color" (plan doc, Dec 14): the brand's Tour navigation color, as applied, else as being picked.
+const brandAccent = () => { const b = store.brand?.(); const a = b?.applied?.accent || brandDraft?.accent || b?.accent; return HEX6.test(a || '') ? a.toLowerCase() : null; };
+const lineColors = () => (brandAccent() ? [...LINE_COLORS, ['My brand color', 'brand']] : LINE_COLORS);
+const frameOf = (f) => ({ ...f, color: f.color === 'brand' ? brandAccent() || LINE_COLORS[0][1] : f.color });
+const studioFrame = () => { const d = store.embedDefault?.(); return d ? { ...d, color: d.color === 'brand' && !brandAccent() ? LINE_COLORS[0][1] : d.color } : { kind: 'none', color: LINE_COLORS[0][1], corners: 'subtle' }; };
+const swatch = (h) => (h === 'brand' ? brandAccent() : h);
+function framePicker(f) {
+  return `<div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === f.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
+    ${f.kind === 'line' ? `<div class="framecolors">${lineColors().map(([n, h]) => `<button type="button" aria-label="${n}" title="${n}" data-fc="${h}" style="background:${swatch(h)}" class="${h === f.color ? 'on' : ''}${h === 'brand' ? ' fbrand' : ''}"></button>${h === 'brand' ? '<span class="fbrandname">My brand color</span>' : ''}`).join('')}</div>` : ''}
+    <p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === f.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`;
+}
+function wireFramePicker(box, get, put) {
+  box.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => put({ ...get(), kind: b.dataset.fr })));
+  box.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => put({ ...get(), corners: b.dataset.co })));
+  box.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => put({ ...get(), color: b.dataset.fc })));
+}
 function embedCard(c) {
   const dlg = $('#cdlg');
+  if (!embedFrame) embedFrame = studioFrame();
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
   const draw = () => {
-    const mini = (l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(embedFrame, l).open}<div class="fsite"><b>Studio</b></div>${frameShell(embedFrame, l).close}</div>`;
+    const mini = (l, w, h) => framePreview(embedFrame, l, w, h);
     dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
     <p class="fgroup">Frame</p>
-    <div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
-    ${embedFrame.kind === 'line' ? `<div class="framecolors">${LINE_COLORS.map(([n, h]) => `<button type="button" aria-label="${n}" data-fc="${h}" style="background:${h}" class="${h === embedFrame.color ? 'on' : ''}"></button>`).join('')}</div>` : ''}
-    ${`<p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`}
+    ${framePicker(embedFrame)}
     <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
-    dlg.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, kind: b.dataset.fr }; draw(); }));
-    dlg.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, corners: b.dataset.co }; draw(); }));
-    dlg.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, color: b.dataset.fc }; draw(); }));
+    wireFramePicker(dlg, () => embedFrame, (f) => { embedFrame = f; draw(); });
     wire();
   };
   const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
   dlg.querySelectorAll('[data-emb]').forEach((b) => (b.onclick = async () => {
-    const l = b.dataset.emb, code = store.embed(c, l, embedFrame);
+    const l = b.dataset.emb, code = store.embed(c, l, frameOf(embedFrame));
     try { await navigator.clipboard.writeText(code); } catch { prompt(`Copy the ${LABEL[l].toLowerCase()} code:`, code); return; }
     dlg.querySelectorAll('[data-emb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LABEL[x.dataset.emb]}</span>`; });
     b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
@@ -919,6 +932,7 @@ function panel(c, review) {
       ${introBox(c)}
       <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
       ${pinList(c, 'tour', { edit: true })}
+      ${brandLink(c)}
       ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
@@ -1576,6 +1590,13 @@ const webLink = (raw) => {
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
 let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
+// The Tour's look is the studio's brand, set in Settings (plan, piece 5): the Tour tab says which look visitors see and
+// links straight to Branding.
+function brandLink(c) {
+  if (!store.brandReady?.()) return '';
+  const on = !!store.brand()?.applied;
+  return `<div class="brandlink"><h3>Tour style</h3><p class="fine">${on ? 'This Tour uses your brand, the same on all your Preserves.' : 'This Tour uses the standard look.'} <a href="#/settings/brand/${esc(c.id)}">${on ? 'Change your brand' : 'Style the Tour with your brand'}</a></p></div>`;
+}
 // One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
 // too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
 function ctaSection(inTour) {
@@ -1626,6 +1647,25 @@ function wireStudioCta(again = settingsPage) {
     toast('Tour CTA cleared.'); redraw();
   };
 }
+const framePreview = (f, l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(frameOf(f), l).open}<div class="fsite"><b>Studio</b></div>${frameShell(frameOf(f), l).close}</div>`;
+// The studio's default embed frame (schema-embed-default.sql): where each "Copy embed code" starts. Saves as it's picked.
+function embedSection() {
+  if (!store.embedDefaultReady?.()) return '';
+  const f = studioFrame();
+  return `<section class="card setbox" id="embedset"><h2>Embed frame</h2>
+    <p class="sub">The frame new embed codes start with. You can still change it when you copy a code, and codes already on your site keep the frame they were copied with.</p>
+    ${framePicker(f)}
+    <div class="frameprev">${framePreview(f, 'desktop', 220, 140)}${framePreview(f, 'phone', 84, 150)}</div></section>`;
+}
+function wireEmbedSection() {
+  const box = $('#embedset'); if (!box) return;
+  wireFramePicker(box, studioFrame, async (f) => {
+    const err = await store.setEmbedDefault(f);
+    if (err) return toast(err);
+    embedFrame = null;  // the next code starts from the new default
+    const y = scrollY; settingsPage(); scrollTo(0, y);
+  });
+}
 function voiceSection() {
   if (!store.voice) return '';
   const v = store.voice();
@@ -1640,23 +1680,30 @@ function profileSection() {
     <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Business</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
     <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
 }
+// Opened from a Preserve's "Style the Tour with your brand" (#/settings/brand/<id>): it goes straight to Branding,
+// and Back returns to that Preserve.
+let brandJumped = null;
 function settingsPage() {
-  const cur = store.plan();
+  const cur = store.plan(), from = (/^#\/settings\/brand\/([a-z0-9]+)$/.exec(location.hash) || [])[1];
   shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
     ${brandSection()}
     ${ctaSection()}
+    ${embedSection()}
     ${voiceSection()}
     ${adobeSection()}
     <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
     <section class="plans">${PLANS.map((p) => `<div class="plan ${p.id === cur.id ? 'cur' : ''}"><h2>${p.name}</h2><div class="price">${p.price ? `$${p.price}<small>/month</small>` : 'Free'}</div><p>${p.blurb}</p>
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
-    <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
+    <input type="file" id="tdfile" style="display:none">`, { back: from && store.copy(from) ? `#/copy/${from}` : '#/' });
+  if (from && brandJumped !== location.hash) { brandJumped = location.hash; setTimeout(() => $('#brand')?.scrollIntoView({ block: 'start' })); }
+  if (!from) brandJumped = null;
   if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   wireBrand();
   wireStudioCta();
+  wireEmbedSection();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
     if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'We’ll use substitutes for any Adobe fonts on your Preserves. Reconnect at any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitute fonts.'); }
@@ -1678,7 +1725,7 @@ function route() {
   if (!store.me()) return signIn();
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/settings') return settingsPage();
+  if (h === '/settings' || h.startsWith('/settings/brand/')) return settingsPage();
   if (h === '/plan') { location.hash = '#/settings'; return; }
   if (h.startsWith('/copy/')) return copyPage(h.split('/')[2]);
   if (h !== '/') location.hash = '#/';
