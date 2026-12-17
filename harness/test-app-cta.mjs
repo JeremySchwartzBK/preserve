@@ -39,6 +39,8 @@ await page.getByText('Continue with Google').click(); await sleep(900);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
 if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
 await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+// The Tour tab folds the CTA to a summary until Add or Edit is pressed (Jeremy, 2026-12-17).
+await page.click('#ctaedit'); await sleep(300);
 await page.click('#scl'); await page.keyboard.type('Free consultation');
 await page.click('#scu'); await page.keyboard.type('studio.example/contact');
 await redraw(); await sleep(300);

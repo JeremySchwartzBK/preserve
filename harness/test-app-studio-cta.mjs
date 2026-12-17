@@ -49,6 +49,9 @@ await page.fill('#scl', 'Say hello'); await sleep(900);
 assert.equal((await cta()).applied.label, 'Book a call', 'a later change waits for the next Apply');
 await page.fill('#scl', 'Book a call'); await sleep(900);
 await tourTab();
+// The Tour tab folds an applied CTA to a preview of the button until Edit is pressed (Jeremy, 2026-12-17).
+assert.equal(await page.evaluate(() => document.querySelector('#ctasum .ctaprev')?.textContent.trim()), 'Book a call', 'the Tour tab previews the applied button');
+await page.click('#ctaedit'); await sleep(300);
 assert.deepEqual(await page.evaluate(() => [document.querySelector('#scl')?.value, document.querySelector('#scu')?.value]), ['Book a call', 'https://studio.example/contact'], 'the Tour tab shows the same CTA as Settings');
 assert.match(await text(), /This CTA is the same on all your Preserves/, 'and says it is shared');
 await page.fill('#scl', 'See the case study'); await sleep(900);
