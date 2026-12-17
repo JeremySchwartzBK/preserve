@@ -914,7 +914,7 @@ function panel(c, review) {
     // Saving the button redraws this panel; keep what is being typed in the other box.
     const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => onScreen(c, p) && view.missing.includes(stopAt(p).blockId)).length;
-    P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
+    P.innerHTML = `${flash}<h2>Guided Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       ${tourBody(c)}
       ${ctaSection(true)}
@@ -1191,7 +1191,12 @@ function tourBody(c) {
   if (path === 'start') return `<div class="tpaths">
     <button class="tpath" data-tpath="ai"><span class="tpic">${SPARK}</span><span><b>Generate with AI</b><small>Share a case study, brief or notes. We suggest an intro and stops; you keep the ones you like.</small></span></button>
     <button class="tpath" data-tpath="manual"><span class="tpic">${PEN}</span><span><b>Draft manually</b><small>Pick parts of your Preserve and write each stop yourself.</small></span></button></div>`;
-  if (path === 'ai') return draftBox(c);
+  // Saved stops stay in view on either path (Jeremy, 2026-12-17: hidden stops looked unsaved), and each path offers
+  // the other in the same slim row.
+  const any = pinsFor(c, 'tour').length || introOf(c);
+  if (path === 'ai') return `${draftBox(c)}
+    <button class="tpath slim" data-tpath="manual"><span class="tpic">${PEN}</span><span>Rather write it yourself? <u>Draft manually</u></span></button>
+    ${any ? `<p class="fgroup"><b>Your stops</b></p>${introBox(c)}${pinList(c, 'tour', { edit: true })}` : ''}`;
   const used = !!c.tourDraft;
   return `${used ? draftBox(c, 'status') : ''}${introBox(c)}
     <p>${pinButton('tour', `${ic('plus')} ${used ? 'Tour Stop Manually' : 'Tour Stop'}`)}</p>
@@ -1201,7 +1206,6 @@ function tourBody(c) {
 }
 function wireTourPath(c) {
   $('#panel').querySelectorAll('[data-tpath]').forEach((b) => (b.onclick = () => { view.tourPath = b.dataset.tpath; copyPage(c.id); }));
-  const back = $('#tdback'); if (back) back.onclick = () => { view.tourPath = null; copyPage(c.id); };
   const files = $('#tdfiles'); if (files) files.onclick = () => { view.draftFiles = true; copyPage(c.id); };
   const ce = $('#ctaedit'); if (ce) ce.onclick = () => { view.ctaOpen = true; copyPage(c.id); };
 }
@@ -1211,7 +1215,7 @@ function wireTourPath(c) {
 function draftBox(c, part) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
-  if (!d) return `<div class="draftbox on"><div class="row spread"><h3>${SPARK} Generate with AI</h3><button class="link" id="tdback">Back</button></div>
+  if (!d) return `<div class="draftbox on"><h3>${SPARK} Generate with AI</h3>
     <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study or project brief, or type what you’d want a viewer of this Preserve to know." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
     ${view.draftFiles || view.draftBrief ? uploadSlots() : '<p><button class="link" id="tdfiles">+ Add your writing voice or a project brief</button></p>'}
     <button class="btn small" id="tdgo">Generate Tour</button>
