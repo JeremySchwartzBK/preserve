@@ -308,5 +308,6 @@
   {"name": "A booking form its service never sent gets a stand-in of our own; one that arrived is left alone", "file": "test-embed-stand-in.mjs", "secs": 14},
   {"name": "Parts an endless animation keeps moving are left out of picture comparisons", "file": "test-mask-endless-motion.mjs", "secs": 4},
   {"name": "A background video box is left out of picture comparisons", "file": "test-mask-background-video.mjs", "secs": 4},
-  {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15}
+  {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15},
+  {"name": "A long row of cards keeps sliding after many presses, not only the first few", "file": "test-gallery-long-track.mjs", "secs": 30}
 ]
