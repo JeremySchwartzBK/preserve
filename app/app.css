@@ -335,3 +335,5 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .ctabox.sum{border:1px solid var(--line);border-radius:var(--r);padding:12px;background:color-mix(in srgb,var(--sunk) 45%,var(--card))}.ctabox.sum h3{margin:0}
 .ctaprev{display:inline-flex;align-items:center;gap:6px;border-radius:999px;background:var(--ink);color:#fff;font-size:.8rem;font-weight:600;padding:5px 12px}
 .draftbox.on #tdback,.draftbox.on #tdfiles{font-size:.85rem;text-align:left}.draftbox.on p:has(#tdfiles){margin:0 0 10px}
+/* Tour CTA copy matches the Tour section's (Jeremy, 2026-12-17): dark heading in sentence case, dark body text. */
+.ctabox h3{color:var(--ink);text-transform:none;letter-spacing:0;font-size:1rem;font-weight:650}.ctabox .fine{color:var(--ink);font-size:.9rem}
