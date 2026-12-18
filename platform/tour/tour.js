@@ -80,6 +80,7 @@
     '.pt-link:hover{text-decoration:underline;text-underline-offset:2px}',
     '.pt-more{text-decoration:underline;text-underline-offset:2px}',
     '.pt-full .pt-more,.pt-fits .pt-more{visibility:hidden}',
+    '.pt-more-solo{display:block;margin:6px 0 0;padding:0;font-size:12.5px;font-weight:500}.pt-nav{margin-left:auto}.pt-full .pt-more-solo,.pt-fits .pt-more-solo{display:none}',
     '.pt-nav{display:flex;gap:12px;align-items:baseline;white-space:nowrap}',
     '.pt-count{opacity:.62;font-weight:400}',
     '.pt-wire{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}',
@@ -162,8 +163,9 @@
   function pinPoint(s) {
     var t = target(s); if (!t) return null;
     var r = t.getBoundingClientRect(); if (!r.width && !r.height) return null;
-    var a = spot(s);
-    return { x: r.left + a.x * r.width, y: r.top + a.y * r.height };
+    var a = spot(s), v = inView(t, r);
+    // Kept inside what can be seen of its block, so a pin on a carousel card that has slid away stays on the carousel.
+    return { x: Math.min(Math.max(r.left + a.x * r.width, v.left), v.right), y: Math.min(Math.max(r.top + a.y * r.height, v.top), v.bottom) };
   }
   // What a stop is about (Jeremy, 2026-12-15): the parts of the page the owner selected for it on this layout
   // (spot.area, a list of selectors), as one box in window coordinates. Parts hidden on this layout drop out. A stop
@@ -177,6 +179,20 @@
     try { var rg = document.createRange(); rg.selectNodeContents(e); var y = rg.getBoundingClientRect(); if (y.width > 0 && y.height > 0) return y; } catch (err) {}
     return x;
   }
+  // What of a part can be seen: a box that clips its contents (a carousel's window, a scrolling strip) cuts it. A
+  // part slid wholly out of its window is replaced by that window, so a pin and note never land on whatever happens to
+  // sit where the hidden part went (Jeremy, 2026-12-18: a Lantern card's pin ended up over the heading beside it).
+  function inView(e, x) {
+    var l = x.left, t = x.top, r = x.right, b = x.bottom;
+    for (var a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var s = getComputedStyle(a); if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      var c = a.getBoundingClientRect();
+      if (s.overflowX !== 'visible') { l = Math.max(l, c.left); r = Math.min(r, c.right); }
+      if (s.overflowY !== 'visible') { t = Math.max(t, c.top); b = Math.min(b, c.bottom); }
+      if (r <= l || b <= t) return c;
+    }
+    return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+  }
   function isMedia(e) { return /^(IMG|VIDEO|PICTURE|CANVAS|FIGURE|svg)$/i.test(e.tagName) || e.getAttribute('role') === 'img'; }
   function areaOf(s) {
     var sels = spot(s).area;
@@ -184,7 +200,7 @@
       var l = 1e9, t = 1e9, r = -1e9, b = -1e9, parts = [], big = innerWidth * innerHeight * 0.45;
       sels.forEach(function (q) {
         var e = null; try { e = document.querySelector(q); } catch (err) {}
-        var x = e && tight(e); if (!x || (!x.width && !x.height)) return;
+        var x = e && tight(e); if (!x || (!x.width && !x.height)) return; x = inView(e, x);
         parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big });
         l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom);
       });
@@ -600,18 +616,20 @@
         c.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ' of ' + n);
         c.appendChild(el('p', 'pt-title', s.title));
         var body = s.body ? c.appendChild(el('p', 'pt-body', s.body)) : null;
+        // Two lines of the note show at first; Read more opens the rest, and the note finds room for its new size.
+        var more = btn('Read more', 'pt-link pt-more', function () { c.classList.add('pt-full'); c._rel = null; placeCard(); });
+        more.className = 'pt-link pt-more';
         // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
+        // Read more then sits under the note, above the button, since it belongs to the note (Jeremy, 2026-12-18).
         if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
+          more.className += ' pt-more-solo'; c.appendChild(more);
           var cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
           cta.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>');
           cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
           c.appendChild(cta);
         }
         var foot = el('div', 'pt-foot');
-        // Two lines of the note show at first; Read more opens the rest, and the note finds room for its new size.
-        var more = btn('Read more', 'pt-link pt-more', function () { c.classList.add('pt-full'); c._rel = null; placeCard(); });
-        more.className = 'pt-link pt-more';
-        foot.appendChild(more);
+        if (!more.parentNode) foot.appendChild(more);
         var nav = el('span', 'pt-nav');
         nav.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
         function link(text, fn, cls) { var b = btn(text, '', fn); b.className = 'pt-link' + (cls ? ' ' + cls : ''); return b; }
