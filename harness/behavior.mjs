@@ -246,8 +246,8 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     }
 
     // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
-    // and the rows it moves are counted (scrollers.mjs). Every platform but Squarespace for now, like the capture's side of it.
-    if (otherPlatform()) {
+    // and the rows it moves are counted (scrollers.mjs). On every platform, like the capture's side of it.
+    {
       const ar = await probeScrollArrows(page);
       for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
     }
