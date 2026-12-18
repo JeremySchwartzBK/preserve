@@ -56,11 +56,24 @@ const OUTLINE = () => {
     }
     return 'body > ' + steps.join(' > ');
   };
+  // A part inside a sliding strip (a carousel's cards behind its window) goes by that window, which stays put while
+  // the cards slide (Jeremy, 2026-12-18; the editor does the same, worker areaBridge frameOf): the nearest box that
+  // clips its contents and holds much more than it shows.
+  const frameOf = (e) => {
+    for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+      const s = getComputedStyle(a), r = a.getBoundingClientRect();
+      if (r.height > document.documentElement.scrollHeight * 0.6 || !vis(a)) continue;
+      if (/hidden|clip|auto|scroll/.test(s.overflowX) && a.scrollWidth > a.clientWidth * 1.3 + 40) return a;
+      if (/hidden|clip|auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight * 1.3 + 40 && a.clientHeight > 40) return a;
+    }
+    return null;
+  };
   const seen = new Set(), rows = {}, whole = document.documentElement.scrollHeight * 0.6;
   let n = 0;
-  document.querySelectorAll('section, article, main > *, h1, h2, h3, figure, img, video, blockquote, form, ul, ol').forEach((el) => {
+  document.querySelectorAll('section, article, main > *, h1, h2, h3, figure, img, video, blockquote, form, ul, ol').forEach((part) => {
+    const frame = frameOf(part), el = frame || part;
     if (n >= 90 || seen.has(el) || !vis(el) || el.closest('header,footer,nav') || el.closest(sq) || el.querySelector(sq)) return;
-    const r = el.getBoundingClientRect(), tag = el.tagName.toLowerCase();
+    const r = el.getBoundingClientRect(), tag = frame ? 'carousel' : el.tagName.toLowerCase();
     if (/^(img|video|figure)$/.test(tag) ? r.width < 150 || r.height < 100 : /^(ul|ol)$/.test(tag) ? el.children.length < 3 : /^h[123]$/.test(tag) ? !txt(el, 5) : r.height < 80) return;
     // A wrapper around most of the page is no place for a stop, and a carousel's tenth card adds nothing: at most four
     // parts per row.
