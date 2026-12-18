@@ -69,6 +69,9 @@ r = await get(`/c/${id}/a/x.webp`); ok('paused copy hides files', r.status === 4
 await setCopy(store, { id, version: 2, status: 'review', studio: 'acme', name: 'minaa-b' });
 r = await get(`/c/${id}/desktop`); ok('copy in review hidden from visitors', r.status === 200 && (await r.text()).includes('paused'));
 r = await get(`/c/${id}/desktop?review=1`); ok('copy in review shown in review frame', r.status === 200 && (await r.text()).includes('preserve-review'));
+// Selecting what a Tour stop is about: the area script rides with the pin bridge; visitors never get it.
+{ const rt = await (await get(`/c/${id}/desktop?review=1`)).text(); ok('review frame: area selection script', rt.includes('id="preserve-area"') && rt.includes('preserve-area-mode'));
+  const vis = await (await get(`/c/${id}/desktop`)).text(); ok('visitors: no area script', !vis.includes('preserve-area')); }
 await setCopy(store, { id, version: 2, status: 'paused', studio: 'acme', name: 'minaa-b' });
 await setCopy(store, { id, version: 2, status: 'deleted', studio: 'acme', name: 'minaa-b' });
 r = await get(`/acme/minaa-b/`); ok('deleted copy is gone', r.status === 410);
@@ -213,9 +216,9 @@ for (const prof of ['desktop', 'mobile']) {
     await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(1000);
     await page.click('.pt-pill'); await sleep(400);
     await page.getByText('Start tour').click(); await sleep(900);
-    const next = await page.locator('.pt-card .pt-primary').textContent();
-    ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page', next);
-    await page.locator('.pt-card .pt-primary').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
+    const next = await page.locator('.pt-card .pt-next').textContent();
+    ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page \u2192', next);
+    await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
     ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && card.includes('2 of 2'), page.url() + ' ' + card);
     await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);

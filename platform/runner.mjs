@@ -145,9 +145,15 @@ async function main() {
     return [...rows.values()];
   }
   // A tour stop moved on one layout keeps its own spot there (app meta.layouts); tour.js reads it as `at`.
+  // What a stop is about (Jeremy, 2026-12-15): the parts of the page the owner selected, as selectors the tour script
+  // looks up (app meta.area, and meta.layouts[layout].area once chosen again on one layout). Strings only, capped.
+  function areaOf(area) {
+    const list = Array.isArray(area) ? area.filter((s) => typeof s === 'string' && s.length < 400).slice(0, 24) : [];
+    return list.length ? { area: list } : {};
+  }
   function layoutSpots(layouts, sel) {
     const at = Object.fromEntries(Object.entries(layouts || {}).filter(([l, a]) => ['mobile', 'desktop'].includes(l) && a?.blockId)
-      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y }]));
+      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y, ...areaOf(a.area) }]));
     return Object.keys(at).length ? { at } : {};
   }
   // What the viewer draws in place of the fonts on the page (worker: fonts:<id>), from the person's choices: the
@@ -493,7 +499,7 @@ async function main() {
           from studio_brand b where b.studio_id = c.studio_id) as brand,  -- what was applied, not the picks being made (schema-brand-apply.sql)
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
-        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
+        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts', 'area', p.meta->'area') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
         (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is null and p.meta->>'intro' = 'true' order by p.created_at limit 1) as intro,
@@ -510,7 +516,7 @@ async function main() {
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // one CTA per studio (schema-cta-global.sql)
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...areaOf(p.area), ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // one CTA per studio (schema-cta-global.sql)
         // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
         ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
