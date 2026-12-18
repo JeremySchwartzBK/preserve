@@ -145,6 +145,137 @@ async function lookup(env, key) {
 // outlined while choosing. Pins sent by the app are drawn inside their blocks, so they scroll with the page.
 // An id Squarespace makes up as the page loads (yui_<time>_<n>, without block- in front) differs between the phone and
 // desktop copies, so a pin is anchored by the block or section id instead (Coulson PC Tour stop 2, 2026-11-30).
+// Selecting what a Tour stop is about (Jeremy, 2026-12-15/18), in the app's review frame. The app turns it on with
+// {type:'preserve-area-mode', on, sels}; while on, the page's parts light up under the pointer. A click picks one part,
+// shift-click (or Cmd/Ctrl) adds or takes one away, and dragging a box picks every part mostly inside it (shift-drag
+// adds). Each change is sent back as {type:'preserve-area', sels, blockId, x, y, layout, label}: selectors the
+// visitors' tour script looks up (tour.js areaOf), plus the block and point of the first part, as a stop's pin has
+// always been stored, so older readers still find it.
+// Written as a plain function and sent as its own source, so nothing in it is escaped by hand.
+function areaBridge() {
+  var P = window.parent, on = false, layer = null, hover = null, band = null, marks = [], picked = [], drag = null;
+  var PARTS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,a,button,img,video,iframe,picture,figure,svg,canvas,form,input,textarea,select';
+  var ANCHOR = '[id^="block-"],[data-block-id],section[data-section-id],header,footer,main';
+  function layout() { return innerWidth < 768 ? 'mobile' : 'desktop'; }
+  function seen(e) { if (!e || e === document.body) return false; var r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0; }
+  // The part under a point: the outermost of the page's own pieces (a heading, a paragraph, a picture, a button) that
+  // holds it, else the block or section it is in.
+  function partAt(x, y) {
+    layer.style.pointerEvents = 'none';
+    var e = document.elementFromPoint(x, y);
+    layer.style.pointerEvents = 'auto';
+    if (!e || e === document.documentElement) return null;
+    var best = null;
+    for (var a = e; a && a !== document.body; a = a.parentElement) if (a.matches(PARTS) && seen(a)) best = a;
+    if (best) return best;
+    var b = e.closest(ANCHOR);
+    return b && seen(b) ? b : null;
+  }
+  function stableId(e) { return e.id && !/^yui_/.test(e.id) ? e.id : ''; }
+  // A selector that finds the part again in the served page: from the nearest block, section or element with an id
+  // of its own, then child by child.
+  function selOf(e) {
+    var steps = [];
+    for (var a = e; a && a !== document.documentElement; a = a.parentElement) {
+      if (a === document.body) { steps.unshift('body'); break; }
+      var id = stableId(a);
+      if (id) { steps.unshift('[id="' + id.replace(/"/g, '\\"') + '"]'); break; }
+      var bid = a.getAttribute('data-block-id'); if (bid) { steps.unshift('[data-block-id="' + bid.replace(/"/g, '\\"') + '"]'); break; }
+      var sid = a.getAttribute('data-section-id'); if (sid) { steps.unshift('section[data-section-id="' + sid.replace(/"/g, '\\"') + '"]'); break; }
+      var i = 1, s = a; while ((s = s.previousElementSibling)) if (s.tagName === a.tagName) i++;
+      steps.unshift(a.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
+    }
+    return steps.join(' > ');
+  }
+  function blockOf(e) {
+    var b = e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]') || e.closest('header,footer') || document.body;
+    if (b === document.body) return { b: b, id: 'el:body' };
+    if (/^(HEADER|FOOTER)$/.test(b.tagName) && !b.id) return { b: b, id: 'el:' + b.tagName.toLowerCase() };
+    return { b: b, id: stableId(b) || b.getAttribute('data-block-id') || (b.getAttribute('data-section-id') ? 'section:' + b.getAttribute('data-section-id') : b.id) };
+  }
+  function box(cls) { var d = document.createElement('div'); d.className = cls; layer.appendChild(d); return d; }
+  function put(d, r) { d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px'; d.style.height = r.height + 'px'; d.style.display = 'block'; }
+  function draw() {
+    marks.forEach(function (m) { m.remove(); }); marks = [];
+    picked.forEach(function (e) { var m = box('pa-pick'); put(m, e.getBoundingClientRect()); marks.push(m); });
+  }
+  function send() {
+    draw();
+    var first = picked[0], msg = { type: 'preserve-area', sels: picked.map(selOf), layout: layout(), page: location.pathname };
+    if (first) {
+      var k = blockOf(first), br = k.b.getBoundingClientRect(), r = first.getBoundingClientRect();
+      msg.blockId = k.id;
+      msg.x = +Math.min(1, Math.max(0, (r.left - br.left) / (br.width || 1))).toFixed(3);
+      msg.y = +Math.min(1, Math.max(0, (r.top - br.top) / (br.height || 1))).toFixed(3);
+      msg.label = (first.innerText || first.getAttribute('alt') || first.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    }
+    P.postMessage(msg, '*');
+  }
+  // Parts mostly inside a dragged box: the outermost ones only, so a heading is picked rather than each of its words.
+  function within(r) {
+    var out = [];
+    document.querySelectorAll(PARTS).forEach(function (e) {
+      if (layer.contains(e) || !seen(e)) return;
+      var q = e.getBoundingClientRect(), ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+      if (ix > 0 && iy > 0 && ix * iy >= 0.6 * q.width * q.height) out.push(e);
+    });
+    return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
+  }
+  function setup() {
+    layer = document.createElement('div'); layer.id = 'preserve-area-layer';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:pan-y;user-select:none';
+    var st = document.createElement('style');
+    st.textContent = '#preserve-area-layer div{position:fixed;pointer-events:none;box-sizing:border-box;display:none}' +
+      '#preserve-area-layer .pa-hover{outline:2px dashed #2f6fed;outline-offset:2px;background:rgba(47,111,237,.07)}' +
+      '#preserve-area-layer .pa-pick{outline:2px solid #2f6fed;outline-offset:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75);background:rgba(47,111,237,.1)}' +
+      '#preserve-area-layer .pa-band{border:1.5px dashed #2f6fed;background:rgba(47,111,237,.06)}';
+    layer.appendChild(st);
+    hover = box('pa-hover'); band = box('pa-band');
+    layer.addEventListener('mousedown', function (e) { if (e.button) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, add: e.shiftKey || e.metaKey || e.ctrlKey, moved: false }; });
+    layer.addEventListener('mousemove', function (e) {
+      if (drag) {
+        if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+        drag.moved = true; hover.style.display = 'none';
+        var r = { left: Math.min(e.clientX, drag.x), top: Math.min(e.clientY, drag.y), right: Math.max(e.clientX, drag.x), bottom: Math.max(e.clientY, drag.y) };
+        r.width = r.right - r.left; r.height = r.bottom - r.top; put(band, r); drag.r = r;
+        if (e.clientY > innerHeight - 24) scrollBy(0, 12); else if (e.clientY < 24) scrollBy(0, -12);
+        return;
+      }
+      var p = partAt(e.clientX, e.clientY); if (p) put(hover, p.getBoundingClientRect()); else hover.style.display = 'none';
+    });
+    layer.addEventListener('mouseleave', function () { hover.style.display = 'none'; });
+    addEventListener('mouseup', function (e) {
+      if (!drag || !on) return; var d = drag; drag = null; band.style.display = 'none';
+      if (d.moved && d.r) {
+        var got = within(d.r);
+        picked = d.add ? picked.concat(got.filter(function (g) { return picked.indexOf(g) < 0; })) : got;
+      } else {
+        var p = partAt(e.clientX, e.clientY); if (!p) return;
+        var at = picked.indexOf(p);
+        if (d.add) { if (at >= 0) picked.splice(at, 1); else picked.push(p); }
+        else picked = picked.length === 1 && at === 0 ? [] : [p];
+      }
+      send();
+    });
+    addEventListener('scroll', function () { if (on) { draw(); hover.style.display = 'none'; } }, { passive: true });
+    addEventListener('resize', function () { if (on) draw(); });
+    document.body.appendChild(layer);
+  }
+  addEventListener('message', function (m) {
+    var d = m.data || {}; if (m.source !== P || d.type !== 'preserve-area-mode') return;
+    on = !!d.on;
+    if (on && !layer) setup();
+    if (!layer) return;
+    layer.style.display = on ? 'block' : 'none';
+    if (on) {
+      picked = (d.sels || []).map(function (s) { try { return document.querySelector(s); } catch (e) { return null; } }).filter(Boolean);
+      if (picked.length) send(); else draw();
+      if (picked[0]) picked[0].scrollIntoView({ block: 'center' });
+    } else { picked = []; draw(); }
+  });
+}
+const AREA_BRIDGE = `<script id="preserve-area">(${areaBridge.toString()})()</script>`;
+
 const REVIEW_BRIDGE = `<script id="preserve-review">(function(){var on=false,P=window.parent,layer=null,box=null,COL={issue:'#e5484d',tour:'#111',credit:'#b07d10',finding:'#6e56cf','finding-done':'#8b8d98','tour-draft':'#8b8d98'};function lum(r,g,b){return(r*299+g*587+b*114)/1000}var cv=null;function dark(dot){var r=dot.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,st=document.elementsFromPoint(x,y);for(var i=0;i<st.length;i++){var e=st[i];if(e.className==='preserve-pin'||e===layer||(layer&&layer.contains(e)))continue;if(e.tagName==='IMG'||e.tagName==='VIDEO'){var w=e.naturalWidth||e.videoWidth,h=e.naturalHeight||e.videoHeight;if(w&&h){try{var q=e.getBoundingClientRect();cv=cv||document.createElement('canvas');cv.width=cv.height=1;var cx=cv.getContext('2d');cx.drawImage(e,Math.max(0,Math.min(w-1,(x-q.left)/q.width*w)),Math.max(0,Math.min(h-1,(y-q.top)/q.height*h)),1,1,0,0,1,1);var px=cx.getImageData(0,0,1,1).data;if(px[3]>128)return lum(px[0],px[1],px[2])<110}catch(err){}}}for(var a=e;a&&a!==document.documentElement;a=a.parentElement){var c=getComputedStyle(a).backgroundColor,m=c&&c.match(/[0-9.]+/g);if(m&&(m.length<4||+m[3]>.5))return lum(+m[0],+m[1],+m[2])<110}return false}return false}
 function blk(e){return e&&e.closest&&(e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]')||e.closest('header,footer')||document.body)}
 function idOf(b){if(b===document.body)return 'el:body';if(/^(HEADER|FOOTER)$/.test(b.tagName)&&!b.id)return 'el:'+b.tagName.toLowerCase();var own=/^yui_/.test(b.id||'')?'':b.id;return own||b.getAttribute('data-block-id')||(b.getAttribute('data-section-id')?'section:'+b.getAttribute('data-section-id'):b.id)}
@@ -340,7 +471,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     h.set('cache-control', 'no-store');
     const live = !kit && inReview && file.endsWith('.html') ? adobeLiveTags(adobeKv?.live) : '';
     if (live && h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace("font-src 'self' data:", "font-src 'self' data: https://use.typekit.net"));
-    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + pageLinks), { headers: h });
+    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + AREA_BRIDGE + pageLinks), { headers: h });
     reviewFonts = live;
   }
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so
@@ -367,8 +498,11 @@ async function serveCopy(req, env, ctx, id, rest) {
       } else tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
     }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
+    // The app's live preview of a stop being placed (&ptpreview on the owner's review link) needs the tour script even
+    // before the Preserve has a single stop; the app sends it the stop to show.
+    const preview = asVisitor && file.endsWith('.html') && url(req).searchParams.has('ptpreview');
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : preview ? tourTags({ site: id, spots: [], credits: [] }) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }

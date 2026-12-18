@@ -535,7 +535,7 @@ function copyPage(id) {
           <nav class="ptabs" id="ptabs" hidden></nav>
           <div class="frame ${view.layout}" id="fw"><div class="pinbar" id="hint" hidden></div><iframe id="fr" src="${esc(frameSrc)}" title="Preserve preview"></iframe></div>
         </div>
-        <aside class="side"><nav class="tabs" id="tabs"></nav><div id="panel"></div></aside>
+        <aside class="side"><nav class="tabs" id="tabs"></nav><div id="pv" hidden></div><div id="panel"></div></aside>
       </div>
       <dialog id="dlg"><form method="dialog" id="dlgf"></form></dialog>`, { back: '#/' });
     app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { view.layout = b.dataset.l; view.pinFor = null; copyPage(id); }));
@@ -565,8 +565,12 @@ function copyPage(id) {
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
   if (review && usesAdobe(c) && store.adobe && !store.adobe() && !adobeLater() && view.adobeAsked !== id && !$('#cdlg').open) { view.adobeAsked = id; adobeCard(c); }
-  $('#hint').textContent = !view.pinFor ? '' : view.pinFor === 'check' ? 'Click the spot that looks wrong. Esc to cancel.'
-    : 'Click the spot on the page. Esc to cancel.';
+  if (areaFor(view.pinFor)) areaHint();
+  else {
+    $('#hint').classList.remove('act');
+    $('#hint').textContent = !view.pinFor ? '' : view.pinFor === 'check' ? 'Click the spot that looks wrong. Esc to cancel.'
+      : 'Click the spot on the page. Esc to cancel.';
+  }
   $('#hint').hidden = !view.pinFor;
   // The boxes around a font's words belong to the Fonts step only (Jeremy, 2026-11-16).
   if (view.fontShown && view.tab !== 'fonts') showFont(null);
@@ -597,7 +601,17 @@ addEventListener('resize', fitFrame);
 const frameWin = () => $('#fr')?.contentWindow;
 // Outline every place one font shows on the page, or (null) take the outlines away (worker: preserve-show-font).
 function showFont(f) { view.fontShown = f ? f.id : null; frameWin()?.postMessage({ type: 'preserve-show-font', name: f ? f.name : '' }, '*'); }
-function sendMode() { frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !!view.pinFor }, '*'); }
+// A Tour stop is placed by selecting what it is about (Jeremy, 2026-12-15/18): parts of the page, not a point. Issues
+// still take a single spot.
+const areaFor = (f) => f === 'tour' || !!f?.startsWith('move:');
+function sendMode() {
+  const area = areaFor(view.pinFor);
+  if (!area) view.area = null;
+  frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !!view.pinFor && !area }, '*');
+  const was = view.pinFor?.startsWith('move:') ? scoped(store.copy(view.id)).pins.find((x) => String(x.id) === view.pinFor.slice(5)) : null;
+  frameWin()?.postMessage({ type: 'preserve-area-mode', on: area, sels: area ? (view.area?.sels || (was ? areaAt(was) : [])) : [] }, '*');
+  previews(area);
+}
 // The person's font choices, drawn in the preview at once (the viewer adds the same for visitors).
 let lastFonts = '';
 function sendFonts(c, force) {
@@ -611,6 +625,50 @@ let lastPins = '';
 // layout (meta.layouts[layout]); until then both use the spot it was first placed at. Moving it on one layout leaves
 // the other where it was (Jeremy, 2026-12-02). Visitors' pages read the same (runner tour data `at`, tour.js spot()).
 const stopAt = (p, layout = view.layout) => ({ blockId: p.blockId, x: p.x, y: p.y, ...(p.meta?.layouts?.[layout] || {}) });
+// The parts a stop is about on a layout: its own selection there, else the one it was first given.
+const areaAt = (p, layout = view.layout) => p.meta?.layouts?.[layout]?.area || (p.meta?.layouts?.[layout]?.blockId ? [] : p.meta?.area) || [];
+// A stop as visitors' pages read it (runner.mjs tour data; tour.js spot/areaOf), for the live previews.
+const blockSel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
+function tourSpot(p) {
+  const at = {};
+  for (const l of ['desktop', 'mobile']) { const a = p.meta?.layouts?.[l]; if (a?.blockId) at[l] = { sel: blockSel(a.blockId), x: a.x, y: a.y, ...(a.area?.length ? { area: a.area } : {}) }; }
+  return { id: String(p.id), sel: blockSel(p.blockId || 'el:body'), x: p.x, y: p.y, ...(p.meta?.area?.length ? { area: p.meta.area } : {}), ...(Object.keys(at).length ? { at } : {}), title: p.meta?.title || '', body: p.body || '' };
+}
+// The stop being placed, with the area selected so far, as it would be saved.
+function draftStop(c) {
+  const a = view.area; if (!a?.sels?.length) return null;
+  const moving = view.pinFor?.startsWith('move:') ? c.pins.find((x) => String(x.id) === view.pinFor.slice(5)) : null;
+  if (moving) return { ...moving, meta: { ...moving.meta, layouts: { ...moving.meta?.layouts, [a.layout]: { blockId: a.blockId, x: a.x, y: a.y, area: a.sels } } } };
+  return { id: 'new', blockId: a.blockId, x: a.x, y: a.y, body: 'Your note shows here. Two lines show at first, and Read more opens the rest for visitors who want it.', meta: { title: 'Your new stop', area: a.sels } };
+}
+// While a stop's area is being selected, the side panel shows the stop as visitors will see it on a large computer
+// screen, a laptop and a phone, updated with every change (the prototype Jeremy approved, 2026-12-18). Each is the
+// visitors' page in a frame (the review link, &visitor&ptpreview), sent the stop by message before anything is saved.
+const PV = [['Large desktop', 'desktop', 1440, 900], ['Laptop', 'desktop', 1280, 800], ['Phone', 'mobile', 390, 844]];
+function previews(on) {
+  const box = $('#pv'); if (!box) return;
+  if (!on) { box.hidden = true; box.innerHTML = ''; return; }
+  const c = scoped(store.copy(view.id)), pg = pageNow(c);
+  if (!box.childElementCount) {
+    const w = box.clientWidth || $('.side').clientWidth - 40;
+    box.innerHTML = `<p class="pvh">How visitors will see it</p>` + PV.map(([name, l, W, H], i) => {
+      const k = Math.min(1, (l === 'mobile' ? w * 0.5 : w) / W);
+      const src = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${l}?review=${encodeURIComponent(view.reviewToken?.t || 1)}&visitor&ptpreview=1`;
+      return `<div class="pvf"><small>${name}</small><div class="pvbox" style="width:${Math.round(W * k)}px;height:${Math.round(H * k)}px"><iframe data-pv="${i}" src="${esc(src)}" title="${name} preview" tabindex="-1" style="width:${W}px;height:${H}px;transform:scale(${k})"></iframe></div></div>`;
+    }).join('');
+  }
+  box.hidden = false;
+  sendPreview();
+}
+function sendPreview() {
+  if (!view.id || !$('#pv') || $('#pv').hidden) return;
+  const c = scoped(store.copy(view.id)), d = draftStop(c);
+  const list = pinsFor(c, 'tour').map((p) => (d && String(p.id) === String(d.id) ? d : p));
+  if (d && d.id === 'new') list.push(d);
+  const spots = list.map(tourSpot);
+  $('#pv').querySelectorAll('iframe').forEach((f) => f.contentWindow?.postMessage({ type: 'preserve-tour-preview', spots, open: d ? String(d.id) : null }, '*'));
+}
+addEventListener('message', (m) => { if (m.data?.type === 'preserve-tour-ready' && [...($('#pv')?.querySelectorAll('iframe') || [])].some((f) => f.contentWindow === m.source)) sendPreview(); });
 
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
@@ -753,6 +811,7 @@ function onFrameMessage(m, id) {
     const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
     if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
   }
+  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); sendPreview(); return; }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
@@ -801,6 +860,35 @@ function noteDialog(kind, current, save) {
   f.querySelector('input,textarea')?.focus();
 }
 
+// The bar over the preview while a stop's area is being selected: what to do, and Done once something is selected.
+function areaHint() {
+  const h = $('#hint'); if (!h) return;
+  const n = view.area?.sels?.length || 0;
+  h.classList.add('act');
+  h.innerHTML = `<span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or drag to add more.' : 'Click or drag across what this stop is about.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  $('#adone').onclick = areaDone;
+  $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
+}
+function areaDone() {
+  const a = view.area, forWhat = view.pinFor, id = view.id; if (!a?.sels?.length) return;
+  const c = scoped(store.copy(id));
+  view.pinFor = null; sendMode();
+  if (forWhat.startsWith('move:')) {
+    const p = c.pins.find((x) => String(x.id) === forWhat.slice(5));
+    if (p) { markSaved({ id: p.id }); store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, layouts: { ...p.meta?.layouts, [a.layout || view.layout]: { blockId: a.blockId, x: a.x, y: a.y, area: a.sels } } } }).then(() => toast('Stop updated')); }
+    copyPage(id); return;
+  }
+  noteDialog('tour', null, async (vals) => {
+    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: pageNow(c)?.id };
+    markSaved({ kind: 'tour', body: vals.body });
+    const here = () => view.id === id && location.hash.includes(id);
+    view.saving = { tab: 'tour', body: vals.body }; if (here()) copyPage(id);
+    try { await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title, area: a.sels }, ...(tourWide(c) ? { sort: Math.max(-1, ...pinsFor(c, 'tour').map((p) => p.sort ?? 0)) + 1 } : {}) }); }
+    finally { view.saving = null; if (here()) copyPage(id); }
+    toast('Tour stop saved');
+  });
+  copyPage(id);
+}
 function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forWhat; sendMode(); copyPage(view.id); }
 // While a pin is being placed its button turns green; the label stays the same (the hint above the preview says what to do).
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
@@ -816,7 +904,7 @@ const pinList = (c, tab, opts = {}) => {
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
     ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Selecting…' : tab === 'tour' ? 'Change area' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
 };
 
 
