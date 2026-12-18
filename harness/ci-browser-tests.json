@@ -191,6 +191,7 @@
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
   {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6},
   {"name": "Tour & Team starts as a \"Take the design tour\" button, open only where its owner wants, never on phones", "file": "test-tour-start.mjs", "secs": 6},
+  {"name": "A Tour stop's note sits beside what it describes, off the page's text, joined to its pin by a line; Read more opens the rest", "file": "test-tour-note.mjs", "secs": 8},
   {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25},
   {"name": "A strip that runs its length and jumps back is recorded as moving", "file": "test-tm-jump-back.mjs", "secs": 40},
   {"name": "A strip whose items wrap round one by one keeps moving in the copy", "file": "test-tm-items-wrap.mjs", "secs": 60},
