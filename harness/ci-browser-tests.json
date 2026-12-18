@@ -195,6 +195,7 @@
   {"name": "Tour & Team starts as a \"Take the design tour\" button, open only where its owner wants, never on phones", "file": "test-tour-start.mjs", "secs": 6},
   {"name": "A Tour stop's note sits beside what it describes, off the page's text, joined to its pin by a line; Read more opens the rest", "file": "test-tour-note.mjs", "secs": 8},
   {"name": "Selecting what a Tour stop is about: click, shift-click and drag pick parts the visitors' page finds again", "file": "test-tour-area.mjs", "secs": 4},
+  {"name": "A Tour stop on a carousel card slid out of view goes by the carousel window, not where the card went", "file": "test-tour-clip.mjs", "secs": 3},
   {"name": "Capture's hover test never leaves the page hidden, and a hidden copy fails the check", "file": "test-tm-root-visible.mjs", "secs": 25},
   {"name": "A strip that runs its length and jumps back is recorded as moving", "file": "test-tm-jump-back.mjs", "secs": 40},
   {"name": "A strip whose items wrap round one by one keeps moving in the copy", "file": "test-tm-items-wrap.mjs", "secs": 60},

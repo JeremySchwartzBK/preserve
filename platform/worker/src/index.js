@@ -173,10 +173,26 @@ function areaBridge() {
     if (!e || e === document.documentElement || e === document.body) return null;
     var best = null;
     for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
-    if (best) return best;
+    if (best) return frameOf(best) || best;
     if (big(e) || !seen(e)) return null;
     for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
-    return c;
+    return frameOf(c) || c;
+  }
+  // A part inside a sliding strip (a carousel's track behind its window) is replaced by that window, which stays
+  // put while the cards slide (Jeremy, 2026-12-18). The window is the nearest box that clips its contents and holds
+  // much more than it shows.
+  function frameOf(e) {
+    for (var a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var s = getComputedStyle(a);
+      if (/hidden|clip|auto|scroll/.test(s.overflowX) && a.scrollWidth > a.clientWidth * 1.3 + 40 && seen(a) && !big(a)) return a;
+      if (/hidden|clip|auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight * 1.3 + 40 && a.clientHeight > 40 && seen(a) && !big(a)) return a;
+    }
+    return null;
+  }
+  function framed(list) {
+    var out = [];
+    list.forEach(function (e) { var f = frameOf(e) || e; if (out.indexOf(f) < 0) out.push(f); });
+    return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
   }
   function stableId(e) { return e.id && !/^yui_/.test(e.id) ? e.id : ''; }
   // A selector that finds the part again in the served page: from the nearest block, section or element with an id
@@ -234,7 +250,7 @@ function areaBridge() {
       var ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
       if (ix > 0 && iy > 0 && ix * iy >= 0.5 * q.width * q.height) out.push(e);
     });
-    return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
+    return framed(out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); }));
   }
   function setup() {
     layer = document.createElement('div'); layer.id = 'preserve-area-layer';

@@ -12,7 +12,7 @@ const AREA = `<script>(${W.slice(W.indexOf('function areaBridge()'), W.indexOf('
 const inner = `<!doctype html><body style="margin:0;font:16px sans-serif">
 <div id="block-a" class="sqs-block" style="position:absolute;left:40px;top:40px;width:400px"><div><h2 style="margin:0">A heading</h2><p>First paragraph of words.</p><p>Second paragraph of words.</p></div></div>
 <div id="block-b" class="sqs-block" style="position:absolute;left:600px;top:40px;width:300px"><img alt="pic" style="width:300px;height:200px;display:block;background:#ccc"></div>
-<main id="wrap" style="position:absolute;left:0;top:300px;width:1000px;height:900px"><div id="stats" style="position:absolute;left:40px;top:40px;width:500px;display:flex;gap:60px"><div><div class="n">120+</div><div class="l">Clients</div></div><div><div class="n">9</div><div class="l">Years</div></div></div></main>${AREA}`;
+<main id="wrap" style="position:absolute;left:0;top:300px;width:1000px;height:900px"><div id="stats" style="position:absolute;left:40px;top:40px;width:500px;display:flex;gap:60px"><div><div class="n">120+</div><div class="l">Clients</div></div><div><div class="n">9</div><div class="l">Years</div></div></div></main><div id="win" style="position:absolute;left:600px;top:420px;z-index:2;width:340px;height:120px;overflow:hidden"><div id="track" style="display:flex;width:1400px;transform:translateX(-20px)"><div class="card" style="width:320px;height:110px;margin-right:20px"><h3 style="margin:0">Card one</h3></div><div class="card" style="width:320px;height:110px;margin-right:20px"><h3 style="margin:0">Card two</h3></div><div class="card" style="width:320px;height:110px"><h3>Card three</h3></div></div></div>${AREA}`;
 const outer = `<!doctype html><body style="margin:0"><iframe id="f" src="/inner" style="border:0;width:1000px;height:600px"></iframe>
 <script>window.got=[];addEventListener('message',function(e){if(e.data&&e.data.type==='preserve-area')got.push(e.data)})</script>`;
 const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(q.url === '/inner' ? inner : outer); }).listen(0);
@@ -47,6 +47,12 @@ assert.equal(await count(), before, 'a click on empty background picks nothing')
 await page.mouse.move(25, 325); await page.mouse.down(); await page.mouse.move(300, 380, { steps: 4 }); await page.mouse.move(400, 400, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(150);
 assert.deepEqual((await resolve((await last()).sels)).sort(), ['120+', '9', 'Clients', 'Years'], 'a drag across the numbers picks each of them');
 assert.ok(!(await last()).sels.some((q) => /#wrap|\[id="wrap"\]$/.test(q)), 'never the wrapper');
+// A card in a sliding carousel: the stop takes the carousel's window, which stays put as the cards slide (Jeremy, 2026-12-18).
+await page.mouse.click(640, 440); await page.waitForTimeout(150);
+m = await last();
+assert.deepEqual(await page.frames()[1].evaluate((s) => s.map((q) => document.querySelector(q)?.id), m.sels), ['win'], 'a click on a carousel card picks the carousel window');
+await page.mouse.move(590, 410); await page.mouse.down(); await page.mouse.move(800, 500, { steps: 4 }); await page.mouse.move(950, 545, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(150);
+assert.deepEqual(await page.frames()[1].evaluate((s) => s.map((q) => document.querySelector(q)?.id), (await last()).sels), ['win'], 'and so does a drag across it');
 await page.evaluate(() => document.getElementById('f').contentWindow.postMessage({ type: 'preserve-area-mode', on: false }, '*')); await page.waitForTimeout(150);
 assert.equal(await page.frames()[1].evaluate(() => getComputedStyle(document.getElementById('preserve-area-layer')).display), 'none', 'turned off, the page is left alone');
 await browser.close(); server.close();
