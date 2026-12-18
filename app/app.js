@@ -768,7 +768,7 @@ function onFrameMessage(m, id) {
     const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
     if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
   }
-  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); return; }
+  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); if (d.done && view.area) areaDone(); return; }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
@@ -822,7 +822,7 @@ function areaHint() {
   const h = $('#hint'); if (!h) return;
   const n = view.area?.sels?.length || 0;
   h.classList.add('act');
-  h.innerHTML = `<span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or drag to add more.' : 'Click or drag across what this stop is about.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  h.innerHTML = `<span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
   $('#adone').onclick = areaDone;
   $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
 }
