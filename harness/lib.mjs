@@ -169,6 +169,11 @@ export async function hideOverlays(page) {
   // "shows on the live page but stays empty in the copy" (2026-12-15).
   await lateStarts(page).catch(() => []);
   await embedStandIns(page).catch(() => []);
+  // What the capture marks and drops by how it behaves (markPromos: a notice bar, a prize or sign-up layer no list
+  // names) is marked here too, so every look at the live page leaves out what the copy leaves out. The motion check
+  // hid only the named ones: a notice bar the capture had removed read as a part the copy lost, and the first-copy
+  // fixer built it back (a non-Squarespace site, 2026-12-17, gap row 242).
+  await page.evaluate(markPromos).catch(() => 0);
   await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
