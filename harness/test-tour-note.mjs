@@ -35,7 +35,7 @@ await desk.click('.pt-dot'); await desk.waitForTimeout(900);
 const note = await box(desk, '.pt-card');
 assert.ok(!meets(note, title), 'the note does not cover what the stop is about');
 assert.ok(!meets(note, await box(desk, '#copy')), 'nor the site\'s text');
-assert.equal(await desk.locator('.pt-wire polyline').count(), 1, 'a line joins the pin to the note');
+assert.equal(await desk.locator('.pt-wire polyline').count(), 2, 'a line joins the pin to the note (drawn with a soft edge under it)');
 assert.equal(await desk.locator('.pt-card .pt-x').count(), 0, 'no close button: a click outside closes it');
 assert.match(await desk.locator('.pt-foot').textContent(), /1 of 2.*Next →/, 'the count and Next as a text link');
 const before = note.h;

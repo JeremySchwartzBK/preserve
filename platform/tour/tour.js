@@ -168,16 +168,31 @@
   // What a stop is about (Jeremy, 2026-12-15): the parts of the page the owner selected for it on this layout
   // (spot.area, a list of selectors), as one box in window coordinates. Parts hidden on this layout drop out. A stop
   // with no selection is about the point its pin marks, so it gets a box with no size there.
+  // A text part's box is the text itself, not the full width its element stretches to: a short heading in a wide
+  // column takes up only its words.
+  var TEXTY = /^(H[1-6]|P|LI|BLOCKQUOTE|A|BUTTON|LABEL|SPAN)$/;
+  function tight(e) {
+    var x = e.getBoundingClientRect();
+    if (!TEXTY.test(e.tagName) || !x.width || e.querySelector('img,video,svg,picture,canvas,iframe')) return x;
+    try { var rg = document.createRange(); rg.selectNodeContents(e); var y = rg.getBoundingClientRect(); if (y.width > 0 && y.height > 0) return y; } catch (err) {}
+    return x;
+  }
+  function isMedia(e) { return /^(IMG|VIDEO|PICTURE|CANVAS|FIGURE|svg)$/i.test(e.tagName) || e.getAttribute('role') === 'img'; }
   function areaOf(s) {
     var sels = spot(s).area;
     if (sels && sels.length) {
-      var l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+      var l = 1e9, t = 1e9, r = -1e9, b = -1e9, parts = [], big = innerWidth * innerHeight * 0.45;
       sels.forEach(function (q) {
         var e = null; try { e = document.querySelector(q); } catch (err) {}
-        var x = e && e.getBoundingClientRect(); if (!x || (!x.width && !x.height)) return;
+        var x = e && tight(e); if (!x || (!x.width && !x.height)) return;
+        parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big });
         l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom);
       });
-      if (r > l) return { l: l, t: t, r: r, b: b, w: r - l, h: b - t, sel: true };
+      // The note and pin go by the first part the owner picked that isn't a whole backdrop (a section, a full-width
+      // photo); the rest of the selection is kept clear like any other part of the page (Jeremy, 2026-12-18: notes
+      // landed far from the pin when the selection spanned a heading and a large picture).
+      var an = parts.filter(function (x) { return !x.big; })[0];
+      if (r > l) return { l: l, t: t, r: r, b: b, w: r - l, h: b - t, sel: true, parts: parts, anchor: an || null };
     }
     var p = pinPoint(s); if (!p) return null;
     return { l: p.x, t: p.y, r: p.x, b: p.y, w: 0, h: 0 };
@@ -187,6 +202,7 @@
   function point(s) {
     var A = areaOf(s); if (!A) return null;
     if (!A.sel) return { x: A.l, y: A.t };
+    if (A.anchor) A = A.anchor;
     var k = scaleK();
     return A.l > 34 * k ? { x: A.l - 17 * k, y: A.t + Math.min(A.h / 2, 14 * k) } : { x: A.l + 14 * k, y: A.t - 17 * k };
   }
@@ -320,7 +336,8 @@
     if (phone()) { card.classList.add('pt-sheet'); wire(); return; }
     card.classList.remove('pt-sheet');
     if (openIdx < 0) { var ks = scaleK(); card.style.left = Math.max(12 * ks, (innerWidth - card.offsetWidth * ks) / 2) + 'px'; card.style.top = Math.min(110, innerHeight / 8) * ks + 'px'; return; }
-    var s = tour.spots[openIdx], A = areaOf(s); if (!A) return;
+    var s = tour.spots[openIdx], whole = areaOf(s); if (!whole) return;
+    var A = whole.sel ? (whole.anchor || (function (p) { return { l: p.x, t: p.y, r: p.x, b: p.y, w: 0, h: 0 }; })(point(s))) : whole;
     // Where the note sits is chosen once, relative to the stop's area, and kept while the page scrolls, so the note
     // moves with what it describes instead of hopping between spots. Chosen again when the window changes size, the
     // note grows (Read more), or the chosen spot would leave the window while the stop is still in view.
@@ -332,7 +349,7 @@
       if (inView && (y < m || y + h > innerHeight - m)) rel = null;
     } else rel = null;
     if (!rel) {
-      var c = chooseSpot(A, w, h);
+      var c = chooseSpot(A, w, h, (whole.parts || []).filter(function (x) { return !x.big && x !== A; }));
       x = c.x; y = c.y;
       card._rel = { dx: x - A.l, dy: y - A.t, W: innerWidth, H: innerHeight, w: w, h: h };
     }
@@ -347,7 +364,7 @@
     var all = document.querySelectorAll(BUSY);
     for (var i = 0; i < all.length && out.length < 600; i++) {
       var e = all[i]; if (layer.contains(e)) continue;
-      var r = e.getBoundingClientRect();
+      var r = tight(e);
       if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       if (r.width * r.height > big) continue;
       var media = /^(IMG|VIDEO|IFRAME|PICTURE|CANVAS|FIGURE|svg)$/i.test(e.tagName) || e.getAttribute('role') === 'img';
@@ -361,9 +378,9 @@
   function hits(a, b, g) { return a.l < b.r + g && a.r + g > b.l && a.t < b.b + g && a.b + g > b.t; }
   // Beside the stop first, in open space nearest to it; then on a picture next to it (never on text); then the
   // bottom corner of the window, away from the Tour button.
-  function chooseSpot(A, w, h) {
+  function chooseSpot(A, w, h, others) {
     var k = scaleK(), g = 28 * k, m = 12 * k, top = Math.max(m, headerBottom() + 8 * k);
-    var busy = busyBoxes(), pr = pill && pill.getBoundingClientRect();
+    var busy = busyBoxes().concat((others || []).map(function (x) { return { l: x.l, t: x.t, r: x.r, b: x.b, media: false }; })), pr = pill && pill.getBoundingClientRect();
     var pillBox = pr && pr.width ? { l: pr.left, t: pr.top, r: pr.right, b: pr.bottom } : null;
     var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 16 * k, t: pin.y - 16 * k, r: pin.x + 16 * k, b: pin.y + 16 * k };
     // Spots all round the stop, a little further out each ring, so the nearest open one wins.
@@ -387,7 +404,8 @@
       }
       return s;
     }
-    function dist(n) { var dx = Math.max(A.l - n.r, n.l - A.r, 0), dy = Math.max(A.t - n.b, n.t - A.b, 0); return dx + dy * 1.3; }
+    // Nearest first; among equally near spots, the one level with the stop, so the line runs straight.
+    function dist(n) { var dx = Math.max(A.l - n.r, n.l - A.r, 0), dy = Math.max(A.t - n.b, n.t - A.b, 0); return dx + dy * 1.3 + Math.abs((n.t + n.b) - (A.t + A.b)) * 0.15; }
     // Open space first; then space with only pictures under it (never text); then, when every spot near the stop
     // covers some text, the one that covers the least.
     var best = null, bs = 1e18;
@@ -397,7 +415,9 @@
         if (!inside(n)) return;
         var o = over(n, pass > 0);
         if (pass < 2 && o > 0) return;
-        var sc = (pass === 2 ? o * 4 : 0) + dist(n) + c[2] * 6;
+        // and on the pin's side of the stop where there's room, so the line from the pin stays short.
+        var pd = pin ? Math.max(n.l - pin.x, pin.x - n.r, 0) + Math.max(n.t - pin.y, pin.y - n.b, 0) : 0;
+        var sc = (pass === 2 ? o * 4 : 0) + dist(n) + pd * 0.6 + c[2] * 6;
         if (sc < bs) { bs = sc; best = n; }
       });
     }
@@ -406,7 +426,31 @@
   }
   // The fine line from the open stop's pin to its note. On a phone the note sits at the bottom of the screen; a line
   // that would run a long way across the page is left out there, and the pin alone marks the spot.
-  var wireSvg = null;
+  var wireSvg = null, lumCv = null;
+  // Whether the page is dark at a point of the window: the colour of a picture there, else the first background
+  // colour behind it. null when it can't tell.
+  function darkAt(x, y) {
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    var st = document.elementsFromPoint(x, y);
+    function lum(r, g, b) { return (r * 299 + g * 587 + b * 114) / 1000; }
+    for (var i = 0; i < st.length; i++) {
+      var e = st[i]; if (layer.contains(e)) continue;
+      if (e.tagName === 'IMG' || e.tagName === 'VIDEO') {
+        var w = e.naturalWidth || e.videoWidth, h = e.naturalHeight || e.videoHeight;
+        if (w && h) try {
+          var q = e.getBoundingClientRect(); lumCv = lumCv || document.createElement('canvas'); lumCv.width = lumCv.height = 1;
+          var cx = lumCv.getContext('2d'); cx.drawImage(e, Math.max(0, Math.min(w - 1, (x - q.left) / q.width * w)), Math.max(0, Math.min(h - 1, (y - q.top) / q.height * h)), 1, 1, 0, 0, 1, 1);
+          var px = cx.getImageData(0, 0, 1, 1).data; if (px[3] > 128) return lum(px[0], px[1], px[2]) < 110;
+        } catch (err) {}
+      }
+      for (var a = e; a && a.nodeType === 1; a = a.parentElement) {
+        var c = getComputedStyle(a).backgroundColor, m = c && c.match(/[0-9.]+/g);
+        if (m && (m.length < 4 || +m[3] > 0.5)) return lum(+m[0], +m[1], +m[2]) < 110;
+      }
+      return false;
+    }
+    return null;
+  }
   function wire() {
     if (!wireSvg) { wireSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); wireSvg.setAttribute('class', 'pt-wire'); wireSvg.setAttribute('aria-hidden', 'true'); layer.insertBefore(wireSvg, layer.firstChild); }
     wireSvg.innerHTML = '';
@@ -414,6 +458,16 @@
     var p = point(tour.spots[openIdx]); if (!p) return;
     var r = card.getBoundingClientRect(), k = scaleK();
     if (p.y < -20 || p.y > innerHeight + 20) return;
+    // When the note sits on the far side of what the stop is about, the line leaves from that side, so it never runs
+    // across the subject itself (Jeremy, 2026-12-18); the pin still marks it.
+    var Aw = areaOf(tour.spots[openIdx]), An = Aw && Aw.sel && Aw.anchor, e6 = 6 * k;
+    if (An) {
+      var cy = Math.min(Math.max((r.top + r.bottom) / 2, An.t + 4 * k), An.b - 4 * k), cx = Math.min(Math.max((r.left + r.right) / 2, An.l + 4 * k), An.r - 4 * k);
+      if (r.left >= An.r && p.x < An.r) p = { x: An.r + e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
+      else if (r.right <= An.l && p.x > An.l) p = { x: An.l - e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
+      else if (r.top >= An.b && p.y < An.b && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.b + e6 };
+      else if (r.bottom <= An.t && p.y > An.t && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.t - e6 };
+    }
     var a, b;
     if (r.left >= p.x) b = [r.left, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
     else if (r.right <= p.x) b = [r.right, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
@@ -425,7 +479,14 @@
     var ln = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     ln.setAttribute('points', pts.map(function (q) { return q.join(','); }).join(' '));
     ln.setAttribute('fill', 'none'); ln.setAttribute('stroke', getComputedStyle(card).color); ln.setAttribute('stroke-width', String(1.25 * k));
-    wireSvg.appendChild(ln);
+    // Over a dark page the line is drawn light, so it doesn't disappear (Jeremy, 2026-12-18); a soft edge of the other
+    // tone keeps it readable where it crosses from dark to light.
+    var dk = 0, n = 0;
+    pts.concat([[(pts[0][0] + b[0]) / 2, (pts[0][1] + b[1]) / 2]]).forEach(function (q) { var d = darkAt(q[0], q[1]); if (d !== null) { n++; if (d) dk++; } });
+    var light = n && dk * 2 >= n;
+    if (light) ln.setAttribute('stroke', '#fff');
+    var halo = ln.cloneNode(); halo.setAttribute('stroke', light ? '#000' : '#fff'); halo.setAttribute('stroke-opacity', '0.35'); halo.setAttribute('stroke-width', String(3 * k)); halo.setAttribute('stroke-linejoin', 'round');
+    wireSvg.appendChild(halo); wireSvg.appendChild(ln);
   }
 
   var panel = null;
