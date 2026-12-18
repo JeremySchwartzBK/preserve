@@ -16,11 +16,14 @@
 import { PNG } from 'pngjs';
 import { PROFILES, sleep, markPromos, hideOverlays, copyOnly } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
+import { ruleOff } from './rules.mjs';
 
 const MAX_CLICKS = 12;          // controls pressed per page and layout, top to bottom, at most two of a kind per part
 const PX = 48;                  // a pixel counts as changed past this sum of channel differences (behavior.mjs's)
 export const CONTROL_REACT = 0.04;   // share of the part that must change after a press, beyond what it does by itself
+export const PRESS_REACT = 0.05;     // share of the window that must change after pressing a plain part
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
+const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
 const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve)\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
@@ -87,6 +90,39 @@ const FIND = (start) => {
     out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style });
     n++;
   }
+  // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
+  // somewhere else (side tabs, cards that open a panel, an owner's own buttons made of divs). Found on the page
+  // itself only, never inside a widget's frame. (Spot check 2, 2026-12-16: four side tabs opened panels on the live
+  // site and did nothing in the copy, and the check passed it: gap row 218.)
+  if (!window.__pvNoPress && window === window.top) {
+    const RISKY = /\b(submit|send|subscribe|sign ?(up|in)|log ?(in|out)|order|pay|delete|remove|download|share|print|call|email|accept|agree)\b/i;
+    const vw = innerWidth, vh = innerHeight;
+    for (const e of document.querySelectorAll('body *')) {
+      if (e.dataset.pvCtl != null || /^(INPUT|SELECT|TEXTAREA|LABEL|VIDEO|AUDIO|IFRAME|OPTION|SVG|PATH)$/i.test(e.tagName)) continue;
+      // Pressable by what it is (a button, a tab, a link to a place on this page) or by the hand cursor the page gives
+      // it. A site that draws its own cursor shows none at all, so the cursor can't be the only sign.
+      const named = e.matches('button, [role="button"], [role="tab"], summary, a[href^="#"]');
+      const s = getComputedStyle(e); if (!named && s.cursor !== 'pointer') continue;
+      if (!named && e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // the whole pressable part, once
+      if (!named && e.closest('button, [role="button"], [role="tab"], summary, a[href^="#"]')) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 16 || r.width * r.height > 0.35 * vw * vh) continue;
+      if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
+      // A link to another page is not pressed. One to a place on this page is: it may open a panel (side tabs) or
+      // jump there, and a press that moves the page is left out of the comparison when it is made.
+      const leaves = (a) => { const h = a.getAttribute('href') || ''; return !(/^javascript/i.test(h) || h === '' || h[0] === '#'); };
+      const a = e.closest('a[href]'); if (a && leaves(a)) continue;
+      if ([...e.querySelectorAll('a[href]')].some(leaves)) continue;
+      if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
+      const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
+      if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
+      e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
+      const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
+      const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
+      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null });
+      n++;
+    }
+  }
   return out;
 };
 
@@ -124,21 +160,25 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         fkey = await fe.evaluate((e) => (window.__preserveAnchor ? window.__preserveAnchor(e).blockId : 'frame')).catch(() => 'frame');
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
+      if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
     // Keys: frame, block, kind and the control's place among that block's controls of the kind, top to bottom.
     found.sort((a, b) => a.y - b.y);
+    found.sort((a, b) => (a.kind === 'press') - (b.kind === 'press'));   // plain parts last: what they open may stay open
     const seen = {};
     for (const c of found) {
       const base = `${c.fkey}|${c.group || 'page'}|${c.kind}`;
-      c.key = `${base}|${(seen[base] = (seen[base] ?? -1) + 1)}`;
+      // A plain part goes by its words, not its place: the two pages need not offer the same number of them.
+      const sk = c.kind === 'press' ? `${base}|${c.label}` : base;
+      c.key = c.kind === 'press' ? `${base}|${c.label.replace(/\|/g, ' ')}|${(seen[sk] = (seen[sk] ?? -1) + 1)}` : `${base}|${(seen[base] = (seen[base] ?? -1) + 1)}`;
       out.counts[base] = (out.counts[base] || 0) + 1;
     }
     const before = page.url();
     // Links pressed while probing must not leave the page (the live site's arrows are sometimes links).
     const hold = async (f) => f.evaluate(() => { if (window.__pvHold) return; window.__pvHold = 1; addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && !/^#|^javascript/.test(a.getAttribute('href') || '')) e.preventDefault(); }, true); }).catch(() => {});
-    const perPart = {}; let clicks = 0;
+    const perPart = {}; let clicks = 0, presses = 0;
     for (const c of found) {
       out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style };
       if (c.kind === 'buy') {
@@ -151,6 +191,27 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});
         }
+        continue;
+      }
+      if (c.kind === 'press') {
+        // A plain part is judged by the whole window: what it opens can be anywhere. One that leaves the page (a
+        // script that sends the visitor elsewhere) is not compared; the copy has nowhere to go.
+        const gk = `press|${c.group}`;
+        if (presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
+        const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
+        await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+        if (!(await h.boundingBox().catch(() => null))) continue;
+        const vp = page.viewportSize(), box = { x: 0, y: 0, w: vp.width, h: vp.height };
+        await hold(c.frame);
+        const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
+        const idle = changed(a, b, box), y0 = await page.evaluate(() => scrollY);
+        await h.click({ timeout: 3000 }).catch(() => {}); presses++;
+        await sleep(TIMES.at(-1));
+        const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
+        if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
+        const after = left ? 0 : changed(b, await shot(page), box);
+        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(after), left });
+        await page.keyboard.press('Escape').catch(() => {}); await page.mouse.move(1, 1).catch(() => {});
         continue;
       }
       const pk = `${c.fkey}|${c.part}|${c.kind === 'prev' ? 'next' : c.kind}`;
@@ -193,6 +254,12 @@ export function compareControls(live, copy, prof) {
     const c = copy.controls?.[k];
     if (!c) continue;
     const at = c.at || l.at || { blockId: k.split('|')[1] };
+    if (l.kind === 'press') {
+      // The same plain part on both pages, by its words.
+      if (l.label === c.label && !l.left && !c.left && l.reacted != null && c.reacted != null && l.idle < 0.02 && c.idle < 0.02 && l.reacted >= PRESS_REACT && c.reacted < l.reacted / 3)
+        lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
+      continue;
+    }
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
     else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE)
@@ -206,7 +273,7 @@ export function compareControls(live, copy, prof) {
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {
-    if (k.endsWith('|buy') || k.endsWith('|play')) continue;
+    if (k.endsWith('|buy') || k.endsWith('|play') || k.endsWith('|press')) continue;
     const m = copy.counts?.[k] || 0;
     if (m === 0 && n >= (k.endsWith('|dot') ? 2 : 1)) lost['control-missing'].push({ at: { blockId: k.split('|')[1] }, detail: `${prof}: ${where(k)} has ${n} ${k.split('|')[2]} control(s) on the live page, none in the copy` });
   }
