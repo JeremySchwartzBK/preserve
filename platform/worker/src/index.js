@@ -155,21 +155,28 @@ async function lookup(env, key) {
 function areaBridge() {
   var P = window.parent, on = false, layer = null, hover = null, band = null, marks = [], picked = [], drag = null;
   var PARTS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,a,button,img,video,iframe,picture,figure,svg,canvas,form,input,textarea,select';
-  var ANCHOR = '[id^="block-"],[data-block-id],section[data-section-id],header,footer,main';
   function layout() { return innerWidth < 768 ? 'mobile' : 'desktop'; }
   function seen(e) { if (!e || e === document.body) return false; var r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0; }
-  // The part under a point: the outermost of the page's own pieces (a heading, a paragraph, a picture, a button) that
-  // holds it, else the block or section it is in.
+  // Anything covering most of the window (the page's main wrapper, a whole section) is never picked by a click or a
+  // drag: picking it selected the whole page (Jeremy, 2026-12-18). Pictures are the exception.
+  function area(e) { var r = e.getBoundingClientRect(); return r.width * r.height; }
+  function big(e) { return !/^(IMG|VIDEO|PICTURE|CANVAS|svg)$/i.test(e.tagName) && area(e) > 0.6 * innerWidth * innerHeight; }
+  // Text the element holds itself (not only inside its children): a number in a stats row, a label in a div.
+  function ownText(e) { for (var n = e.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.nodeValue)) return true; return false; }
+  function isPart(e) { return e.matches(PARTS) || ownText(e); }
+  // The part under a point: the outermost of the page's own pieces (a heading, a paragraph, a picture, a button, any
+  // text) that holds it; else the small box it sits in. Empty background picks nothing.
   function partAt(x, y) {
     layer.style.pointerEvents = 'none';
     var e = document.elementFromPoint(x, y);
     layer.style.pointerEvents = 'auto';
-    if (!e || e === document.documentElement) return null;
+    if (!e || e === document.documentElement || e === document.body) return null;
     var best = null;
-    for (var a = e; a && a !== document.body; a = a.parentElement) if (a.matches(PARTS) && seen(a)) best = a;
+    for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
     if (best) return best;
-    var b = e.closest(ANCHOR);
-    return b && seen(b) ? b : null;
+    if (big(e) || !seen(e)) return null;
+    for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
+    return c;
   }
   function stableId(e) { return e.id && !/^yui_/.test(e.id) ? e.id : ''; }
   // A selector that finds the part again in the served page: from the nearest block, section or element with an id
@@ -199,25 +206,33 @@ function areaBridge() {
     marks.forEach(function (m) { m.remove(); }); marks = [];
     picked.forEach(function (e) { var m = box('pa-pick'); put(m, e.getBoundingClientRect()); marks.push(m); });
   }
-  function send() {
+  // done: the owner let go without Shift, so the app goes straight on to the note (Jeremy, 2026-12-18: no Done step).
+  function send(done) {
     draw();
-    var first = picked[0], msg = { type: 'preserve-area', sels: picked.map(selOf), layout: layout(), page: location.pathname };
+    var first = picked[0], msg = { type: 'preserve-area', sels: picked.map(selOf), layout: layout(), page: location.pathname, done: !!done };
     if (first) {
       var k = blockOf(first), br = k.b.getBoundingClientRect(), r = first.getBoundingClientRect();
-      msg.blockId = k.id;
-      msg.x = +Math.min(1, Math.max(0, (r.left - br.left) / (br.width || 1))).toFixed(3);
-      msg.y = +Math.min(1, Math.max(0, (r.top - br.top) / (br.height || 1))).toFixed(3);
+      if (k.id === 'el:body' || r.top < br.top - 1 || r.bottom > br.bottom + 1) {
+        msg.blockId = 'el:' + selOf(first); msg.x = 0; msg.y = 0;
+      } else {
+        msg.blockId = k.id;
+        msg.x = +Math.min(1, Math.max(0, (r.left - br.left) / (br.width || 1))).toFixed(3);
+        msg.y = +Math.min(1, Math.max(0, (r.top - br.top) / (br.height || 1))).toFixed(3);
+      }
       msg.label = (first.innerText || first.getAttribute('alt') || first.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
     }
     P.postMessage(msg, '*');
   }
-  // Parts mostly inside a dragged box: the outermost ones only, so a heading is picked rather than each of its words.
+  // Parts a dragged box takes in: their middle is inside the box and so is at least half of them. The outermost ones
+  // only, so a heading is picked rather than each of its words.
   function within(r) {
     var out = [];
-    document.querySelectorAll(PARTS).forEach(function (e) {
-      if (layer.contains(e) || !seen(e)) return;
-      var q = e.getBoundingClientRect(), ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
-      if (ix > 0 && iy > 0 && ix * iy >= 0.6 * q.width * q.height) out.push(e);
+    document.querySelectorAll('body *').forEach(function (e) {
+      if (layer.contains(e) || !isPart(e) || !seen(e) || big(e)) return;
+      var q = e.getBoundingClientRect(), cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2;
+      if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return;
+      var ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+      if (ix > 0 && iy > 0 && ix * iy >= 0.5 * q.width * q.height) out.push(e);
     });
     return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
   }
@@ -255,7 +270,7 @@ function areaBridge() {
         if (d.add) { if (at >= 0) picked.splice(at, 1); else picked.push(p); }
         else picked = picked.length === 1 && at === 0 ? [] : [p];
       }
-      send();
+      send(!d.add && picked.length > 0);
     });
     addEventListener('scroll', function () { if (on) { draw(); hover.style.display = 'none'; } }, { passive: true });
     addEventListener('resize', function () { if (on) draw(); });
