@@ -69,10 +69,8 @@ r = await get(`/c/${id}/a/x.webp`); ok('paused copy hides files', r.status === 4
 await setCopy(store, { id, version: 2, status: 'review', studio: 'acme', name: 'minaa-b' });
 r = await get(`/c/${id}/desktop`); ok('copy in review hidden from visitors', r.status === 200 && (await r.text()).includes('paused'));
 r = await get(`/c/${id}/desktop?review=1`); ok('copy in review shown in review frame', r.status === 200 && (await r.text()).includes('preserve-review'));
-// Selecting what a Tour stop is about: the area script rides with the pin bridge; the preview frame gets the tour script
-// even with no stops yet, and visitors never get either.
+// Selecting what a Tour stop is about: the area script rides with the pin bridge; visitors never get it.
 { const rt = await (await get(`/c/${id}/desktop?review=1`)).text(); ok('review frame: area selection script', rt.includes('id="preserve-area"') && rt.includes('preserve-area-mode'));
-  const pv = await (await get(`/c/${id}/desktop?review=1&visitor&ptpreview=1`)).text(); ok('stop preview frame: tour script without stops', pv.includes('preserve-tour-data') && pv.includes('/_p/tour.js') && !pv.includes('id="preserve-area"'));
   const vis = await (await get(`/c/${id}/desktop`)).text(); ok('visitors: no area script', !vis.includes('preserve-area')); }
 await setCopy(store, { id, version: 2, status: 'paused', studio: 'acme', name: 'minaa-b' });
 await setCopy(store, { id, version: 2, status: 'deleted', studio: 'acme', name: 'minaa-b' });

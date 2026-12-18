@@ -665,18 +665,6 @@
 
   }
 
-  // The app's preview of a stop being placed (Tour tab, 2026-12-18): framed visitor pages at three sizes, sent the stop
-  // as it is being drawn, before it is saved. Only on the owner's review link (?review…&ptpreview), only from the app
-  // that framed it.
-  if (params.has('ptpreview') && window.parent !== window) {
-    addEventListener('message', function (e) {
-      var d = e.data; if (e.source !== window.parent || !d || d.type !== 'preserve-tour-preview' || !Array.isArray(d.spots)) return;
-      close(); tour.spots = d.spots; reduce = true; render();
-      var i = tour.spots.map(function (s) { return s.id; }).indexOf(d.open);
-      if (i >= 0) open(i);
-    });
-    window.parent.postMessage({ type: 'preserve-tour-ready' }, '*');
-  }
   order(); render(); fit();
   // The panel starts as the button (Jeremy, 2026-12-05: open felt too prominent) unless the owner switched it on for
   // this view: the full-page link (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is

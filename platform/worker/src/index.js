@@ -498,11 +498,8 @@ async function serveCopy(req, env, ctx, id, rest) {
       } else tour.spots = (tour.spots || []).filter((p) => !p.page || p.page === pageId);
     }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
-    // The app's live preview of a stop being placed (&ptpreview on the owner's review link) needs the tour script even
-    // before the Preserve has a single stop; the app sends it the stop to show.
-    const preview = asVisitor && file.endsWith('.html') && url(req).searchParams.has('ptpreview');
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : preview ? tourTags({ site: id, spots: [], credits: [] }) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }

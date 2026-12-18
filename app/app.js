@@ -535,7 +535,7 @@ function copyPage(id) {
           <nav class="ptabs" id="ptabs" hidden></nav>
           <div class="frame ${view.layout}" id="fw"><div class="pinbar" id="hint" hidden></div><iframe id="fr" src="${esc(frameSrc)}" title="Preserve preview"></iframe></div>
         </div>
-        <aside class="side"><nav class="tabs" id="tabs"></nav><div id="pv" hidden></div><div id="panel"></div></aside>
+        <aside class="side"><nav class="tabs" id="tabs"></nav><div id="panel"></div></aside>
       </div>
       <dialog id="dlg"><form method="dialog" id="dlgf"></form></dialog>`, { back: '#/' });
     app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { view.layout = b.dataset.l; view.pinFor = null; copyPage(id); }));
@@ -610,7 +610,6 @@ function sendMode() {
   frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !!view.pinFor && !area }, '*');
   const was = view.pinFor?.startsWith('move:') ? scoped(store.copy(view.id)).pins.find((x) => String(x.id) === view.pinFor.slice(5)) : null;
   frameWin()?.postMessage({ type: 'preserve-area-mode', on: area, sels: area ? (view.area?.sels || (was ? areaAt(was) : [])) : [] }, '*');
-  previews(area);
 }
 // The person's font choices, drawn in the preview at once (the viewer adds the same for visitors).
 let lastFonts = '';
@@ -627,48 +626,6 @@ let lastPins = '';
 const stopAt = (p, layout = view.layout) => ({ blockId: p.blockId, x: p.x, y: p.y, ...(p.meta?.layouts?.[layout] || {}) });
 // The parts a stop is about on a layout: its own selection there, else the one it was first given.
 const areaAt = (p, layout = view.layout) => p.meta?.layouts?.[layout]?.area || (p.meta?.layouts?.[layout]?.blockId ? [] : p.meta?.area) || [];
-// A stop as visitors' pages read it (runner.mjs tour data; tour.js spot/areaOf), for the live previews.
-const blockSel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-function tourSpot(p) {
-  const at = {};
-  for (const l of ['desktop', 'mobile']) { const a = p.meta?.layouts?.[l]; if (a?.blockId) at[l] = { sel: blockSel(a.blockId), x: a.x, y: a.y, ...(a.area?.length ? { area: a.area } : {}) }; }
-  return { id: String(p.id), sel: blockSel(p.blockId || 'el:body'), x: p.x, y: p.y, ...(p.meta?.area?.length ? { area: p.meta.area } : {}), ...(Object.keys(at).length ? { at } : {}), title: p.meta?.title || '', body: p.body || '' };
-}
-// The stop being placed, with the area selected so far, as it would be saved.
-function draftStop(c) {
-  const a = view.area; if (!a?.sels?.length) return null;
-  const moving = view.pinFor?.startsWith('move:') ? c.pins.find((x) => String(x.id) === view.pinFor.slice(5)) : null;
-  if (moving) return { ...moving, meta: { ...moving.meta, layouts: { ...moving.meta?.layouts, [a.layout]: { blockId: a.blockId, x: a.x, y: a.y, area: a.sels } } } };
-  return { id: 'new', blockId: a.blockId, x: a.x, y: a.y, body: 'Your note shows here. Two lines show at first, and Read more opens the rest for visitors who want it.', meta: { title: 'Your new stop', area: a.sels } };
-}
-// While a stop's area is being selected, the side panel shows the stop as visitors will see it on a large computer
-// screen, a laptop and a phone, updated with every change (the prototype Jeremy approved, 2026-12-18). Each is the
-// visitors' page in a frame (the review link, &visitor&ptpreview), sent the stop by message before anything is saved.
-const PV = [['Large desktop', 'desktop', 1440, 900], ['Laptop', 'desktop', 1280, 800], ['Phone', 'mobile', 390, 844]];
-function previews(on) {
-  const box = $('#pv'); if (!box) return;
-  if (!on) { box.hidden = true; box.innerHTML = ''; return; }
-  const c = scoped(store.copy(view.id)), pg = pageNow(c);
-  if (!box.childElementCount) {
-    const w = box.clientWidth || $('.side').clientWidth - 40;
-    box.innerHTML = `<p class="pvh">How visitors will see it</p>` + PV.map(([name, l, W, H], i) => {
-      const k = Math.min(1, (l === 'mobile' ? w * 0.5 : w) / W);
-      const src = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${l}?review=${encodeURIComponent(view.reviewToken?.t || 1)}&visitor&ptpreview=1`;
-      return `<div class="pvf"><small>${name}</small><div class="pvbox" style="width:${Math.round(W * k)}px;height:${Math.round(H * k)}px"><iframe data-pv="${i}" src="${esc(src)}" title="${name} preview" tabindex="-1" style="width:${W}px;height:${H}px;transform:scale(${k})"></iframe></div></div>`;
-    }).join('');
-  }
-  box.hidden = false;
-  sendPreview();
-}
-function sendPreview() {
-  if (!view.id || !$('#pv') || $('#pv').hidden) return;
-  const c = scoped(store.copy(view.id)), d = draftStop(c);
-  const list = pinsFor(c, 'tour').map((p) => (d && String(p.id) === String(d.id) ? d : p));
-  if (d && d.id === 'new') list.push(d);
-  const spots = list.map(tourSpot);
-  $('#pv').querySelectorAll('iframe').forEach((f) => f.contentWindow?.postMessage({ type: 'preserve-tour-preview', spots, open: d ? String(d.id) : null }, '*'));
-}
-addEventListener('message', (m) => { if (m.data?.type === 'preserve-tour-ready' && [...($('#pv')?.querySelectorAll('iframe') || [])].some((f) => f.contentWindow === m.source)) sendPreview(); });
 
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
@@ -811,7 +768,7 @@ function onFrameMessage(m, id) {
     const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
     if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
   }
-  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); sendPreview(); return; }
+  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); return; }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();

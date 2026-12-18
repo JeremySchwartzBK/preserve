@@ -230,11 +230,6 @@ h3.semi{text-transform:none;letter-spacing:0;font-size:.95rem;font-weight:600;co
 .pinbar .pbtn{font:inherit;font-size:.82rem;font-weight:600;border:0;border-radius:999px;padding:5px 12px;background:var(--bg);color:var(--ink);cursor:pointer}
 .pinbar .pbtn:disabled{opacity:.45;cursor:default}
 .pinbar .pbtn.ghost{background:transparent;color:var(--bg);border:1px solid rgba(255,255,255,.4)}
-#pv{margin:0 0 16px;padding:0 0 14px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-start}
-#pv .pvh{width:100%;margin:0;font-weight:600;font-size:.88rem}
-#pv .pvf small{display:block;color:var(--sub);font-size:.78rem;margin:0 0 3px}
-#pv .pvbox{overflow:hidden;border:1px solid var(--line);border-radius:4px;background:#fff}
-#pv iframe{border:0;transform-origin:0 0;pointer-events:none;display:block}
 .pinbar{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:.88rem;box-shadow:0 4px 16px rgba(0,0,0,.2);pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 
 /* Suspected issues answered "Not an issue" in an earlier round, tucked away. */
