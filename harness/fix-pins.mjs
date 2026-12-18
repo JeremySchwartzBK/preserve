@@ -120,6 +120,9 @@ const TOOLS = [
   }, required: ['where', 'part', 'what', 'general'] } }, required: ['matches', 'summary', 'cause'] } },
 ];
 
+// Findings that say the spot plays by itself on the live page and not in the copy, and how much of the spot's picture
+// must change between looks for it to count as playing.
+const PLAYS_ALONE = new Set(['gallery-does-not-autoplay', 'widget-frozen']), MOVES_PCT = 0.2;
 // One page per side/layout/width, kept open; the copy page reloads after each change.
 class Pages {
   constructor(browser, liveUrl, copyBase, pin) { Object.assign(this, { browser, liveUrl, copyBase, pin, open: new Map(), version: 0 }); }
@@ -305,8 +308,21 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     // Where the live spot keeps moving (it differs from itself by 3% or more), pictures can't judge it, so only the block's
     // size counts there.
     const closer = changed && Object.keys(before).every((w) => after[w] == null || (((noise[w] || 0) >= 3 || after[w] <= before[w] + 0.5) && !(boxAfter[w] > (boxBefore[w] ?? Infinity) + 2)));
-    const keep = done.matches && changed && closer;
-    const why = keep ? null : !changed ? 'no change was made' : !done.matches ? 'the fixer judged the copy still did not match the live page' : 'the check found the spot further from the live page at some width';
+    // A finding that the spot plays by itself on the live page and stays still in the copy is only fixed once the copy's
+    // spot is seen changing by itself: a still picture can match the live page while nothing moves, and one such fix
+    // was kept with the slideshow as still as before (spot check 3, 2026-12-17, gap row 246). Looked at up to six times
+    // over about fifteen seconds, at the layout's main width.
+    let moves = null;
+    if (done.matches && changed && closer && PLAYS_ALONE.has(pin.code) && Date.now() < deadline + 20000) {
+      const w = WIDTHS[layout][1] || WIDTHS[layout][0], f0 = path.join(work, `moves-0-${w}.png`); moves = 0;
+      const a = await shot(pages, 'copy', layout, w, 'pin', 0, 1500);
+      if (a.image) { fs.writeFileSync(f0, a.image);
+        for (let k = 1; k <= 5 && moves < MOVES_PCT; k++) { const b = await shot(pages, 'copy', layout, w, 'pin', 0, 2500); if (!b.image) continue;
+          const fb = path.join(work, `moves-${k}-${w}.png`); fs.writeFileSync(fb, b.image); moves = Math.max(moves, (await diffPct(f0, fb).catch(() => null))?.pct ?? 0); } }
+    }
+    const still = moves != null && moves < MOVES_PCT;
+    const keep = done.matches && changed && closer && !still;
+    const why = keep ? null : !changed ? 'no change was made' : !done.matches ? 'the fixer judged the copy still did not match the live page' : !closer ? 'the check found the spot further from the live page at some width' : 'the spot still does not change by itself in the copy';
     // The cause is recorded whether or not the fix is kept: an attempt that found the cause but couldn't match it is
     // still a sighting of that cause.
     const cause = done.cause ? { ...done.cause, touched: touchedParts(orig, fix) } : null;
