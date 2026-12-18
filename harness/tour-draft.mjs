@@ -41,6 +41,35 @@ const OUTLINE = () => {
     const alt = [...b.querySelectorAll('img')].map((i) => i.alt).filter(Boolean).slice(0, 3).join(' | ');
     items.push({ id: b.id, kind: cls.replace('sqs-block-', ''), ...box(b), text: txt(b, 220), ...(alt ? { alt } : {}), ...(b.querySelector('video,iframe') ? { media: 'video/embed' } : {}) });
   });
+  // Parts any page has, whatever built it (platform-neutral core, 2026-12-12): sections, articles and the headings,
+  // pictures, lists and forms inside them, named by a selector the viewer and runner both resolve ('el:' + selector).
+  // Pages with no Squarespace sections or blocks used to offer only the header and footer, so every stop landed there
+  // (Lantern, Jeremy 2026-12-18). Parts already inside or holding a Squarespace section or block are left to those.
+  const sq = '[data-section-id],[id^="block-"]';
+  const own = (a) => a.id && /^[A-Za-z][\w-]*$/.test(a.id) && !/^yui_/.test(a.id) && document.querySelectorAll('#' + a.id).length === 1;
+  const selOf = (el) => {
+    const steps = [];
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (own(a)) { steps.unshift('#' + a.id); return steps.join(' > '); }
+      let i = 1, s = a; while ((s = s.previousElementSibling)) if (s.tagName === a.tagName) i++;
+      steps.unshift(a.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
+    }
+    return 'body > ' + steps.join(' > ');
+  };
+  const seen = new Set(), rows = {}, whole = document.documentElement.scrollHeight * 0.6;
+  let n = 0;
+  document.querySelectorAll('section, article, main > *, h1, h2, h3, figure, img, video, blockquote, form, ul, ol').forEach((el) => {
+    if (n >= 90 || seen.has(el) || !vis(el) || el.closest('header,footer,nav') || el.closest(sq) || el.querySelector(sq)) return;
+    const r = el.getBoundingClientRect(), tag = el.tagName.toLowerCase();
+    if (/^(img|video|figure)$/.test(tag) ? r.width < 150 || r.height < 100 : /^(ul|ol)$/.test(tag) ? el.children.length < 3 : /^h[123]$/.test(tag) ? !txt(el, 5) : r.height < 80) return;
+    // A wrapper around most of the page is no place for a stop, and a carousel's tenth card adds nothing: at most four
+    // parts per row.
+    const row = Math.round((r.top + scrollY) / 40);
+    if (r.height > whole || (rows[row] = (rows[row] || 0) + 1) > 4) return;
+    seen.add(el); n++;
+    const alt = tag === 'img' ? el.alt : [...el.querySelectorAll('img')].map((i) => i.alt).filter(Boolean).slice(0, 3).join(' | ');
+    items.push({ id: 'el:' + selOf(el), kind: tag, ...box(el), text: txt(el, /^(section|article|main)$/.test(tag) ? 160 : 220), ...(alt ? { alt } : {}), ...(el.matches('video,iframe') || el.querySelector('video,iframe') ? { media: 'video/embed' } : {}) });
+  });
   const footer = document.querySelector('footer');
   if (footer && vis(footer)) items.push({ id: 'el:footer', kind: 'footer', ...box(footer), text: txt(footer, 200) });
   return { height: document.documentElement.scrollHeight, title: document.title.replace(/ · (Preview copy|Preserved version)$/, ''), items };
@@ -108,11 +137,11 @@ How the Tour is built: the intro card sets up the strategic challenge and the go
 
 Intro card (the first card of the Tour, shown before the stops): name the strategic challenge this site had to solve for this client's business and its visitors, in about 40 to 60 words, then list two or three goals as short phrases (three to eight words each). Never a description of the business or the page. Make the challenge specific enough that a prospective client recognises their own situation in it: the business pressure behind the site, who it has to win over, and any constraint the page makes plain. Avoid vague lines like "a site that reflects the brand". ${hasSource ? 'Take the challenge and goals from the designer\'s material wherever it gives them; use the page only to fill gaps.' : 'With nothing from the designer, infer the challenge from what this kind of business must overcome and what the page clearly prioritises. Write it as the challenge itself ("A neighbourhood bakery competing with supermarket bread has to show why its loaf is worth twice the price, so...") and never as reported history ("The client came to us wanting...").'} Set "basis" to "designer" when the challenge comes from the designer's material, or "page" when you inferred it.
 
-Stops: most stops are evidence for one of the goals: give the goal number it serves, and show how this specific choice moves that goal forward. Spread these across all the goals. A stop may also call out a design or craft decision worth noticing in its own right (type, colour, photography, motion, layout, a well-made detail) even when it serves no single goal: give it goal 0, and still say why the choice works, not just what it is. Cover different kinds of decisions: content and wording, page order and structure, navigation and routing, trust and proof, brand expression and craft, and how the page works on a phone where that is visible. If the designer's material reports results, attach each result to the stop for the goal it served, and say where it comes from ("Since launch, ..."). Write four to seven stops, ordered top to bottom; fewer strong stops beat more weak ones.
+Stops: most stops are evidence for one of the goals: give the goal number it serves, and show how this specific choice moves that goal forward. Spread these across all the goals. A stop may also call out a design or craft decision worth noticing in its own right (type, colour, photography, motion, layout, a well-made detail) even when it serves no single goal: give it goal 0, and still say why the choice works, not just what it is. Cover different kinds of decisions: content and wording, page order and structure, navigation and routing, trust and proof, brand expression and craft, and how the page works on a phone where that is visible. If the designer's material reports results, attach each result to the stop for the goal it served, and say where it comes from ("Since launch, ..."). Write four to seven stops, ordered top to bottom; fewer strong stops beat more weak ones. Draw them from the whole page, not just the first screen: the pictures cover the page from top to bottom, and the decisions further down (proof, detail, the way the page ends) are often the strongest evidence.
 
 What a good stop reads like:
 - Leads with the reasoning behind a choice: the problem it solves for the client's business or their visitors, and why this solution. Never open by describing what is visible; the reader can already see it.
-- About 40 words (35 to 50). Title of two to six words in sentence case that names the idea, not the element.
+- About 20 words, never more than 130 characters: the card shows three lines of text. Title of two to six words in sentence case that names the idea, not the element.
 - Plain language for a business owner. No design or marketing jargon ("CTA", "above the fold", "hero", "UX", "conversion funnel", "SEO", "whitespace"). No hype words ("stunning", "seamless", "elevate"). Write out numbers under 10.
 
 Honesty rules (strict):
