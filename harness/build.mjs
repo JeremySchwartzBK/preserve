@@ -126,6 +126,8 @@ var list=c.querySelector('.summary-item-list'),prev=c.querySelector('.summary-ca
 if(!list||!prev||!next||c.closest('[data-pv-gal]')||c.querySelector('[data-pv-gal]')||/(^|\\s)(ps|sqs)-hidden(\\s|$)/.test(next.className))return;
 var items=[].filter.call(list.children,function(e){return e.classList.contains('summary-item')});if(items.length<2)return;
 var step=100+Math.abs(parseFloat(list.style.marginLeft)||0),page=0;
+// Saved part way along (the live one had moved on by itself): the arrows carry on from there, not from the first page.
+var m0=/translateX\\((-?[\\d.]+)%\\)/.exec(list.style.transform||'');if(m0)page=Math.max(0,Math.round(-parseFloat(m0[1])/step));
 function inView(){var w=items[0].getBoundingClientRect().width,W=c.getBoundingClientRect().width;return w&&W?Math.max(1,Math.round(W/w)):items.length}
 function pages(){return Math.max(1,Math.ceil(items.length/inView()))}
 function mark(b,off){b.classList.toggle(document.getElementById('pv-css')?'ps-disabled':'sqs-disabled',off);b.setAttribute('aria-disabled',off?'true':'false');b.style.opacity=off?'0.4':'1';b.style.cursor=off?'default':'pointer'}
@@ -1284,6 +1286,22 @@ if(c.hp&&hov){e.addEventListener('mouseenter',function(){run=false});e.addEventL
 put();requestAnimationFrame(f)}
 })();</script>`;
 
+// A class on the root that the site switched on a timer, round and round (capture.mjs classCycles, data-pv-tcyc): the
+// names are switched again on the same timer, starting from the stop the page was saved on, and the stop is named on
+// the root (data-pv-tcs) for our own stylesheet's rules. A press on one of its dots (data-pv-tcd) goes to that stop
+// and starts the wait over. Not with reduced motion (the dots still work).
+const TCYC_SCRIPT = `<script id="preserve-tcyc">(function(){
+var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var e=document.querySelector('html[data-pv-tcyc],body[data-pv-tcyc]');if(!e)return;var c;try{c=JSON.parse(e.getAttribute('data-pv-tcyc'))}catch(x){return}
+if(!c||!c.seq||!c.v||c.seq.length<2)return;var n=c.seq.length,root=document.documentElement,t=null,cur=0;
+for(var i=0;i<n;i++){if(c.v.every(function(x){return e.classList.contains(x)===(c.seq[i].indexOf(x)>=0)})){cur=i;break}}
+var cur0=cur;function set(k){cur=((k%n)+n)%n;c.v.forEach(function(x){e.classList.toggle(x,c.seq[cur].indexOf(x)>=0)});
+if(cur===cur0)root.removeAttribute('data-pv-tcs');else root.setAttribute('data-pv-tcs',(c.id||0)+':'+cur)}
+function arm(){clearTimeout(t);if(still||window.__pvStill||!c.dt)return;t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
+[].forEach.call(document.querySelectorAll('[data-pv-tcd]'),function(d){var p=d.getAttribute('data-pv-tcd').split(':');if(+p[0]!==(c.id||0))return;d.style.cursor='pointer';
+d.addEventListener('click',function(ev){ev.preventDefault();set(+p[1]);arm()})});
+arm()})();</script>`;
+
 // Sets of parts that step between places and pause there (capture.mjs steppingSets, data-pv-cycle): every T ms each
 // child moves to the next place, sliding over d ms. A child starts from the place nearest where it was saved, so a copy
 // saved mid-step still opens on a rest. Not with reduced motion.
@@ -2206,7 +2224,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2426,6 +2444,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
+      if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {

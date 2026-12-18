@@ -603,6 +603,31 @@ async function layoutCss(base, stage, layout, report) {
       report.states.scrollSpy = { elements: spy.length, states: seen.size, shown, rules };
     }
 
+    // A class on the root that the site switched on a timer (capture.mjs classCycles, data-pv-tcyc; build.mjs
+    // TCYC_SCRIPT switches it again and names the stop on the root, data-pv-tcs): the page at each stop other than
+    // the one it was saved on, its look written as rules keyed on that stop.
+    const tcyc = await page.evaluate(() => { const e = document.querySelector('html[data-pv-tcyc], body[data-pv-tcyc]'); try { return e ? JSON.parse(e.getAttribute('data-pv-tcyc')) : null; } catch { return null; } });
+    if (tcyc && Array.isArray(tcyc.seq) && Array.isArray(tcyc.v)) {
+      let rules = 0, shown = 0;
+      const put = (on) => page.evaluate(([v, on]) => { const e = document.querySelector('html[data-pv-tcyc], body[data-pv-tcyc]'); for (const x of v) e.classList.toggle(x, on.includes(x)); }, [tcyc.v, on]);
+      const now = await page.evaluate((v) => { const e = document.querySelector('html[data-pv-tcyc], body[data-pv-tcyc]'); return v.filter((x) => e.classList.contains(x)); }, tcyc.v);
+      const drift = diffAll(rest, await capture());
+      const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
+      for (let k = 0; k < tcyc.seq.length; k++) {
+        if (JSON.stringify([...tcyc.seq[k]].sort()) === JSON.stringify([...now].sort())) continue;
+        await startObs(); await put(tcyc.seq[k]); await sleep(60);
+        const ch = await endObs();
+        if (Object.keys(ch).length) {
+          const d = diffAll(rest, await capture());
+          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tcs="${+tcyc.id || 0}:${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
+          shown++;
+        }
+        await revert(ch);
+      }
+      await put(now);
+      report.states.classCycle = { stops: tcyc.seq.length, shown, rules };
+    }
+
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
     const targets = await page.evaluate(() => window.__oc.hoverTargets(400));
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
@@ -847,6 +872,7 @@ async function layoutCss(base, stage, layout, report) {
     });
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
+    $('[data-pv-tcyc]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tcyc')); c.v = c.v.map(rename); c.seq = c.seq.map((s) => s.map(rename)); $(el).attr('data-pv-tcyc', JSON.stringify(c)); } catch {} });
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
