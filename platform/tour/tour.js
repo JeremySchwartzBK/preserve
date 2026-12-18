@@ -72,7 +72,7 @@
     '.pt-card.pt-stop{width:300px;padding:12px 16px 11px;border:1px solid currentColor;border-radius:3px;box-shadow:0 1px 2px rgba(29,26,36,.08),0 4px 16px rgba(29,26,36,.08);font-size:13.5px;line-height:1.45}',
     '.pt-card.pt-stop.pt-sheet{width:auto}',
     '.pt-stop .pt-title{font:600 15px/1.3 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;margin:0 0 3px}',
-    '.pt-stop .pt-body{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    '.pt-stop .pt-body{margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}',
     '.pt-stop.pt-full .pt-body{display:block;overflow:visible;max-height:calc(60vh / var(--preserve-k, 1));overflow-y:auto}',
     '.pt-stop .pt-cta{margin:10px 0 2px}',
     '.pt-foot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:8px;font-size:12.5px;font-weight:500}',
