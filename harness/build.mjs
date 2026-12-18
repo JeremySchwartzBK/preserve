@@ -9,6 +9,7 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
 import { OVERLAY_SELECTORS, PROFILES } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -954,7 +955,27 @@ export function embedVideoId(html) {
   if ((m = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/i.exec(u))) return { p: 'youtube', id: m[1] };
   return null;
 }
-const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
+// A film that a press opens in a window of its own (a lightbox the page's code adds, with the provider's player in a
+// frame inside): the recorded window used to come back empty and dark, its frame dropped with the other frames no one
+// can see at rest (spot check 2, 2026-12-16, gap row 239). The frame's place is kept as a box that starts the
+// provider's player by itself once the window shows it, and lets go of it when the window closes. Only frames inside
+// something a recorded press adds to the page.
+export function openedFilms($) {
+  let D; try { D = JSON.parse($('#preserve-acts-data').html() || '[]'); } catch { return 0; }
+  const added = new Set(); for (const d of D) for (const id of d.add || []) added.add(String(id));
+  if (!added.size) return 0;
+  let n = 0;
+  $('iframe').each((_, el) => {
+    const f = $(el);
+    if (f.closest('[data-pv-embed]').length || !f.parents('[data-pv-at]').toArray().some((a) => added.has($(a).attr('data-pv-at')))) return;
+    const v = embedVideoId(`<iframe src="${(f.attr('src') || f.attr('data-src') || '').replace(/"/g, '')}">`); if (!v) return;
+    const box = $('<div></div>').attr('data-pv-embed', JSON.stringify(v)).attr('data-pv-embed-auto', '').attr('style', 'position:relative;width:100%;height:100%;background:#000');
+    for (const a of ['class', 'data-pv-at', 'id']) if (f.attr(a) != null) box.attr(a, f.attr(a));
+    f.replaceWith(box); n++;
+  });
+  return n;
+}
+export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
@@ -963,8 +984,10 @@ f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autopl
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
 if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);f.focus&&f.focus()}
-function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
+function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
 document.addEventListener('click',hit,true);
+if(window.IntersectionObserver){var io=new IntersectionObserver(function(l){l.forEach(function(x){var b=x.target;if(x.isIntersecting)start(b);else if(b.__pv){var f=b.querySelector('iframe[data-pv-runtime]');if(f)f.remove();b.__pv=0}})});
+[].forEach.call(document.querySelectorAll('[data-pv-embed-auto]'),function(b){io.observe(b)})}
 document.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' ')hit(e)},true);
 })();</script>`;
 
@@ -2388,6 +2411,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         const t = (/\stitle=["']([^"']*)/i.exec($(el).attr('data-html')) || [])[1];
         if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
       });
+      if (!ruleOff('openedFilms')) openedFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
