@@ -70,7 +70,7 @@ await setCopy(store, { id, version: 2, status: 'review', studio: 'acme', name: '
 r = await get(`/c/${id}/desktop`); ok('copy in review hidden from visitors', r.status === 200 && (await r.text()).includes('paused'));
 r = await get(`/c/${id}/desktop?review=1`); ok('copy in review shown in review frame', r.status === 200 && (await r.text()).includes('preserve-review'));
 // Selecting what a Tour stop is about: the area script rides with the pin bridge; visitors never get it.
-{ const rt = await (await get(`/c/${id}/desktop?review=1`)).text(); ok('review frame: area selection script', rt.includes('id="preserve-area"') && rt.includes('preserve-area-mode'));
+{ const rt = await (await get(`/c/${id}/desktop?review=1`)).text(); ok('review frame: area selection script', rt.includes('id="preserve-area"') && rt.includes('preserve-area-mode') && rt.includes('var __name='));
   const vis = await (await get(`/c/${id}/desktop`)).text(); ok('visitors: no area script', !vis.includes('preserve-area')); }
 await setCopy(store, { id, version: 2, status: 'paused', studio: 'acme', name: 'minaa-b' });
 await setCopy(store, { id, version: 2, status: 'deleted', studio: 'acme', name: 'minaa-b' });

@@ -1,5 +1,5 @@
 // A Tour stop's note (Jeremy, 2026-12-15/18) sits beside what the stop is about, never on it and never on the page's
-// text, joined to the numbered pin by a fine line; two lines show until Read more; Back and Next are text links. A stop
+// text, joined to the numbered pin by a fine line; three lines show until Read more; Back and Next are text links. A stop
 // with a selected area (spot.area) has its pin just outside that area. On a phone the note sits at the bottom.
 // Usage: node test-tour-note.mjs
 import assert from 'node:assert/strict';
@@ -43,7 +43,7 @@ await desk.getByText('Read more').click(); await desk.waitForTimeout(300);
 assert.ok((await box(desk, '.pt-card')).h > before + 40, 'Read more opens the whole note');
 assert.ok(!meets(await box(desk, '.pt-card'), title), 'and the longer note still keeps off the stop');
 await desk.locator('.pt-next').click(); await desk.waitForTimeout(1200);
-assert.equal(await desk.locator('.pt-stop.pt-fits').count(), 1, 'a note that fits in two lines has no Read more');
+assert.equal(await desk.locator('.pt-stop.pt-fits').count(), 1, 'a note that fits in three lines has no Read more');
 assert.match(await desk.locator('.pt-foot').textContent(), /2 of 2.*← Back.*Done/, 'Back on later stops; Done at the end with no Team');
 await desk.mouse.click(1400, 880); await desk.waitForTimeout(300);
 assert.equal(await desk.locator('.pt-card').count(), 0, 'a click outside closes the note');
