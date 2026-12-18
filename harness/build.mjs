@@ -463,17 +463,20 @@ allC[j].forEach(function(x){if(now.indexOf(x)<0)e.classList.remove(ren(x))});now
 // hero kept 1,400 px slides in a 1,024 px window (Shopify round 3).
 var trk=cfg.sw?g.querySelector('[data-pv-gal-track="'+cfg.id+'"]'):null,clone=[];if(trk&&!trk.parentElement)trk=null;
 if(trk)[].forEach.call(trk.children,function(c){var s=c.getAttribute('style')||'';if(els.indexOf(c)<0&&/width\\s*:\\s*[\\d.]+px/.test(s))clone.push([c,s])});
-function scale(css){var k=trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
+// The size is measured once for a whole change (sk) and each part gets its fade as its new look is written (tr):
+// measuring between parts made the browser settle the look half way, so the photo coming in showed at once with no
+// fade and one from earlier flashed back before fading again (four sites in spot check 3, 2026-12-17).
+var sk=null,tr=null;function scale(css){var k=sk!==null?sk:trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
 return css.replace(trk?/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right|width)\\s*:[^;]*/g:/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
 var cur=0;(function(){for(var i=0;i<n;i++){var ok=true,any=false;for(var j=0;j<els.length&&ok;j++){if(!els[j])continue;var o=kv(steps[i][j][2]);for(var k in o){any=true;if(els[j].getAttribute(k)!==o[k]){ok=false;break}}}if(ok&&any){cur=i;return}}})();var cur0=cur;
 function decl(css){var o={};(css||'').split(';').forEach(function(d){var k=d.indexOf(':');if(k>0)o[d.slice(0,k).trim().toLowerCase()]=d.slice(k+1).trim()});return o}
 var first=steps[0].map(function(s){return decl(s[1])});
-function put(i,skip){steps[i].forEach(function(s,j){var e=els[j];if(!e||(skip&&skip[j]))return;cls(e,j,s[0]);
+function put(i,skip){sk=null;sk=trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);steps[i].forEach(function(s,j){var e=els[j];if(!e||(skip&&skip[j]))return;cls(e,j,s[0]);
 e.setAttribute('style',trk?scale(base[j]):base[j]);if(!base[j])e.removeAttribute('style');
 if(i){var to=decl(scale(s[1]||''));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
-var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);
-});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1]))});order(i);fitH();lab(i)}
+var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);if(tr)tr(e,j);
+});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1]))});sk=null;order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
@@ -481,13 +484,15 @@ function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=n
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
 function fitH(){if(!fp||!fh.length)return;var m=0,was=fh.map(function(a){return a.style.height});fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});fh.forEach(function(a,i){a.style.height=m>20?m+'px':was[i]})}
 if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(frt);frt=setTimeout(fitH,60)});addEventListener('load',fitH);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitH)}
-var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[];
+// The fade the slider's own code wrote on its photos, when it wrote one: a photo at rest has had it taken off again, so
+// the one coming in is given the fade its neighbours carry.
+var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[],OF='opacity '+E;steps.some(function(st){return st.some(function(s){var m=/(?:^|;)\\s*transition\\s*:\\s*(opacity\\s+[\\d.]+m?s[^;,]*)\\s*(?:;|$)/.exec(s[1]||'');if(m)OF=m[1];return !!m})});
 function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
 var gl=g.getBoundingClientRect(),W=gl.width||1,x=function(e){return e?e.getBoundingClientRect().left-gl.left:0};
 var own=els.map(function(e){if(!e)return false;e.style.transition='';var s=getComputedStyle(e);return /transform|translate|left|all/.test(s.transitionProperty)&&parseFloat(s.transitionDuration)>0});
-var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition='opacity '+E;e.style.translate=''}return x(e)});
-put(i);els.forEach(function(e,j){if(e&&!own[j])e.style.transition='opacity '+E});var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
+var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OF;e.style.translate=''}return x(e)});
+tr=function(e,j){if(!own[j])e.style.transition=OF};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
 var ds=[];els.forEach(function(e,j){var d=af[j]-b4[j];if(e&&near(b4[j],j)&&near(af[j],j)&&Math.abs(d)>1&&Math.abs(d)<1.5*W)ds.push(d)});
 var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1:-1):1);ds=ds.filter(function(d){return (d<0)===(sg>0)});
 ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;
@@ -504,7 +509,11 @@ function order(i){var ps=[];els.forEach(function(e){if(e&&e.parentElement&&ps.in
 ps.forEach(function(p){var kids=[];els.forEach(function(e,j){if(e&&e.parentElement===p)kids.push(j)});if(kids.length<2)return;
 var moved=kids.some(function(j){return steps[i][j][3]!==steps[0][j][3]})||i===0;if(!moved)return;
 var anchor=null;kids.forEach(function(j){var nx=els[j].nextSibling;while(nx&&kids.some(function(k){return els[k]===nx}))nx=nx.nextSibling;if(!anchor||(nx&&anchor.compareDocumentPosition(nx)&4))anchor=nx});
-kids.sort(function(a,b){return steps[i][a][3]-steps[i][b][3]}).forEach(function(j){p.insertBefore(els[j],anchor)})})}
+// Only a part that is out of place is moved: putting a part back where it already stands starts its own fade over, so
+// a slideshow that brings each photo in with one played that fade twice (a barn's banner, spot check 3, 2026-12-17).
+kids.sort(function(a,b){return steps[i][a][3]-steps[i][b][3]});var isK=function(n){return kids.some(function(k){return els[k]===n})};
+for(var q=kids.length-1;q>=0;q--){var e=els[kids[q]],want=q<kids.length-1?els[kids[q+1]]:null,nx=e.nextSibling;while(nx&&!isK(nx))nx=nx.nextSibling;
+if(nx!==want)p.insertBefore(e,want||anchor)}})}
 function strip(){var S=cfg.strip,sl=S.sl.map(function(j){return els[j]});if(sl.some(function(e){return !e}))return false;
 var N=sl.length,par=sl[0].parentElement,skip={};S.sl.forEach(function(j){skip[j]=1});
 var W=[],nat=[],st=[],L=0,pw=0,vl=0,vr=0,pos=S.cur[0],raf=0,shown=0,tgt=null,rn={};
