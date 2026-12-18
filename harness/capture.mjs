@@ -2632,6 +2632,70 @@ export function motionKind(pts) {
   return { k, v: med };
 }
 
+// A class on the page's root that the site's own code switches on a timer, round and round (grow-genius, spot check 3,
+// 2026-12-17: the designer's script gives the body "slideOne", "slideTwo", "slideThree" every six seconds and the
+// stylesheet shows a different slide, page colour and dot for each; that script is dropped, so the copy froze on
+// whichever one the capture caught and its dots did nothing). classCyclesArm starts counting the root's class changes
+// early, so a page that never changes one costs nothing here. classCycles then watches the page at rest until the
+// changes have gone once round and begun again the same way, and marks the root (data-pv-tcyc: the names that vary,
+// the names on at each stop, how long each stop lasts) for our stand-in (build.mjs TCYC_SCRIPT; own-css.mjs writes
+// each stop's look). A row of small parts, one per stop, where the part for the current stop looks different and a
+// press on another moves the page to that stop, is marked as its dots (data-pv-tcd). No platform knowledge.
+export function classCyclesArm() {
+  if (window.__pvCC) return; const roots = [document.documentElement, document.body], read = () => roots.map((e) => String(e.getAttribute('class') || '')).join('\n');
+  const cc = window.__pvCC = { t0: performance.now(), n: 0, last: read() };
+  cc.mo = new MutationObserver(() => { const s = read(); if (s !== cc.last) { cc.last = s; cc.n++; } });
+  roots.forEach((e) => cc.mo.observe(e, { attributes: true, attributeFilter: ['class'] }));
+}
+export async function classCycles(page, { quietMs = 8000, maxMs = 50000 } = {}) {
+  return page.evaluate(async ([quietMs, maxMs]) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const cc = window.__pvCC; if (cc) { cc.mo.disconnect(); if (!cc.n && performance.now() - cc.t0 >= quietMs) return { found: 0, why: 'no change seen' }; }
+    const roots = [document.documentElement, document.body], cls = (e) => String(e.getAttribute('class') || ''), read = () => roots.map(cls).join('\n');
+    const log = [[performance.now(), read()]];
+    const mo = new MutationObserver(() => { const s = read(); if (s !== log[log.length - 1][1]) log.push([performance.now(), s]); });
+    roots.forEach((e) => mo.observe(e, { attributes: true, attributeFilter: ['class'] }));
+    // The latest changes: once round and two stops more, each the same as a round before (a class that changed once
+    // while the page was still settling is left behind). a is where that round starts; log[0] began before the watch,
+    // so it has no length.
+    const round = () => { const S = log.map((x) => x[1]);
+      for (let n = 2; n <= 8; n++) { const a = S.length - n - 2; if (a < 1) return null; if (new Set(S.slice(a, a + n)).size !== n) continue;
+        if (S[a + n] === S[a] && S[a + n + 1] === S[a + 1]) return [n, a]; }
+      return null; };
+    const t0 = performance.now(); let hit = null;
+    while (performance.now() - t0 < maxMs && log.length < 40) { await sleep(250); if (log.length === 1 && performance.now() - t0 > quietMs) break; if ((hit = round())) break; }
+    mo.disconnect();
+    if (!hit) return { found: 0, why: log.length === 1 ? 'no change at rest' : 'no round in ' + (log.length - 1) + ' changes' };
+    // (Timed from the round's second stop on: its first may have begun with a change that was not part of the round.)
+    const [n, a0] = hit, a = a0 + 1, dt = []; for (let i = a; i < a + n; i++) dt.push(Math.round((log[i + 1][0] - log[i][0]) / 50) * 50);
+    if (dt.some((d) => d < 800 || d > 30000)) return { found: 0, why: 'stops of ' + dt.join(',') + ' ms' };
+    const per = (k) => log.slice(a, a + n).map((x) => x[1].split('\n')[k].split(/\s+/).filter(Boolean));
+    const vary = (L) => { const all = new Set(L.flat()); return [...all].filter((c) => !L.every((s) => s.includes(c))); };
+    const vh = vary(per(0)), vb = vary(per(1));
+    if (vh.length && vb.length) return { found: 0, why: 'both roots change' };
+    const k = vb.length ? 1 : 0, root = roots[k], v = k ? vb : vh, seq = per(k).map((s) => s.filter((c) => v.includes(c)));
+    const at = () => { const now = cls(root).split(/\s+/); return seq.findIndex((s) => v.every((c) => s.includes(c) === now.includes(c))); };
+    // Its dots: n small parts side by side, the one for the stop the page is on looking unlike the rest.
+    // (Looked at once the change just seen has had time to finish: a dot's own colour can take a second to follow.)
+    let dots = 0; await sleep(Math.min(1500, Math.max(0, Math.min(...dt) - 1500)));
+    const look = (e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.opacity, c.color, c.borderTopColor, c.transform, c.width, c.height].join('|'); };
+    const safe = (e) => !e.closest('a[href]:not([href^="#"]), form, input, select, textarea, label') && !e.querySelector('a[href]:not([href^="#"]), input, select, textarea');
+    const oddOf = (K) => { const L = K.map(look); return L.findIndex((x) => L.filter((y) => y === x).length === 1 && L.filter((y) => y !== x).every((y, _, r) => y === r[0])); };
+    const cands = [...document.body.querySelectorAll('*')].filter((p) => { if (p.children.length !== n) return false;
+      return [...p.children].every((c) => { const r = c.getBoundingClientRect(); return r.width > 3 && r.height > 3 && r.width <= 80 && r.height <= 80 && safe(c); }); }).filter((p) => oddOf([...p.children]) >= 0).slice(0, 4);
+    for (const p of cands) {
+      const K = [...p.children]; if (at() < 0) break;
+      // Each part is pressed once: together they must reach every stop, one each. (The stops are in the order the
+      // watch met them, which need not be the order of the dots.)
+      const to = []; for (const c of K) { c.click(); await sleep(200); to.push(at()); }
+      if (to.some((x) => x < 0) || new Set(to).size !== n) continue;
+      K.forEach((c, j) => c.setAttribute('data-pv-tcd', '0:' + to[j])); dots = n; break;
+    }
+    root.setAttribute('data-pv-tcyc', JSON.stringify({ id: 0, v, seq, dt }));
+    return { found: 1, on: k ? 'body' : 'html', stops: n, dt, names: v.length, dots };
+  }, [quietMs, maxMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
 // Sets of parts that step between places on a timer and pause there (ramp.com's hero, 2026-12-12: eleven cards in a
 // fan, every 3.1 s each card slides and scales into its neighbour's place over 0.7 s; the site's code is dropped, so
 // the copy's fan stood still). Found by watching for a parent whose children are restyled in bursts; then, with the
@@ -4397,6 +4461,7 @@ export async function capture(url, outDir) {
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
+    if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
@@ -4418,6 +4483,7 @@ export async function capture(url, outDir) {
     // On every platform: a hand-built strip on a Squarespace page followed a mouse pull on the live site and not in
     // the copy (spot check 2, 2026-12-16, gap row 240). Nothing in it knows a platform.
     if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
+    if (!ruleOff('classCycles')) (info.classCycles ||= {})[prof] = await classCycles(page);
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
