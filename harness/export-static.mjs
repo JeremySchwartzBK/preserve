@@ -4,6 +4,7 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
+import { firstScreenImages } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
 import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
 import fs from 'node:fs';
@@ -237,17 +238,7 @@ async function embedStills(layout, pageUrl) {
   await page.goto(pageUrl, { waitUntil: 'load', timeout: 60000 }).catch(() => {});
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
-  const firstScreen = await page.evaluate(() => [...document.images].map((img, i) => {
-    const r = img.getBoundingClientRect();
-    const vis = r.width > 1 && r.height > 1 && r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0;
-    if (!vis || !img.currentSrc) return null;
-    // Smallest srcset candidate that covers the displayed size at this pixel density (cropped images need more width).
-    const need = r.width * Math.min(devicePixelRatio, 2) * Math.max(1, (img.naturalWidth / img.naturalHeight) / (r.width / r.height) || 1);
-    const cands = (img.getAttribute('srcset') || '').split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),(?=\S)/).map((c) => c.trim().split(/\s+/)).filter((c) => /w$/.test(c[1] || '')).map((c) => ({ u: c[0], w: parseInt(c[1]) })).sort((a, b) => a.w - b.w);
-    const pick = cands.find((c) => c.w >= need) || cands.at(-1);
-    const cur = new URL(pick ? pick.u : img.currentSrc, location.href);
-    return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
-  }).filter(Boolean));
+  const firstScreen = await page.evaluate(firstScreenImages);
   const out = [];
   out.firstScreen = firstScreen;
   // Frames our own scripts add while the page runs (the background video player, build.mjs BGVIDEO_SCRIPT) aren't in
