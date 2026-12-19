@@ -3834,7 +3834,11 @@ export async function widthSizes(page, prof) {
   const born = await page.evaluate((ids) => { const was = new Set(ids); let k = 0;
     for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs, p = e.parentElement; if (!id || was.has(id) || !p) continue;
       if ([...p.children].filter((c) => c !== e && c.tagName === e.tagName && c.__pvWs && was.has(c.__pvWs)).length < 2) continue;
-      e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++; }
+      e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++;
+      // Made as a copy of a part that was there, it carries that part's own marks (its number in a recorded gallery,
+      // its name as a recorded press or hover): they are the original's alone, or the players take the hidden copy
+      // for the part.
+      for (const x of [e, ...e.querySelectorAll('[data-pv-gi],[data-pv-at]')]) { x.removeAttribute('data-pv-gi'); x.removeAttribute('data-pv-at'); } }
     return k; }, Object.keys(s0)).catch(() => 0);
   return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}) } : 0;
 }
