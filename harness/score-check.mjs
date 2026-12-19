@@ -100,7 +100,7 @@ export async function fetchCase(c, work) {
   if (!fs.existsSync(path.join(siteDir, 'raw'))) {
     const { restoreCapture } = await import('../platform/capture-store.mjs');
     const idx = (await store.list(`captures/${c.copy}/`)).filter((k) => k.endsWith('/index.json')).sort().pop();
-    if (!idx) throw new Error(`no stored capture for ${c.copy} (deleted after 30 idle days?)`);
+    if (!idx) throw new Error(`no stored capture for ${c.copy} (deleted after six idle months?)`);
     await restoreCapture(store, { prefix: idx.replace(/index\.json$/, ''), dir: siteDir });
   }
   return { copyDir, siteDir };
