@@ -4186,19 +4186,40 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
   for (let i = 0; i < out.seen && i < 8 && out.kept < maxFilms; i++) {
     if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
     const res = await page.evaluate(async ([i, maxS]) => {
-      const c = document.querySelector(`[data-preserve-cf="${i}"]`); if (!c) return null;
+      const mark = document.querySelector(`[data-preserve-cf="${i}"]`); if (!mark) return null;
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      c.scrollIntoView({ block: 'center' }); await wait(900);
-      const r0 = c.getBoundingClientRect(); if (r0.width < 80 || r0.height < 60 || !c.width || !c.height) return { why: 'small' };
+      // A drawing some sites keep as a still while it is off screen and swap for a live one when it comes into view:
+      // Squarespace's moving section backgrounds stand as a plain canvas holding the last picture, and in view that
+      // one is hidden and a new canvas beside it draws the motion. The photograph was taken of the still one, off
+      // screen; brought into view here it was hidden (read as too small) or had not been swapped yet (read as not
+      // moving), so the copy's background stood still (a template's footer of drifting cubes, spot check 4, 2026-12-19).
+      // The live one beside it is what gets filmed; the film stands where the photograph does.
+      (mark.getClientRects().length ? mark : mark.parentElement || mark).scrollIntoView({ block: 'center' }); await wait(900);
+      const big = (k) => { const r = k.getBoundingClientRect(); return r.width >= 80 && r.height >= 60 && k.width > 0 && k.height > 0; };
+      const beside = () => [...(mark.parentElement ? mark.parentElement.children : [])].find((k) => k !== mark && k.tagName === 'CANVAS' && !k.hasAttribute('data-preserve-canvas') && big(k)) || null;
+      let c = mark;
+      if (!big(mark)) { for (let t = 0; t < 8 && !beside(); t++) await wait(250); c = beside() || mark; }
+      const r0 = c.getBoundingClientRect(); if (r0.width < 80 || r0.height < 60 || !c.width || !c.height) return { why: 'small', box: [Math.round(r0.width), Math.round(r0.height), c.width, c.height], shown: getComputedStyle(c).display + '/' + (c.closest('[style*="display: none"], [hidden]') ? 'inside hidden' : 'open') };
       const N = 24, k = document.createElement('canvas'); k.width = N; k.height = N; const x = k.getContext('2d', { willReadFrequently: true });
       const sig = () => { try { x.clearRect(0, 0, N, N); x.drawImage(c, 0, 0, N, N); return x.getImageData(0, 0, N, N).data.slice(); } catch { return null; } };
       const diff = (a, b) => { let d = 0; for (let j = 0; j < a.length; j++) d += Math.abs(a[j] - b[j]); return d / a.length; };
       let p = sig(); if (!p) return { why: 'cannot be read' };
       // Does it move by itself? A look every 100 ms for three seconds; for eight where it no longer shows what its
       // photograph did (a drawing that rests between moves: ramp.com's walk-through holds each page for seconds).
-      const S = [[performance.now(), p]]; let moved = 0; const look = c.__pvSig && diff(p, c.__pvSig) > 0.25 ? 8000 : 3000;
-      while (performance.now() - S[0][0] < look && moved < 3) { await wait(100); const s = sig(); if (diff(s, p) > 0.25) moved++; p = s; S.push([performance.now(), s]); }
-      if (moved < 3) return { why: 'still' };
+      // A drawing that drifts slowly changes too little from one look to the next to count, so it also counts when
+      // it has moved well away from its first look and stayed away (the same footer of cubes: a third of a shade
+      // between looks, seven shades over four seconds).
+      let S, moved, drifted;
+      for (let pass = 0; pass < 2; pass++) {
+        S = [[performance.now(), p]]; moved = 0; const look = c.__pvSig && diff(p, c.__pvSig) > 0.25 ? 8000 : 3000;
+        while (performance.now() - S[0][0] < look && moved < 3) { await wait(100); const s = sig(); if (diff(s, p) > 0.25) moved++; p = s; S.push([performance.now(), s]); }
+        drifted = S.filter((q) => diff(q[1], S[0][1]) > 1.5).length;
+        if (moved >= 3 || drifted >= 5) break;
+        // Still, and by now swapped for a live one beside it? Look at that one instead, once.
+        const live = c === mark ? beside() : null; if (!live) break;
+        c = live; p = sig(); if (!p) return { why: 'cannot be read' };
+      }
+      if (moved < 3 && drifted < 5) return { why: 'still', moved, looks: S.length, drift: +diff(p, S[0][1]).toFixed(2) };
       // When does it come round? The shortest time after which every moment looks like the one that far before.
       const at = (t) => { let lo = 0, hi = S.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (S[m][0] < t) lo = m + 1; else hi = m; } return lo > 0 && t - S[lo - 1][0] < S[lo][0] - t ? S[lo - 1][1] : S[lo][1]; };
       const period = () => {
