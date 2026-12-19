@@ -427,13 +427,19 @@ async function layoutCss(base, stage, layout, report) {
     }));
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
+    // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ
+    // from the page at rest here (a card it marks "shown" only once its slide has come round, where this page has every
+    // such mark on). Unwatched, that difference stayed after the first step and was written into every later step,
+    // of this gallery and of the next: a text carousel's cards were written see-through for every slide of the
+    // slideshow further down, and never appeared (spot check 4, 2026-12-18).
+    const putBack = async (gi, ch) => { await startObs(); await show(gi, -1); const back = await endObs(); await revert(back); await revert(ch); };
     for (let gi = 0; gi < gals.length; gi++) {
       const runs = [];
       for (const i of gals[gi]) {
         await startObs(); await show(gi, i);
         const ch = await endObs();
         if (Object.keys(ch).length) runs.push({ i, ch, d: diffAll(rest, await capture()) });
-        await show(gi, -1); await revert(ch);
+        await putBack(gi, ch);
       }
       // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
       // coming in see-through before it fades up, the one going out while it fades.
@@ -442,7 +448,7 @@ async function layoutCss(base, stage, layout, report) {
           await startObs(); await page.evaluate(([gi, k]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShowT(k), [gi, k]);
           const ch = await endObs();
           if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: diffAll(rest, await capture()) });
-          await show(gi, -1); await revert(ch);
+          await putBack(gi, ch);
         } }
       if (!runs.length) continue;
       // Per element: its attributes and class names that change in any step, and what they are at rest.
