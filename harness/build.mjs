@@ -447,7 +447,11 @@ var steps=cfg.steps||[],n=steps.length;if(n<2&&!(n&&cfg.strip&&cfg.strip.drift))
 var els=[];[].forEach.call(g.querySelectorAll('[data-pv-gi]'),function(e){els[+e.getAttribute('data-pv-gi')]=e});
 if(g.hasAttribute('data-pv-gi'))els[+g.getAttribute('data-pv-gi')]=g;
 var base=[];els.forEach(function(e,j){if(e)base[j]=e.getAttribute('style')||''});
-var home=els.map(function(e,j){if(!e)return null;var a={};steps.forEach(function(st){var o=kv(st[j][2]);for(var k in o)a[k]=e.getAttribute(k)});return{c:e.getAttribute('class'),a:a}});
+// What a part passes through between two steps (cfg.tr, capture.mjs: by the pair of states it leads from and to).
+var T=cfg.tr&&cfg.tr.f&&cfg.tr.f.length?cfg.tr:null,TP=[],TS=[];if(T)['f','b'].forEach(function(d){(T[d]||[]).forEach(function(en){TP.push(en.f,en.t);var tk=JSON.stringify(en.t);en.s.forEach(function(x){TP.push(x[1]);var k=JSON.stringify(x[1]),k2=JSON.stringify(en.f)+k;if(k!==tk&&!TS.some(function(y){return y[2]===k2}))TS.push([en,x[1],k2])})})});
+function stk(s){return s[0]+'|'+s[2]}
+function fits(p,s){var c=(s[0]||'').split(/\\s+/),a=kv(s[2]),k;for(k=0;k<p.c.length;k++)if(c.indexOf(p.c[k])<0)return false;for(k=0;k<p.x.length;k++)if(c.indexOf(p.x[k])>=0)return false;for(k in p.a)if((k in a?a[k]:null)!==p.a[k])return false;return true}
+var home=els.map(function(e,j){if(!e)return null;var a={};steps.forEach(function(st){var o=kv(st[j][2]);for(var k in o)a[k]=e.getAttribute(k)});TP.forEach(function(p){for(var k in p.a)a[k]=e.getAttribute(k)});return{c:e.getAttribute('class'),a:a}});
 var kids=[];els.forEach(function(e){var p=e&&e.parentElement;if(p&&!kids.some(function(x){return x[0]===p}))kids.push([p,[].slice.call(p.childNodes)])});
 function back(skip){els.forEach(function(e,j){if(!e||(skip&&skip[j]))return;var h=home[j];if(h.c==null)e.removeAttribute('class');else e.setAttribute('class',h.c);
 if(base[j])e.setAttribute('style',base[j]);else e.removeAttribute('style');for(var k in h.a){if(h.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,h.a[k])}});
@@ -455,8 +459,8 @@ kids.forEach(function(x){x[1].forEach(function(n){x[0].appendChild(n)})})}
 var tm={},raw=!document.getElementById('pv-css');function rn(x){return x.replace(/^sqsrte-/,'rte-').replace(/^sqsp-/,'ps-').replace(/^sqs-/,'ps-').replace(/^tweak-/,'tw-')}
 els.forEach(function(e){if(e)(e.getAttribute('class')||'').split(/\\s+/).forEach(function(y){var r=rn(y);if(r!==y)tm[r]=y})});
 function ren(x){return tm[x]||(raw&&/^ps-/.test(x)?'sqs-'+x.slice(3):raw&&/^tw-/.test(x)?'tweak-'+x.slice(3):x)}
-var allC=els.map(function(e,j){var o={};steps.forEach(function(st){(st[j][0]||'').split(/\\s+/).forEach(function(x){if(x)o[x]=1})});return Object.keys(o)}),
-allA=els.map(function(e,j){var o={};steps.forEach(function(st){for(var k in kv(st[j][2]))o[k]=1});return o});
+var allC=els.map(function(e,j){var o={};steps.forEach(function(st){(st[j][0]||'').split(/\\s+/).forEach(function(x){if(x)o[x]=1})});TP.forEach(function(p){p.c.concat(p.x).forEach(function(y){o[y]=1})});return Object.keys(o)}),
+allA=els.map(function(e,j){var o={};steps.forEach(function(st){for(var k in kv(st[j][2]))o[k]=1});TP.forEach(function(p){for(var k in p.a)o[k]=1});return o});
 function cls(e,j,c){var now=c.split(/\\s+/);
 allC[j].forEach(function(x){if(now.indexOf(x)<0)e.classList.remove(ren(x))});now.forEach(function(x){if(x)e.classList.add(ren(x))})}
 // A track of slides the slider's own code laid out in pixels (Slick: each slide's width and the track's shift written
@@ -592,7 +596,21 @@ if(S.drift&&!reduce){var inView=true,lt=0;if(window.IntersectionObserver)new Int
 (function tick(now){if(lt&&inView&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
 return true}
 if(cfg.strip&&strip())return;
-var pk=function(){};function go(i,dir){cur=((i%n)+n)%n;draw(cur,true,dir);pk(cur)}
+// A round that joins at a later state than the first (cfg.join, capture.mjs): the last state goes on to that one.
+// Going back from the opening states, the page is first put in the same slide's state from the round (it looks the same).
+var J=cfg.join||0;var pk=function(){};function go(i,dir){var was=cur;if(J){if(dir>0&&was===n-1&&((i%n)+n)%n===0)i=J;else if(dir<0&&was<=J&&((i%n)+n)%n===(was-1+n)%n){if(was<J){was=n-J+was;put(was)}i=was===J?n-1:was-1}}cur=((i%n)+n)%n;if(!(T&&!reduce&&play(was,cur,dir)))draw(cur,true,dir);pk(cur)}
+// (For our stylesheet, __pvShowT shows each stage on every part that can wear it, on top of the step it starts from.)
+// A change the live page made in stages (cfg.tr) is played in the same stages at the same times: parts with no stages
+// of their own get their new look at once, the others each of theirs in turn, and the whole step is settled at the end.
+function wear(e,p){p.c.forEach(function(x){e.classList.add(ren(x))});p.x.forEach(function(x){e.classList.remove(ren(x))});for(var k in p.a){if(p.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,p.a[k])}}
+function play(a,b,dir){var tab=T[dir<0?'b':'f'];if(!tab||!tab.length||a===b)return false;var ev=[],skip={},end=0;
+steps[b].forEach(function(s,j){if(!els[j])return;var en=null,k;for(k=0;k<tab.length&&!en;k++)if(fits(tab[k].f,steps[a][j])&&fits(tab[k].t,s))en=tab[k];
+if(!en)return;skip[j]=1;en.s.forEach(function(x){ev.push([x[0],j,x[1]]);if(x[0]>end)end=x[0]})});
+if(!ev.length)return false;ends.forEach(clearTimeout);ends=[];els.forEach(function(e){if(e){e.style.transition='';e.style.translate=''}});
+put(b,skip);var by={};ev.forEach(function(x){(by[x[0]]=by[x[0]]||[]).push(x)});
+Object.keys(by).map(Number).sort(function(x,y){return x-y}).forEach(function(t){var run=function(){by[t].forEach(function(x){wear(els[x[1]],x[2]);void g.offsetWidth})};if(t<8)run();else ends.push(setTimeout(run,t))});
+ends.push(setTimeout(function(){put(b)},end+40));return true}
+g.__pvTn=TS.length;g.__pvShowT=function(k){ends.forEach(clearTimeout);ends=[];back();cur=cur0;var x=TS[k];els.forEach(function(e,j){if(!e)return;var fs=null;steps.forEach(function(st){if(!fs&&fits(x[0].f,st[j]))fs=st[j]});if(!fs||!steps.some(function(st){return fits(x[0].t,st[j])}))return;cls(e,j,fs[0]);var a1=kv(fs[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);wear(e,x[1])})};
 g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur0;pk(cur);return}cur=i;draw(i,false);pk(i)};
 // A recorded rhythm (dt: ms before each step) can split one slide change into quick steps; an arrow plays a whole one.
 var dt=cfg.dt||null;function wait(i){return dt?dt[i]||cfg.auto:cfg.auto}var dmax=dt?Math.max.apply(null,dt):0;function major(i){return !dt||dt[i]>=dmax/2}
