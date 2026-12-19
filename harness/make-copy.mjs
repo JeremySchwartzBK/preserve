@@ -29,6 +29,7 @@ import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
 import { fixPins, keepFixes } from './fix-pins.mjs';
+import { captureProgress } from './capture-progress.mjs';
 import { shareFiles } from './share-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,9 @@ const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringi
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
 const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
+// How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
+// five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
+const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
@@ -151,7 +155,9 @@ async function checkUrl(p) {
 // 2-4. One page: capture the live page at phone and desktop width, build the script-free fast copy, export it as plain
 // files for a static host.
 async function pageTask(p) {
-  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], 20 * 60e3));
+  // Stopped at its limit, it says how far the capture had got, so a site that never finishes says where it sat.
+  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], CAPBUILD_CAP_MIN * 60e3)
+    .catch((e) => { if (/timed out/.test(e.message)) e.message += ` (${captureProgress(p.siteDir)})`; throw e; }));
   fs.rmSync(p.stage, { recursive: true, force: true });
   p.exportReport = await step('export', async () => { const o = await run('node', ['export-static.mjs', p.siteDir, path.basename(p.stage), path.dirname(p.stage)], 15 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'export-report.json'), JSON.stringify(r, null, 1)); return r; });
   // Our own stylesheet in place of Squarespace's: what each element displays, no Squarespace code or naming.
