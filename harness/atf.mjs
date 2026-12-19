@@ -96,7 +96,7 @@ export async function optimizeFirstScreen(baseUrl, siteDir, variant, pages) {
     }
     const p = path.join(siteDir, 'variants', variant, file);
     const $ = cheerio.load(fs.readFileSync(p, 'utf8'));
-    const rel = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } };
+    const rel = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.pathname + x.search : u; } catch { return u; } };
     // Non-blocking full stylesheets.
     $('link[rel=stylesheet]').each((_, el) => {
       const href = $(el).attr('href');
@@ -111,6 +111,10 @@ export async function optimizeFirstScreen(baseUrl, siteDir, variant, pages) {
     for (const [prof, h] of heroList) {
       $('img').filter((_, el) => $(el).attr('src') === h.src).attr('loading', 'eager').attr('fetchpriority', 'high').removeAttr('decoding');
       const media = profiles.length > 1 ? (prof === 'mobile' ? ' media="(max-width: 767px)"' : ' media="(min-width: 768px)"') : '';
+      // A picture written into the page itself (data:) is there already: no preload. Its address was cut down to
+      // "image/svg+xml,…", which the export then took for a file of the capture's own server, and the check held
+      // the copy for that leftover address (two templates in spot check 4, 2026-12-18).
+      if (/^(data|blob):/i.test(h.current)) continue;
       head.push(`<link rel="preload" as="image" fetchpriority="high" href="${rel(h.current)}"${media}>`);
     }
     $('head').prepend(head.join('\n'));
