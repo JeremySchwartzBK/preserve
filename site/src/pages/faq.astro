@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import Faq from '../components/Faq.astro';
+import faq from '../data/faq.json';
+---
+<Base title="FAQ">
+  <section class="hero">
+    <div class="wrap text">
+      <h1>Questions</h1>
+      <Faq items={faq} />
+      <p style="margin-top:24px">Can’t find your answer? Try the <a href="/help/">Help Center</a> or <a href="/contact/">contact us</a>.</p>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,28 @@
+---
+// The audit's own page, for outreach and social posts. Add ?from=<source> to links so each request records where it came from.
+import Base from '../layouts/Base.astro';
+import AuditForm from '../components/AuditForm.astro';
+---
+<Base title="Portfolio audit" description="Find out which projects in your portfolio no longer match their live sites.">
+  <section class="hero">
+    <div class="wrap split">
+      <div>
+        <h1>Does your portfolio still match the live sites?</h1>
+        <p class="lede">Sites get edited, redesigned and taken down after launch. We’ll check every project in your portfolio against its live site and email you a short report. Free.</p>
+      </div>
+      <AuditForm id="audit" button="Send me my audit" />
+    </div>
+  </section>
+  <section class="band">
+    <div class="wrap">
+      <h2>What the report tells you</h2>
+      <div class="points">
+        <div><h3>Still as you built it</h3><p>Sites that match your portfolio, ready to preserve before anything changes.</p></div>
+        <div><h3>Small changes</h3><p>Edited text, new pop-ups or announcement bars, swapped images.</p></div>
+        <div><h3>Redesigned or moved</h3><p>Sites that no longer look like your work, or moved to another platform.</p></div>
+        <div><h3>Gone</h3><p>Dead links, expired domains and parked pages.</p></div>
+      </div>
+      <p class="fine" style="margin-top:28px">For each site that still matches, the report includes a link to preserve it as it is now.</p>
+    </div>
+  </section>
+</Base>

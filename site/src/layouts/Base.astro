@@ -1,0 +1,53 @@
+---
+// Every page of the website. Search engines are kept away until launch: build with PUBLIC_INDEX=1 to let them in.
+import facts from '../facts.mjs';
+const { title, description = 'Preserve keeps a working copy of the sites you design, as they looked at launch, to share with future clients.', bare = false } = Astro.props;
+const path = Astro.url.pathname;
+const index = import.meta.env.PUBLIC_INDEX === '1';
+const nav = [['/pricing/', 'Pricing'], ['/help/', 'Help'], ['/blog/', 'Blog'], ['/about/', 'About']];
+const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you design, as they launched';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{full}</title>
+  <meta name="description" content={description}>
+  {!index && <meta name="robots" content="noindex">}
+  <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <slot name="head" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top" id="top">
+    <div class="wrap">
+      <a class="brand" href="/">Preserve</a>
+      <nav aria-label="Main">
+        {nav.map(([href, label]) => <a href={href} aria-current={path.startsWith(href) ? 'page' : undefined}>{label}</a>)}
+      </nav>
+      <button class="menu" type="button" aria-expanded="false" aria-controls="top">Menu</button>
+      <a class="login" href={`${facts.appUrl}/`}>Log in</a>
+    </div>
+  </header>
+  <main id="main">
+    <slot />
+  </main>
+  {!bare && (
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="/">Preserve</a>
+        <a href="/faq/">FAQ</a><a href="/help/">Help</a><a href="/pricing/">Pricing</a><a href="/blog/">Blog</a>
+        <a href="/about/">About</a><a href="/contact/">Contact</a><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a>
+      </div>
+    </footer>
+  )}
+  <script>
+    const top = document.getElementById('top');
+    const b = top?.querySelector('.menu');
+    b?.addEventListener('click', () => { const open = top.classList.toggle('open'); b.setAttribute('aria-expanded', String(open)); });
+  </script>
+</body>
+</html>

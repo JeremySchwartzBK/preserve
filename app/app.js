@@ -1759,11 +1759,38 @@ function settingsPage() {
   $('#portal').onclick = () => alert('In the real app this opens Stripe’s billing page for your card, invoices and cancelling.');
 }
 
+// Website handoff (preserve.studio, 2026-12-19): the website's address field sends people here with ?start=<address>.
+// The address is kept through sign-in for a day (in localStorage, since the sign-in email link can open in a new tab),
+// then New Preserve opens with it filled in.
+(() => {
+  const q = new URLSearchParams(location.search), u = q.get('start');
+  if (!u) return;
+  try { localStorage.setItem('preserve.start', JSON.stringify({ url: u.slice(0, 2000), t: Date.now() })); } catch {}
+  q.delete('start');
+  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+})();
+// The address waiting from the website, if any. It stays stored until New Preserve opens with it: signing in can move
+// the screen to the dashboard right after this first sends it to New Preserve.
+function startWaiting() {
+  try {
+    const s = JSON.parse(localStorage.getItem('preserve.start') || 'null');
+    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return s.url;
+    localStorage.removeItem('preserve.start');
+  } catch {}
+  return null;
+}
+
 let routeWaiting = false;
 function route() {
   if ($('#cdlg')?.open) { routeWaiting = true; return; }   // redrawn when the confirmation card closes
   if (store.ready && !store.ready()) { app.innerHTML = '<div class="signin"><div class="spin big"></div></div>'; return; }
   if (!store.me()) return signIn();
+  const started = startWaiting();
+  if (started) {
+    if (location.hash !== '#/new') { location.hash = '#/new'; return; }
+    try { localStorage.removeItem('preserve.start'); } catch {}
+    newFrom = { url: started };
+  }
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
   if (h === '/settings') return settingsPage();

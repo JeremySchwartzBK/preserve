@@ -5,6 +5,18 @@ on:
     branches: [main]
   workflow_call:   # deploy.yml runs these before any deploy
 jobs:
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: No retired product terms in text users read
+        run: node site/scripts/check-terms.mjs
+      - name: The website builds
+        working-directory: site
+        run: npm ci && npm run build
   platform:
     runs-on: ubuntu-latest
     steps:
