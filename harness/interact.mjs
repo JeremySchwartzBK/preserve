@@ -678,11 +678,54 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       return L.fresh.every((n) => !n.isConnected || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     }).catch(() => false);
     const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && c.k === 'c' && await undone()) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
+    const findClose = () => page.evaluate(([i, shop]) => {
+            const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
+            // A drawer that was in the page all along and slides in when the page itself is given a class has changed
+            // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
+            // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Every platform but Squarespace for now.
+            if (shop) { let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay); }
+            const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
+            const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
+            // One that says "close" wins over one that only says "toggle", wherever each sits (every platform but
+            // Squarespace for now): Fjallraven Australia's menu drawer has a currency picker, "popout__toggle", ahead
+            // of its close button, and pressing that opened the picker instead (Shopify measuring batch e, 2026-12-10).
+            let second = null;
+            for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
+              const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
+              const says = /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab);
+              if (!says && !/(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
+              const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
+              const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
+              if (top && (top === e || e.contains(top))) { if (shop && !says) { second = second || { e, x, y }; continue; } e.setAttribute('data-preserve-close', ''); return { x, y }; }
+            }
+            if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
+            return null;
+    }, [c.i, SHOP]).catch(() => null);
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
+        // A panel that covers the spot the pointer was moved away to is still under the pointer, so it rightly stays
+        // open: an owner's mega menu as tall as the window (kerstinmartin's "More", spot check 4, 2026-12-18) was left
+        // out as "does not undo", and never opened in the copy. The pointer is moved to a spot nothing that opened
+        // or changed lies under, or out of the window where there is none; failing that, a close button is tried.
+        if (!undo.leave) {
+          const free = await page.evaluate(() => {
+            const L = window.__pvLast; if (!L) return null;
+            const parts = [...L.fresh, ...L.ch.map(([x]) => x)].filter((e) => e !== document.body && e !== document.documentElement && e.isConnected);
+            for (const fy of [0.97, 0.75, 0.5, 0.25, 0.03]) for (const fx of [0.5, 0.03, 0.97, 0.25, 0.75]) {
+              const x = Math.round(innerWidth * fx), y = Math.round(innerHeight * fy), top = document.elementFromPoint(x, y);
+              if (top && !parts.some((e) => e.contains(top))) return { x, y };
+            }
+            return null;
+          }).catch(() => null);
+          const out = free || { x: -2, y: Math.round(vh / 2) };
+          await page.mouse.move(out.x, out.y, { steps: 3 }); undo.leave = await closed();
+          if (!undo.leave) { const btn = await findClose(); if (btn) { await press(btn); undo.close = await closed(); } }
+          await page.mouse.move(away.x, away.y);
+        }
         // One that stays changed once the pointer has gone isn't a hover effect we can tell apart from noise: left out.
-        if (!undo.leave) { skip('hover that does not undo'); keep = false; }
+        if (!undo.leave && !undo.close) { skip('hover that does not undo'); keep = false; }
         // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
         // on the page changed on its own timer while the pointer rested here is not: hovering a product card on
         // Lachenaie was recorded as hiding a text panel, switching a tab and shifting a strip of logos two sections
@@ -726,30 +769,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (!undo.again && !undo.esc) {
           // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
           // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
-          const btn = await page.evaluate(([i, shop]) => {
-            const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
-            // A drawer that was in the page all along and slides in when the page itself is given a class has changed
-            // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
-            // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Every platform but Squarespace for now.
-            if (shop) { let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay); }
-            const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
-            const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
-            const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
-            // One that says "close" wins over one that only says "toggle", wherever each sits (every platform but
-            // Squarespace for now): Fjallraven Australia's menu drawer has a currency picker, "popout__toggle", ahead
-            // of its close button, and pressing that opened the picker instead (Shopify measuring batch e, 2026-12-10).
-            let second = null;
-            for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
-              const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
-              const says = /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab);
-              if (!says && !/(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
-              const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
-              const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
-              if (top && (top === e || e.contains(top))) { if (shop && !says) { second = second || { e, x, y }; continue; } e.setAttribute('data-preserve-close', ''); return { x, y }; }
-            }
-            if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
-            return null;
-          }, [c.i, SHOP]);
+          const btn = await findClose();
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
           // A drawer as tall as the window leaves the page showing only beside it: the edges are tried too.
