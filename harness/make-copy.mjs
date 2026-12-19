@@ -55,7 +55,11 @@ const job = { id, url, state: 'working', step: null, steps: [], startedAt: new D
 const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringify(job, null, 1));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
-const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
+// How long one page's check may take. Forty-five minutes until 2026-12-19: in the five days before, 103 checks ran on
+// the live runner, one in ten took over 36 minutes, one finished 15 seconds short of the limit and two were stopped
+// at it (one on both tries, so the site never got a copy). A long page with a lot of motion takes 44 minutes on a
+// development machine with no part hanging: the live page, each layout and the other window widths all take long.
+const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
 // How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
 // five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
 const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
