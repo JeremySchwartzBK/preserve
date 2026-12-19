@@ -444,7 +444,10 @@ var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').mat
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
 var steps=cfg.steps||[],n=steps.length;if(n<2&&!(n&&cfg.strip&&cfg.strip.drift))return;
-var els=[];[].forEach.call(g.querySelectorAll('[data-pv-gi]'),function(e){els[+e.getAttribute('data-pv-gi')]=e});
+// (Not a copy of a part that the site made at another window width and that is saved hidden, capture.mjs "born":
+// it carries its original's number, took its place here, and the carousel moved the hidden copies while the
+// real cards stood still; shown again by the first step, they lay over them. Spot check 4, 2026-12-19.)
+var els=[];[].forEach.call(g.querySelectorAll('[data-pv-gi]:not([data-pv-ws-born])'),function(e){els[+e.getAttribute('data-pv-gi')]=e});
 if(g.hasAttribute('data-pv-gi'))els[+g.getAttribute('data-pv-gi')]=g;
 var base=[];els.forEach(function(e,j){if(e)base[j]=e.getAttribute('style')||''});
 // What a part passes through between two steps (cfg.tr, capture.mjs: by the pair of states it leads from and to).
