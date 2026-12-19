@@ -430,8 +430,8 @@ async function main() {
     }
   }
 
-  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after 30 days
-  // with no activity if it never is. The capture_due view decides; this only deletes and records it.
+  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after six months
+  // (was 30 days until 2026-12-19) with no activity if it never is. The capture_due view decides; this only deletes and records it.
   async function sweepCaptures() {
     for (const k of await sql(`select id, prefix, parts, why from capture_due limit 50`)) {
       await deleteCapture(store, k);

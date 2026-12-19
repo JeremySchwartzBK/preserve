@@ -5,7 +5,7 @@
 // .tar.gz, split into parts so each upload stays well under the API's request size limit, and written under
 // captures/<copy>/<page>/a<attempt>/ with an index.json. The serving Worker only reads copies/, lookup/ and platform/,
 // so nothing here is ever reachable by visitors. These files hold the site's real contact details: retention rules
-// (deleted on acceptance, or after 30 days idle) are in schema-pages-captures.sql and runner.mjs.
+// (deleted on acceptance, or after six months idle) are in schema-pages-captures.sql and runner.mjs.
 //
 // CLI (for checking a stored capture by hand): node capture-store.mjs restore <prefix> <dir>
 import fs from 'node:fs';
