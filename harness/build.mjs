@@ -1552,10 +1552,16 @@ function inside(d,n){return parts(d).some(function(e){return e!==document.body&&
 // holds the open state's own link (a menu bar that is restyled while any menu is open) does not count as "inside":
 // under the pointer the whole time, it kept every menu open, each one's content laid over the last (ramp.com).
 function holds(o,n){return parts(o).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)&&!o.t.some(function(x){var y=at(x);return y&&e.contains(y)})})}
+// A changed part that wraps the state's own link (a menu bar restyled while its menu is open) keeps the menu open
+// only while the pointer is not on some other link or button in it: moved on to the next menu link, the live
+// menu closes at once, and the copy kept it open until the pointer left the whole bar (spot check 4).
+function wraps(d,e){return d.t.some(function(x){var y=at(x);return y&&y!==e&&e.contains(y)})}
+function other(d){var h=document.querySelectorAll(':hover'),n=h[h.length-1],l=n&&n.closest&&n.closest('a,button,[role=button]');if(!l)return false;
+return !parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!wraps(d,e)&&(e.contains(l)||l.contains(e))})}
 D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
 t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&!holds(o,t))set(j,0)});set(i,1)});
-if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
+if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
 t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});

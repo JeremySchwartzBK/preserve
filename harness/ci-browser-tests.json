@@ -291,6 +291,7 @@
   {"name": "A hover a script plays frame by frame moves the same way in the copy, arriving and leaving", "file": "test-acts-hover-movement.mjs", "secs": 25},
   {"name": "A menu left open by the recorder's own short visit is closed before the next menu link is tried", "file": "test-acts-hover-stuck.mjs", "secs": 40},
   {"name": "A hover menu as tall as the window is recorded, not left out as one that never closes", "file": "test-acts-hover-tall-panel.mjs", "secs": 120},
+  {"name": "A hover menu closes when the pointer moves on to the next link of its bar", "file": "test-acts-hover-next-link.mjs", "secs": 90},
   {"name": "An empty part the page takes out and makes anew while something opens is not the press replacing part of the page", "file": "test-acts-twin.mjs", "secs": 30},
   {"name": "A demo that plays itself in a loop (typed text, growing bar, counting figure, cards trading places) plays round in the copy", "file": "test-scenes.mjs", "secs": 90},
   {"name": "A slideshow the slider script plays is not also recorded as a self-playing scene", "file": "test-scenes-leave-carousel.mjs", "secs": 25},
