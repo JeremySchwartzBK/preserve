@@ -1,0 +1,15 @@
+{
+  "_about": "Facts used across the website. Change one here and every page and article that uses it changes at the next build. In page text write {{name}}, for example {{priceOne}}. Prices are drafts until Jeremy sets them.",
+  "pricesAreDraft": true,
+  "priceOne": "$50",
+  "bundleFiveCount": "five",
+  "priceBundleFive": "$200",
+  "priceExtraPage": "$10",
+  "extraPagesMax": "five",
+  "refinementsMax": "20",
+  "dailyLimit": "20",
+  "captureTime": "30 to 90 minutes",
+  "unacceptedKept": "six months",
+  "appUrl": "https://app.preserve.studio",
+  "contactEmailShown": false
+}
