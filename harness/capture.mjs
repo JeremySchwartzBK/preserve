@@ -1930,9 +1930,24 @@ export async function scrollLinked(page) {
   for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
   const n = await page.evaluate(() => {
     window.__pvSLo.disconnect();
-    let k = 0;
+    // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
+    // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
+    // grows out of a small window and a film that fades up inside it were never looked at, and the copy's opening
+    // section stood empty (spot check 4, 2026-12-18). What sits one or two levels inside such a piece is looked at
+    // too, a few of them, beyond the usual count; those that do not change down the page are dropped as always.
+    const inner = new Set();
     for (const e of window.__pvSL) {
-      if (!e.isConnected || k >= 60) continue;
+      if (!e.isConnected || ![...e.style].some((p) => p.startsWith('--'))) continue;
+      let c = 0;
+      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
+    }
+    let k = 0, kin = 0;
+    // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
+    // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
+    const named = [...window.__pvSL].filter((e) => e.isConnected && [...e.style].some((p) => p.startsWith('--')));
+    for (const e of [...named, ...[...window.__pvSL].filter((e) => !named.includes(e)), ...inner]) {
+      if (!e.isConnected) continue;
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -1943,6 +1958,7 @@ export async function scrollLinked(page) {
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
+      if (inner.has(e)) kin++;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
@@ -1954,6 +1970,14 @@ export async function scrollLinked(page) {
   // stand-in then holds it the same way.
   const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => {
     const cs = getComputedStyle(e); let t = cs.transform;
+    // A move written as "translate" rather than as a transform (words of a headline that drift apart as the page
+    // scrolls): read as the move a transform would make, and taken off the piece when it is kept (below), since
+    // our stand-in writes the whole of it as a transform.
+    { const tl = cs.translate && cs.translate !== 'none' ? cs.translate.split(/\s+/) : null;
+      if (tl && tl.slice(0, 2).every((v) => /^-?[\d.e-]+px$/.test(v)) && (tl.length < 3 || parseFloat(tl[2]) === 0)) {
+        const x = parseFloat(tl[0]), y = tl[1] ? parseFloat(tl[1]) : 0, m = t === 'none' ? [1, 0, 0, 1, 0, 0] : (t.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
+        if (m.length === 6) { e.setAttribute('data-preserve-slt', ''); if (x || y || t !== 'none') t = `matrix(${m[0]}, ${m[1]}, ${m[2]}, ${m[3]}, ${Math.round((m[4] + x) * 100) / 100}, ${Math.round((m[5] + y) * 100) / 100})`; }
+      } }
     const sp = e.parentElement;
     if (sp && sp.classList.contains('pin-spacer') && sp.firstElementChild === e) {
       const m = t === 'none' ? [1, 0, 0, 1, 0, 0] : (t.match(/^matrix\((.*)\)$/) || [, ''])[1].split(',').map(Number);
@@ -1989,9 +2013,21 @@ export async function scrollLinked(page) {
       const xs = getComputedStyle(x); if (xs.overflow === 'visible' && xs.clipPath === 'none') continue;
       const q = x.getBoundingClientRect(); L = Math.max(L, q.left); T = Math.max(T, q.top); R = Math.min(R, q.right); B = Math.min(B, q.bottom);
     }
-    return [t, Math.round(+cs.opacity * 1000) / 1000, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1];
+    // Hidden outright at some places down the page and shown at others (a caption bar the site's code hides until
+    // it has faded up): read as see-through there, and marked, so the stand-in hides and shows it at the same places.
+    let op = Math.round(+cs.opacity * 1000) / 1000;
+    if (cs.visibility === 'hidden' && e.style.visibility === 'hidden') { op = 0; e.setAttribute('data-preserve-slv', ''); }
+    // What a box is cut down to, when it is a plain rectangle (a picture's window that opens to the full frame as the
+    // page scrolls): the four edges, in hundredths of the box's own width and height so it fits any window.
+    let clip = '';
+    { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
+      if (m && bw > 0 && bh > 0) { const v = m[1].trim().split(/\s+/);
+        if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
+          clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
+    return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
   }));
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05;
+  const clipNear = (a, b, tol) => { if ((a || '') === (b || '')) return true; if (!a || !b) return false; const x = a.split(' ').map(Number), y = b.split(' ').map(Number); return x.every((v, i) => Math.abs(v - y[i]) < tol); };
+  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -2027,7 +2063,7 @@ export async function scrollLinked(page) {
   // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
   function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
   function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
-  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp; }
+  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp && clipNear(v[6], w[6], Math.max(0.3, tp / 5)); }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {
@@ -2097,7 +2133,16 @@ export async function scrollLinked(page) {
       const fit = parts.filter((p) => p.t > 0 && ((p.t >= lo - 2 && p.t <= hi + 2) || (p.t - vh >= lo - 2 && p.t - vh <= hi + 2))).sort((a, b) => a.h - b.h);
       return fit[0] || null;
     };
+    // Inside a piece the site's code holds in the window by hand (moved down by exactly as far as the page has
+    // scrolled, where "position: sticky" would not hold): that piece and all in it move with the page, so neither is
+    // the measure; the box around the held piece is, as for a section that sticks. Measured from its own moving
+    // parent, a headline inside such a piece never left its first look in the copy (spot check 4, 2026-12-18).
+    const ty = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? n[13] : n.length === 6 ? n[5] : 0; };
+    const pinned = new Set(keep.filter((i) => { let run = 0, best = 0; for (let j = 1; j < ys.length; j++) { const dy = ys[j] - ys[j - 1], dt = ty(samples[j][i][0]) - ty(samples[j - 1][i][0]); if (dy > 0 && Math.abs(dt - dy) <= Math.max(2, dy * 0.05)) { run += dy; best = Math.max(best, run); } else run = 0; } return best >= innerHeight * 0.5; }));
+    const pinOf = (e) => { let p = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (x.hasAttribute('data-preserve-sl') && pinned.has(+x.getAttribute('data-preserve-sl'))) p = x; return p; };
     const anchor = (e, i) => {
+      { const pin = pinOf(e), box = pin && pin.parentElement;
+        if (box && box !== document.body) { if (!box.hasAttribute('data-pv-sa')) box.setAttribute('data-pv-sa', String(nSa++)); e.setAttribute('data-pv-scroll-a', box.getAttribute('data-pv-sa')); return box.getBoundingClientRect().top + scrollY; } }
       const inHeld = held(e), own = () => anchorEl(e).getBoundingClientRect().top + scrollY;
       // (A box held by the window itself, the frame, is tied the same way; with no section found it keeps its parent's top.)
       if (!inHeld && getComputedStyle(e).position !== 'fixed') return own();
@@ -2133,7 +2178,10 @@ export async function scrollLinked(page) {
       const top = anchor(e, i), pts = [];
       const tr = track(e, i, top);
       if (tr) { e.setAttribute('data-pv-htrack', JSON.stringify(tr)); if (e.hasAttribute('data-preserve-sll')) e.style.left = '0px'; continue; }
-      if (e.hasAttribute('data-preserve-sll')) continue;
+      // (A written "left" that never changes down the page is no sideways move: the piece is read like any other,
+      // without it. A picture window that opens by its cut-down box sat at a written left of nothing and was dropped
+      // here, so it stayed shut in the copy; same site, 2026-12-19.)
+      if (e.hasAttribute('data-preserve-sll')) { if (samples.some((s) => s[i][0] !== samples[0][i][0])) continue; for (const s of samples) s[i][0] = 'none'; }
       const blur = samples.some((s) => s[i][2] > 0);
       // A fifth value, the written width, only for a piece whose width changes down the page.
       const varies = (q) => samples.every((s) => s[i][q] >= 0) && samples.some((s) => Math.abs(s[i][q] - samples[0][i][q]) > 0.05);
@@ -2145,10 +2193,19 @@ export async function scrollLinked(page) {
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
         pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
+      // What the box is cut down to at each place, where that changes down the page (read above); the stand-in cuts
+      // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
+      // was written as "translate", now part of the transform the stand-in writes.
+      if (samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) {
+        const cp = []; ys.forEach((y, j) => { const c = samples[j][i][6], last = cp[cp.length - 1], next = samples[j + 1] && samples[j + 1][i][6]; if (last && last[1] === c && next === c) return; cp.push([Math.round(y - top), c]); });
+        e.setAttribute('data-pv-scroll-clip', JSON.stringify(cp));
+      }
+      if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
+      if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
-    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll]').forEach((e) => { e.removeAttribute('data-preserve-slw'); e.removeAttribute('data-preserve-slh'); e.removeAttribute('data-preserve-sll'); });
+    document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
   }, [keep, ys, samples]);
   await sleep(600);
