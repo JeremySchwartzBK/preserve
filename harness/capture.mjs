@@ -454,6 +454,7 @@ export async function loadPlaceholders(page) {
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
   const out = await recordGalleriesInPage(page, opts);
+  if (ruleOff('galleryTransit')) await page.evaluate(() => document.querySelectorAll('[data-pv-gal]').forEach((g) => { try { const c = JSON.parse(g.getAttribute('data-pv-gal')); if (c.tr) { delete c.tr; g.setAttribute('data-pv-gal', JSON.stringify(c)); } } catch {} })).catch(() => {});
   // Marketing pop-ups (the copy drops them) out of the way of the swipe tests below while they run: inKind's offer
   // drawer covered borrachito's full-screen phone reel, so the test never reached it ("not under the pointer"), the copy
   // was told the reel can't be swiped, and the check found the live one swiping and the copy not (Nov 29 showcase re-run).
@@ -773,6 +774,39 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
+      // What a part passes through on its way from one step to the next: Squarespace's gallery-section slideshows mark
+      // the slide coming in for one frame (so it starts see-through and small), then mark it shown, and keep the one
+      // going out marked "still here" for a second while it fades. The recording used to hold the settled steps only, so
+      // the copy blanked and cut where the live page crossfades (spot check 4, 2026-12-18). Every change of a part's
+      // classes and state attributes during a step is noted with its time, by the pair of settled states it leads from
+      // and to (the same for every slide), for "next" and once for "previous"; the player replays them (cfg.tr).
+      const tIdx = new Map(els.map((e, i) => [e, i])), tLast = new Map(), tlog = []; let tOn = false;
+      const tObs = new MutationObserver((ms) => { if (!tOn || tlog.length > 4000) return; const t = performance.now(), done = new Set();
+        for (const m of ms) { const i = tIdx.get(m.target); if (i === undefined || done.has(i)) continue; done.add(i); const v = (m.target.getAttribute('class') || '') + '\u0001' + attrs(m.target); if (tLast.get(i) === v) continue; tLast.set(i, v); tlog.push([t, i, v]); } });
+      tObs.observe(g, { subtree: true, attributes: true });
+      let sEnd = null;
+      const tArm = (st) => { tlog.length = 0; tLast.clear(); st.forEach((x, i) => tLast.set(i, x[0] + '\u0001' + x[2])); tOn = true; };
+      const trF = new Map(), trB = new Map();
+      const tNote = (a, b, tab, loose) => {
+        tOn = false; if (!tlog.length || tlog.length > 4000) return;
+        const t0 = tlog[0][0], per = new Map();
+        for (const [t, i, v] of tlog) (per.get(i) || per.set(i, []).get(i)).push([Math.round(t - t0), v]);
+        const toks = (c) => ren(c).split(/\s+/).filter(Boolean), kvs = (x) => Object.fromEntries(ren(x).split('\u001f').filter(Boolean).map((q) => { const k = q.indexOf('='); return [q.slice(0, k), q.slice(k + 1)]; }));
+        const by = new Map(), bad = new Set();
+        for (const [i, L] of per) {
+          const A = a[i][0] + '\u0001' + a[i][2], B = b[i][0] + '\u0001' + b[i][2];
+          // Told apart from a plain change (one write, at once), which needs no replay.
+          if (!(loose || L[L.length - 1][1] === B) || !(L.length > 1 || L[0][0] > 120)) continue;
+          // Only what changes on the part is kept (its marks that come and go), so one slide's stages serve every slide.
+          const sts = [A, ...L.map((x) => x[1]), B].map((v) => { const q = v.split('\u0001'); return [toks(q[0]), kvs(q[1])]; });
+          const uc = [...new Set(sts.flatMap((x) => x[0]))].filter((c) => !sts.every((x) => x[0].includes(c))).sort();
+          const ua = [...new Set(sts.flatMap((x) => Object.keys(x[1])))].filter((k) => !sts.every((x) => x[1][k] === sts[0][1][k])).sort();
+          const proj = (x) => ({ c: uc.filter((c) => x[0].includes(c)), x: uc.filter((c) => !x[0].includes(c)), a: Object.fromEntries(ua.map((k) => [k, k in x[1] ? x[1][k] : null])) });
+          const P = sts.map(proj), key = JSON.stringify([P[0], P[P.length - 1]]), seq = L.map((x, k) => [x[0], P[k + 1]]), sig = JSON.stringify(seq.map((x) => x[1])), have = by.get(key);
+          if (!have) by.set(key, { i, f: P[0], t: P[P.length - 1], s: seq, sig }); else if (have.sig !== sig) bad.add(key);
+        }
+        for (const [key, v] of by) if (!bad.has(key) && !tab.has(key)) tab.set(key, v);
+      };
       // Which of Squarespace's slides each state is (its own count, from 0), where its gallery object says.
       const at0 = () => { try { const v = inst?.get('currentIndex'); return typeof v === 'number' ? v : null; } catch { return null; } };
       const idx = [at0()];
@@ -797,11 +831,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const classes = (st) => st.map((x) => x[0] + '|' + x[2]).join('\n');
       const t1 = performance.now();
       for (let k = 1; k < (total > 1 ? Math.min(total, maxSteps) : maxSteps) && performance.now() - t1 < (auto && !inst ? maxMs * 2 : maxMs); k++) {
-        await step();
+        tArm(states[states.length - 1]); await step();
         await sleep(250);
         let s = await settle();
         // A click while the slide is still moving can be ignored: give it one more try before calling it the end.
-        if (!auto && same(s, states[states.length - 1])) { await sleep(1000); await step(); await sleep(250); s = await settle(); }
+        if (!auto && same(s, states[states.length - 1])) { await sleep(1000); tArm(states[states.length - 1]); await step(); await sleep(250); s = await settle(); }
+        tNote(states[states.length - 1], s, trF);
+        sEnd = s;
         if (grew()) {
           // One that builds its pages as it goes (Elfsight's Instagram feed fetches six more posts at each press of
           // "next" and keeps them; Antonis, first Webflow round): our stand-in can't fetch, but it can page through
@@ -830,12 +866,34 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const now = performance.now(), gap = Math.round(now - tPrev); tPrev = now;
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
-        if (states.some((x) => same(s, x))) { res.stop = 'repeats'; break; }
+        if (states.some((x) => same(s, x))) {
+          res.stop = 'repeats';
+          // Round again, but not to the first state: a slideshow whose slides wear nothing until first shown never
+          // looks as it did at the start, so the round joins at a later state (Squarespace's gallery-section slideshow,
+          // three slides in five states; the copy went from the last state to the first and skipped a slide on every
+          // other lap). One more press says whether it goes on from there; the copy then goes round from that state.
+          const m = states.findIndex((x) => same(s, x));
+          if (m >= 1 && m + 1 < states.length && !auto) { tArm(s); await step(); await sleep(250); const s2 = await settle(); tOn = false; if (same(s2, states[m + 1])) res.join = m; sEnd = s2; }
+          break;
+        }
         states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
-      if (res.skip || states.length < 2) continue;
+      if (res.skip || states.length < 2) { tObs.disconnect(); continue; }
+      // "Previous" once, from the first slide to the last and forward again, where the walk came round to the first.
+      // "Previous" once and "next" again, where the walk came round. Going back, Squarespace leaves other marks on the
+      // slides than going forward (data-next=false), so the state it lands on is none of the recorded ones: it is taken
+      // for the step before when "next" then brings the gallery back to where it was.
+      { const prev = prevs.find(shown) || prevs[0], at = res.stop === 'back to the first slide' ? 0 : sEnd ? states.findIndex((x) => same(x, sEnd)) : -1;
+        const me = at > (res.join || 0) ? at - 1 : states.length - 1;
+        if (trF.size && prev && !auto && at >= 0 && me !== at && (res.stop === 'back to the first slide' || res.join)) {
+          if (inst) await idle();
+          tArm(states[at]); prev.click(); await sleep(950); const sb = await settle(); tOn = false; const log = tlog.slice();
+          if (!same(sb, states[at])) { await step(); await sleep(250); const s3 = await settle();
+            if (same(s3, states[at]) || classes(s3) === classes(states[at])) { tlog.length = 0; tlog.push(...log); tNote(states[at], states[me], trB, true); } }
+        } }
+      tObs.disconnect();
       // Opened on the slide the site opens on. A slideshow that plays by itself has often moved on by the time it is
       // recorded, so the recording started on a later slide, and the copy, which opens on the recording's first state,
       // opened there (Marine Federal's hero opened on its second slide, the holiday loan, 2026-12-04). One that comes
@@ -1044,6 +1102,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (window.__pvSwiperNote) { const px = (e) => /(^|;)\s*width:\s*[\d.]+px/.test(e.getAttribute('style') || '');
         const tr = moving.map((i) => els[i]).find((e) => px(e) && /transform:[^;]*px/.test(e.getAttribute('style') || '') && e.parentElement && [...e.children].filter(px).length > 1);
         const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
+      { const out = (tab) => [...tab.values()].filter((v) => moving.includes(v.i)).map((v) => ({ f: v.f, t: v.t, s: v.s }));
+        if (res.join) timed.join = res.join;
+        const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; } }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);

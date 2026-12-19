@@ -435,6 +435,15 @@ async function layoutCss(base, stage, layout, report) {
         if (Object.keys(ch).length) runs.push({ i, ch, d: diffAll(rest, await capture()) });
         await show(gi, -1); await revert(ch);
       }
+      // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
+      // coming in see-through before it fades up, the one going out while it fades.
+      if (gals[gi].length) { const tn = await page.evaluate((gi) => document.querySelectorAll('[data-pv-gal]')[gi].__pvTn || 0, gi);
+        for (let k = 0; k < Math.min(tn, 12); k++) {
+          await startObs(); await page.evaluate(([gi, k]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShowT(k), [gi, k]);
+          const ch = await endObs();
+          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: diffAll(rest, await capture()) });
+          await show(gi, -1); await revert(ch);
+        } }
       if (!runs.length) continue;
       // Per element: its attributes and class names that change in any step, and what they are at rest.
       const all = {};
