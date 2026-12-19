@@ -4503,6 +4503,24 @@ export async function capture(url, outDir) {
         (info.busyReload ||= {})[prof] = { asked: was.length, still: still.length };
         if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
       } }
+    // Never a passing server error saved as the page: Squarespace answered one layout's request with its "503 Service
+    // Unavailable" page for a moment, that page was saved as the copy, and the fixer then spent six tries on it (spot
+    // check 4, 2026-12-18). An answer of 5xx or 429 to the page itself is asked for again after a wait, three times at
+    // most; if the site still answers with an error the capture stops with the reason instead.
+    { const bad = (r) => !!r && (r.status() >= 500 || r.status() === 429);
+      if (bad(resp) && !ruleOff('errorReload')) {
+        const waits = process.env.PRESERVE_ERROR_WAITS ? process.env.PRESERVE_ERROR_WAITS.split(',').map(Number) : [5000, 15000, 30000];
+        let n = 0;
+        for (const w of waits) {
+          await sleep(w); n++;
+          const r2 = await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => null);
+          if (r2) { resp = r2; await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {}); }
+          if (!bad(resp)) break;
+        }
+        (info.errorReload ||= {})[prof] = { tries: n, status: resp.status() };
+        if (bad(resp)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the site answered with an error (${resp.status()}) each of the ${n + 1} times its page was asked for; nothing was copied`); }
+        if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+      } }
     info.finalUrl = page.url();
     info.status = resp.status();
     const home = new URL(page.url()); let left = null;
