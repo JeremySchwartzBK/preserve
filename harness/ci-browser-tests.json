@@ -212,6 +212,7 @@
   {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 60},
   {"name": "Copies a reel makes in a wide window during the width tour are saved hidden", "file": "test-width-sizes-born.mjs", "secs": 40},
   {"name": "A link to a place on the same page is kept, whatever its name holds", "file": "test-scrub-same-page-link.mjs", "secs": 30},
+  {"name": "A capture stopped at its time limit says how far it had got", "file": "test-capture-progress.mjs", "secs": 5},
   {"name": "A shape block's drawing is left to the shape script, not given a table per width", "file": "test-width-sizes-shape.mjs", "secs": 20},
   {"name": "Boxes made inside split text keep rules written with named values", "file": "test-own-css-split-boxes.mjs", "secs": 60},
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
