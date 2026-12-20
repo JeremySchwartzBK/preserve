@@ -1802,6 +1802,12 @@ var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').mat
 // code: the clean picture, cover-fitted at its focal point, each pixel times 1+g*0.5*(luma*0.75-1), g fresh 3D simplex
 // noise every frame at a random point per pixel; drawn at up to 1.5 pixels per CSS pixel, as live.
 // Squarespace's defaults for a section's film grain: intensity 50, shadow 0, speed 30 (time +0.003 a frame).
+// A picture in an image block with the effect is drawn the same way, from the block's own settings (data-pv-grain:
+// intensity, shadow, speed): live uses one drawing for both, and our laid-over noise was a third as strong there, so
+// a template's grainy photographs came out smooth (spot check 4, 2026-12-19). The drawing stands exactly over the
+// picture, cover-fitted as the picture is, and keeps the picture's see-through parts see-through. A picture fitted any
+// other way keeps the laid-over noise. A background that was photographed twice (the still the site keeps while the
+// section is off screen, and the live one beside it) gets one drawing, not two.
 var GV='attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
 var GF='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,I,F;uniform float t,amt,dep;'+
 'float hh(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}'+
@@ -1812,22 +1818,28 @@ var GF='precision highp float;varying vec2 v;uniform sampler2D T;uniform vec2 R,
 'float rn(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}'+
 'void main(){vec2 w=vec2(v.x,1.-v.y);float ar=R.x/R.y,ri=I.x/I.y;vec2 sc=ri>ar?vec2(ar/ri,1.):vec2(1.,ri/ar);'+
 'vec4 c=texture2D(T,clamp(F+(w-F)*sc,0.,1.));vec2 u=w*R;float r=rn(u+t);float g=sx(vec3(u,r)+r);'+
-'float l=dot(c.rgb,vec3(.299,.587,.114));gl_FragColor=vec4(c.rgb*(1.+g*amt*(-1.+dep+l*.75)),1.);}';
-function gl2(im){var box=im.parentNode,sec=box&&box.closest('.section-background'),src=sec&&sec.querySelector('img.background-image-fx');if(!src)return false;
+'float l=dot(c.rgb,vec3(.299,.587,.114));gl_FragColor=vec4(c.rgb*(1.+g*amt*(-1.+dep+l*.75)),c.a);}';
+function gl2(im){var box=im.parentNode,own=im.hasAttribute('data-pv-grainmask'),sec=!own&&box&&box.closest('.section-background'),src=own?im:sec&&sec.querySelector('img.background-image-fx');if(!src||!box)return false;
+if(own&&getComputedStyle(im).objectFit!=='cover')return false;
+if(!own&&box.__pvGrain){im.style.visibility='hidden';return true}
+var o={};try{o=JSON.parse(im.getAttribute('data-pv-grain')||'{}')||{}}catch(e){}
+var amt=isFinite(+o.i)&&o.i!=null?+o.i/100:.5,dep=isFinite(+o.sh)&&o.sh!=null?+o.sh/100:0,step=isFinite(+o.v)&&o.v!=null?+o.v/10000:.003;
 var cv=document.createElement('canvas'),gl=null;cv.setAttribute('aria-hidden','true');cv.setAttribute('data-pv-grain2','');
-cv.style.cssText='position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;pointer-events:none;display:block';
+cv.style.cssText=own?'position:absolute;pointer-events:none;display:block;margin:0':'position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;pointer-events:none;display:block';
 try{gl=cv.getContext('webgl',{premultipliedAlpha:false})}catch(e){}if(!gl)return false;
 function sh(k,x){var o=gl.createShader(k);gl.shaderSource(o,x);gl.compileShader(o);return o}
-var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,GV));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,GF));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return false;gl.useProgram(pr);
+var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,GV));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,GF));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return false;gl.useProgram(pr);if(!own)box.__pvGrain=1;
 var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);var al=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
-var U={};['T','R','I','F','t','amt','dep'].forEach(function(k){U[k]=gl.getUniformLocation(pr,k)});gl.uniform1f(U.amt,.5);gl.uniform1f(U.dep,0);
+var U={};['T','R','I','F','t','amt','dep'].forEach(function(k){U[k]=gl.getUniformLocation(pr,k)});gl.uniform1f(U.amt,amt);gl.uniform1f(U.dep,dep);
 var tx=gl.createTexture(),ok=false,t=0,raf=0,on=true;gl.bindTexture(gl.TEXTURE_2D,tx);[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(function(k){gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)});gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-var pic=new Image();pic.crossOrigin='anonymous';function fail(){if(ok)return;ok=null;ov(im)}pic.onload=function(){try{gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic)}catch(e){return fail()}if(gl.getError())return fail();ok=true;box.insertBefore(cv,im.nextSibling);size();draw();im.style.visibility='hidden';if(!reduce)loop()};
+var pic=new Image();pic.crossOrigin='anonymous';function fail(){if(ok)return;ok=null;ov(im)}pic.onload=function(){try{gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic)}catch(e){return fail()}if(gl.getError())return fail();ok=true;box.insertBefore(cv,im.nextSibling);size();draw();im.style.visibility='hidden';if(!reduce&&step)loop()};
 pic.onerror=fail;pic.src=src.currentSrc||src.src;
-function size(){var r=box.getBoundingClientRect(),k=Math.min(window.devicePixelRatio||1,1.5);if(!r.width||!r.height)return;cv.width=Math.ceil(r.width*k);cv.height=Math.ceil(r.height*k);gl.viewport(0,0,cv.width,cv.height);
+function size(){var r=own?{width:im.offsetWidth,height:im.offsetHeight}:box.getBoundingClientRect(),k=Math.min(window.devicePixelRatio||1,1.5);if(!r.width||!r.height)return;
+if(own){cv.style.left=im.offsetLeft+'px';cv.style.top=im.offsetTop+'px';cv.style.width=r.width+'px';cv.style.height=r.height+'px';cv.style.borderRadius=getComputedStyle(im).borderRadius}
+cv.width=Math.ceil(r.width*k);cv.height=Math.ceil(r.height*k);gl.viewport(0,0,cv.width,cv.height);
 var p=getComputedStyle(src).objectPosition.match(/(-?[\\d.]+)%\\s+(-?[\\d.]+)%/);gl.uniform2f(U.R,r.width,r.height);gl.uniform2f(U.I,pic.naturalWidth,pic.naturalHeight);gl.uniform2f(U.F,p?+p[1]/100:.5,p?+p[2]/100:.5)}
 function draw(){if(!ok)return;gl.uniform1f(U.t,t);gl.drawArrays(gl.TRIANGLES,0,3)}
-function loop(){raf=requestAnimationFrame(loop);if(!on||window.__pvStill||document.hidden)return;t+=.003;draw()}
+function loop(){raf=requestAnimationFrame(loop);if(!on||window.__pvStill||document.hidden)return;t+=step;draw()}
 if(window.IntersectionObserver)new IntersectionObserver(function(es){on=es[0].isIntersecting}).observe(box);
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){size();draw()},60)});
 cv.addEventListener('webglcontextlost',function(){cancelAnimationFrame(raf);cv.remove();im.style.visibility='';if(ok){ok=null;ov(im)}});
@@ -1841,7 +1853,7 @@ d.style.backgroundImage='url('+urls[0]+')';d.style.backgroundSize=S*1.25+'px';d.
 if(im.hasAttribute('data-pv-grainmask')){var cs=getComputedStyle(im),of=cs.objectFit,m='url("'+(im.currentSrc||im.src).replace(/"/g,'%22')+'")',ms=of==='cover'||of==='contain'?of:of==='none'?'auto':'100% 100%';
 ['maskImage','webkitMaskImage'].forEach(function(k){d.style[k]=m});['maskSize','webkitMaskSize'].forEach(function(k){d.style[k]=ms});['maskPosition','webkitMaskPosition'].forEach(function(k){d.style[k]=cs.objectPosition});['maskRepeat','webkitMaskRepeat'].forEach(function(k){d.style[k]='no-repeat'})}
 im.parentNode.insertBefore(d,im.nextSibling);layers.push(d);if(!ti&&!reduce)ti=setInterval(tick,90)}
-document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){if(!im.hasAttribute('data-pv-grainmask')&&gl2(im))return;ov(im)});
+document.querySelectorAll('img[data-pv-fx="film-grain"]').forEach(function(im){if(gl2(im))return;ov(im)});
 var k=0;
 function tick(){if(window.__pvStill||document.hidden)return;k=(k+1+(rnd()*(N-1)|0))%N;var pos=(rnd()*S|0)+'px '+(rnd()*S|0)+'px';layers.forEach(function(d){d.style.backgroundImage='url('+urls[k]+')';d.style.backgroundPosition=pos})}
 })();</script>`;
