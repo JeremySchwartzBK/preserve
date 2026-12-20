@@ -539,6 +539,21 @@ async function layoutCss(base, stage, layout, report) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
             const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
             if (kind && e.parentElement) for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz'));
+            // The same part of the boxes beside its own: a row of tabs is often a list whose items each wrap one plain
+            // link (list > item > paragraph > link), so the links are not side by side and carry no class of their own.
+            // Only the tab lit when the page was saved, and one the recorder happened to press, got the lit look; the
+            // others changed the list below them and stayed plain (a designer's resources tabs, spot check 4,
+            // 2026-12-19). Up to three boxes up, the first level that has boxes of the same kind beside it.
+            const path = [];
+            for (let b = e, up = 0; b.parentElement && up < 3; b = b.parentElement, up++) {
+              path.unshift(b.tagName.toLowerCase() + (b === e && kind ? '.' + CSS.escape(kind) : ''));
+              if (up === 0) continue;
+              const p = b.parentElement, twins = [...p.children].filter((x) => x !== b && x.tagName === b.tagName);
+              if (!twins.length) continue;
+              const sel = ':scope > ' + path.slice(1).join(' > ');
+              let n = 0; for (const t of twins) { const xs = t.querySelectorAll(sel); if (xs.length !== 1) continue; if (xs[0].hasAttribute('data-pz')) { out.add(+xs[0].getAttribute('data-pz')); n++; } }
+              if (n) break;
+            }
           }
           return [...out].slice(0, 40);
         }, C);

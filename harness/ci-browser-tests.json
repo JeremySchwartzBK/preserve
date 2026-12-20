@@ -146,6 +146,7 @@
   {"name": "Text set to fill its box fills it in a substitute font", "file": "test-fit-capture-width.mjs", "secs": 1},
   {"name": "A strip that slides sideways stays covered both ways", "file": "test-ticker-range.mjs", "secs": 0},
   {"name": "Class names the owner's code switches keep their look", "file": "test-own-css-owner-classes.mjs", "secs": 30},
+  {"name": "Tabs made of plain links in a list light up when chosen", "file": "test-own-css-owner-tabs.mjs", "secs": 30},
   {"name": "A carousel the owner's code runs with the real Swiper keeps each slide's look, and our stand-in steps aside", "file": "test-own-css-real-swiper.mjs", "secs": 30},
   {"name": "An element the owner's code replaced while we measured takes the look of its twin", "file": "test-own-css-twin.mjs", "secs": 30},
   {"name": "A picture not yet loaded keeps its shape at the width the site gives it", "file": "test-build-dims.mjs", "secs": 3},
