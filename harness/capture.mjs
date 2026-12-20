@@ -3572,6 +3572,9 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       // drawn parts only (build.mjs GRAIN_SCRIPT, data-pv-grainmask), not over the see-through parts around them.
       if (im && fx && fx.type === 'filmGrain' && box.classList.contains('imageEffectContainer')) {
         im.setAttribute('data-pv-fx', 'film-grain'); im.setAttribute('data-pv-grainmask', '1');
+        // The block's own settings, so ours is as strong and as fast as live (build.mjs GRAIN_SCRIPT draws it from them).
+        const gv = (v) => (v != null && Number.isFinite(+v) ? +v : undefined);
+        im.setAttribute('data-pv-grain', JSON.stringify({ i: gv(fx.intensity), sh: gv(fx.shadow), v: gv(fx.speed) }));
         box.querySelectorAll('canvas').forEach((cv) => cv.remove());
         im.style.visibility = 'visible';
         n++;
