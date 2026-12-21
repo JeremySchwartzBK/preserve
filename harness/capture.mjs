@@ -2,6 +2,7 @@
 // Usage: node capture.mjs <url> <outDir>
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
@@ -4179,8 +4180,10 @@ export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 11
 // colour behind it; over a picture or a gradient it keeps its still. Drawings that have a stand-in of their own
 // (Squarespace's glow that follows the pointer, its churning gradient, its picture effects) are left to those.
 // The film is made in the page (MediaRecorder, WebM) and, where ffmpeg is at hand, also saved as H.264 for Safari.
-export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxSeconds = 15, budgetMs = 100000 } = {}) {
+export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxSeconds = 15, budgetMs = 200000, stepMs = 60000 } = {}) {
   const t00 = Date.now(), out = { seen: 0, kept: 0, films: [], left: [] };
+  // Filming picture by picture (below) needs ffmpeg to put the pictures together; without it the film is made as before.
+  const canStep = await ffmpeg(['-version'], true).then(() => true, () => false);
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   out.seen = await page.evaluate(() => { let k = 0; for (const c of document.querySelectorAll('canvas[data-preserve-canvas]')) {
     if (c.hasAttribute('data-preserve-follow') || c.hasAttribute('data-preserve-liquid') || c.hasAttribute('data-preserve-fx') || c.hasAttribute('data-pv-pointer')) continue;
@@ -4188,7 +4191,7 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
     c.setAttribute('data-preserve-cf', String(k++)); } return k; }).catch(() => 0);
   for (let i = 0; i < out.seen && i < 8 && out.kept < maxFilms; i++) {
     if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
-    const res = await page.evaluate(async ([i, maxS]) => {
+    const res = await page.evaluate(async ([i, maxS, canStep, stepMs]) => {
       const mark = document.querySelector(`[data-preserve-cf="${i}"]`); if (!mark) return null;
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // A drawing some sites keep as a still while it is off screen and swap for a live one when it comes into view:
@@ -4255,7 +4258,45 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       }
       const sc = Math.min(1, 1280 / Math.max(c.width, c.height)), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
       const K = document.createElement('canvas'); K.width = W; K.height = H; const kx = K.getContext('2d');
-      let on = true; const paint = () => { if (!on) return; try { if (bg) { kx.fillStyle = bg; kx.fillRect(0, 0, W, H); } else kx.clearRect(0, 0, W, H); kx.drawImage(c, 0, 0, W, H); } catch {} requestAnimationFrame(paint); }; paint();
+      const once = () => { try { if (bg) { kx.fillStyle = bg; kx.fillRect(0, 0, W, H); } else kx.clearRect(0, 0, W, H); kx.drawImage(c, 0, 0, W, H); } catch {} };
+      // Filmed picture by picture where the drawing lets us: a film made as time passes holds only the pictures the
+      // machine managed to draw, and a machine with no graphics card draws a heavy one about ten times a second, so
+      // the film showed each picture three times over and the copy's background moved in jerks where live is smooth
+      // (a template's swirling hero background, spot check 4, 2026-12-19). Here the page's clock is ours for the length
+      // of the film: its frame callbacks are held and called one thirtieth of a second apart by the clock we hand
+      // them, however long each drawing takes, and each picture drawn is kept. A drawing that does not go by frame
+      // callbacks (the first twelve steps leave it mostly unchanged) is filmed as time passes, as before. Afterwards
+      // the page's clock carries on from where ours stopped, never backwards.
+      if (canStep) {
+        const P = performance, oRAF = window.requestAnimationFrame, oCAF = window.cancelAnimationFrame, oNow = P.now, OD = Date, oDate = OD.now, hadNow = Object.prototype.hasOwnProperty.call(P, 'now');
+        const real = () => oNow.call(P), tick = () => new Promise((r) => setTimeout(r, 0));
+        const q = new Map(); let id = 1e9, vt = real(); const t0 = vt, d0 = oDate.call(OD), dt = 1000 / 30, N = Math.max(1, Math.round(T / dt));
+        window.requestAnimationFrame = (cb) => { q.set(++id, cb); return id; };
+        window.cancelAnimationFrame = (h) => { if (!q.delete(h)) oCAF.call(window, h); };
+        // Each reading of our clock moves it on by a hair, so code that waits by reading the clock over and over still gets
+        // there (it would wait for ever on a clock that stands still between steps).
+        let off = null; const ours = () => (off === null ? Math.round(d0 + (vt += 0.002) - t0) : Math.round(oDate.call(OD) + off));
+        // "new Date()" tells our time too (a drawing may read the time that way), for as long as our clock is ahead.
+        class PvDate extends OD { constructor(...a) { if (a.length) super(...a); else super(ours()); } static now() { return ours(); } }
+        P.now = () => (vt += 0.002); window.Date = PvDate;
+        // Callbacks already asked for by the real clock come in first and ask again through ours.
+        await new Promise((r) => oRAF.call(window, () => oRAF.call(window, r)));
+        const frames = [], r0 = real(); let prev = null, changed = 0, ok = true;
+        for (let k = 0; k < N; k++) {
+          vt = Math.max(vt, t0 + (k + 1) * dt); const cbs = [...q.values()]; q.clear(); for (const cb of cbs) { try { cb(vt); } catch {} }
+          if (k < 12) { const g = sig(); if (prev && g && g.some((v, j) => v !== prev[j])) changed++; prev = g; if (k === 11 && changed < 8) { ok = false; break; } }
+          once(); frames.push(K.toDataURL('image/jpeg', 0.92));
+          if (k % 4 === 3) await tick();
+          if (real() - r0 > stepMs) break;
+        }
+        off = vt - real();
+        if (off > 0) { P.now = () => oNow.call(P) + off; window.requestAnimationFrame = (cb) => oRAF.call(window, (t) => cb(t + off)); }
+        else { if (hadNow) P.now = oNow; else delete P.now; window.Date = OD; window.requestAnimationFrame = oRAF; }
+        window.cancelAnimationFrame = oCAF;
+        for (const cb of q.values()) window.requestAnimationFrame(cb);
+        if (ok && frames.length >= 30) { window.__pvFilmFrames = frames; return { T: Math.round(frames.length * dt), looped: looped && frames.length === N, w: W, h: H, bg, stepped: frames.length }; }
+      }
+      let on = true; const paint = () => { if (!on) return; once(); requestAnimationFrame(paint); }; paint();
       let url = null;
       try {
         const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
@@ -4267,12 +4308,34 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       } catch (e) { on = false; return { why: 'cannot be filmed: ' + String(e.message).slice(0, 80) }; }
       if (!url || url.length < 2000) return { why: 'nothing filmed' };
       return { T: Math.round(T), looped, w: W, h: H, bg, url };
-    }, [i, maxSeconds]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    }, [i, maxSeconds, canStep, stepMs]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
     if (!res) continue;
-    if (!res.url) { out.left.push(res); continue; }
+    if (!res.url && !res.stepped) { out.left.push(res); continue; }
     const still = await page.evaluate((i) => document.querySelector(`[data-preserve-cf="${i}"]`)?.getAttribute('data-preserve-canvas'), i).catch(() => null);
     if (!still) continue;
     const file = still.replace(/\.png$/, '.webm'), full = path.join(outDir, 'stills', file);
+    if (res.stepped) {
+      // The pictures come over a few at a time and are put together at thirty a second.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvfilm-')); let n = 0, made = false;
+      try {
+        for (let a = 0; a < res.stepped; a += 30) { const part = await page.evaluate(([a, b]) => (window.__pvFilmFrames || []).slice(a, b), [a, a + 30]); for (const u of part) fs.writeFileSync(path.join(dir, `f${String(n++).padStart(5, '0')}.jpg`), Buffer.from(u.split(',')[1], 'base64')); }
+        if (n === res.stepped) {
+          const src = ['-framerate', '30', '-i', path.join(dir, 'f%05d.jpg'), '-an'], even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+          await ffmpeg([...src, '-vf', even, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '26', '-preset', 'medium', '-movflags', '+faststart', full.replace(/\.webm$/, '.mp4')]);
+          // Thirty different pictures a second cost more to keep than ten shown three times each: a detailed drawing came
+          // out at twelve megabytes. The WebM is held to about the size of the H.264 beside it.
+          const cap = String(Math.round(Math.max(6e5, 3.5e6 * (res.w * res.h) / (1280 * 720))));
+          await ffmpeg([...src, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', cap, '-crf', '36', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', full]);
+          made = true;
+        }
+      } catch {}
+      await page.evaluate(() => { delete window.__pvFilmFrames; }).catch(() => {});
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (!made) { for (const f of [full, full.replace(/\.webm$/, '.mp4')]) fs.rmSync(f, { force: true }); out.left.push({ why: 'pictures could not be put together' }); continue; }
+      await page.evaluate(([i, f]) => document.querySelector(`[data-preserve-cf="${i}"]`)?.setAttribute('data-preserve-film', f), [i, file]).catch(() => {});
+      out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: true, stepped: res.stepped, ...(res.bg ? { on: res.bg } : {}) });
+      continue;
+    }
     fs.writeFileSync(full, Buffer.from(res.url.split(',')[1], 'base64'));
     // A tidy pair of files where ffmpeg is at hand (the runner has it): H.264 for Safari, and the WebM made anew so
     // that it knows its own length and loops cleanly. Without it the film from the page is used as it is.
@@ -4290,7 +4353,7 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
   if (out.seen) await sleep(300);
   return out;
 }
-const ffmpeg = (args) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', ...args], { timeout: 180000, maxBuffer: 1 << 20 }, (e) => (e ? reject(e) : resolve())));
+const ffmpeg = (args, bare) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', ...(bare ? [] : ['-hide_banner', '-loglevel', 'error', '-y']), ...args], { timeout: 180000, maxBuffer: 1 << 20 }, (e) => (e ? reject(e) : resolve())));
 
 // Pictures of each font as the live site draws it, for the review's Fonts step (Adobe files can't be shipped; pictures
 // can). For each font face the page loaded:

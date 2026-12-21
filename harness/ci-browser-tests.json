@@ -307,6 +307,7 @@
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 60},
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
   {"name": "A still the site swaps for a live drawing in view is filmed from the live one", "file": "test-canvas-film-swapped.mjs", "secs": 40},
+  {"name": "A drawing that is slow to make is filmed picture by picture on a stepped clock", "file": "test-canvas-film-stepped.mjs", "secs": 60},
   {"name": "Which live entrances count as lost in the copy", "file": "test-gate-entrance-match.mjs", "secs": 3},
   {"name": "A picture the live page cannot show either is not a miss of the copy", "file": "test-gate-broken-live.mjs", "secs": 5},
   {"name": "A copy whose links and buttons take no clicks is held", "file": "test-gate-dead-page.mjs", "secs": 5},
