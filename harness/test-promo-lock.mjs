@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 // The app pop-up names are in the list on other platforms only; the platform is read when lib.mjs loads.
 process.env.PRESERVE_PLATFORM = 'shopify';
-const { unlockPromoLock, OVERLAY_SELECTORS } = await import('./lib.mjs');
+const { unlockPromoLock, OVERLAY_SELECTORS, hideOverlays } = await import('./lib.mjs');
 
 const sel = OVERLAY_SELECTORS.join(',');
 const html = `<!doctype html><html><head><style>body{margin:0}main{display:block;height:5000px;background:linear-gradient(#fff,#888)}</style></head><body><main>Hi</main></body></html>`;
@@ -42,5 +42,11 @@ try {
   await p.evaluate(() => { const d = document.createElement('div'); d.id = 'attentive_overlay'; d.style.cssText = 'position:fixed;left:0;bottom:0;width:100vw;height:0'; document.body.appendChild(d); document.body.style.height = 'unset'; });
   await p.waitForTimeout(100);
   assert.equal(await canScroll(p), false, 'a closed pop-up does not unlock the page');
+  // The check's look at the live page takes the lock off too (hideOverlays): a locked live page is photographed one
+  // window tall and the copy, which scrolls, read as half different at other widths (Lindsay Letters, 2026-12-21).
+  await p.setContent(html);
+  await p.evaluate(popup); await p.evaluate(lock);
+  await hideOverlays(p);
+  assert.equal(await canScroll(p), true, 'the check sees the live page unlocked');
   console.log('ok');
 } finally { await b.close(); }
