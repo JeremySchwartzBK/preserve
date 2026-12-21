@@ -49,12 +49,20 @@ const r3 = (v) => +v.toFixed(3);
 // Leaf blocks on screen (as probeMotion picks them), in viewport pixels.
 const blocksOnScreen = (page) => page.evaluate(() => {
   const sel = '[id^="block-"],[data-block-id]';
-  return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel)).map((b) => {
+  const els = [];
+  const out = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel)).map((b) => {
     const r = b.getBoundingClientRect();
     const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
-    return x1 - x0 < 24 || y1 - y0 < 24 ? null : { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+    if (x1 - x0 < 24 || y1 - y0 < 24) return null;
+    els.push(b);
+    return { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
   }).filter(Boolean);
+  window.__pvBlocksSeen = els;
+  return out;
 });
+// Where each of those blocks sits in the page's layout, in window pixels: by the boxes it is laid out in, so a block
+// a hover lifts or tilts (a transform) stays where it was, and only a block the page itself moved reads as moved.
+const blockTops = (page) => page.evaluate(() => (window.__pvBlocksSeen || []).map((e) => { let y = 0; for (let a = e; a; a = a.offsetParent) y += a.offsetTop; return y - scrollY; }));
 
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
@@ -171,16 +179,28 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide-hover'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + ', [data-pv-hover-hide]{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
       for (let s = 0; s < SCREENS && s * vh < H; s++) {
         await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s * vh); await page.mouse.move(0, 0); await sleep(1500);
-        const blocks = await blocksOnScreen(page);
-        const base = await shot(page); await sleep(600); const idleShot = await shot(page);
+        // The picture everything is compared with is one taken while nothing on the page was moving.
+        let blocks, t0, base;
+        for (let k = 0; k < 3; k++) {
+          blocks = await blocksOnScreen(page); t0 = await blockTops(page); base = await shot(page);
+          const t1 = await blockTops(page); if (!t1.some((t, i) => Math.abs(t - t0[i]) > 0.5)) break; await sleep(700);
+        }
+        await sleep(600); const idleShot = await shot(page);
         const best = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
           const cc = r % 2 ? cols - 1 - c : c; // back and forth, as a hand would
           await page.mouse.move(Math.round(vw * (cc + 0.5) / cols), Math.round(vh * (r + 0.5) / rows), { steps: 4 });
           await sleep(350);
+          // A block the page moved while the mouse was about (a self-playing slideshow above it changing height: Minnie
+          // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
+          // shapes read as reacting to the mouse on the live page only, 2026-12-21) is compared where it went, not
+          // where it was. A picture taken while the page was still moving tells nothing and is passed over.
+          const tb = await blockTops(page);
           const sh = await shot(page);
-          for (const b of blocks) best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b));
+          const ta = await blockTops(page);
+          if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
+          blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }
         for (const b of blocks) {
           const idle = changed(base, idleShot, b);
@@ -341,11 +361,17 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         if (!document.getElementById('pv-pin-hide')) { const st = document.createElement('style'); st.id = 'pv-pin-hide'; st.textContent = '[data-pv-hid],[data-pv-hid] *{visibility:hidden!important;transition:none!important}'; document.head.appendChild(st); }
         for (const e of new Set([...document.querySelectorAll('header,#header,.header'), ...pinned])) e.setAttribute('data-pv-hid', '');
       }, k);
-      const r1 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
-      const a = await shot(page); await sleep(500); const a2 = await shot(page);
+      const at1 = () => page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
+      let r1 = await at1(), a = await shot(page);
+      for (let k1 = 0; k1 < 2; k1++) { const q = await at1(); if (Math.abs(q.top - r1.top) <= 0.5 && Math.abs(q.left - r1.left) <= 0.5) break; await sleep(700); r1 = await at1(); a = await shot(page); }
+      await sleep(500); const a2 = await shot(page);
       await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1 + (isHead ? Math.round(vh * 0.6) : d)); await sleep(800);
-      const r2 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
-      const b = await shot(page);
+      // The second picture is taken again (twice at most) when the section moved while it was taken: a slideshow above
+      // it changing height carried it down part-way through, and a plain section read as changing with the scroll on
+      // the live page only (Minnie Bird's "get the app" section, 2026-12-21).
+      const where = () => page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
+      let r2 = await where(), b = await shot(page);
+      for (let k2 = 0; k2 < 2; k2++) { const r3b = await where(); if (Math.abs(r3b.top - r2.top) <= 0.5 && Math.abs(r3b.left - r2.left) <= 0.5) break; await sleep(700); r2 = await where(); b = await shot(page); }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) e.removeAttribute('data-pv-hid'); });
       if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-bg]')) { const [v, pr] = e.dataset.pvBg.split('|'); e.style.removeProperty('background'); if (v) e.style.setProperty('background', v, pr); delete e.dataset.pvBg; } for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
