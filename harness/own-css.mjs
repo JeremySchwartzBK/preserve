@@ -903,6 +903,8 @@ async function layoutCss(base, stage, layout, report) {
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-tcyc]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tcyc')); c.v = c.v.map(rename); c.seq = c.seq.map((s) => s.map(rename)); $(el).attr('data-pv-tcyc', JSON.stringify(c)); } catch {} });
+    // And the class names a part carries at some window widths only (build.mjs WIDTH_SIZES_SCRIPT, listed with a dot).
+    $('[data-pv-ws]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-ws')), o = {}; let any = false; for (const k in c) { const r = k[0] === '.' ? '.' + rename(k.slice(1)) : k; if (r !== k) any = true; o[r] = c[k]; } if (any) $(el).attr('data-pv-ws', JSON.stringify(o)); } catch {} });
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });

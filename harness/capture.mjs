@@ -3761,8 +3761,22 @@ export async function shadowStills(page, outDir, prof, info) {
 const WS_SNAP = (ownsPad) => {
   const out = {}, G = ['d', 'points', 'viewBox', 'x', 'y', 'width', 'height', 'transform', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'];
   window.__pvWsN = window.__pvWsN || 0;
+  const first = !window.__pvWsSeen; window.__pvWsSeen = 1;
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
+    // Class names the site's script gives a part for the room it has (a film player marked "medium" from a certain
+    // width up, with a bigger play button): each name that comes or goes on a part that was there from the start is
+    // read like a written value, '1' with the name and '' without, under the name with a dot before it.
+    const cn = typeof e.className === 'string' ? e.className : e.getAttribute('class') || '';
+    if (e.__pvC0 === undefined) { e.__pvC0 = cn; if (!first) e.__pvCx = 1; }
+    let cls = null;
+    if (!e.__pvCx && (cn !== e.__pvC0 || e.__pvCs)) {
+      const a = new Set(e.__pvC0.split(/\s+/).filter(Boolean)), b = new Set(cn.split(/\s+/).filter(Boolean)), S = (e.__pvCs ||= new Set());
+      for (const x of b) if (!a.has(x)) S.add(x);
+      for (const x of a) if (!b.has(x)) S.add(x);
+      if (S.size > 6) e.__pvCx = 1; else if (S.size) { cls = {}; for (const x of S) cls['.' + x] = b.has(x) ? '1' : ''; }
+    }
+    if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = 'w' + (++window.__pvWsN); out[e.__pvWs] = cls; continue; }
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
     // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
     // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
@@ -3772,6 +3786,7 @@ const WS_SNAP = (ownsPad) => {
     const o = {};
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
+    if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
     if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
     out[e.__pvWs] = o;
@@ -3822,16 +3837,22 @@ export async function widthSizes(page, prof) {
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
-  const S = {}, again = {}; let s1;
+  const S = {}, again = {}; let s1, C0 = {};
+  // What each part's class names were before the tour, for the names that came or went on the way.
+  const bases = () => page.evaluate(() => { const o = {}; for (const e of document.body.getElementsByTagName('*')) { if (!e.__pvWs || !e.__pvCs || e.__pvCx) continue; const a = new Set(e.__pvC0.split(/\s+/).filter(Boolean)); o[e.__pvWs] = {}; for (const x of e.__pvCs) o[e.__pvWs]['.' + x] = a.has(x) ? '1' : ''; } return o; }).catch(() => ({}));
+  // A class name reads as it did before the tour wherever a look did not list it (it is listed from the first look
+  // that finds it changed); a written value that is not there reads ''; a part that is not there reads null.
+  const at0 = (snap, id, p) => (p[0] === '.' ? (C0[id] && p in C0[id] ? (snap[id] && p in snap[id] ? snap[id][p] : C0[id][p]) : null) : snap[id] ? snap[id][p] ?? '' : null);
   try {
     for (const w of widths) S[w] = await at(w);
     // Where the live page jumps between two widths, look again half-way, a few times over: the jump is then known to
     // within a few dozen pixels of window width.
     for (let round = 0; round < 4; round++) {
       const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
-      for (const id in s0) for (const p of new Set([...Object.keys(s0[id]), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
-        if ((s0b[id]?.[p] ?? '') !== (s0[id][p] ?? '')) continue;
-        const rows = ws.map((w) => [w, w === W ? s0[id][p] ?? '' : S[w][id] ? S[w][id][p] ?? '' : null]).filter((r) => r[1] != null);
+      C0 = await bases();
+      for (const id of new Set([...Object.keys(s0), ...Object.keys(C0)])) for (const p of new Set([...Object.keys(s0[id] || {}), ...Object.keys(C0[id] || {}), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
+        if (at0(s0b, id, p) !== at0(s0, id, p)) continue;
+        const rows = ws.map((w) => [w, at0(w === W ? s0 : S[w], id, p)]).filter((r) => r[1] != null);
         for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
       }
       if (!more.size || more.size > 6) break;
@@ -3840,13 +3861,12 @@ export async function widthSizes(page, prof) {
     // What a width gave once it must give again: a second visit to two of the widths tells the values that follow the
     // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
     for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
-  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
-  const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0;
+  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); C0 = await bases(); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
+  const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0, classes = 0;
   if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
   // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
   // at two across and not at three) reads '' where it is not written, and the copy takes it off there.
   const seen = {}; for (const snap of [s0, ...Object.values(S)]) for (const id in snap) for (const p in snap[id]) (seen[id] ||= new Set()).add(p);
-  const at0 = (snap, id, p) => (snap[id] ? snap[id][p] ?? '' : null);
   for (const id in seen) for (const p of seen[id]) {
     const base = at0(s0, id, p); if (base == null) continue;
     if (at0(s0b, id, p) !== base) { moving++; continue; }
@@ -3858,6 +3878,10 @@ export async function widthSizes(page, prof) {
     // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
     // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.
     const back = at0(s1, id, p);
+    // A class name follows the window only when it is back as it was once the window is: one that stays (a part
+    // marked "seen" as it first comes into view) is the page moving on, and so is one that comes and goes more than
+    // twice along the widths.
+    if (p[0] === '.') { if (back === base && wsTable(rows).filter((r) => r[2]).length <= 2 && Object.keys(tables).filter((k) => Object.keys(tables[k]).some((q) => q[0] === '.')).length < 40) { (tables[id] ||= {})[p] = wsTable(rows); n++; classes++; } else notBack++; continue; }
     if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
     if (!wsSame(back, base)) {
       rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
@@ -3901,7 +3925,7 @@ export async function widthSizes(page, prof) {
       // for the part.
       for (const x of [e, ...e.querySelectorAll('[data-pv-gi],[data-pv-at]')]) { x.removeAttribute('data-pv-gi'); x.removeAttribute('data-pv-at'); } }
     return k; }, Object.keys(s0)).catch(() => 0);
-  return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}) } : 0;
+  return parts || putBack || born ? { parts, values: n, ...(moving ? { moving } : {}), ...(notBack ? { notBack } : {}), ...(putBack ? { putBack } : {}), ...(born ? { born } : {}), ...(classes ? { classes } : {}) } : 0;
 }
 
 // The header's height for HEADER_PAD_SCRIPT, once it has settled: the page has just been scrolled back, and a header
