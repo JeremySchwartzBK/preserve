@@ -259,7 +259,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // that repeats to fill a strip names each twice.
     if (L.deleg.c && links) { const got = new Set(); for (const e of document.querySelectorAll('a[href^="#"]')) { const h = e.getAttribute('href'); if (h.length < 3 || got.has(h)) continue; let named = null; try { named = document.getElementById(decodeURIComponent(h.slice(1))) || document.getElementsByName(decodeURIComponent(h.slice(1)))[0]; } catch {} if (named) continue; const was = list.length; add(e, 'c', 'script-link'); if (list.length > was) got.add(h); } }
     // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
-    if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && !e.matches('button,[role=button],[aria-expanded],[aria-controls],summary,a')) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
+    // (A holder that names what its buttons control is still a holder: Lindsay Letters' <carousel-navigation
+    // aria-controls> with a button per collection was pressed once in its middle, "nothing changed", and neither tab
+    // did anything in the copy, 2026-12-21.)
+    const holder = (e) => !e.matches('button,[role=button],summary,a') && (!e.matches('[aria-expanded],[aria-controls]') || e.querySelectorAll('button,[role=button],[role=tab]').length >= 2);
+    if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && holder(e)) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
     // Controls the site builder's own code listens on have stand-ins of ours, each for its kind, and are not pressed
     // here. One kind had none: a control that takes the visitor elsewhere on the page (a banner's "scroll down" arrow).
     // A few small ones that name themselves that way are pressed last, and kept only if the page moves (pressScroll).
@@ -284,7 +288,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // pressed once, in its middle, "nothing changed", and no tab did anything in the copy (Highgear's services tabs,
     // a Will Myers plugin, 2026-12-15). Those controls are a set (data-preserve-grp): see "pick one of several" below.
     const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL));
-    const boxOnly = new Set(list.filter((y) => y.k === 'c' && !y.e.matches(CTRL + ',a') && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
+    const boxOnly = new Set(list.filter((y) => y.k === 'c' && (shop ? holder(y.e) : !y.e.matches(CTRL + ',a')) && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
     if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
     // Tabs that are not side by side in the markup: links within the page that name nothing (a script's own
     // controls), or parts marked as tabs, that share one class name. Each sat in its own panel on a doctor's practice
