@@ -92,6 +92,11 @@ export async function optimizeFirstScreen(baseUrl, siteDir, variant, pages) {
         }
         return out;
       }, { used: [...used], emitSrc: emit.toString() });
+      // Browsers ignore an @import that comes after any other rule, and joining several sheets puts a later sheet's
+      // @import (often Google Fonts) mid-style: the font never loads (New York Cares, custom-site round 0, 2026-12-21).
+      const IMP = /@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;{}]*;/g;
+      const imports = cssText.match(IMP) || [];
+      if (imports.length) cssText = [...new Set(imports)].join('') + cssText.replace(IMP, '');
       await ctx.close();
     }
     const p = path.join(siteDir, 'variants', variant, file);
