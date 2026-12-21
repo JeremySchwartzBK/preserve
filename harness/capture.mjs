@@ -771,7 +771,30 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (scrollY !== y0) scrollTo(0, y0);
       }
       if (keys) step = async () => { slickKey(39); await sleep(700); };
-      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : 'none';
+      // One with no arrows, no timer and no keys, that is only ever dragged (SoccerMaxx's product cards each hold a
+      // Flickity carousel of pictures whose theme turns keys and arrows off, Shopify round 2): stepped the way a
+      // visitor does it, by a drag across it with the pointer (pointer and mouse events of ours on the part under
+      // the pointer), one slide per drag, so its path is recorded like any other. Tried once to the left; used
+      // when the slides change and stay changed, and the slides are put back. Every platform but Squarespace.
+      const dragBy = async (dir) => {
+        let r = g.getBoundingClientRect(); if (r.width < 40 || r.height < 20) return false;
+        if (r.top < 0 || r.bottom > innerHeight) { scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2))); await sleep(120); r = g.getBoundingClientRect(); }
+        const y = Math.min(innerHeight - 2, Math.max(2, r.top + r.height / 2)), x0 = Math.min(innerWidth - 2, Math.max(2, r.left + r.width * (dir > 0 ? 0.75 : 0.25))), dx = -dir * Math.min(r.width, innerWidth) * 0.5;
+        const tgt = document.elementFromPoint(x0, y); if (!tgt || !g.contains(tgt)) return false;
+        const fire = (el, type, x) => { const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x + scrollX, pageY: y + scrollY, button: 0, buttons: /up$/.test(type) ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: window }; el.dispatchEvent(/^pointer/.test(type) ? new PointerEvent(type, o) : new MouseEvent(type, o)); };
+        fire(tgt, 'pointerdown', x0); fire(tgt, 'mousedown', x0);
+        for (let i = 1; i <= 8; i++) { const x = x0 + dx * i / 8, el = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(2, x)), y) || tgt; fire(el, 'pointermove', x); fire(el, 'mousemove', x); await sleep(25); }
+        const end = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(2, x0 + dx)), y) || tgt; fire(end, 'pointerup', x0 + dx); fire(end, 'mouseup', x0 + dx);
+        return true;
+      };
+      let drags = false;
+      if (!keys && !step && !auto && anyKeys) {
+        const y0 = scrollY, a = await settle();
+        if (await dragBy(1)) { await sleep(700); if (!same(await settle(), a)) { drags = true; await dragBy(-1); await sleep(700); await settle(); } }
+        if (!drags && scrollY !== y0) scrollTo(0, y0);
+      }
+      if (drags) step = async () => { await dragBy(1); await sleep(700); };
+      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
@@ -943,6 +966,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const prev = prevs.find(shown) || prevs[0];
       if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
       if (res.how === 'keys' && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { slickKey(37); await sleep(500); }
+      if (res.how === 'drag' && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { await dragBy(-1); await sleep(600); }
       // Its slide pickers: a row of buttons beside it, one per slide (dots, numbers, the site's own buttons), that jump
       // straight to a slide. Each is pressed once on the live page and the slide it brings up is noted, so the copy's
       // buttons jump there too and the one for the slide on screen is marked. Marine Federal's hero dots, built by the
