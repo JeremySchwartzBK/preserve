@@ -3952,7 +3952,9 @@ export async function widthSizes(page, prof) {
     // A class name follows the window only when it is back as it was once the window is: one that stays (a part
     // marked "seen" as it first comes into view) is the page moving on, and so is one that comes and goes more than
     // twice along the widths.
-    if (p[0] === '.' || p[0] === '?') { if (back === base && wsTable(rows).filter((r) => r[2]).length <= 2 && Object.keys(tables).filter((k) => Object.keys(tables[k]).some((q) => q[0] === '.' || q[0] === '?')).length < 40) { (tables[id] ||= {})[p] = wsTable(rows); n++; classes++; } else notBack++; continue; }
+    // An attribute counts as such a mark when it has two states in all (there or not, one word or another): a number
+    // a script keeps on a part for its own sums (a ratio, a font size) is not one.
+    if (p[0] === '.' || p[0] === '?') { if (back === base && (p[0] === '.' || new Set(rows.map((r) => r[1])).size <= 2) && wsTable(rows).filter((r) => r[2]).length <= 2 && Object.keys(tables).filter((k) => Object.keys(tables[k]).some((q) => q[0] === '.' || q[0] === '?')).length < 40) { (tables[id] ||= {})[p] = wsTable(rows); n++; classes++; } else notBack++; continue; }
     if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
     if (!wsSame(back, base)) {
       rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
