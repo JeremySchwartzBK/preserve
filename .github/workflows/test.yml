@@ -92,6 +92,9 @@ jobs:
       - name: The first copy fixes only findings the check is sure of, within its limits
         working-directory: harness
         run: node test-autofix.mjs
+      - name: The runtime AI not answering is told apart from a quiet day
+        working-directory: harness
+        run: node test-ai-health.mjs
       - name: Heavy PNG pictures are saved as WebP only when no one could tell
         working-directory: harness
         run: node test-png-lighter.mjs
