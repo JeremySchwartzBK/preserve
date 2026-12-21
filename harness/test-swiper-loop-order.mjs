@@ -4,10 +4,12 @@
 // its start, so the row slid backwards across every slide (eatminniebird's Will Myers hero, the third press of "next",
 // 2026-12-21). A speed the site wrote as text ("500") is a number all the same: added to the autoplay delay as text it
 // set the timer to 4,500,500 ms, so the hero never moved on by itself.
+// The row is put back in order when the copy is built (build.mjs loopInOrder), then played (SLIDER_SCRIPT).
 // Usage: node test-swiper-loop-order.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { SLIDER_SCRIPT } from './build.mjs';
+import * as cheerio from 'cheerio';
+import { SLIDER_SCRIPT, loopInOrder } from './build.mjs';
 
 const order = [2, 3, 0, 1];
 const cfg = { id: 0, effect: 'slide', speed: '200', loop: true, autoplay: 400, autoHeight: false, spv: 1, gap: 0 };
@@ -17,6 +19,7 @@ ${order.map((k, i) => `<div class="swiper-slide${i === 2 ? ' swiper-slide-active
 </div><div class="swiper-pagination">${[0, 1, 2, 3].map((k) => `<span class="swiper-pagination-bullet${k === 0 ? ' swiper-pagination-bullet-active' : ''}"></span>`).join('')}</div>
 <div class="swiper-button-next" id="next"></div><div class="swiper-button-prev" id="prev"></div></div>`;
 
+const built = (html) => { const $ = cheerio.load(html); assert.equal(loopInOrder($), 1, 'the looping row is put in order'); return $.html(); };
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
 // Slide on show: the one whose box sits in the row's window, read from where it is drawn.
@@ -24,13 +27,13 @@ const shown = () => page.evaluate(() => { const box = document.querySelector('.s
 const x = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.swiper-wrapper')).transform).m41);
 
 // Autoplay: the timer is the delay plus the move (400 + 200 ms), not 400 followed by "200" as text.
-await page.setContent(PAGE + SLIDER_SCRIPT);
+await page.setContent(built(PAGE) + SLIDER_SCRIPT);
 assert.equal(await shown(), 's0', 'opens on the first slide');
 await page.waitForTimeout(1500);
 assert.notEqual(await shown(), 's0', 'moves on by itself');
 
 // Pressed round the whole loop: every move goes forward, the row never runs backwards across the slides.
-await page.setContent(PAGE.replace('"autoplay":400', '"autoplay":0') + SLIDER_SCRIPT);
+await page.setContent(built(PAGE.replace('"autoplay":400', '"autoplay":0')) + SLIDER_SCRIPT);
 const seen = [await shown()];
 for (let k = 0; k < 5; k++) {
   const x0 = await x();

@@ -418,6 +418,11 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
   return out;
 }
 
+// A Vimeo or YouTube film in the provider's own player (live) or our box that starts it (copy: build.mjs
+// embedFilms / EMBED_SCRIPT, data-pv-bgvideo): the copy's player never starts while our checks look (__pvStill) and
+// the provider may or may not play in our browser, so whether it moves says nothing about the copy. Left out of the
+// parts watched for moving by themselves, as galleries are (Minnie Bird's franchise film, 2026-12-21).
+const FILM_SEL = '[data-pv-embed], [data-pv-bgvideo], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
@@ -518,14 +523,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     }).catch(() => []);
     const overVideo = new Set();
     const watch = async () => {
-      const blocks = await page.evaluate((gSel) => {
+      const blocks = await page.evaluate(([gSel, fSel]) => {
         for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'fixed' || p === 'sticky') && !e.dataset.pvHid) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }
         const sel = '[id^="block-"],[data-block-id]';
         // A block that can't be seen (inside a closed menu, or a fixed part hidden just above) shows whatever is behind
         // it, and so does one laid over most of a gallery: on Memor a closed menu's links, and on phones three lines of
         // text, sat over the home page's slideshow and were judged by its pictures (2026-11-29). The galleries
         // themselves have their own check.
-        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const gal = [...document.querySelectorAll(gSel + ',' + fSel)].map((g) => g.getBoundingClientRect());
         const overGallery = (r) => r.width * r.height > 0 && gal.some((g) => Math.max(0, Math.min(r.right, g.right) - Math.max(r.left, g.left)) * Math.max(0, Math.min(r.bottom, g.bottom) - Math.max(r.top, g.top)) > 0.5 * r.width * r.height);
         return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && !b.matches(gSel) && !b.querySelector(gSel) && !b.closest('[data-pv-hid]') && b.checkVisibility({ visibilityProperty: true })).map((b) => {
           const r = b.getBoundingClientRect();
@@ -533,7 +538,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
-      }, GALLERY_SEL);
+      }, [GALLERY_SEL, FILM_SEL]);
       // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
       // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
       // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
@@ -551,7 +556,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
         }
         return out;
-      }, [GALLERY_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
+      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       const shots = [];
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).

@@ -66,6 +66,7 @@
   {"name": "Animated pictures are left out of picture comparisons like videos", "file": "test-animated-mask.mjs", "secs": 0},
   {"name": "Overlapping left-out areas count once in picture comparisons", "file": "test-diff-mask-overlap.mjs", "secs": 0},
   {"name": "A block over a playing video counts as moving", "file": "test-motion-video.mjs", "secs": 16},
+  {"name": "A Vimeo or YouTube film in its provider's player is not watched for moving by itself", "file": "test-motion-film-frame.mjs", "secs": 30},
   {"name": "Hover pictures leave videos out", "file": "test-behavior-hover-video.mjs", "secs": 24},
   {"name": "A part the page itself moves (a slideshow above changing height) is no hover or scroll effect; a hover that lifts its block still counts", "file": "test-behavior-page-shift.mjs", "secs": 60},
   {"name": "The other-widths check pictures the whole page as a visitor scrolling sees it", "file": "test-resize-stitch.mjs", "secs": 2},
