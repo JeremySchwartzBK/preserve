@@ -188,6 +188,7 @@
   {"name": "The app's review of a Preserve with inner pages: page tabs, each page's issues, leaving a page out", "file": "test-app-pages.mjs", "secs": 24},
   {"name": "The page picker on New Preserve: menu pages first, the plan's limit, the wait said up front", "file": "test-app-picker.mjs", "secs": 10},
   {"name": "The Tour's button keeps what is typed when the app redraws before it saves", "file": "test-app-cta.mjs", "secs": 10},
+  {"name": "A Preserve in review opens on Fonts while a font still needs an answer, then on Look and Feel", "file": "test-app-start-tab.mjs", "secs": 10},
   {"name": "A Tour uses the studio's end button unless it has its own, and can go back to it", "file": "test-app-studio-cta.mjs", "secs": 12},
   {"name": "Account settings reads colors from the studio's site and fills the brand form unsaved", "file": "test-app-brand-reader.mjs", "secs": 14},
   {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
