@@ -280,6 +280,7 @@
   {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 40},
   {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
   {"name": "After a drag, the first press of a Swiper row's arrow still moves it", "file": "test-swiper-drag-then-arrow.mjs", "secs": 5},
+  {"name": "A looping Swiper saved in Swiper 11's moved-round order plays forward round the loop, and plays by itself", "file": "test-swiper-loop-order.mjs", "secs": 5},
   {"name": "A Swiper row is laid out again when its own box changes width", "file": "test-swiper-box-resize.mjs", "secs": 5},
   {"name": "The Swiper stand-in swaps looks only between slides of one kind, and its counter follows", "file": "test-swiper-kinds.mjs", "secs": 10},
   {"name": "A Swiper row follows the slide counts the site set for each window width", "file": "test-swiper-breakpoints.mjs", "secs": 5},

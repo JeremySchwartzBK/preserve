@@ -95,7 +95,7 @@ export async function markRestartedVideos(page) {
 export function noteSwipers() {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -262,12 +262,14 @@ export function snapshotDom() {
     // ticker: recorded as "flow" (with its direction), where it used to be saved as "no autoplay" and stood still
     // (Beachapalooza's photo strip and four more of Vative's sites, gap row 165). With an uneven pace it is plain
     // autoplay, one slide after another.
+    // Speed and delay are kept as numbers when the site wrote them as text: an add-on's "500" made the copy's timer
+    // "4500" + "500" = 4500500 ms, so the hero never moved on (eatminniebird's Will Myers section slider, 2026-12-21).
     const p = w.params, a = p.autoplay, apOn = a && (a === true || a.enabled !== false), wr0 = [...el.children].find((c) => c.classList.contains('swiper-wrapper'));
     // (A count of slides written as text, "1", is a count all the same: SquareKicker's section sliders. Taken for
     // slides the site sizes itself, each kept the width of the window it was saved in.)
     const spvN = typeof p.slidesPerView === 'number' ? p.slidesPerView : typeof p.slidesPerView === 'string' && /^\d+(\.\d+)?$/.test(p.slidesPerView.trim()) ? +p.slidesPerView : null;
-    const flow = apOn && a !== true && !a.delay && p.speed > 0 && p.effect !== 'fade' && wr0 && getComputedStyle(wr0).transitionTimingFunction === 'linear' ? { rev: a.reverseDirection ? 1 : 0 } : null;
-    const ap = flow ? 0 : apOn && a !== true && !a.delay ? Math.max(1, p.speed || 0) : apOn && (a.delay || a === true) ? a.delay || 3000 : 0;
+    const flow = apOn && a !== true && !+a.delay && +p.speed > 0 && p.effect !== 'fade' && wr0 && getComputedStyle(wr0).transitionTimingFunction === 'linear' ? { rev: a.reverseDirection ? 1 : 0 } : null;
+    const ap = flow ? 0 : apOn && a !== true && !+a.delay ? Math.max(1, +p.speed || 0) : apOn && (+a.delay || a === true) ? +a.delay || 3000 : 0;
     // How many slides it shows, and the space between them, at each window width the site set it up for (Swiper's
     // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
     // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
@@ -278,7 +280,7 @@ export function snapshotDom() {
       const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
       if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
     } catch {}
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
     // One dot is on, the one for the slide on show. A page saved while its carousel was changing slides (or after one
     // of our own recorders put a dot's classes back as it had found them) carried two dots marked "on": the copy's
     // styles were then measured for the wrong one, and Eddie Rocket's hero showed four bright dots and a faint one for
