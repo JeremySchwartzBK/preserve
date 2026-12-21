@@ -1195,9 +1195,10 @@ async function oneAtATime(f) {
 // live Preserve, and otherwise starts in Archived (the database decides, so two tabs can't both take the last spot).
 async function accept(id) {
   // One more word about Adobe before accepting (Jeremy, 2026-12-01): the review shows the real Adobe fonts, but without
-  // a connection visitors will see substitutes.
+  // a connection visitors will see substitutes. Not while a key just pasted is still being checked: that is a
+  // connection, and asking for it again was the third prompt Dave saw (2026-12-21).
   const c0 = store.copy(id);
-  if (c0 && adobeReal(c0) && usesAdobe(c0)) {
+  if (c0 && adobeReal(c0) && usesAdobe(c0) && store.adobe?.()?.state !== 'checking') {
     const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
   }

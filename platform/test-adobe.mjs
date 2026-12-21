@@ -1,6 +1,6 @@
 // Adobe Fonts calls (adobe.mjs) against a stand-in for Adobe's API, shaped like its documented answers.
 // Run: node platform/test-adobe.mjs
-import { adobe, ensureKit, syncFamilies, checkConnection, adobeLive } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, settle, adobeLive } from './adobe.mjs';
 import { adobeLiveTags } from './worker/src/index.js';
 
 let fails = 0;
@@ -90,6 +90,25 @@ function fakeAdobe({ token = 'good', lapsed = false, fontsGone = false } = {}) {
   const tags = adobeLiveTags([...live, { family: 'x', weight: '400', style: 'normal', src: 'https://evil.example/f.woff2' }, { family: 'y</style>', weight: '400', style: 'normal', src: 'https://use.typekit.net/af/1/2/l?a=1)x' }]);
   ok('viewer: one @font-face per Adobe face, from Adobe, as WOFF2', tags.startsWith('<style id="preserve-adobe-live">') && tags.includes(`src:url(${src}) format("woff2")`) && (tags.match(/@font-face/g) || []).length === 1);
   ok('viewer: nothing when there is nothing to show', adobeLiveTags(null) === '' && adobeLiveTags([]) === '');
+}
+
+// A kit Adobe hasn't started serving yet (Dave, 2026-12-21: checked 30 seconds after his new kit was published, marked
+// not-loading, asked for his key again). Its stylesheet answers 404 until Adobe serves it.
+{
+  const a = fakeAdobe(), api = adobe('good', { fetch: a.f });
+  const kit = await ensureKit(api, null);
+  await syncFamilies(api, kit, ['proxima-nova'], {});
+  const notYet = async (url, init) => (new URL(url).host === 'use.typekit.net' ? new Response('', { status: 404 }) : a.f(url, init));
+  const first = await checkConnection(api, kit, { fetch: notYet });
+  ok('a kit not served yet answers not-loading', first.state === 'not-loading');
+  const s1 = settle(first, { prev: 'checking', settling: true });
+  ok('just published: a new connection stays checking', s1.state === 'checking' && !s1.judged);
+  ok('just published: a working connection stays ok', settle(first, { prev: 'ok', settling: true }).state === 'ok');
+  const s2 = settle(first, { prev: 'checking', settling: false });
+  ok('minutes later it counts: not-loading', s2.state === 'not-loading' && s2.judged);
+  ok('a refused key counts at once', settle({ state: 'key-refused', problem: 'x' }, { prev: 'checking', settling: true }).state === 'key-refused');
+  const later = await checkConnection(api, kit, { fetch: a.f });
+  ok('once served: ok', settle(later, { prev: 'checking', settling: true }).state === 'ok');
 }
 
 console.log(fails ? `${fails} failed` : 'adobe: all checks pass');

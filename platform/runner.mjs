@@ -24,7 +24,7 @@ import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs'
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
-import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, settle, SETTLE_MIN, LIVE_SRC, adobeLive } from './adobe.mjs';
 import { resolveBrandFonts, resolveBrandIcon } from './brand-fonts.mjs';
 import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
@@ -461,6 +461,7 @@ async function main() {
   async function adobeUpkeep() {
     const rows = await sql(`select a.studio_id, a.kit_id, a.state, a.families, a.checked_at,
         a.state = 'checking' or a.checked_at is null or a.checked_at < now() - interval '1 day' as due,
+        coalesce(a.published_at > now() - interval '1 minute' * ${SETTLE_MIN}, false) as settling,
         coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts,
         coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(coalesce(b.applied->'fonts', '{}')) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
       from studio_adobe a where a.secret_id is not null`);
@@ -473,13 +474,14 @@ async function main() {
         const [{ k }] = await sql(`select adobe_key(${lit(a.studio_id)}) as k`);
         if (!k) continue;
         const api = adobe(k);
-        let kit, families = a.families || {}, check;
+        let kit, families = a.families || {}, check, added = 0;
         try {
           kit = await ensureKit(api, a.kit_id);
-          ({ families } = await syncFamilies(api, kit, wanted, families));
-          check = a.due ? await checkConnection(api, kit) : { state: a.state, problem: null };
-        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message }; }
-        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${a.due ? ', checked_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
+          ({ families, added } = await syncFamilies(api, kit, wanted, families));
+          // A kit published this pass or a few minutes ago may not be served yet: a 404 then isn't a lapse (settle).
+          check = a.due ? settle(await checkConnection(api, kit), { prev: a.state, settling: added > 0 || a.settling }) : { state: a.state, problem: null, judged: false };
+        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message, judged: true }; }
+        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${check.judged ? ', checked_at = now()' : ''}${added ? ', published_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
         log('adobe', a.studio_id, check.state, kit || '', `${Object.values(families).filter(Boolean).length} families`);
       } catch (e) { log('adobe check failed', a.studio_id, e.message); }
     }

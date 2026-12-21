@@ -27,9 +27,12 @@ create table if not exists studio_adobe (
   problem       text,                     -- what the last check found, for us (never shown as-is)
   connected_at  timestamptz,
   checked_at    timestamptz,              -- last key-and-load check (runner, daily)
+  published_at  timestamptz,              -- runner's last publish of the kit: Adobe serves it only minutes later
   changed_by    uuid default auth.uid(),
   changed_at    timestamptz not null default now()
 );
+-- Added 2026-12-21 (a kit's fonts aren't judged until Adobe has had time to serve them: adobe.mjs settle).
+alter table studio_adobe add column if not exists published_at timestamptz;
 
 -- Every connect, disconnect and state change, with who and when.
 create table if not exists studio_adobe_log (
