@@ -1393,6 +1393,9 @@ function fixSharedAdds($) {
 // per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
 // read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
 // them (marked 1) or writes another kind of value. Runs before our other scripts, and again when the window changes.
+// A class name the site's script gave a part at some widths only (listed with a dot before it, '1' where the part
+// carries it) is put on and taken off the same way. Such a part is marked data-pv-wfit, which has our stylesheet step
+// look for the window width where the name switches and write the look on either side of it (own-css.mjs).
 // A value is ours only while it reads as we left it: one that no longer stands as saved when the copy opens, or that
 // something else has written since our last turn (a carousel player moving its slides), is left to whoever wrote it.
 export const WIDTH_SIZES_SCRIPT = `<script id="preserve-width-sizes">(function(){
@@ -1402,12 +1405,12 @@ function val(S,w){var i=0;while(i<S.length-2&&w>S[i+1][0])i++;var a=S[i],b=S[i+1
 var na=a[1].match(N)||[],nb=b[1].match(N)||[];
 if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return w<(a[0]+b[0])/2?a[1]:b[1];
 var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
-function get(e,p){return (p.charAt(0)==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
+function get(e,p){var c=p.charAt(0);return (c==='.'?(e.classList.contains(p.slice(1))?'1':''):c==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
 function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
 function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
-if(!own){own=o[2]={};for(var q in T)if(q!=='~')own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0}
+if(!own){own=o[2]={};for(var q in T)if(q!=='~'){own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0;if(q.charAt(0)==='.'&&own[q])e.setAttribute('data-pv-wfit','')}}
 for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
-if(c!==v){if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
+if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
 fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
 })();</script>`;
 // A dropped overlay that the page's own styles wait for: a rule written for "while this part is not here yet"
