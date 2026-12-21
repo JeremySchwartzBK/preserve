@@ -404,7 +404,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // (Not a drawing surface on its own: only the page's code can fill one, and code that takes one out is making it anew,
     // at once or a moment later; see __pvUntwin.)
     const big = ([n, t]) => !n.isConnected && !n.__pvKept && n.tagName !== 'CANVAS' && !promo(n, t) && (n.matches('img,picture,video,canvas,svg') || !!n.querySelector('img,picture,video,canvas,svg') || (n.textContent || '').trim().length > 40);
-    window.__pvLast = { ch, added, fresh, removed };
+    // An icon a press trades inside a small control (a menu button's three lines for a cross, drawn anew by an app
+    // framework in place of the old one) is the control's own look changing, not part of the page replaced: counted as
+    // "replaces part of the page", eNavvi's phone menu was not kept and did nothing in the copy (custom-site round 0,
+    // 2026-12-21). The new icon is kept as an added part; the icon that shows while closed is hidden while open (see
+    // the state's "ch" below).
+    const ctl = (t) => (t && t.closest ? t.closest('button,a,[role=button],[aria-expanded],[aria-controls]') : null);
+    const small = (c) => { const r = c.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.05; };
+    const swapped = removed.filter(([n, t]) => { const c = ctl(t); return !!c && small(c) && fresh.some((x) => x.isConnected && x.parentElement === t && x.tagName === n.tagName); });
+    window.__pvLast = { ch, added, fresh, removed, swap: swapped.map(([n, t]) => [n.tagName, t]) };
+    const lost = removed.filter((r) => big(r) && !swapped.includes(r)).length;
     // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
     // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
     // first menu closes, once our watch is over: flora.ai's two header menus share one panel, which had no "hidden"
@@ -415,7 +424,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].concat(e === n.parentElement ? ['style'] : []).map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
-    if (!noise) return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
+    if (!noise) return { n: ch.length, added: fresh.length, removed: lost };
     const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map() };
     window.__pvUo = new MutationObserver((ms) => {
       for (const m of ms) {
@@ -428,7 +437,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-    return { n: ch.length, added: fresh.length, removed: removed.filter(big).length };
+    return { n: ch.length, added: fresh.length, removed: lost };
   }, [noise, SHOP]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
@@ -456,7 +465,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const back = (list) => {
       // Last out first, but elements taken out in one go (one change record) go back in the order they stood.
       const groups = []; for (const x of list) { const g = groups[groups.length - 1]; if (g && g[0][3] === x[3]) g.push(x); else groups.push([x]); }
-      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n)) {
+      // Nor one the framework has already drawn again in the same place (same kind of element, the framework's own):
+      // a framework wipes its notes off an element it takes out, so an icon it traded on a press looked like ours to put
+      // back, and eNavvi's menu button showed two sets of lines in the copy (custom-site round 0, 2026-12-21).
+      const redrawn = (n, p) => [...p.children].some((x) => x !== n && x.tagName === n.tagName && (x.getAttribute('class') || '') === (n.getAttribute('class') || '') && owned(x));
+      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n) && !redrawn(n, p)) {
         // An empty part the page has since made anew stays out; one put back is remembered, to go again should the page
         // make its own a moment later (see __pvUntwin).
         const empty = !n.firstElementChild && !(n.textContent || '').trim();
@@ -792,6 +805,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
         const ch = window.__pvLast.ch.map(([e, d]) => [id(e), d]);
+        // The icon a press traded inside its control (see stop): the one showing now, while closed, is hidden while open.
+        for (const [tag, p] of window.__pvLast.swap || []) if (p.isConnected) for (const x of p.children) if (x.tagName === tag && !window.__pvLast.fresh.includes(x)) { const s0 = x.getAttribute('style'); ch.push([id(x), { style: [s0, (s0 ? s0.replace(/;?\s*$/, '; ') : '') + 'display: none !important'] }]); }
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));
         const added = window.__pvLast.fresh.map((n) => { S.hold.push(n); return S.hold.length - 1; });
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
