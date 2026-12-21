@@ -160,10 +160,11 @@ function splitChange(attr, ov, nv) {
 }
 
 // Share of pixels that changed between b and c but not between a and b (what moves by itself doesn't count).
-function changedPixels(a, b, c, skip = []) {
+function changedPixels(a, b, c, skip = [], over = []) {
   let n = 0;
+  const inside = (list, x, y) => list.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
   for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
-    if (skip.length && skip.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) continue;
+    if (skip.length && inside(skip, x, y) && !(over.length && inside(over, x, y))) continue;
     const i = (y * c.width + x) * 4;
     const d = (p, q) => Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]);
     if (d(b, c) > PX && d(a, b) <= PX) n++;
@@ -646,11 +647,26 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // of what changed on screen too, on every platform: ramp.com's hero fan stepped while a header menu was hovered,
     // and the menu was judged "does not close" (2026-12-12).
     selfMoved.push(...await page.evaluate(() => [...document.querySelectorAll('[data-pv-cycle],[data-pv-tick]')].map((g) => { const r = (g.closest('[data-pv-cycle]') ? g : g.parentElement || g).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })).catch(() => []));
+    // What the press itself changed and now shows over such a part still counts: TAILG's hero is a slideshow that
+    // plays by itself and fills the first screen, its header menu and its phone menu open over it, and both presses
+    // read as "nothing visible changed", so neither menu opened in the copy (Webflow baseline, 2026-12-21). Not the
+    // self-moving part's own pieces, nor a box that holds it.
+    const shownOver = !selfMoved.length ? [] : await page.evaluate(() => {
+      const M = window.__pvM; if (!M) return [];
+      const SELF = '[data-pv-gal],[data-pv-cycle],[data-pv-tick]', out = [];
+      for (const e of [...M.at.keys(), ...M.added]) {
+        if (!e.isConnected || e.nodeType !== 1 || e.hasAttribute('data-preserve-noise') || e.closest(SELF) || e.querySelector(SELF)) continue;
+        const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+        const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight) continue;
+        out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+      }
+      return out.slice(0, 60);
+    }).catch(() => []);
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
-    const seen = changedPixels(a, b, cshot, selfMoved);
+    const seen = changedPixels(a, b, cshot, selfMoved, shownOver);
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
     // with the page back where it was, what it opened still shows.
