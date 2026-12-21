@@ -11,6 +11,7 @@ import http from 'node:http';
 import { PROFILES, launch } from './lib.mjs';
 import { policyHeaders } from './policy.mjs';
 import * as cheerio from 'cheerio';
+import { splitBack } from './own-css.mjs';
 
 const SETTLE_MS = 4000;
 const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
@@ -26,7 +27,7 @@ function snapshot(o = true) {
       if (c.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(c.tagName) || /^preserve-/.test(c.id || '')) continue;
       // A drawing kept as a picture of itself (capture.mjs canvasStills) is the drawing: owner code that draws it again
       // (Fils de Graphiste's bird, steady's restart below) puts a canvas where the copy has its picture.
-      if (c.tagName === 'IMG' && c.hasAttribute('data-pv-canvas')) { if (drawings) { out.push('<CANVAS'); walk(c); out.push('>'); } continue; }
+      if ((c.tagName === 'IMG' || c.tagName === 'VIDEO') && c.hasAttribute('data-pv-canvas')) { if (drawings) { out.push('<CANVAS'); walk(c); out.push('>'); } continue; }
       if (c.tagName === 'CANVAS' && !drawings) continue;
       out.push('<' + c.tagName + ['src', 'href', 'alt', 'aria-label'].map((a) => (c.getAttribute(a) ? ` ${a}=${c.getAttribute(a)}` : '')).join(''));
       walk(c);
@@ -228,6 +229,12 @@ export async function steady(stage, siteDir = null) {
       if (!/data-pv-lib=/.test(html) && /id="preserve-lib-jquery"/.test(html)) fs.writeFileSync(file, html.replace(/<script id="preserve-lib-jquery"[^>]*><\/script>/, ''));
     }
   } finally { await browser.close(); srv.close(); }
+  // Text set back for the site's code to split again (build.mjs splitText), whose splitting code has just been taken
+  // out above or was never among the code kept: its split form as saved is written back (own-css.mjs splitBack).
+  for (const layout of ['desktop', 'mobile']) {
+    const file = path.join(stage, `${layout}.html`);
+    if (fs.existsSync(file)) { const n = await splitBack(file, layout, null, { final: true }).catch(() => 0); if (n) (report.splitBack ||= {})[layout] = n; }
+  }
   return report;
 }
 

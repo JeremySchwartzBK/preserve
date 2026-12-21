@@ -46,7 +46,10 @@ const ids = await page.evaluate(() => [...new Set([...document.querySelectorAll(
 assert.ok(ids.length >= 3, `the dashboard lists the demo Preserves (${ids.length})`);
 
 assert.match(await go('#/new'), /squarespace|address|site/i, 'New Preserve shows');
-assert.match(await go('#/plan'), /plan/i, 'the plan page shows');
+const settings = await go('#/plan');
+assert.equal(await page.evaluate(() => location.hash), '#/settings', 'the old plan address opens Settings');
+assert.match(settings, /Settings/, 'Settings shows');
+for (const part of ['Account', 'Business', 'Branding', 'Tour CTA', 'Writing voice', 'Adobe Fonts', 'Plan']) assert.ok(settings.includes(part), `Settings has ${part}`);
 for (const h of ids) {
   const t = await go(h);
   assert.equal(await page.evaluate(() => location.hash), h, `${h} stays on its own page`);

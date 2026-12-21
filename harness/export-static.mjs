@@ -4,6 +4,8 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
+import { firstScreenImages } from './first-screen.mjs';
+import { BOX_FILM_FIT } from './box-films.mjs';
 import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -103,7 +105,10 @@ async function ref(u, from, pfx = 'a/') {
 // in turn, named from its host's root ("/three@0.170.0/es2022/three.mjs" on esm.sh): those come too, each import then
 // naming its file beside it. Any other file (a 3D model) is also written as a script holding its bytes (<file>.b64.js),
 // which the owner's fetch reads (build.mjs OWNER_FETCH): a Preserve makes no connections.
-const OWNER_REF = new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s]+)\\1`, 'g');
+// An address inside text that is itself inside a string (JSON a framework pushes as a string: \"/x/a.webp\") keeps the
+// backslash before each of its quotes (flora.ai, 2026-12-14: the closing one was taken as part of the address and lost,
+// and the script no longer parsed).
+const OWNER_REF = ownerRef(VARIANT);
 const modMemo = new Map();
 const ownerFetched = {};
 function remoteOf(local) { return 'https://' + local.slice(`/${VARIANT}/x/`.length); }
@@ -156,7 +161,7 @@ async function ownerFiles(code) {
 // picture the code asks for at its exported file (a file the copy already swapped is found by its name).
 let manifestUrls = null;
 async function ownerPictures(code) {
-  const dirs = [...new Set([...code.matchAll(new RegExp(`(['"\`])(/${VARIANT}/x/[^'"\`\\s?#]+/)\\1`, 'g'))].map((m) => m[2]))];
+  const dirs = [...new Set([...code.matchAll(new RegExp(`(\\\\?['"\`])(/${VARIANT}/x/[^'"\`\\s?#\\\\]+/)\\1`, 'g'))].map((m) => m[2]))];
   if (!dirs.length) return {};
   if (!manifestUrls) { try { manifestUrls = Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([u, e]) => /^https?:/.test(u) && e && e.status === 200 && /^image\//.test(e.ct || '')).map(([u]) => u); } catch { manifestUrls = []; } }
   const out = {};
@@ -233,17 +238,7 @@ async function embedStills(layout, pageUrl) {
   await page.goto(pageUrl, { waitUntil: 'load', timeout: 60000 }).catch(() => {});
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
-  const firstScreen = await page.evaluate(() => [...document.images].map((img, i) => {
-    const r = img.getBoundingClientRect();
-    const vis = r.width > 1 && r.height > 1 && r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0;
-    if (!vis || !img.currentSrc) return null;
-    // Smallest srcset candidate that covers the displayed size at this pixel density (cropped images need more width).
-    const need = r.width * Math.min(devicePixelRatio, 2) * Math.max(1, (img.naturalWidth / img.naturalHeight) / (r.width / r.height) || 1);
-    const cands = (img.getAttribute('srcset') || '').split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),(?=\S)/).map((c) => c.trim().split(/\s+/)).filter((c) => /w$/.test(c[1] || '')).map((c) => ({ u: c[0], w: parseInt(c[1]) })).sort((a, b) => a.w - b.w);
-    const pick = cands.find((c) => c.w >= need) || cands.at(-1);
-    const cur = new URL(pick ? pick.u : img.currentSrc, location.href);
-    return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
-  }).filter(Boolean));
+  const firstScreen = await page.evaluate(firstScreenImages);
   const out = [];
   out.firstScreen = firstScreen;
   // Frames our own scripts add while the page runs (the background video player, build.mjs BGVIDEO_SCRIPT) aren't in
@@ -473,6 +468,22 @@ for (const layout of ['desktop', 'mobile']) {
     $(el).replaceWith(pic);
     stills.push({ layout, src: 'web component', replaced: true });
   }
+  // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
+  // round lies over the box and plays on; what was inside keeps its room but is not shown.
+  let boxFilmed = false;
+  for (const el of $('[data-preserve-boxfilm]').toArray()) {
+    const film = $(el).attr('data-preserve-boxfilm'), stat = $(el).attr('data-preserve-boxpos') === 'static', srcs = [];
+    $(el).removeAttr('data-preserve-boxfilm').removeAttr('data-preserve-boxpos');
+    const put = (ff) => { const fb = fs.readFileSync(ff), fn = crypto.createHash('sha1').update(fb).digest('hex').slice(0, 12) + path.extname(ff); if (!fs.existsSync(path.join(assetDir, fn))) { fs.writeFileSync(path.join(assetDir, fn), fb); bytes += fb.length; } return fn; };
+    for (const [ext, type] of [['webm', 'video/webm'], ['mp4', 'video/mp4']]) { const ff = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.' + ext)); if (fs.existsSync(ff)) srcs.push(`<source src="a/${put(ff)}" type="${type}">`); }
+    const still = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.jpg'));
+    if (!srcs.length) continue;
+    for (const c of $(el).children().toArray()) $(c).attr('style', (($(c).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'visibility:hidden!important');
+    if (stat) $(el).attr('style', (($(el).attr('style') || '').replace(/;?\s*$/, ';')).replace(/^;$/, '') + 'position:relative');
+    $(el).attr('data-pv-boxfilm', '1').append(`<video autoplay muted loop playsinline preload="metadata"${fs.existsSync(still) ? ` poster="a/${put(still)}"` : ''} style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+    stills.push({ layout, src: 'box film', replaced: true });
+    boxFilmed = true;
+  }
   // Canvas drawings photographed during capture (capture.mjs canvasStills): a picture with the canvas's own place and
   // size (its style and classes carried over), so a section background effect shows as it looked.
   for (const el of $('canvas[data-preserve-canvas]').toArray()) {
@@ -487,6 +498,20 @@ for (const layout of ['desktop', 'mobile']) {
     const fx = $(el).attr('data-preserve-fx');
     const ptr = $(el).attr('data-pv-pointer');
     const fill = canvasStillFill(style, $(el).attr('data-preserve-cbox'), ptr);
+    // A drawing that kept moving by itself comes with a short film of itself (capture.mjs canvasFilms): the film plays
+    // round in the picture's place, the picture showing until it has loaded.
+    const film = $(el).attr('data-preserve-film'), srcs = [];
+    if (film) for (const [ext, type] of [['webm', 'video/webm'], ['mp4', 'video/mp4']]) {
+      const ff = path.join(siteDir, 'stills', film.replace(/\.webm$/, '.' + ext)); if (!fs.existsSync(ff)) continue;
+      const fb = fs.readFileSync(ff), fn = crypto.createHash('sha1').update(fb).digest('hex').slice(0, 12) + '.' + ext;
+      if (!fs.existsSync(path.join(assetDir, fn))) { fs.writeFileSync(path.join(assetDir, fn), fb); bytes += fb.length; }
+      srcs.push(`<source src="a/${fn}" type="${type}">`);
+    }
+    if (srcs.length) {
+      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+      stills.push({ layout, src: 'canvas film', replaced: true });
+      continue;
+    }
     $(el).replaceWith(`<img src="a/${name}" alt="" decoding="async" loading="lazy"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1"${fx ? ` data-pv-fx="${fx.replace(/[^a-z-]/g, '')}"` : ''}${follow ? ` data-pv-follow="${follow.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${liquid ? ` data-pv-liquid="${liquid.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}${ptr ? ` data-pv-pointer="${ptr.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : ''}>`);
     stills.push({ layout, src: 'canvas', replaced: true });
   }
@@ -545,6 +570,7 @@ for (const layout of ['desktop', 'mobile']) {
   $('#preserve-width').text(`(function(){if(window.top!==window)return;var m=${layout === 'mobile'},t;function c(){if((Math.min(document.documentElement.clientWidth||innerWidth,screen.width||1e9)<${BREAKPOINT})===m)return;var k='pv-switch',last=0;try{last=+sessionStorage.getItem(k)||0;sessionStorage.setItem(k,String(Date.now()))}catch(e){var n=/pv-switch:(\\d+)/.exec(window.name);last=n?+n[1]:0;window.name='pv-switch:'+Date.now()}if(Date.now()-last<5000)return;location.replace((m?'desktop':'mobile')+location.search+location.hash)}c();addEventListener('resize',function(){clearTimeout(t);t=setTimeout(c,250)})})();`);
   $('body').append(HEADER_SCRIPT);
   if (videosWired) $('body').append(MEDIA_SCRIPT);
+  if (boxFilmed) $('body').append(BOX_FILM_FIT);
   if (players) $('body').append(PLAYER_SCRIPT);
   videoCount += videosWired;
   if (licenseFile) $('head').append(`<link rel="license" href="a/${licenseFile}">`);

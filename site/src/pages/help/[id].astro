@@ -1,0 +1,26 @@
+---
+import Base from '../../layouts/Base.astro';
+import PreserveForm from '../../components/PreserveForm.astro';
+import { getCollection, render } from 'astro:content';
+import { fill } from '../../facts.mjs';
+export async function getStaticPaths() {
+  return (await getCollection('help')).map((a) => ({ params: { id: a.id }, props: { a } }));
+}
+const { a } = Astro.props;
+const { Content } = await render(a);
+---
+<Base title={fill(a.data.title)} description={fill(a.data.summary)}>
+  <section class="hero">
+    <div class="wrap">
+      <p class="crumb"><a href="/help/">Help Center</a> · {a.data.section}</p>
+      <article class="prose" data-pagefind-body>
+        <h1>{fill(a.data.title)}</h1>
+        <Content />
+      </article>
+      <div style="margin-top:56px" class="text">
+        <h3>Ready to try it?</h3>
+        <PreserveForm id="help" />
+      </div>
+    </div>
+  </section>
+</Base>

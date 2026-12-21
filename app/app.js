@@ -1,6 +1,6 @@
 // Preserve app screens: sign in, dashboard, new Preserve, review (look and feel, Tour, Talent, accept), Preserve details, plan.
 // (A "Preserve" is what the code calls a copy; the word copy stays out of what people read, where it reads as page text.)
-// Plain JS, no build step. Routes: #/ dashboard, #/new, #/copy/<id>, #/plan.
+// Plain JS, no build step. Routes: #/ dashboard, #/new, #/copy/<id>, #/settings (#/plan, its old address, goes there).
 import { store, PLANS } from './store.js';
 import { GOOGLE } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
@@ -28,6 +28,7 @@ const isSaved = (p) => !!(view.saved && Date.now() < view.saved.until
 // One line-icon set (Plum style, 2026-11-20): 16 px grid, 1.25 stroke, round ends.
 const ICON_PATHS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
+  arrow: '<path d="M3 8h10M9 4l4 4-4 4"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
   copy: '<rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5"/>',
   back: '<path d="M13 8H3M7 4L3 8l4 4"/>',
@@ -134,7 +135,7 @@ window.preserveNoShot = noShot;
 
 function shell(body, { back } = {}) {
   app.innerHTML = `<header class="top"><a href="#/" class="brand">Preserve</a>
-    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Back</a>` : ''}<a href="#/plan">${esc(store.plan().name)}<span class="wide-only"> plan</span></a>
+    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Back</a>` : ''}<a href="#/settings">Settings</a>
     <button class="link" id="out">Sign out</button></nav></header>
     <main>${body}</main>
     <dialog id="cdlg"></dialog>
@@ -473,6 +474,10 @@ const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
 // covered by a licensed file the studio uploaded earlier (the Preserve simply uses it).
 const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision));
 const fontsToCheck = (c) => unanswered(c);
+// Adobe fonts still waiting for "Connect account" or "Use substitute" (or, if the connection broke, "I don't have an
+// Adobe account"): the Fonts step shows those buttons until one is chosen (fontGroups).
+const adobeToAnswer = (c) => fontsShown(c).some((f) => f.holder === 'platform') && !['ok', 'checking'].includes(store.adobe?.()?.state) && !adobeNoAccount(c);
+const fontsNeedAnswer = (c) => fontsToCheck(c).length + (adobeToAnswer(c) ? 1 : 0);
 // Pins to fix: new since the last refinement, or still different from the live site after it (a pin is never needed twice).
 // After a refinement only new issues ask for another one: the person's new pins and newly found suspected issues
 // marked "Fix issue". What the refinement worked on is answered under Appear fixed / Do not appear fixed (refinedOf).
@@ -497,18 +502,19 @@ const toFixAll = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at >
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false };
+  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false, tourPath: null, draftFiles: false, ctaOpen: false };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
   const review = c.status === 'review';
-  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Talent']] : [];
+  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Team']] : [];
   const tabs = review ? steps.map(([k, l], i) => [k, `${i + 1}. ${l}`])
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
-    // only the Tour, Talent, link name and Live/Archived stay editable.
-    : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Talent']];
-  // After a refinement, opening the Preserve goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
-  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && c.lastRoundAt ? 'check' : tabs[0][0];
+    // only the Tour, Team, link name and Live/Archived stay editable.
+    : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Team']];
+  // Fonts that still need an answer come first: opening a Preserve in review starts on Fonts (Jeremy, 2026-12-21).
+  // Otherwise, after a refinement, it goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
+  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && fontsNeedAnswer(c) ? 'fonts' : review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
   const key = `${id}|${pg?.id || ''}|${view.layout}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
@@ -550,7 +556,7 @@ function copyPage(id) {
   const [pill, ptone] = c.manualReviewAt && review ? WITH_TEAM_PILL : STATUS[c.status];
   $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${ptone}">${pill}</span>`;
   $('#expand').textContent = `${view.wide ? 'Show' : 'Hide'} ${review ? 'review panel' : 'panel'}`;
-  const nf = fontsToCheck(c).length;
+  const nf = fontsNeedAnswer(c);
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
   app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t; view.pinFor = null; sendMode(); copyPage(id); }));
   // The page tabs: each with how many suspected issues on it still need an answer (in review), a page left out marked.
@@ -564,8 +570,12 @@ function copyPage(id) {
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
   if (review && usesAdobe(c) && store.adobe && !store.adobe() && !adobeLater() && view.adobeAsked !== id && !$('#cdlg').open) { view.adobeAsked = id; adobeCard(c); }
-  $('#hint').textContent = !view.pinFor ? '' : view.pinFor === 'check' ? 'Click the spot that looks wrong. Esc to cancel.'
-    : 'Click the spot on the page. Esc to cancel.';
+  if (areaFor(view.pinFor)) areaHint();
+  else {
+    $('#hint').classList.remove('act');
+    $('#hint').textContent = !view.pinFor ? '' : view.pinFor === 'check' ? 'Click the spot that looks wrong. Esc to cancel.'
+      : 'Click the spot on the page. Esc to cancel.';
+  }
   $('#hint').hidden = !view.pinFor;
   // The boxes around a font's words belong to the Fonts step only (Jeremy, 2026-11-16).
   if (view.fontShown && view.tab !== 'fonts') showFont(null);
@@ -596,7 +606,16 @@ addEventListener('resize', fitFrame);
 const frameWin = () => $('#fr')?.contentWindow;
 // Outline every place one font shows on the page, or (null) take the outlines away (worker: preserve-show-font).
 function showFont(f) { view.fontShown = f ? f.id : null; frameWin()?.postMessage({ type: 'preserve-show-font', name: f ? f.name : '' }, '*'); }
-function sendMode() { frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !!view.pinFor }, '*'); }
+// A Tour stop is placed by selecting what it is about (Jeremy, 2026-12-15/18): parts of the page, not a point. Issues
+// still take a single spot.
+const areaFor = (f) => f === 'tour' || !!f?.startsWith('move:');
+function sendMode() {
+  const area = areaFor(view.pinFor);
+  if (!area) view.area = null;
+  frameWin()?.postMessage({ type: 'preserve-pin-mode', on: !!view.pinFor && !area }, '*');
+  const was = view.pinFor?.startsWith('move:') ? scoped(store.copy(view.id)).pins.find((x) => String(x.id) === view.pinFor.slice(5)) : null;
+  frameWin()?.postMessage({ type: 'preserve-area-mode', on: area, sels: area ? (view.area?.sels || (was ? areaAt(was) : [])) : [] }, '*');
+}
 // The person's font choices, drawn in the preview at once (the viewer adds the same for visitors).
 let lastFonts = '';
 function sendFonts(c, force) {
@@ -610,6 +629,8 @@ let lastPins = '';
 // layout (meta.layouts[layout]); until then both use the spot it was first placed at. Moving it on one layout leaves
 // the other where it was (Jeremy, 2026-12-02). Visitors' pages read the same (runner tour data `at`, tour.js spot()).
 const stopAt = (p, layout = view.layout) => ({ blockId: p.blockId, x: p.x, y: p.y, ...(p.meta?.layouts?.[layout] || {}) });
+// The parts a stop is about on a layout: its own selection there, else the one it was first given.
+const areaAt = (p, layout = view.layout) => p.meta?.layouts?.[layout]?.area || (p.meta?.layouts?.[layout]?.blockId ? [] : p.meta?.area) || [];
 
 function sendPins(c, force) {
   const kind = KIND_FOR[view.tab];
@@ -713,8 +734,7 @@ function refinedItem(c, p) {
     ${mine ? `<small>${esc(LAYOUT_NAME[p.layout] || p.layout || '')}</small>${aiNote(p)}` : ''}
     <span class="row wrap">${p.blockId ? `<button class="link" data-goto="${esc(p.blockId)}" data-n="${mark}"${mine && p.layout ? ` data-layout="${p.layout}"` : ''}>Show on page</button>` : ''}${OUTCOMES.map(([o, t]) => `<button class="chip ${outcomeOf(p) === o ? 'on' : ''}" data-outcome="${o}" data-oid="${p.id}">${t}</button>`).join('')}${isSaved(p) ? SAVED_TICK : ''}</span></li>`;
 }
-// The Tour's one button (Jeremy, 2026-12-03) is stored as a Talent row of type 'cta': its text in body, its link in meta.url.
-const ctaOf = (c) => c.pins.find((p) => p.kind === 'credit' && p.meta?.type === 'cta');
+// Old Preserve-level Tour buttons were Talent rows of type 'cta' (retired 2026-12-15: one studio CTA, schema-cta-global.sql); still kept out of Team.
 // AI-written Tour (Jeremy, 2026-12-07; schema-tour-draft.sql). The draft arrives as suggestions (kind 'tour-draft') that
 // visitors never see: an intro card (meta.intro, no spot on the page) and stops. The designer keeps, edits or discards
 // each. A kept intro is a 'tour' row with no spot, shown to visitors as the Tour's first card.
@@ -753,6 +773,7 @@ function onFrameMessage(m, id) {
     const moved = pinsFor(c, 'tour').map((p) => p.id).join('|') !== before;
     if (k !== view.missing.join('|') || moved) { view.missing = d.blockIds || []; copyPage(id); if (moved) sendPins(c); }
   }
+  if (d.type === 'preserve-area' && areaFor(view.pinFor)) { view.area = d.sels?.length ? d : null; areaHint(); if (d.done && view.area) areaDone(); return; }
   if (d.type === 'preserve-pin' && view.pinFor?.startsWith('move:')) {
     const p = c.pins.find((x) => String(x.id) === view.pinFor.slice(5));
     view.pinFor = null; sendMode();
@@ -801,6 +822,35 @@ function noteDialog(kind, current, save) {
   f.querySelector('input,textarea')?.focus();
 }
 
+// The bar over the preview while a stop's area is being selected: what to do, and Done once something is selected.
+function areaHint() {
+  const h = $('#hint'); if (!h) return;
+  const n = view.area?.sels?.length || 0;
+  h.classList.add('act');
+  h.innerHTML = `<span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  $('#adone').onclick = areaDone;
+  $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
+}
+function areaDone() {
+  const a = view.area, forWhat = view.pinFor, id = view.id; if (!a?.sels?.length) return;
+  const c = scoped(store.copy(id));
+  view.pinFor = null; sendMode();
+  if (forWhat.startsWith('move:')) {
+    const p = c.pins.find((x) => String(x.id) === forWhat.slice(5));
+    if (p) { markSaved({ id: p.id }); store.updatePin(id, p.id, { body: p.body, meta: { ...p.meta, layouts: { ...p.meta?.layouts, [a.layout || view.layout]: { blockId: a.blockId, x: a.x, y: a.y, area: a.sels } } } }).then(() => toast('Stop updated')); }
+    copyPage(id); return;
+  }
+  noteDialog('tour', null, async (vals) => {
+    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: pageNow(c)?.id };
+    markSaved({ kind: 'tour', body: vals.body });
+    const here = () => view.id === id && location.hash.includes(id);
+    view.saving = { tab: 'tour', body: vals.body }; if (here()) copyPage(id);
+    try { await store.addPin(id, { ...pin, kind: 'tour', body: vals.body, meta: { title: vals.title, area: a.sels }, ...(tourWide(c) ? { sort: Math.max(-1, ...pinsFor(c, 'tour').map((p) => p.sort ?? 0)) + 1 } : {}) }); }
+    finally { view.saving = null; if (here()) copyPage(id); }
+    toast('Tour stop saved');
+  });
+  copyPage(id);
+}
 function startPin(forWhat) { view.pinFor = view.pinFor === forWhat ? null : forWhat; sendMode(); copyPage(view.id); }
 // While a pin is being placed its button turns green; the label stays the same (the hint above the preview says what to do).
 const pinButton = (forWhat, label) => `<button class="btn small ${view.pinFor === forWhat ? '' : 'secondary'}" data-pin="${forWhat}" aria-pressed="${view.pinFor === forWhat}">${label}</button>`;
@@ -816,7 +866,7 @@ const pinList = (c, tab, opts = {}) => {
     ${tab === 'check' && p.meta?.round_result ? aiNote(p) : ''}
     ${tab === 'tour' && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
     ${tab === 'tour' && onScreen(c, p) && view.missing.includes(stopAt(p).blockId) ? '<small class="warn">This stop no longer lands on the page. Move it to the right spot.</small>' : ''}
-    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Drop it on the page…' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
+    <span class="row">${isSaved(p) ? SAVED_TICK : ''}<button class="link" data-goto="${esc(tab === 'tour' ? stopAt(p).blockId : p.blockId)}" data-n="${list.indexOf(p) + 1}"${tab === 'tour' && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>${opts.edit ? `<button class="link" data-edit="${p.id}">Edit</button>${onScreen(c, p) ? `<button class="link" data-pin="move:${p.id}">${view.pinFor === 'move:' + p.id ? 'Selecting…' : tab === 'tour' ? 'Change area' : 'Move'}</button>` : ''}` : ''}${tab === 'tour' && tourWide(c) && opts.edit ? `<button class="link" data-up="${p.id}" aria-label="Earlier in the Tour" ${list.indexOf(p) ? '' : 'disabled'}>↑</button><button class="link" data-down="${p.id}" aria-label="Later in the Tour" ${list.indexOf(p) < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}${opts.remove !== false ? `<button class="link" data-rm="${p.id}">Remove</button>` : ''}</span></li>`).join('')}${pending}</ol>`;
 };
 
 
@@ -859,7 +909,7 @@ function panel(c, review) {
   // Refine Preserve (user test, Jeremy 2026-12-07): no issue count, and it says the refinement can wait until the Tour
   // and Talent are done. The same button waits on the Talent tab, above Accept Preserve.
   const refineButton = `<button class="btn wide secondary" id="refine">Refine Preserve</button>
-        <p class="fine">You can also refine later, after you create your Tour and Talent.</p>`;
+        <p class="fine">You can also refine later, after you create your Tour and add your Team.</p>`;
   const canRefine = fix && (c.rounds || 0) < store.MAX_ROUNDS && !c.manualReviewAt && !refinedOf(keptOf(c), null)?.all.some((p) => outcomeOf(p) === 'not-fixed');
   if (view.tab === 'check') {
     const capped = (c.rounds || 0) >= store.MAX_ROUNDS;
@@ -914,28 +964,24 @@ function panel(c, review) {
     // Saving the button redraws this panel; keep what is being typed in the other box.
     const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => onScreen(c, p) && view.missing.includes(stopAt(p).blockId)).length;
-    P.innerHTML = `${flash}<h2>Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
+    P.innerHTML = `${flash}<h2>Guided Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
-      ${draftBox(c)}
-      ${introBox(c)}
-      <p>${pinButton('tour', `${ic('plus')} Add a stop`)}</p>
-      ${pinList(c, 'tour', { edit: true })}
-      <div class="ctabox"><h3>Button on the last stop <span class="opt">optional</span></h3><p class="fine">Visitors tap it to go to your link in a new tab.</p>
-        <input id="ctal" maxlength="24" placeholder="Button text, e.g. Get in touch" value="${esc(ctaOf(c)?.body || '')}" aria-label="Button text">
-        <input id="ctau" placeholder="Link, e.g. your contact page" value="${esc(ctaOf(c)?.meta?.url || '')}" aria-label="Button link"></div>
-      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Create Talent</button></div>' : ''}`;
+      ${tourBody(c)}
+      ${ctaSection(true)}
+      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
-    wireCta(c);
+    wireStudioCta(() => copyPage(c.id));
     wireDraft(c);
+    wireTourPath(c);
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
     const tk = view.talentKind || 'person';
     const cr = pinsFor(c, 'talent').filter((p) => talentKind(p) === tk);
-    P.innerHTML = `${flash}<h2>Talent <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
+    P.innerHTML = `${flash}<h2>Team <span class="opt">optional</span></h2><p class="fgroup">Credit the people behind this design.</p>
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
-      <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Talent'}</button></p>
+      <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
       ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
@@ -943,7 +989,7 @@ function panel(c, review) {
         <div class="linkedit"><span>${esc(base.replace(/^https?:\/\//, ''))}</span><input id="nm" value="${esc(c.name)}" spellcheck="false" aria-label="Name in the link"><span>/</span></div></label>
       <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <p class="fine">Old links keep working after a name change. Embed codes never change.</p>
-      <h3>Start with Tour &amp; Talent open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Talent right away instead. On phones it always starts as the button.</p>
+      <h3>Start with Tour &amp; Team open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Team right away instead. On phones it always starts as the button.</p>
       <div class="stack tstart">${START_VIEWS.map(([k, t]) => `<label class="switch"><input type="checkbox" data-start="${k}" ${c.tourStart?.[k] === true ? 'checked' : ''}><span class="knob"></span><span>${t}</span></label>`).join('')}</div>
 `;
   }
@@ -1021,7 +1067,7 @@ function panel(c, review) {
     const go = await confirmCard({ title: 'Start the refinement now?',
       points: ['Your refined Preserve will usually take about half an hour, sometimes up to an hour.',
         'We’ll email you when it’s ready.',
-        'You don’t have to start it now. You can create your Tour and Talent first, then refine when you’re done.',
+        'You don’t have to start it now. You can create your Tour and add your Team first, then refine when you’re done.',
         // A page left out isn't captured again (schema-inner-pages.sql refine_copy), so it can't be put back afterwards.
         ...((c.whole || c).pages || []).filter((g) => g.leftOut).map((g) => `The ${pageName(g)} page you left out won’t be in the refined Preserve.`)],
       ok: 'Start refinement', cancel: 'Not yet' });
@@ -1149,9 +1195,10 @@ async function oneAtATime(f) {
 // live Preserve, and otherwise starts in Archived (the database decides, so two tabs can't both take the last spot).
 async function accept(id) {
   // One more word about Adobe before accepting (Jeremy, 2026-12-01): the review shows the real Adobe fonts, but without
-  // a connection visitors will see substitutes.
+  // a connection visitors will see substitutes. Not while a key just pasted is still being checked: that is a
+  // connection, and asking for it again was the third prompt Dave saw (2026-12-21).
   const c0 = store.copy(id);
-  if (c0 && adobeReal(c0) && usesAdobe(c0)) {
+  if (c0 && adobeReal(c0) && usesAdobe(c0) && store.adobe?.()?.state !== 'checking') {
     const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
   }
@@ -1159,7 +1206,7 @@ async function accept(id) {
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
   const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
     warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',
-    body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Talent, and custom link.',
+    body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Team, and custom link.',
     ok: fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
   if (!yes) { view.tab = 'check'; copyPage(id); return; }
   await store.approve(id, null);
@@ -1168,7 +1215,7 @@ async function accept(id) {
   view.tab = 'share';
   view.flash = c.status === 'archived'
     ? `Accepted. ${planFull()} This Preserve is currently Archived but can be made Live by Archiving a Live Preserve or by upgrading your plan.`
-    : 'Accepted and Live. Your link and embed code are below. You can change the Tour and Talent any time.';
+    : 'Accepted and Live. Your link and embed code are below. You can change the Tour and Team any time.';
   copyPage(id);
 }
 
@@ -1176,22 +1223,64 @@ async function accept(id) {
 // (Jeremy, 2026-12-05: open felt too prominent); changes reach links and embeds already shared, since the panel is added when the Preserve is viewed. Always closed
 // on phones (Jeremy, 2026-12-05), so the switches are for visitors on computers.
 const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', 'Phone embed']];
-const TALENT_KINDS = [['person', 'Talent'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-11-23: "Talent", not "People")
+const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
-// The Tour's button: saved when either box loses focus, one save at a time. No link means no button.
-let ctaQ = Promise.resolve();
+// Two ways into a Tour (Jeremy, 2026-12-17, Version B of https://claude.ai/artifact/GjxM2wR1VSRea6Qkq4qjCE): Generate
+// with AI or Draft manually, each folded away until picked. The AI path is offered until its one draft is asked for;
+// after that the tab is the draft's progress, your stops (above the suggestions) and "+ Tour Stop Manually".
+const SPARK = '<svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5l1.6 4.4 4.4 1.6-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z"/></svg>';
+const PEN = '<svg class="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5l2.5 2.5L6 12.5H3.5V10z"/></svg>';
+const aiOffered = (c) => !!store.draftsOn?.() && !c.tourDraft;
+function tourPath(c) {
+  if (!aiOffered(c)) return 'manual';
+  if (view.tourPath) return view.tourPath;
+  return pinsFor(c, 'tour').length || introOf(c) || view.pinFor === 'tour' ? 'manual' : 'start';
+}
+function tourBody(c) {
+  const path = tourPath(c);
+  if (path === 'start') return `<div class="tpaths">
+    <button class="tpath" data-tpath="ai"><span class="tpic">${SPARK}</span><span><b>Generate with AI</b><small>Share a case study, brief or notes. We suggest an intro and stops; you keep the ones you like.</small></span></button>
+    <button class="tpath" data-tpath="manual"><span class="tpic">${PEN}</span><span><b>Draft manually</b><small>Pick parts of your Preserve and write each stop yourself.</small></span></button></div>`;
+  // Saved stops stay in view on either path (Jeremy, 2026-12-17: hidden stops looked unsaved), and each path offers
+  // the other in the same slim row.
+  const any = pinsFor(c, 'tour').length || introOf(c);
+  if (path === 'ai') return `${draftBox(c)}
+    <button class="tpath slim" data-tpath="manual"><span class="tpic">${PEN}</span><span>Rather write it yourself? <u>Draft manually</u></span></button>
+    ${any ? `<p class="fgroup"><b>Your stops</b></p>${introBox(c)}${pinList(c, 'tour', { edit: true })}` : ''}`;
+  const used = !!c.tourDraft;
+  return `${used ? draftBox(c, 'status') : ''}${introBox(c)}
+    <p>${pinButton('tour', `${ic('plus')} ${used ? 'Tour Stop Manually' : 'Tour Stop'}`)}</p>
+    ${pinList(c, 'tour', { edit: true })}
+    ${aiOffered(c) ? `<button class="tpath slim" data-tpath="ai"><span class="tpic">${SPARK}</span><span>Want a head start? <u>Generate with AI</u></span></button>` : ''}
+    ${used ? draftBox(c, 'suggestions') : ''}`;
+}
+function wireTourPath(c) {
+  $('#panel').querySelectorAll('[data-tpath]').forEach((b) => (b.onclick = () => { view.tourPath = b.dataset.tpath; copyPage(c.id); }));
+  const files = $('#tdfiles'); if (files) files.onclick = () => { view.draftFiles = true; copyPage(c.id); };
+  const ce = $('#ctaedit'); if (ce) ce.onclick = () => { view.ctaOpen = true; copyPage(c.id); };
+}
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
-function draftBox(c) {
+// A link is opened only when it is all the box holds (harness/tour-draft.mjs readSource); with other words around it,
+// the whole box is read as notes. Say so while typing (Jeremy, 2026-12-18).
+const linkPlusText = (v) => { const t = String(v || '').trim(); return /https?:\/\/\S+/i.test(t) && !/^https?:\/\/\S+$/i.test(t); };
+const LINK_NOTE = 'We’ll read this as notes and won’t open the link. To use a case study page, paste only its link.';
+// part: 'status' (how the draft is going) or 'suggestions' (what came back); left out, the box for asking.
+function draftBox(c, part) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
-  if (!d) return `<div class="draftbox"><h3>Generate Tour with AI</h3><p class="opt">optional</p>
-    <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study you’ve already created or a project brief, or just type in context you’d want a viewer of this Preserve to have." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
-    ${uploadSlots()}
-    <button class="btn small" id="tdgo">Generate Tour with AI</button></div>`;
-  if (d.state === 'queued' || d.state === 'working') return '<div class="draftbox"><p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up here.</p></div>';
-  if (d.state === 'failed') return `<div class="draftbox"><p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p></div>`;
+  if (!d) return `<div class="draftbox on"><h3>${SPARK} Generate with AI</h3>
+    <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study or project brief, or type what you’d want a viewer of this Preserve to know." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
+    <p class="fine warn" id="tdlink" aria-live="polite"${linkPlusText(view.draftSrc) ? '' : ' hidden'}>${LINK_NOTE}</p>
+    ${view.draftFiles || view.draftBrief ? uploadSlots() : '<p><button class="link" id="tdfiles">+ Add your writing voice or a project brief</button></p>'}
+    <button class="btn small" id="tdgo">Generate Tour</button>
+    <p class="fine">Takes about two minutes. AI can draft this Tour once.</p></div>`;
+  if (part === 'status') {
+    if (d.state === 'queued' || d.state === 'working') return '<p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up below. You can keep adding your own stops meanwhile.</p>';
+    if (d.state === 'failed') return `<p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p>`;
+    return '';
+  }
   if (!sug.length) return '';
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
@@ -1238,7 +1327,7 @@ async function pickFile(kind, c) {
     if (kind === 'voice') {
       const err = await store.setVoice(f.name, data);
       if (err) return toast(err);
-      view.draftVoiceOff = false; toast('Writing voice saved'); copyPage(c.id);
+      view.draftVoiceOff = false; toast('Writing voice saved'); c ? copyPage(c.id) : settingsPage();
     } else {
       view.draftBrief = pdf ? { name: f.name, pdf: String(data).split(',')[1] || '' } : { name: f.name, text: data };
       copyPage(c.id);
@@ -1249,13 +1338,13 @@ async function pickFile(kind, c) {
 
 function wireDraft(c) {
   const P = $('#panel'), src = $('#tdsrc');
-  if (src) src.oninput = () => { view.draftSrc = src.value; };
+  if (src) src.oninput = () => { view.draftSrc = src.value; const n = $('#tdlink'); if (n) n.hidden = !linkPlusText(src.value); };
   const go = $('#tdgo');
   if (go) go.onclick = async () => {
     go.disabled = true;
     const b = view.draftBrief;
     const err = await store.requestTourDraft(c.id, ($('#tdsrc')?.value || '').trim(), { useVoice: !view.draftVoiceOff, brief: b?.text || '', briefPdf: b?.pdf || '', briefName: b?.name || '' });
-    if (err) { go.disabled = false; toast(err); } else { view.draftSrc = ''; view.draftBrief = null; view.draftVoiceOff = false; }
+    if (err) { go.disabled = false; toast(err); } else { view.draftSrc = ''; view.draftBrief = null; view.draftVoiceOff = false; view.tourPath = null; view.draftFiles = false; }
   };
   P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, c)));
   const vc = $('#tdvoice'); if (vc) vc.onchange = () => { view.draftVoiceOff = !vc.checked; };
@@ -1267,23 +1356,6 @@ function wireDraft(c) {
     const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
     noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });
   }));
-}
-
-function wireCta(c) {
-  const save = () => (ctaQ = ctaQ.then(async () => {
-    const label = ($('#ctal')?.value || '').trim(), raw = ($('#ctau')?.value || '').trim();
-    if (!$('#ctau')) return;
-    // Visitors' button opens web pages only (tour.js). An email address used to become "https://name@studio.com" and
-    // a broken button (product QA, 2026-12-09), so it is turned down with a word instead.
-    if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) { toast('Use a web address for the button, such as your contact page.'); return; }
-    const url = raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
-    const cur = store.copy(c.id) && ctaOf(store.copy(c.id));
-    if (!url) { if (cur) await store.removePin(c.id, cur.id); return; }
-    const body = label || 'Get in touch', meta = { type: 'cta', url, role: '' };
-    const ok = cur ? await store.updatePin(c.id, cur.id, { body, meta }) : !!(await store.addPin(c.id, { kind: 'credit', body, meta }));
-    if (ok) toast('Button saved');
-  }).catch(() => {}));
-  ['#ctal', '#ctau'].forEach((q) => { const e = $(q); if (e) e.onchange = save; });
 }
 
 function wireCred(id) {
@@ -1301,7 +1373,7 @@ function wireCred(id) {
       // everything is removed; otherwise the row says what it needs.
       row.querySelector('.crneed')?.remove();
       if (!name) {
-        if (row.dataset.cid && !role && !url) { const pid = row.dataset.cid; delete row.dataset.cid; await store.removePin(id, pid); toast(row.dataset.kind === 'tool' ? 'Tool removed' : 'Talent removed'); return; }
+        if (row.dataset.cid && !role && !url) { const pid = row.dataset.cid; delete row.dataset.cid; await store.removePin(id, pid); toast(row.dataset.kind === 'tool' ? 'Tool removed' : 'Team member removed'); return; }
         if (role || url || row.dataset.cid) row.insertAdjacentHTML('beforeend', `<small class="fine bad crneed">Add a ${row.dataset.kind === 'tool' ? 'tool' : 'name'} to save this.</small>`);
         return;
       }
@@ -1311,36 +1383,382 @@ function wireCred(id) {
       else { const pid = await store.addPin(id, { kind: 'credit', body: name, meta }); if (pid) row.dataset.cid = pid; ok = !!pid; }
       row.querySelector('.saved')?.remove();
       if (!ok) return;
-      toast(row.dataset.kind === 'tool' ? 'Tool saved' : 'Talent saved'); row.insertAdjacentHTML('beforeend', SAVED_TICK);
+      toast(row.dataset.kind === 'tool' ? 'Tool saved' : 'Team member saved'); row.insertAdjacentHTML('beforeend', SAVED_TICK);
     }).catch(() => {}));
     row.querySelectorAll('input').forEach((i) => { i.onchange = save; });
     row.querySelector('[data-crm]').onclick = () => { row.remove(); row._gone = true; row._q = row._q.then(() => { if (row.dataset.cid) return store.removePin(id, row.dataset.cid); }).catch(() => {}); };
   });
 }
 
-// Adobe Fonts on the plan page: connected or not, and the way to disconnect (it applies to every Preserve).
+// Adobe Fonts in Account settings: connected or not, and the way to disconnect (it applies to every Preserve).
 function adobeSection() {
   if (!store.adobe) return '';
   const a = store.adobe();
-  const state = !a ? 'Not connected. Preserves use substitutes for Adobe fonts.'
+  const state = !a ? 'Connect to use Adobe fonts on your Preserves.'
     : a.state === 'checking' ? 'Connecting…'
-    : a.state === 'ok' ? 'Connected. Your Preserves show your Adobe fonts.'
-    : 'We can’t reach your Adobe Fonts account, so your Preserves use substitutes for now. Check your Adobe subscription, or connect again with a new token.';
-  return `<section class="card adobebox"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
+    : a.state === 'ok' ? 'Connected. Your Preserves can use Adobe fonts.'
+    : 'We can’t reach your Adobe Fonts account. Check your Adobe subscription, or connect again with a new token.';
+  return `<section class="card adobebox" id="adobe"><h2>Adobe Fonts</h2><p class="sub">${state}</p>
     <div class="row">${!a || a.state !== 'ok' ? `<button class="btn small" id="adconnect">${a ? 'Connect again' : 'Connect Adobe Fonts'}</button>` : ''}${a ? '<button class="btn small secondary" id="addisc">Disconnect</button>' : ''}</div></section>`;
 }
 
-// 5. Plan ------------------------------------------------------------------------------------------------------
-function planPage() {
+// 5. Account settings ------------------------------------------------------------------------------------------
+// One page for what belongs to the studio rather than to one Preserve (Jeremy, 2026-12-14; plan
+// https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7). It replaces the old plan page (#/plan now opens it). The writing
+// voice here is the same record as the slot on a Preserve's Tour tab, so a change in either place shows in both. Brand,
+// the Tour's end button, the Preserve balance and the payment card join it in later steps.
+// The studio's brand (schema-brand.sql; plan https://claude.ai/artifact/Na7LWmrXoNZk12PNcMd5e7): colors and button shape
+// for the Tour and the "snapshot" note on all the studio's Preserves, accepted ones included. Off until turned on. This
+// step takes colors typed in or picked by hand; reading them from the studio's own site, fonts and the favicon come later.
+const BRAND_DEFAULT = { panel: '#ffffff', ink: '#1d1a24', accent: '#1d1a24', onAccent: '#ffffff', shape: 'pill' };
+const BRAND_SLOTS = [['panel', 'Tour card background', 'Behind the Tour’s words'], ['ink', 'Tour card text', 'The Tour’s words'],
+  ['accent', 'Tour navigation', 'Tour button, stop markers, Back and Next'], ['onAccent', 'Tour navigation text', 'Words on the Tour navigation color']];
+const BRAND_SHAPES = [['square', 'Square'], ['rounded', 'Rounded corners'], ['pill', 'Pill']];
+const HEX6 = /^#[0-9a-f]{6}$/i;
+let brandDraft = null;  // the form's values while picks are being saved
+// Picks save as they are made (schema-brand-apply.sql); visitors see them only after "Apply brand to all Preserves".
+let brandTimer = null, brandSaving = Promise.resolve(null);
+function brandPreview(b) {
+  const r = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] }[b.shape] || ['999px', '12px'];
+  const ok = [b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c));
+  if (!ok) return '<p class="fine">Pick all four colors to see a preview.</p>';
+  previewFonts(b.fonts);
+  const hf = previewFamily(b.fonts?.heading, '"Preserve Newsreader", Georgia, serif'), bf = previewFamily(b.fonts?.body, '"Preserve Inter", system-ui, sans-serif');
+  return `<div class="bpv-card" style="background:${b.panel};color:${b.ink};border-radius:${r[1]};font-family:${esc(bf)}"><div class="bpv-step" style="color:${b.ink}">Stop 1 of 4</div>
+      <div class="bpv-title" style="font-family:${esc(hf)}">A warm welcome</div><p>One line and one picture tell visitors what the practice does.</p>
+      <div class="bpv-row"><span class="bpv-btn" style="border-color:color-mix(in srgb,${b.ink} 14%,${b.panel});border-radius:${r[0]}">Back</span><span class="bpv-btn" style="background:${b.accent};border-color:${b.accent};color:${b.onAccent};border-radius:${r[0]}">Next</span></div></div>
+    <div class="bpv-pill" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0]};font-family:${esc(bf)}"><i style="${b.icon ? `width:22px;height:22px;background:#fff url(&quot;${esc(b.icon)}&quot;) center/16px 16px no-repeat` : `background:${b.onAccent}`}"></i><b>Take the design tour</b><span> · 4 stops</span></div>
+    <div class="bpv-note" style="background:${b.accent};color:${b.onAccent};border-radius:${r[0] === '999px' ? '14px' : r[0]};font-family:${esc(bf)}">You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.</div>`;
+}
+// The brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner gives their own site's address, our
+// browser reads its colors, fonts and button shape, and our best guess fills the slots (unsaved, so nothing changes
+// until they press Save). Each slot also offers what was found.
+let auditPoll = null, auditApplied = null;
+const siteHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
+function auditFound(r, k) {
+  if (!r?.colors) return [];
+  const c = r.colors, btn = (c.buttons || []).map((x) => ({ bg: x.bg, ink: x.ink }));
+  const pool = { panel: c.backgrounds, ink: c.texts, accent: [...btn.map((x) => ({ color: x.bg })), ...(c.accents || [])], onAccent: [...btn.map((x) => ({ color: x.ink })), ...(c.texts || [])] }[k] || [];
+  return [...new Set(pool.map((x) => x?.color).filter((x) => HEX6.test(x || '')))].slice(0, 5);
+}
+function readerBox() {
+  if (!store.brandAuditReady?.()) return '';
+  const a = store.brandAudit?.();
+  if (a && (a.state === 'queued' || a.state === 'working')) return `<div class="breader"><p class="fine"><span class="spin"></span> Studying <b>${esc(siteHost(a.url))}</b>. This usually takes under a minute.</p></div>`;
+  const r = a?.state === 'done' ? a.result : null;
+  return `<div class="breader"><label for="burl"><b>Import my brand</b><small>Paste your own site’s address and we’ll import its colors, fonts, button shape and icon.</small></label>
+    <div class="row"><input type="url" id="burl" placeholder="yourstudio.com" value="${esc(a?.url || '')}" spellcheck="false"><button class="btn small secondary" id="bread">${r ? 'Import again' : 'Import brand elements'}</button></div>
+    ${a?.state === 'failed' ? `<p class="fine bad">${esc(a.error || 'We couldn’t read that site.')} You can also pick your colors by hand below.</p>` : ''}</div>`;
+}
+// Brand fonts (schema-brand-fonts.sql; Jeremy, 2026-12-15: free, Adobe and the studio's own font files, all in the
+// first version). Each role offers our standard font, what the reader found on the studio's site (with the closest free
+// font when theirs can't be used as it is), or any free font by name. A font from their own site's files needs their
+// word that they may use it on the web, the same choice as on the Fonts step.
+const FONT_ROLES = [['heading', 'Headline font', 'Tour stop titles and names in Team', 'Newsreader'], ['body', 'Text font', 'Everything else: stops, buttons and the visitor note', 'Inter']];
+const FACE_W = /^([1-9]00( [1-9]00)?|normal|bold)$/;
+const sameFont = (a, b) => (!a && !b) || (!!a && !!b && a.use === b.use && a.family === b.family);
+function fontChoices(role, ar) {
+  const f = ar?.fonts?.brand?.[role], out = [];
+  if (f?.family) {
+    if (f.google) out.push({ k: 'site', label: `${f.family}, from your site`, spec: { use: 'free', family: f.family } });
+    else if (f.kind === 'adobe') out.push({ k: 'site', label: `${f.family}, from Adobe Fonts`, spec: { use: 'adobe', family: f.family }, adobe: true });
+    else if (f.kind === 'upload') {
+      const files = (f.faces || []).map((x) => ({ url: (x.urls || []).find((u) => /\.(woff2?|ttf|otf)(\?|#|$)/i.test(u)) || (x.urls || [])[0], weight: String(x.weight || '400'), style: x.style || 'normal' }))
+        .filter((x) => /^https?:\/\//.test(x.url || '') && FACE_W.test(x.weight) && ['normal', 'italic', 'oblique'].includes(x.style)).slice(0, 12);
+      if (files.length) out.push({ k: 'site', label: `${f.family}, your site’s own font files`, spec: { use: 'upload', family: f.family, files }, upload: true });
+    }
+    if (f.substitute && f.substitute !== f.family) out.push({ k: 'sub', label: `${f.substitute}, the closest free font to ${f.family}`, spec: { use: 'substitute', family: f.substitute, of: f.family } });
+  }
+  return out;
+}
+// The preview loads the chosen fonts where it can: free ones from Google Fonts, the studio's own files from its site
+// (its site may not allow that; the Tour itself serves our copy). Adobe fonts show in the Tour, not here.
+const previewFontsLoaded = new Set();
+function previewFonts(fonts) {
+  for (const role of ['heading', 'body']) {
+    const f = fonts?.[role];
+    if (!f) continue;
+    const key = JSON.stringify(f);
+    if (previewFontsLoaded.has(key)) continue;
+    previewFontsLoaded.add(key);
+    if (f.use === 'free' || f.use === 'substitute') {
+      const l = document.createElement('link'); l.rel = 'stylesheet';
+      l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f.family).replace(/%20/g, '+')}:wght@400;700&display=swap`;
+      l.onerror = () => {}; document.head.append(l);
+    } else if (f.use === 'upload') {
+      const st = document.createElement('style');
+      st.textContent = (f.files || []).map((x) => `@font-face{font-family:"${f.family.replace(/"/g, '')}";src:url("${x.url.replace(/"/g, '%22')}");font-weight:${x.weight};font-style:${x.style};font-display:swap}`).join('');
+      document.head.append(st);
+    }
+  }
+}
+const previewFamily = (f, std) => (f ? `"${f.family.replace(/"/g, '')}", ${std}` : std);
+function fontSection(b, ar) {
+  if (!store.brandFontsReady?.()) return '';
+  const fonts = b.fonts || {}, adobe = store.adobe?.();
+  return `<div class="bfonts">${FONT_ROLES.map(([role, label, hint, std]) => {
+    const cur = fonts[role] || null, list = fontChoices(role, ar);
+    const sel = !cur ? 'std' : list.find((c) => sameFont(c.spec, cur))?.k || 'other';
+    const pick = list.find((c) => c.k === sel);
+    const found = ar?.fonts?.brand?.[role];
+    return `<div class="bslot bfont" data-role="${role}"><span><b>${label}</b><small>${hint}</small></span>
+      <select data-bf="${role}" aria-label="${label}"><option value="std"${sel === 'std' ? ' selected' : ''}>Standard (${std})</option>
+        ${list.map((c) => `<option value="${c.k}"${sel === c.k ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}
+        <option value="other"${sel === 'other' ? ' selected' : ''}>Another free font</option></select>
+      ${sel === 'other' ? `<div class="row"><input type="text" data-bfname="${role}" value="${esc(cur?.family || '')}" placeholder="A Google Fonts name, like Fraunces" maxlength="80" spellcheck="false" aria-label="${label}: a free font’s name"></div>` : ''}
+      ${pick?.adobe && !(adobe && adobe.state !== 'disconnected') ? `<p class="fine bad">${esc(found.family)} comes from Adobe Fonts. <a href="#/settings" data-jump="adobe">Connect Adobe Fonts</a> to use it${found.substitute ? `, or use ${esc(found.substitute)} instead` : ''}.</p>` : ''}
+      ${pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
+      ${!list.length && found?.family ? `<p class="fine">Your site uses ${esc(found.family)}, which we can’t serve. Pick a free font instead.</p>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+// The picks match what was last applied (colors, shape and fonts).
+function brandMatches(b, ap) {
+  if (!ap) return false;
+  if (['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (ap[k] || '').toLowerCase())) return false;
+  if ((b.icon || null) !== (ap.icon || null)) return false;
+  return ['heading', 'body'].every((r) => sameFont(b.fonts?.[r], ap.fonts?.[r]) && !!b.fonts?.[r]?.rights === !!ap.fonts?.[r]?.rights);
+}
+// The site's icons the reader found that can stand in for the pill's dot: favicons, the phone home-screen icon and the
+// Safari pinned-tab mark (not the share picture), largest first, at most four.
+function iconChoices(ar) {
+  const size = (i) => Math.max(0, ...String(i.sizes || '').split(/\s+/).map((x) => parseInt(x, 10) || 0)) || (/svg/.test(i.type || i.href) ? 999 : 16);
+  const seen = new Set();
+  return (ar?.icons || []).filter((i) => /(^|\s)(icon|apple-touch-icon|mask-icon)(\s|$)/.test(i.rel || '') && i.href && !seen.has(i.href) && seen.add(i.href))
+    .sort((a, b) => size(b) - size(a)).slice(0, 4).map((i) => i.href);
+}
+function iconSlot(b, ar) {
+  if (!store.brandIconReady?.()) return '';
+  const ch = iconChoices(ar);
+  if (b.icon && !ch.includes(b.icon)) ch.unshift(b.icon);
+  const img = (u) => `<button type="button" class="bicn${b.icon === u ? ' on' : ''}" data-bicon="${esc(u)}" aria-label="Use this icon" aria-pressed="${b.icon === u}"><img src="${esc(u)}" alt="" width="20" height="20" referrerpolicy="no-referrer"></button>`;
+  return `<div class="bslot bicon"><span><b>Tour button icon</b><small>On the “Take the design tour” button</small></span>
+    ${ch.length ? `<div class="bicons"><button type="button" class="bicn bicn-none${b.icon ? '' : ' on'}" data-bicon="" aria-pressed="${!b.icon}">None</button>${ch.map(img).join('')}</div>` : '<small class="bicnhint">Import your brand to use your site’s icon here.</small>'}</div>`;
+}
+function brandSection() {
+  if (!store.brandReady?.()) return '';
+  const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
+  const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
+  const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
+  return `<section class="card setbox" id="brand"><h2>Branding</h2>
+    <p class="sub">Customize visitor Tours with your brand elements.</p>
+    ${readerBox()}
+    <div class="brandgrid"><div class="brandfields">
+      ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
+        <input type="color" data-bc="${k}" value="${HEX6.test(b[k]) ? b[k] : '#000000'}" aria-label="${label}"><input type="text" data-bh="${k}" value="${esc(b[k])}" maxlength="7" spellcheck="false" aria-label="${label}, as a code like #e8622c">${found(k)}</label>`).join('')}
+      <div class="bslot bshape"><span><b>Button shape</b></span><div class="bshapes">${BRAND_SHAPES.map(([k, l]) => `<label><input type="radio" name="bshape" value="${k}" ${b.shape === k ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+      ${iconSlot(b, ar)}
+      ${fontSection(b, ar)}
+    </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
+    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
+}
+// A brand's fonts as they can be saved: a free font needs a name, the studio's own files its word on the rights.
+function brandFontProblem(f) {
+  for (const [role, label] of FONT_ROLES) {
+    if (f?.[role]?.use === 'free' && !/^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/.test(f[role].family || '')) return `Type the name of a free font for the ${label.toLowerCase()}, like Fraunces.`;
+    if (f?.[role]?.use === 'adobe' && !(store.adobe?.() && store.adobe().state !== 'disconnected')) return 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.';
+    if (f?.[role]?.use === 'upload' && !f[role].rights) return `Confirm you have the rights to use ${f[role].family} on the web, or pick another ${label.toLowerCase()}.`;
+  }
+  return null;
+}
+// Saves what can be saved of the picks; a half-made choice (a font name not typed yet) waits. Returns an error or null.
+async function saveBrandNow() {
+  const b = brandDraft, st = store.brand() || {};
+  if (!b) return null;
+  if ([b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c)) && ['panel', 'ink', 'accent', 'onAccent', 'shape'].some((k) => (b[k] || '').toLowerCase() !== (st[k] || '').toLowerCase())) {
+    const err = await store.setBrand(b);
+    if (err) { toast(err); return err; }
+  }
+  if (store.brandIconReady?.() && (b.icon || null) !== (st.icon || null) && store.brand()) {
+    const err = await store.setBrandIcon(b.icon || null);
+    if (err) { toast(err); return err; }
+  }
+  // A role whose choice isn't finished keeps what was saved before.
+  const fonts = b.fonts && Object.fromEntries(['heading', 'body'].map((r) => [r, brandFontProblem({ [r]: b.fonts[r] }) ? st.fonts?.[r] || null : b.fonts[r] || null]));
+  if (store.brandFontsReady?.() && fonts && !['heading', 'body'].every((r) => sameFont(fonts[r], st.fonts?.[r]) && (fonts[r]?.rights ?? null) === (st.fonts?.[r]?.rights ?? null))) {
+    const err = await store.setBrandFonts(fonts);
+    if (err) { toast(err); return err; }
+  }
+  if (brandDraft === b && brandMatches(b, { ...store.brand(), fonts: store.brand()?.fonts || {} })) brandDraft = null;
+  return null;
+}
+const saveBrandSoon = () => { clearTimeout(brandTimer); brandTimer = setTimeout(() => { brandSaving = brandSaving.then(saveBrandNow, saveBrandNow); }, 500); };
+const saveBrandAll = () => { clearTimeout(brandTimer); return (brandSaving = brandSaving.then(saveBrandNow, saveBrandNow)); };
+function wireBrand() {
+  const box = $('#brand'); if (!box) return;
+  const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
+  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
+  const set = (k, v, again) => {
+    brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
+    if (again) return redraw();
+    $('#bpv').innerHTML = brandPreview(brandDraft);
+  };
+  box.querySelectorAll('[data-bc]').forEach((i) => { i.oninput = () => { set(i.dataset.bc, i.value); const t = box.querySelector(`[data-bh="${i.dataset.bc}"]`); if (t) t.value = i.value; }; i.onchange = () => set(i.dataset.bc, i.value, true); });
+  box.querySelectorAll('[data-bh]').forEach((i) => { i.oninput = () => { const v = i.value.trim(); if (HEX6.test(v)) { set(i.dataset.bh, v.toLowerCase()); const c = box.querySelector(`[data-bc="${i.dataset.bh}"]`); if (c) c.value = v.toLowerCase(); } }; i.onchange = () => { const v = i.value.trim(); if (HEX6.test(v)) set(i.dataset.bh, v.toLowerCase(), true); else toast('Type a color as # and six letters or numbers, like #e8622c.'); }; });
+  box.querySelectorAll('[name=bshape]').forEach((i) => (i.onchange = () => set('shape', i.value, true)));
+  box.querySelectorAll('[data-bpick]').forEach((x) => (x.onclick = () => set(x.dataset.bpick, x.dataset.v, true)));
+  box.querySelectorAll('[data-bicon]').forEach((x) => (x.onclick = () => set('icon', x.dataset.bicon || null, true)));
+  const ar0 = () => (store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null);
+  const setFont = (role, spec, again = true) => set('fonts', { ...(cur().fonts || {}), [role]: spec }, again);
+  box.querySelectorAll('[data-bf]').forEach((x) => (x.onchange = () => {
+    const role = x.dataset.bf, c = fontChoices(role, ar0()).find((y) => y.k === x.value);
+    if (x.value === 'std') return setFont(role, null);
+    if (x.value === 'other') return setFont(role, { use: 'free', family: '' });
+    setFont(role, c.upload ? { ...c.spec, rights: false } : c.spec);
+  }));
+  box.querySelectorAll('[data-bfname]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfname, { use: 'free', family: x.value.trim().replace(/\s+/g, ' ') })));
+  box.querySelectorAll('[data-bfrights]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfrights, { ...cur().fonts[x.dataset.bfrights], rights: x.checked })));
+  box.querySelectorAll('[data-bfsub]').forEach((x) => (x.onclick = () => setFont(x.dataset.bfsub, fontChoices(x.dataset.bfsub, ar0()).find((y) => y.k === 'sub').spec)));
+  box.querySelectorAll('[data-jump]').forEach((x) => (x.onclick = (e) => { e.preventDefault(); document.getElementById(x.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  // The reader: ask, then look for the answer every two seconds for up to two minutes. The first time an answer comes
+  // in, its best guess fills the form and is saved (not applied).
+  const take = (a) => {
+    if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
+    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess, ...(iconChoices(a.result)[0] ? { icon: iconChoices(a.result)[0] } : {}) }; saveBrandSoon(); return true;
+  };
+  const poll = () => {
+    clearTimeout(auditPoll);
+    const until = Date.now() + 120e3;
+    const tick = async () => {
+      const a = await store.checkBrandAudit().catch(() => null);
+      if (!$('#brand')) return;
+      if (a && (a.state === 'queued' || a.state === 'working')) {
+        if (Date.now() < until) { auditPoll = setTimeout(tick, 2000); return; }
+        toast('Importing from your site is taking longer than usual. Try again in a minute, or pick your colors by hand.');
+      }
+      auditPoll = null; take(a); redraw();
+    };
+    auditPoll = setTimeout(tick, 2000);
+  };
+  const st = store.brandAudit?.()?.state;
+  if (st === 'queued' || st === 'working') { if (!auditPoll) poll(); }
+  if ($('#bread')) $('#bread').onclick = async () => {
+    const u = $('#burl').value.trim();
+    if (!u) return toast('Paste your site’s address first.');
+    auditApplied = null;
+    const err = await store.requestBrandAudit(u);
+    if (err) return toast(err);
+    redraw(); poll();
+  };
+  if ($('#burl')) $('#burl').onkeydown = (e) => { if (e.key === 'Enter') $('#bread').click(); };
+  $('#bapply').onclick = async () => {
+    const b = cur();
+    if (![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX6.test(c))) return toast('Pick all four colors first.');
+    const fp = brandFontProblem(b.fonts);
+    if (fp) return toast(fp);
+    if (!brandDraft) brandDraft = b;  // a studio that never picked saves the standard colors first
+    if (await saveBrandAll()) return;
+    if (!store.brand()) { const err = await store.setBrand(b); if (err) return toast(err); }
+    const err = await store.applyBrand(true);
+    if (err) return toast(err);
+    brandDraft = null; toast('Brand applied. Visitors see it on all your Preserves within a few minutes.'); redraw();
+  };
+  if ($('#bdefault')) $('#bdefault').onclick = async () => {
+    await saveBrandAll();
+    const err = await store.applyBrand(false);
+    if (err) return toast(err);
+    toast('Default styling applied. Visitors see the standard look within a few minutes, and your brand picks stay saved.'); redraw();
+  };
+}
+// The Tour CTA for all the studio's Preserves (schema-tour-button.sql, schema-brand-apply.sql; Jeremy, 2026-12-14/15).
+// Saved as typed; Tours show it only after "Apply CTA to all Preserves". A Preserve with its own CTA keeps it; the Tour
+// tab offers to go back to this one.
+const webLink = (raw) => {
+  raw = (raw || '').trim();
+  if (!raw) return '';
+  if (/^(mailto|tel):|^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/i.test(raw)) return null;  // the button opens web pages only (tour.js)
+  return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
+};
+let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
+// One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
+// too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
+function ctaSection(inTour) {
+  if (!store.studioCtaReady?.()) return '';
+  const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
+  // On the Tour tab it starts folded to a preview of the button (Jeremy, 2026-12-17: less busy, but still noticeable).
+  // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
+  if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
+    <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
+    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
+  const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
+  return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
+    <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
+    <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
+      <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
+    <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
+    ${inTour ? '<p class="fine">This CTA is the same on all your Preserves.</p>' : ''}</section>`;
+}
+async function saveCtaSetNow() {
+  const d = ctaSetDraft;
+  if (!d) return null;
+  const err = await store.setStudioCta(d.label, d.url);
+  if (err) { toast(err); return err; }
+  if (ctaSetDraft === d) ctaSetDraft = null;
+  return null;
+}
+const saveCtaSetAll = () => { clearTimeout(ctaSetTimer); return (ctaSetSaving = ctaSetSaving.then(saveCtaSetNow, saveCtaSetNow)); };
+function wireStudioCta(again = settingsPage) {
+  if (!$('#cta')) return;
+  const redraw = () => { const y = scrollY; again(); scrollTo(0, y); };
+  const typed = () => {
+    ctaSetDraft = { label: $('#scl').value, url: $('#scu').value };
+    clearTimeout(ctaSetTimer); ctaSetTimer = setTimeout(saveCtaSetAll, 600);
+  };
+  $('#scl').oninput = typed; $('#scu').oninput = typed;
+  $('#scapply').onclick = async () => {
+    const label = $('#scl').value.trim(), url = webLink($('#scu').value);
+    if (url === null) return toast('Use a web address for the button, such as your contact page.');
+    if (!url) return toast('Add the link the Tour CTA opens.');
+    // From a Preserve's Tour tab it isn't obvious the change reaches every Tour (Jeremy, 2026-12-15), so it asks first.
+    if (again !== settingsPage && !(await confirmCard({ title: 'Change the CTA on all your Preserves?', body: `Every Tour will end with “${label || 'Get in touch'}”, linking to ${url.replace(/^https?:\/\//, '')}. This isn’t just for this Preserve.`, ok: 'Apply to all Preserves' }))) return;
+    ctaSetDraft = { label, url };
+    if (await saveCtaSetAll()) return;
+    const err = await store.applyStudioCta();
+    if (err) return toast(err);
+    toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
+  };
+  if ($('#scclear')) $('#scclear').onclick = async () => {
+    if (!(await confirmCard({ title: 'Clear your Tour CTA?', body: again === settingsPage ? 'Your Tours will end without a CTA.' : 'This removes the CTA from all your Preserves, not just this one.', ok: 'Clear' }))) return;
+    clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
+    const err = await store.clearStudioCta();
+    if (err) return toast(err);
+    toast('Tour CTA cleared.'); redraw();
+  };
+}
+function voiceSection() {
+  if (!store.voice) return '';
+  const v = store.voice();
+  return `<section class="card setbox" id="voice"><h2>Writing voice</h2>
+    <p class="sub">${v ? `Tours we write for you use ${esc(v.name || 'your file')}, saved ${day(v.at)}.` : 'Upload a file that describes your writing voice (such as voice.md) so that AI-generated Tours sound like your brand.'}</p>
+    <div class="row"><button class="btn small ${v ? 'secondary' : ''}" data-up="voice">${v ? 'Upload a new one' : 'Upload writing voice'}</button></div>
+    ${v ? '<p class="fine">This document will be used to guide AI writing.</p>' : ''}</section>`;
+}
+function profileSection() {
+  const me = store.me() || {}, st = store.studio?.() || {};
+  return `<section class="card setbox" id="profile"><h2>Account</h2>
+    <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Business</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
+    <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
+}
+function settingsPage() {
   const cur = store.plan();
-  shell(`<div class="head"><div><h1>Your plan</h1><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div></div>
+  shell(`<div class="head"><div><h1>Settings</h1></div></div>
+    ${profileSection()}
+    ${brandSection()}
+    ${ctaSection()}
+    ${voiceSection()}
+    ${adobeSection()}
+    <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
     <section class="plans">${PLANS.map((p) => `<div class="plan ${p.id === cur.id ? 'cur' : ''}"><h2>${p.name}</h2><div class="price">${p.price ? `$${p.price}<small>/month</small>` : 'Free'}</div><p>${p.blurb}</p>
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
-    ${adobeSection()}`, { back: '#/' });
+    <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
+  if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
+  app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
+  wireBrand();
+  wireStudioCta();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
-    if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'All your Preserves switch to substitutes for Adobe fonts. Connect again any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitutes now.'); }
+    if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'We’ll use substitutes for any Adobe fonts on your Preserves. Reconnect at any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitute fonts.'); }
   };
   app.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => {
     const p = PLANS.find((x) => x.id === b.dataset.p);
@@ -1352,14 +1770,42 @@ function planPage() {
   $('#portal').onclick = () => alert('In the real app this opens Stripe’s billing page for your card, invoices and cancelling.');
 }
 
+// Website handoff (preserve.studio, 2026-12-19): the website's address field sends people here with ?start=<address>.
+// The address is kept through sign-in for a day (in localStorage, since the sign-in email link can open in a new tab),
+// then New Preserve opens with it filled in.
+(() => {
+  const q = new URLSearchParams(location.search), u = q.get('start');
+  if (!u) return;
+  try { localStorage.setItem('preserve.start', JSON.stringify({ url: u.slice(0, 2000), t: Date.now() })); } catch {}
+  q.delete('start');
+  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+})();
+// The address waiting from the website, if any. It stays stored until New Preserve opens with it: signing in can move
+// the screen to the dashboard right after this first sends it to New Preserve.
+function startWaiting() {
+  try {
+    const s = JSON.parse(localStorage.getItem('preserve.start') || 'null');
+    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return s.url;
+    localStorage.removeItem('preserve.start');
+  } catch {}
+  return null;
+}
+
 let routeWaiting = false;
 function route() {
   if ($('#cdlg')?.open) { routeWaiting = true; return; }   // redrawn when the confirmation card closes
   if (store.ready && !store.ready()) { app.innerHTML = '<div class="signin"><div class="spin big"></div></div>'; return; }
   if (!store.me()) return signIn();
+  const started = startWaiting();
+  if (started) {
+    if (location.hash !== '#/new') { location.hash = '#/new'; return; }
+    try { localStorage.removeItem('preserve.start'); } catch {}
+    newFrom = { url: started };
+  }
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/plan') return planPage();
+  if (h === '/settings') return settingsPage();
+  if (h === '/plan') { location.hash = '#/settings'; return; }
   if (h.startsWith('/copy/')) return copyPage(h.split('/')[2]);
   if (h !== '/') location.hash = '#/';
   dashboard();

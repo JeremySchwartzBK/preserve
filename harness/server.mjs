@@ -62,13 +62,20 @@ export function startServer(siteDir, port, variants) {
   fs.mkdirSync(cacheDir, { recursive: true });
 
   const google = libraryFonts(siteDir, manifest);
+  // What a query says besides size and freshness, in a fixed order.
+  const SIZE_KEY = /^(w|h|width|height|q|quality|format|fm|dpr|fit|auto|size|sz|s|resize|crop|scale|v|ver|version|t|ts|cb)$/i;
+  const pick = (u) => { const q = u.split('#')[0].split('?')[1] || ''; return q.split('&').filter((kv) => kv && !SIZE_KEY.test(kv.split('=')[0])).sort().join('&'); };
   const lookup = (abs) => {
     if (LIBRARY_FONT.test(abs)) return google(abs);
     if (manifest[abs]) return manifest[abs];
     const alt = abs.startsWith('https:') ? 'http:' + abs.slice(6) : 'https:' + abs.slice(5);
     if (manifest[alt]) return manifest[alt];
-    const list = byPath[abs.split('?')[0]] || byPath[alt.split('?')[0]];
-    if (list) return list.map((u) => manifest[u]).sort((a, b) => b.size - a.size)[0];
+    let list = byPath[abs.split('?')[0]] || byPath[alt.split('?')[0]];
+    // The same file at another size stands in for a size the capture never fetched. Where the rest of the query picks
+    // the file itself (one address serving every picture: "/_next/image?url=<picture>&w=<width>"; ramp.com's phone page
+    // showed one bill list in five panels, 2026-12-12), only an entry for the same pick will do.
+    if (list && new Set(list.map(pick)).size > 1) { const k = pick(abs); list = list.filter((u) => pick(u) === k); }
+    if (list && list.length) return list.map((u) => manifest[u]).sort((a, b) => b.size - a.size)[0];
     return manifest['orig:' + abs.split('?')[0]] || null;
   };
 

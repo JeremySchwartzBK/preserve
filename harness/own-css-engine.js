@@ -247,8 +247,10 @@
         // A value stays a word of its own. Webflow's stylesheets are written without the space ("var(--yellow)99%"),
         // and the value run into its neighbour ("#fecb0099%") is no value at all: the browser threw the whole
         // declaration away, and a section lost its background (Innovators Uncensored, Webflow round 0, 2026-12-10).
+        // An empty fallback ("var(--x,)") stands for nothing at all, and is no fault: Tailwind writes a backdrop filter
+        // as a row of them, one per effect, and ramp.com's menu bar lost its blur to "unset" (2026-12-12).
         const before = all[at - 1], after = all[at + m.length];
-        return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb || '').trim() || 'unset') + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
+        return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb != null ? fb.trim() : 'unset')) + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
       });
     }
     // A value the variables make into no value at all ("rgb(#0d1e35)" from a colour variable a theme wraps in rgb()):

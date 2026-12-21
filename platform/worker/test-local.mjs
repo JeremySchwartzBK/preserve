@@ -69,6 +69,9 @@ r = await get(`/c/${id}/a/x.webp`); ok('paused copy hides files', r.status === 4
 await setCopy(store, { id, version: 2, status: 'review', studio: 'acme', name: 'minaa-b' });
 r = await get(`/c/${id}/desktop`); ok('copy in review hidden from visitors', r.status === 200 && (await r.text()).includes('paused'));
 r = await get(`/c/${id}/desktop?review=1`); ok('copy in review shown in review frame', r.status === 200 && (await r.text()).includes('preserve-review'));
+// Selecting what a Tour stop is about: the area script rides with the pin bridge; visitors never get it.
+{ const rt = await (await get(`/c/${id}/desktop?review=1`)).text(); ok('review frame: area selection script', rt.includes('id="preserve-area"') && rt.includes('preserve-area-mode') && rt.includes('var __name='));
+  const vis = await (await get(`/c/${id}/desktop`)).text(); ok('visitors: no area script', !vis.includes('preserve-area')); }
 await setCopy(store, { id, version: 2, status: 'paused', studio: 'acme', name: 'minaa-b' });
 await setCopy(store, { id, version: 2, status: 'deleted', studio: 'acme', name: 'minaa-b' });
 r = await get(`/acme/minaa-b/`); ok('deleted copy is gone', r.status === 410);
@@ -123,6 +126,34 @@ r = await get(`/c/${id}/desktop`); page = await r.text();
 ok('a malformed kit id is ignored', !page.includes('typekit') && !r.headers.get('content-security-policy').includes('typekit') && !page.includes('gilmer-un3uon-1'));
 await store.kvDel(`adobe:${id}`);
 r = await get(`/c/${id}/desktop`); ok('no kit, no Adobe in the page rules', !r.headers.get('content-security-policy').includes('typekit'));
+// The studio's brand (schema-brand.sql): one record for the studio, read on every visit; bad values are ignored.
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'square' });
+page = await (await get(`/c/${id}/desktop`)).text();
+ok('the studio brand styles our pieces', page.includes('<style id="preserve-brand">') && page.includes('.pt-pill{background:#e8622c;color:#ffffff;border-radius:0}') && page.includes('.preserve-note{background:#e8622c!important'));
+await store.kvPut('brand:acme', { panel: 'red;}body{display:none', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'square' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand is ignored', !page.includes('preserve-brand'));
+// Brand fonts: files we serve for the heading and body, an Adobe font from the studio's kit, bad values left out.
+await store.put('platform/bf/0123456789ab.woff2', fs.readFileSync(new URL('../fonts/inter.woff2', import.meta.url)), 'font/woff2');
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill',
+  fonts: { heading: { family: 'Preserve Brand Heading', faces: [{ file: '0123456789ab.woff2', weight: '400', style: 'normal' }, { file: '../x.woff2', weight: '700', style: 'normal' }] }, body: { family: 'proxima-nova-1', faces: [] }, kit: 'abc1234' } });
+r = await get(`/c/${id}/desktop`); page = await r.text();
+ok('brand heading font served by us', page.includes('@font-face{font-family:"Preserve Brand Heading";src:url(/_p/bf/0123456789ab.woff2) format("woff2");font-weight:400') && page.includes('.pt-title,.pt-credits dd{font-family:"Preserve Brand Heading","Preserve Newsreader"') && !page.includes('../x.woff2'));
+ok('brand body font from the studio\'s Adobe kit', page.includes('font-family:"proxima-nova-1","Preserve Inter"') && page.includes('https://use.typekit.net/abc1234.css') && /font-src [^;]*use\.typekit\.net/.test(r.headers.get('content-security-policy')));
+r = await get('/_p/bf/0123456789ab.woff2');
+ok('brand font file served, kept for good', r.status === 200 && r.headers.get('content-type') === 'font/woff2' && /immutable/.test(r.headers.get('cache-control')));
+ok('only brand font files by their name', (await get('/_p/bf/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bf/zzz.woff2')).status !== 200);
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', fonts: { heading: { family: 'x";}body{display:none' }, kit: 'x"><b>' } });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('malformed brand fonts are left out', page.includes('preserve-brand') && !page.includes('display:none') && !page.includes('typekit'));
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', icon: '0123456789ab.svg', iconSrc: 'https://acme.com/favicon.svg' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('brand icon on the Tour pill', page.includes('.pt-pill i{width:22px;height:22px;background:#fff url(/_p/bi/0123456789ab.svg)'));
+await store.put('platform/bi/0123456789ab.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'image/svg+xml');
+r = await get('/_p/bi/0123456789ab.svg');
+ok('brand icon served, kept for good, its scripts sandboxed', r.status === 200 && r.headers.get('content-type') === 'image/svg+xml' && /sandbox/.test(r.headers.get('content-security-policy')) && /immutable/.test(r.headers.get('cache-control')));
+ok('only brand icons by their name', (await get('/_p/bi/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bi/zzz.png')).status !== 200);
+await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', icon: 'x);}body{display:none' });
+page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand icon is left out', page.includes('preserve-brand') && !page.includes('/_p/bi/') && !page.includes('display:none'));
+await store.kvDel('brand:acme');
+page = await (await get(`/c/${id}/desktop`)).text(); ok('no brand, no brand styles', !page.includes('preserve-brand'));
 // The "Your site" / "Preserve" pictures beside a suspected issue: only on the owner's review link (no REVIEW_SECRET
 // here, so any ?review= counts), never to visitors, and only names the runner makes.
 await store.put(`copies/${id2}/v2/p/home/findings/0-site.webp`, Buffer.from('RIFFxxxxWEBP'), 'image/webp');
@@ -185,9 +216,9 @@ for (const prof of ['desktop', 'mobile']) {
     await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(1000);
     await page.click('.pt-pill'); await sleep(400);
     await page.getByText('Start tour').click(); await sleep(900);
-    const next = await page.locator('.pt-card .pt-primary').textContent();
-    ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page', next);
-    await page.locator('.pt-card .pt-primary').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
+    const next = await page.locator('.pt-card .pt-next').textContent();
+    ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page \u2192', next);
+    await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
     ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && card.includes('2 of 2'), page.url() + ' ' + card);
     await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);

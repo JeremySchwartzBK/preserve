@@ -24,7 +24,9 @@ import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs'
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
-import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, settle, SETTLE_MIN, LIVE_SRC, adobeLive } from './adobe.mjs';
+import { resolveBrandFonts, resolveBrandIcon } from './brand-fonts.mjs';
+import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
 import { knownFrom } from '../harness/fix-known.mjs';
 import { oneItemPerIssue, carryAnswers, sameKind } from './finding-items.mjs';
@@ -143,9 +145,15 @@ async function main() {
     return [...rows.values()];
   }
   // A tour stop moved on one layout keeps its own spot there (app meta.layouts); tour.js reads it as `at`.
+  // What a stop is about (Jeremy, 2026-12-15): the parts of the page the owner selected, as selectors the tour script
+  // looks up (app meta.area, and meta.layouts[layout].area once chosen again on one layout). Strings only, capped.
+  function areaOf(area) {
+    const list = Array.isArray(area) ? area.filter((s) => typeof s === 'string' && s.length < 400).slice(0, 24) : [];
+    return list.length ? { area: list } : {};
+  }
   function layoutSpots(layouts, sel) {
     const at = Object.fromEntries(Object.entries(layouts || {}).filter(([l, a]) => ['mobile', 'desktop'].includes(l) && a?.blockId)
-      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y }]));
+      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y, ...areaOf(a.area) }]));
     return Object.keys(at).length ? { at } : {};
   }
   // What the viewer draws in place of the fonts on the page (worker: fonts:<id>), from the person's choices: the
@@ -387,6 +395,9 @@ async function main() {
     // UPDATE"). Comments go here, never inside the SQL text: Postgres reads // as an error.
     // Each pin's fix this round; an attempt that wasn't kept is added to the pin's list of tries (fix_tries), so the next
     // round is told what not to repeat.
+    // A marker's place lies between 0 and 1 (the database refuses anything else, which would lose the whole version):
+    // whatever a check hands over is pulled into that range.
+    const unit = (n) => Math.min(1, Math.max(0, +n || 0));
     const fixRows = (job.pinFixes || []).filter((r) => r.at).map((r) => ({ ...r, tries: r.fix || !r.fixed || r.fixed.reapplied ? [] : [{ summary: r.fixed.summary || r.fixed.error || '', why: r.fixed.why || null, code: r.fixed.tried_code || null, version: next }] }));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
@@ -395,7 +406,7 @@ async function main() {
       ${done.map((pg) => `update copy_page set title = coalesce(title, ${lit(pg.path === '' ? title : titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       update copy_pin set resolved_at = now() where copy_id = ${lit(j.copy_id)} and kind = 'finding' and resolved_at is null;
       ${findingPins.map((p, i) => `insert into copy_pin (copy_id, page_id, kind, block_id, x, y, layout, body, meta, version, sort)
-        values (${lit(j.copy_id)}, ${lit(idOf[p.page || ''])}, 'finding', ${lit(p.blockId)}, ${+p.x || 0}, ${+p.y || 0}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.verdict ? { verdict: p.verdict, carried: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}), ...(p.autoTry ? { fix_tries: [{ ...p.autoTry, version: next, by: 'first-copy' }] } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}
+        values (${lit(j.copy_id)}, ${lit(idOf[p.page || ''])}, 'finding', ${lit(p.blockId)}, ${unit(p.x)}, ${unit(p.y)}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.verdict ? { verdict: p.verdict, carried: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}), ...(p.autoTry ? { fix_tries: [{ ...p.autoTry, version: next, by: 'first-copy' }] } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}
       ${pinResults.map((r) => `update copy_pin set meta = coalesce(meta, '{}'::jsonb) || ${lit(JSON.stringify({ round_result: r.result, round_diff: r.diff ?? null, round_version: next, ...aiMeta(r.ai) }))}::jsonb
           || jsonb_build_object('tried', (select coalesce(jsonb_agg(distinct t.action), '[]'::jsonb) from jsonb_array_elements_text(coalesce(meta->'tried', '[]'::jsonb) || ${lit(JSON.stringify(r.ai?.action && !['none', 'fonts', 'by-design', 'live-same'].includes(r.ai.action) ? [r.ai.action] : []))}::jsonb) as t(action)))
         where copy_id = ${lit(j.copy_id)} and kind = 'issue' and block_id = ${lit(r.block_id)} and created_at = ${lit(r.at)}::timestamptz;`).join('\n')}
@@ -419,8 +430,8 @@ async function main() {
     }
   }
 
-  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after 30 days
-  // with no activity if it never is. The capture_due view decides; this only deletes and records it.
+  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after six months
+  // (was 30 days until 2026-12-19) with no activity if it never is. The capture_due view decides; this only deletes and records it.
   async function sweepCaptures() {
     for (const k of await sql(`select id, prefix, parts, why from capture_due limit 50`)) {
       await deleteCapture(store, k);
@@ -450,23 +461,27 @@ async function main() {
   async function adobeUpkeep() {
     const rows = await sql(`select a.studio_id, a.kit_id, a.state, a.families, a.checked_at,
         a.state = 'checking' or a.checked_at is null or a.checked_at < now() - interval '1 day' as due,
-        coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts
+        coalesce(a.published_at > now() - interval '1 minute' * ${SETTLE_MIN}, false) as settling,
+        coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts,
+        coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(coalesce(b.applied->'fonts', '{}')) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
       from studio_adobe a where a.secret_id is not null`);
     for (const a of rows) {
-      const wanted = adobeFamilies(a.fonts.flat());
+      // The studio's brand fonts from Adobe (schema-brand-fonts.sql) go in the kit too, used on a Preserve or not.
+      const wanted = [...new Set([...adobeFamilies(a.fonts.flat()), ...a.brand_fonts])];
       const missing = wanted.filter((f) => !(f in (a.families || {})));
       if (!a.due && !missing.length) continue;
       try {
         const [{ k }] = await sql(`select adobe_key(${lit(a.studio_id)}) as k`);
         if (!k) continue;
         const api = adobe(k);
-        let kit, families = a.families || {}, check;
+        let kit, families = a.families || {}, check, added = 0;
         try {
           kit = await ensureKit(api, a.kit_id);
-          ({ families } = await syncFamilies(api, kit, wanted, families));
-          check = a.due ? await checkConnection(api, kit) : { state: a.state, problem: null };
-        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message }; }
-        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${a.due ? ', checked_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
+          ({ families, added } = await syncFamilies(api, kit, wanted, families));
+          // A kit published this pass or a few minutes ago may not be served yet: a 404 then isn't a lapse (settle).
+          check = a.due ? settle(await checkConnection(api, kit), { prev: a.state, settling: added > 0 || a.settling }) : { state: a.state, problem: null, judged: false };
+        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message, judged: true }; }
+        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${check.judged ? ', checked_at = now()' : ''}${added ? ', published_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
         log('adobe', a.studio_id, check.state, kit || '', `${Object.values(families).filter(Boolean).length} families`);
       } catch (e) { log('adobe check failed', a.studio_id, e.message); }
     }
@@ -482,24 +497,28 @@ async function main() {
         (select jsonb_build_object('state', a.state, 'kit', a.kit_id, 'families', a.families, 'accepted_too', a.accepted_too,
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
           from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
+        (select case when b.applied is null then jsonb_build_object('on', false) else b.applied || jsonb_build_object('on', true) end
+          from studio_brand b where b.studio_id = c.studio_id) as brand,  -- what was applied, not the picks being made (schema-brand-apply.sql)
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
-        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
+        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts', 'area', p.meta->'area') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
         (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is null and p.meta->>'intro' = 'true' order by p.created_at limit 1) as intro,
         coalesce((select jsonb_agg(jsonb_build_object('role', coalesce(p.meta->>'role', ''), 'name', p.body, 'url', p.meta->>'url', 'type', p.meta->>'type') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and coalesce(p.meta->>'type', '') <> 'cta'), '[]') as credits,
-        (select jsonb_build_object('label', p.body, 'url', p.meta->>'url')
-          from copy_pin p where p.copy_id = c.id and p.kind = 'credit' and p.meta->>'type' = 'cta' order by p.created_at limit 1) as cta
+        (select b.applied from studio_cta b where b.studio_id = c.studio_id) as studio_cta
       from copy c join studio s on s.id = c.studio_id ${ids ? `where c.id in (${ids.map(lit).join(',')})` : ''}`);
     let stills = 0;
+    const brandsSent = new Set();  // a studio's brand is one record (schema-brand.sql): written once a pass, however many of its Preserves changed
+    const brandFonts = new Map();  // studio -> its brand fonts as served, worked out once a pass
+    const brandIcons = new Map();  // studio -> its pill icon as served, fetched once a pass
     for (const r of rows) {
       if (!r.latest) continue;
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.cta?.url ? { cta: { label: r.cta.label || 'Get in touch', url: r.cta.url } } : {}),
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...areaOf(p.area), ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // one CTA per studio (schema-cta-global.sql)
         // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
         ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.
@@ -515,7 +534,38 @@ async function main() {
       const swaps = fontSwaps(sv.fonts, r.font_choices, r.studio_fonts);
       const live = adobeLive(status, r.adobe, sv.fonts, r.font_choices);
       const kit = adobeKit(r, status, sv.fonts) || (live ? { live } : null);
-      const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}) };
+      // The studio's brand, when it is on (schema-brand.sql). Kept on each Preserve's record only to notice a change.
+      const brand = r.brand?.on ? { panel: r.brand.panel, ink: r.brand.ink, accent: r.brand.accent, onAccent: r.brand.onAccent, shape: r.brand.shape } : null;
+      // Its fonts (schema-brand-fonts.sql, brand-fonts.mjs): files fetched and kept only when the choice (or the Adobe kit
+      // behind it) changed since this Preserve's record was written; fontKey records which choice the files are for. A
+      // failed fetch writes no fontKey, so the next pass tries again.
+      if (brand && r.brand.fonts && Object.keys(r.brand.fonts).length) {
+        const key = createHash('sha1').update(JSON.stringify([r.brand.fonts, r.adobe?.state === 'ok' ? [r.adobe.kit, r.adobe.families] : null])).digest('hex').slice(0, 12);
+        if (!brandFonts.has(r.slug)) {
+          if (r.served?.brand?.fontKey === key) brandFonts.set(r.slug, { fonts: r.served.brand.fonts, fontKey: key });
+          else {
+            try { brandFonts.set(r.slug, { fonts: await resolveBrandFonts(r.brand.fonts, r.adobe, { store }), fontKey: key }); }
+            catch (e) { log('brand fonts failed', r.slug, String(e.message).slice(0, 160)); brandFonts.set(r.slug, {}); }
+          }
+        }
+        const got = brandFonts.get(r.slug);
+        if (got.fonts) brand.fonts = got.fonts;
+        if (got.fontKey) brand.fontKey = got.fontKey;
+      }
+      // Its icon for the Tour pill (schema-brand-icon.sql): fetched again only when the picked address changes. iconSrc
+      // records which address the file is for; a failed fetch leaves the pill's dot and tries again next pass.
+      if (brand && r.brand.icon) {
+        if (!brandIcons.has(r.slug)) {
+          if (r.served?.brand?.iconSrc === r.brand.icon && r.served.brand.icon) brandIcons.set(r.slug, { icon: r.served.brand.icon, iconSrc: r.brand.icon });
+          else {
+            try { brandIcons.set(r.slug, { icon: await resolveBrandIcon(r.brand.icon, { store }), iconSrc: r.brand.icon }); }
+            catch (e) { log('brand icon failed', r.slug, String(e.message).slice(0, 160)); brandIcons.set(r.slug, {}); }
+          }
+        }
+        const got = brandIcons.get(r.slug);
+        if (got.icon) Object.assign(brand, got);
+      }
+      const want = { v, status, studio: r.slug, name: r.name, old: r.old, ...layout, tour: tour.spots.length + tour.credits.length ? tour : null, fonts: swaps.length ? swaps : null, still: r.served?.still, ...(kit ? { adobe: kit } : {}), ...(brand ? { brand } : {}) };
       const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((m, kk) => ((m[kk] = v[kk]), m), {}) : v));  // key order differs once stored as jsonb
       // A Preserve needs its desktop still: what the Desktop embed shows on phones, and the dashboard's thumbnail. Made
       // once per version in review (so a refinement gets a new one) and again when it goes live (fonts as chosen), a few
@@ -529,6 +579,10 @@ async function main() {
       await setCopy(store, { id: r.id, version: want.v, status, studio: r.slug, name: r.name, ...layout });
       if (r.live_version && r.name) await setNames(store, { studio: r.slug, id: r.id, current: r.name, old: r.old });
       if (canon(want.adobe ?? null) !== canon(r.served?.adobe ?? null)) await (want.adobe ? store.kvPut(`adobe:${r.id}`, want.adobe) : store.kvDel(`adobe:${r.id}`).catch(() => {}));
+      if (canon(want.brand ?? null) !== canon(r.served?.brand ?? null) && !brandsSent.has(r.slug)) {
+        await (want.brand ? store.kvPut(`brand:${r.slug}`, want.brand) : store.kvDel(`brand:${r.slug}`).catch(() => {}));
+        brandsSent.add(r.slug);
+      }
       if (canon(want.tour) !== canon(r.served?.tour ?? null)) await (want.tour ? store.kvPut(`tour:${r.id}`, want.tour) : store.kvDel(`tour:${r.id}`).catch(() => {}));
       if (canon(want.fonts) !== canon(r.served?.fonts ?? null)) {
         // An uploaded font goes beside the Preserve first (shared files never change, so it is written once).
@@ -685,6 +739,40 @@ async function main() {
     }
   }
 
+  // Brand reader (schema-brand-audit.sql, harness/brand-audit.mjs): the owner pasted their own site's address in
+  // Account settings; open it once, write back the colors, fonts and shape found and a best guess for each slot. A few
+  // seconds each, one at a time, beside everything else.
+  let auditsMissing = false;
+  async function audits() {
+    while (!stopping) {
+      let a = null;
+      try { [a] = await sql(`select * from claim_brand_audit(${lit(WORKER)}, 120)`); auditsMissing = false; }
+      catch (e) { if (!auditsMissing) log('brand reader unavailable', String(e.message).slice(0, 120)); auditsMissing = true; }
+      if (!a) { if (once) return; await new Promise((s) => setTimeout(s, auditsMissing ? 60e3 : 2000)); continue; }
+      const key = `audit:${a.studio_id}`;
+      running.set(key, {}); lastBusy = Date.now();
+      try {
+        // The database only takes public-looking addresses; this also turns away a name that points somewhere private.
+        const why = await refuseAddress(a.url);
+        if (why) {
+          await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = 'We can’t read that address. Use your site’s public address.' where studio_id = ${lit(a.studio_id)}`);
+          log('brand reader refused', a.url, why);
+          continue;
+        }
+        const { stdout } = await promisify(execFile)('node', ['brand-audit.mjs', a.url], { cwd: HARNESS, timeout: 90e3, env: jobEnv(), maxBuffer: 4e6 });
+        const out = JSON.parse(stdout.trim().split('\n').pop());
+        if (out.ok) await sql(`update brand_audit set state = 'done', finished_at = now(), worker_id = null, lease_until = null, result = ${lit(JSON.stringify(out))}::jsonb, error = null where studio_id = ${lit(a.studio_id)}`);
+        else await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = ${lit(out.error || 'We couldn’t read that site. Try again, or pick your colors by hand.')} where studio_id = ${lit(a.studio_id)}`);
+        log('brand reader', a.url, out.ok ? 'ok' : out.error);
+      } catch (e) {
+        log('brand reader failed', a.url, String(e.message).slice(0, 200));
+        if (a.tries >= 2) await sql(`update brand_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = 'We couldn’t read that site. Try again, or pick your colors by hand.' where studio_id = ${lit(a.studio_id)}`).catch(() => {});
+        else await sql(`update brand_audit set state = 'queued', worker_id = null, lease_until = null where studio_id = ${lit(a.studio_id)}`).catch(() => {});
+      } finally { running.delete(key); lastBusy = Date.now(); }
+      if (once) return;
+    }
+  }
+
   // Visitors' view: copies whose records changed (serving_outbox, filled by triggers) every few seconds, plus a full
   // pass every hour as a safety net. Capture retention every 15 minutes.
   // With several hosted runners, only the first does the upkeep; the host tells the others (lead=0 on /health, right
@@ -723,7 +811,8 @@ async function main() {
     log('stopping;', running.size, 'job(s) back to the queue');
     for (const [id, ctl] of running) {
       if (ctl.child) stopChild(ctl);
-      if (id.startsWith?.('draft:')) await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null where copy_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
+      if (id.startsWith?.('audit:')) await sql(`update brand_audit set state = 'queued', worker_id = null, lease_until = null where studio_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
+      else if (id.startsWith?.('draft:')) await sql(`update tour_draft set state = 'queued', worker_id = null, lease_until = null where copy_id = ${lit(id.slice(6))} and worker_id = ${lit(WORKER)}`).catch((e) => log('release failed', e.message));
       else await sql(`select release_copy_job(${lit(id)}, ${lit(WORKER)})`).catch((e) => log('release failed', e.message));
     }
     process.exit(0);
@@ -741,6 +830,6 @@ async function main() {
   }
 
   log('runner', WORKER, 'slots', SLOTS, 'pipeline', PIPELINE);
-  await Promise.all([upkeep(), drafts(), ...Array.from({ length: SLOTS }, slot)]);
+  await Promise.all([upkeep(), drafts(), audits(), ...Array.from({ length: SLOTS }, slot)]);
   if (once) await syncServing();
 }

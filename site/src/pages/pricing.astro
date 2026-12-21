@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+import PreserveForm from '../components/PreserveForm.astro';
+import facts from '../facts.mjs';
+---
+<Base title="Pricing" description="Start and review for free. Pay once when you accept a Preserve.">
+  <section class="hero">
+    <div class="wrap">
+      <h1>Pay once. Keep it online.</h1>
+      <p class="lede">Starting a Preserve and reviewing it is free, refinements included. You pay when you accept it.</p>
+      {facts.pricesAreDraft && <p class="note">Draft prices for testing. Not final.</p>}
+      <div class="cards" style="margin-top:28px">
+        <div class="card"><h3>One Preserve</h3><p class="price">{facts.priceOne}</p><p>One page, on phone and desktop, online for good.</p></div>
+        <div class="card"><h3>Bundle of {facts.bundleFiveCount}</h3><p class="price">{facts.priceBundleFive}</p><p>Use them on any Preserves you accept later.</p></div>
+        <div class="card"><h3>Extra pages</h3><p class="price">{facts.priceExtraPage}</p><p>Each extra page from the same site, up to {facts.extraPagesMax}. Links between them work.</p></div>
+      </div>
+      <div style="margin-top:40px"><PreserveForm id="price" /></div>
+      <p class="fine" style="margin-top:16px"><a href="/help/pricing-and-payment/">More about pricing and payment</a></p>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,43 @@
+---
+// Portfolio audit lead magnet (design: claude.ai/artifact/HJZPNDQZjrMuPnPD81LVNY). Results go out by email, so the
+// form asks for one, with the consent line Jeremy chose. Requests are kept by functions/api/audit.js until the audit
+// itself is built.
+const { id = 'af', button = 'Audit my portfolio' } = Astro.props;
+---
+<form class="stack audit-form" novalidate>
+  <label>Your portfolio’s address
+    <input id={`${id}-u`} name="portfolio" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="www.yourstudio.com" required>
+  </label>
+  <label>Where should we send the results?
+    <input id={`${id}-e`} name="email" type="email" autocomplete="email" placeholder="you@yourstudio.com" required>
+  </label>
+  <input type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+  <div><button class="btn" type="submit">{button}</button></div>
+  <p class="fine">By giving us your email address, you consent to receiving marketing messages.</p>
+  <p class="err" hidden></p>
+  <p class="done" hidden></p>
+</form>
+<script>
+  document.querySelectorAll<HTMLFormElement>('.audit-form').forEach((f) => {
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = f.querySelector('.err') as HTMLElement, done = f.querySelector('.done') as HTMLElement, btn = f.querySelector('button')!;
+      const data = Object.fromEntries(new FormData(f)) as Record<string, string>;
+      let p = (data.portfolio || '').trim();
+      if (p && !/^https?:\/\//i.test(p)) p = 'https://' + p;
+      let ok = false; try { ok = /\./.test(new URL(p).hostname); } catch {}
+      const say = (m: string) => { err.textContent = m; err.hidden = false; };
+      err.hidden = true;
+      if (!ok) return say('Add your portfolio’s address, like www.yourstudio.com.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((data.email || '').trim())) return say('Add the email address where we should send the results.');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...data, portfolio: p, from: location.pathname + location.search }) });
+        if (!r.ok) throw new Error();
+        f.querySelectorAll('label, div, .fine').forEach((x) => ((x as HTMLElement).hidden = true));
+        done.textContent = `Thanks. We’ll email the results to ${data.email.trim()}.`;
+        done.hidden = false;
+      } catch { btn.disabled = false; say('That didn’t go through. Please try again in a moment.'); }
+    });
+  });
+</script>

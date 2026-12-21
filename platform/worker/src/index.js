@@ -33,8 +33,9 @@ const AI_BOTS = ['GPTBot', 'ChatGPT-User', 'CCBot', 'ClaudeBot', 'anthropic-ai',
 // change", and it covers only our own wording (Jeremy, 2026-11-19). The Tour and Talent panel's words are in
 // platform/tour/tour.js, which is served the same way.
 const WORDING = {
-  linkNote: 'You’re viewing a snapshot of how this page looks and feels. Links to other pages have been disabled.',
-  formNote: 'You’re viewing a snapshot of how this page looks and feels. Forms and checkout have been disabled.',
+  // One note for every press that goes nowhere (Jeremy, 2026-12-15): with inner pages, some links work and some don't.
+  linkNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
+  formNote: 'You’re viewing an interactive replica of a real website: The original website’s look and feel has been preserved, but some links and functionality have been disabled.',
   removed: ['Preserve removed', 'This Preserve has been removed.'],
   paused: ['Preserve paused', 'This Preserve is paused for now.'],
   notFound: ['Not found', 'There’s no Preserve at this address.'],
@@ -49,16 +50,79 @@ const UI_SANS = '"Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif'
 const js = (s) => JSON.stringify(s).replace(/[\u0080-\uffff<>]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 // The "this is a snapshot" note for clicks on links, forms and checkout. Every Preserve page carries the copy of this
 // script from when it was made (harness/build.mjs REPLICA_SCRIPT), with that day's wording. The viewer swaps it for
-// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs.
+// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs. Copies name Squarespace's
+// classes ps- where the live page says sqs- (the copy's own stylesheet), and that rename reaches the copy's own script
+// but not this one, so both names are listed: with only .sqs-add-to-cart-button, Add to cart did nothing in every
+// Preserve (BLS Child Development Center, Jeremy's spot check 2026-12-11; gap row 174), while the check, which served
+// the copy's own script, saw the note.
 const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
-var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element');if(!a)return;
+var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');if(!a)return;
 if(a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action],[aria-controls]')||a.closest('[data-pv-actc]'))return;
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
-const currentReplica = (html) => html.replace(/<script id="preserve-replica">[\s\S]*?<\/script>/, () => REPLICA_SCRIPT);
+export const currentReplica = (html) => html.replace(/<script id="preserve-replica">[\s\S]*?<\/script>/, () => REPLICA_SCRIPT);
+
+// The studio's brand (lookup brand:<studio>, schema-brand.sql), when it has turned it on: colors and button shape for
+// what we lay over the page (the Tour button, panel, cards and stop markers, and the "snapshot" note). One record per
+// studio, read on every visit, so a change shows on all its Preserves, accepted ones included. Added after the Tour's
+// own styles, so these win; the note's colors are set inline, so they carry !important. The page itself is untouched.
+// Values are checked here too, since they go into a stylesheet.
+const HEX = /^#[0-9a-f]{6}$/i;
+const RADIUS = { square: ['0', '0'], rounded: ['8px', '12px'], pill: ['999px', '12px'] };  // [buttons, panel and cards]
+export function brandCss(b) {
+  if (!b || ![b.panel, b.ink, b.accent, b.onAccent].every((c) => HEX.test(c || '')) || !RADIUS[b.shape]) return '';
+  const { panel: P, ink: T, accent: A, onAccent: O } = b, [btn, box] = RADIUS[b.shape];
+  const muted = `color-mix(in srgb,${T} 62%,${P})`, line = `color-mix(in srgb,${T} 14%,${P})`, hover = `color-mix(in srgb,${T} 7%,${P})`;
+  return `<style id="preserve-brand">${[
+    `.pt-card,.pt-panel,.pt-panel.pt-sheet{background:${P};color:${T};border-radius:${box}}`,
+    `.pt-stops button,.pt-credits a,.pt-group,.pt-tab[aria-selected=true]{color:${T}}`,
+    `.pt-tab[aria-selected=true]{border-bottom-color:${T}}`,
+    `.pt-step,.pt-page,.pt-tab,.pt-credits dt,.pt-x,.pt-lead{color:${muted}}`,
+    `.pt-tabs,.pt-intro,.pt-credits div{border-color:${line}}`,
+    `.pt-stops button:hover,.pt-x:hover{background:${hover};color:${T}}`,
+    `.pt-btn{background:${P};color:${T};border-color:${line};border-radius:${btn}}`,
+    `.pt-btn.pt-primary,.pt-cta{background:${A};border-color:${A};color:${O};border-radius:${btn}}`,
+    `.pt-pill{background:${A};color:${O};border-radius:${btn}}`,
+    `.pt-pill i{background:${O};box-shadow:0 0 0 3px color-mix(in srgb,${O} 30%,transparent)}`,
+    `.pt-num,.pt-dot,.pt-dot.pt-light.pt-on{background:${A};color:${O}}`,
+    `.pt-dot::after{border-color:${A}}`,
+    `.pt-dot.pt-on,.pt-dot.pt-light{background:${O};color:${A};border-color:${A}}`,
+    `.preserve-note{background:${A}!important;color:${O}!important;border-radius:${btn === '999px' ? '14px' : btn}!important}`,
+    brandIconCss(b.icon, O),
+    brandFontCss(b.fonts),
+  ].join('')}</style>`;
+}
+
+// The studio's icon in place of the pill's dot (schema-brand-icon.sql), on a small round plate so a dark or light icon
+// reads on any brand color (the favicon contact sheet, 2026-12-15).
+const BI_FILE = /^[0-9a-f]{12}\.(png|jpg|gif|webp|ico|svg)$/;
+const BI_TYPE = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', svg: 'image/svg+xml' };
+export const brandIconCss = (icon, plate) => (BI_FILE.test(icon || '') ? `.pt-pill i{width:22px;height:22px;background:#fff url(/_p/bi/${icon}) center/16px 16px no-repeat;box-shadow:0 0 0 2px color-mix(in srgb,${plate} 30%,transparent)}.pt-pill-big i{width:24px;height:24px;background-size:18px 18px}` : '');
+
+// Brand fonts (Jeremy 2026-12-15): a heading font for the Tour's titles and the Team names, a body font for the rest
+// and the snapshot note. Each is a file we serve from /_p/bf/ (a free font, or one the studio vouched for), or an Adobe
+// font from the studio's own kit (brandKit). Ours stay behind them, so the Tour reads well while a font loads.
+const BF_FILE = /^[0-9a-f]{12}\.(woff2|woff|ttf|otf)$/, BF_FAMILY = /^[\w .-]{1,80}$/, BF_FMT = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
+const BF_ROLES = { heading: ['.pt-title,.pt-credits dd', '"Preserve Newsreader",Georgia,serif'], body: ['.pt-layer,.pt-dot,.pt-btn,.pt-cta,.pt-pill,.pt-tab,.pt-num,.preserve-note', '"Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif'] };
+export function brandFontCss(fonts) {
+  if (!fonts || typeof fonts !== 'object') return '';
+  let out = '';
+  for (const [role, [sel, after]] of Object.entries(BF_ROLES)) {
+    const f = fonts[role];
+    if (!f || !BF_FAMILY.test(f.family || '')) continue;
+    for (const x of (Array.isArray(f.faces) ? f.faces : []).slice(0, 12)) {
+      if (!BF_FILE.test(x.file || '') || !/^(\d{3}( \d{3})?|normal|bold)$/.test(x.weight || '') || !/^(normal|italic|oblique)$/.test(x.style || '')) continue;
+      out += `@font-face{font-family:"${f.family}";src:url(/_p/bf/${x.file}) format("${BF_FMT[x.file.split('.').pop()]}");font-weight:${x.weight};font-style:${x.style};font-display:swap}`;
+    }
+    out += `${sel}{font-family:"${f.family}",${after}!important}`;
+  }
+  return out;
+}
+// The studio's Adobe kit, when a brand font comes from it.
+export const brandKit = (b) => (b?.fonts && typeof b.fonts.kit === 'string' && /^[a-z0-9]{4,20}$/.test(b.fonts.kit) ? b.fonts.kit : null);
 
 const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
@@ -81,6 +145,171 @@ async function lookup(env, key) {
 // outlined while choosing. Pins sent by the app are drawn inside their blocks, so they scroll with the page.
 // An id Squarespace makes up as the page loads (yui_<time>_<n>, without block- in front) differs between the phone and
 // desktop copies, so a pin is anchored by the block or section id instead (Coulson PC Tour stop 2, 2026-11-30).
+// Selecting what a Tour stop is about (Jeremy, 2026-12-15/18), in the app's review frame. The app turns it on with
+// {type:'preserve-area-mode', on, sels}; while on, the page's parts light up under the pointer. A click picks one part,
+// shift-click (or Cmd/Ctrl) adds or takes one away, and dragging a box picks every part mostly inside it (shift-drag
+// adds). Each change is sent back as {type:'preserve-area', sels, blockId, x, y, layout, label}: selectors the
+// visitors' tour script looks up (tour.js areaOf), plus the block and point of the first part, as a stop's pin has
+// always been stored, so older readers still find it.
+// Written as a plain function and sent as its own source, so nothing in it is escaped by hand.
+function areaBridge() {
+  var P = window.parent, on = false, layer = null, hover = null, band = null, marks = [], picked = [], drag = null;
+  var PARTS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,a,button,img,video,iframe,picture,figure,svg,canvas,form,input,textarea,select';
+  function layout() { return innerWidth < 768 ? 'mobile' : 'desktop'; }
+  function seen(e) { if (!e || e === document.body) return false; var r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0; }
+  // Anything covering most of the window (the page's main wrapper, a whole section) is never picked by a click or a
+  // drag: picking it selected the whole page (Jeremy, 2026-12-18). Pictures are the exception.
+  function area(e) { var r = e.getBoundingClientRect(); return r.width * r.height; }
+  function big(e) { return !/^(IMG|VIDEO|PICTURE|CANVAS|svg)$/i.test(e.tagName) && area(e) > 0.6 * innerWidth * innerHeight; }
+  // Text the element holds itself (not only inside its children): a number in a stats row, a label in a div.
+  function ownText(e) { for (var n = e.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.nodeValue)) return true; return false; }
+  function isPart(e) { return e.matches(PARTS) || ownText(e); }
+  // The part under a point: the outermost of the page's own pieces (a heading, a paragraph, a picture, a button, any
+  // text) that holds it; else the small box it sits in. Empty background picks nothing.
+  function partAt(x, y) {
+    layer.style.pointerEvents = 'none';
+    var e = document.elementFromPoint(x, y);
+    layer.style.pointerEvents = 'auto';
+    if (!e || e === document.documentElement || e === document.body) return null;
+    var best = null;
+    for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
+    if (best) return frameOf(best) || best;
+    if (big(e) || !seen(e)) return null;
+    for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
+    return frameOf(c) || c;
+  }
+  // A part inside a sliding strip (a carousel's track behind its window) is replaced by that window, which stays
+  // put while the cards slide (Jeremy, 2026-12-18). The window is the nearest box that clips its contents and holds
+  // much more than it shows.
+  function frameOf(e) {
+    for (var a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var s = getComputedStyle(a);
+      if (/hidden|clip|auto|scroll/.test(s.overflowX) && a.scrollWidth > a.clientWidth * 1.3 + 40 && seen(a) && !big(a)) return a;
+      if (/hidden|clip|auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight * 1.3 + 40 && a.clientHeight > 40 && seen(a) && !big(a)) return a;
+    }
+    return null;
+  }
+  function framed(list) {
+    var out = [];
+    list.forEach(function (e) { var f = frameOf(e) || e; if (out.indexOf(f) < 0) out.push(f); });
+    return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
+  }
+  function stableId(e) { return e.id && !/^yui_/.test(e.id) ? e.id : ''; }
+  // A selector that finds the part again in the served page: from the nearest block, section or element with an id
+  // of its own, then child by child.
+  function selOf(e) {
+    var steps = [];
+    for (var a = e; a && a !== document.documentElement; a = a.parentElement) {
+      if (a === document.body) { steps.unshift('body'); break; }
+      var id = stableId(a);
+      if (id) { steps.unshift('[id="' + id.replace(/"/g, '\\"') + '"]'); break; }
+      var bid = a.getAttribute('data-block-id'); if (bid) { steps.unshift('[data-block-id="' + bid.replace(/"/g, '\\"') + '"]'); break; }
+      var sid = a.getAttribute('data-section-id'); if (sid) { steps.unshift('section[data-section-id="' + sid.replace(/"/g, '\\"') + '"]'); break; }
+      var i = 1, s = a; while ((s = s.previousElementSibling)) if (s.tagName === a.tagName) i++;
+      steps.unshift(a.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
+    }
+    return steps.join(' > ');
+  }
+  function blockOf(e) {
+    var b = e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]') || e.closest('header,footer') || document.body;
+    if (b === document.body) return { b: b, id: 'el:body' };
+    if (/^(HEADER|FOOTER)$/.test(b.tagName) && !b.id) return { b: b, id: 'el:' + b.tagName.toLowerCase() };
+    return { b: b, id: stableId(b) || b.getAttribute('data-block-id') || (b.getAttribute('data-section-id') ? 'section:' + b.getAttribute('data-section-id') : b.id) };
+  }
+  function box(cls) { var d = document.createElement('div'); d.className = cls; layer.appendChild(d); return d; }
+  function put(d, r) { d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px'; d.style.height = r.height + 'px'; d.style.display = 'block'; }
+  function draw() {
+    marks.forEach(function (m) { m.remove(); }); marks = [];
+    picked.forEach(function (e) { var m = box('pa-pick'); put(m, e.getBoundingClientRect()); marks.push(m); });
+  }
+  // done: the owner let go without Shift, so the app goes straight on to the note (Jeremy, 2026-12-18: no Done step).
+  function send(done) {
+    draw();
+    var first = picked[0], msg = { type: 'preserve-area', sels: picked.map(selOf), layout: layout(), page: location.pathname, done: !!done };
+    if (first) {
+      var k = blockOf(first), br = k.b.getBoundingClientRect(), r = first.getBoundingClientRect();
+      if (k.id === 'el:body' || r.top < br.top - 1 || r.bottom > br.bottom + 1) {
+        msg.blockId = 'el:' + selOf(first); msg.x = 0; msg.y = 0;
+      } else {
+        msg.blockId = k.id;
+        msg.x = +Math.min(1, Math.max(0, (r.left - br.left) / (br.width || 1))).toFixed(3);
+        msg.y = +Math.min(1, Math.max(0, (r.top - br.top) / (br.height || 1))).toFixed(3);
+      }
+      msg.label = (first.innerText || first.getAttribute('alt') || first.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    }
+    P.postMessage(msg, '*');
+  }
+  // Parts a dragged box takes in: their middle is inside the box and so is at least half of them. The outermost ones
+  // only, so a heading is picked rather than each of its words.
+  function within(r) {
+    var out = [];
+    document.querySelectorAll('body *').forEach(function (e) {
+      if (layer.contains(e) || !isPart(e) || !seen(e) || big(e)) return;
+      var q = e.getBoundingClientRect(), cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2;
+      if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return;
+      var ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+      if (ix > 0 && iy > 0 && ix * iy >= 0.5 * q.width * q.height) out.push(e);
+    });
+    return framed(out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); }));
+  }
+  function setup() {
+    layer = document.createElement('div'); layer.id = 'preserve-area-layer';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:pan-y;user-select:none';
+    var st = document.createElement('style');
+    st.textContent = '#preserve-area-layer div{position:fixed;pointer-events:none;box-sizing:border-box;display:none}' +
+      '#preserve-area-layer .pa-hover{outline:2px dashed #2f6fed;outline-offset:2px;background:rgba(47,111,237,.07)}' +
+      '#preserve-area-layer .pa-pick{outline:2px solid #2f6fed;outline-offset:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75);background:rgba(47,111,237,.1)}' +
+      '#preserve-area-layer .pa-band{border:1.5px dashed #2f6fed;background:rgba(47,111,237,.06)}';
+    layer.appendChild(st);
+    hover = box('pa-hover'); band = box('pa-band');
+    layer.addEventListener('mousedown', function (e) { if (e.button) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, add: e.shiftKey || e.metaKey || e.ctrlKey, moved: false }; });
+    layer.addEventListener('mousemove', function (e) {
+      if (drag) {
+        if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+        drag.moved = true; hover.style.display = 'none';
+        var r = { left: Math.min(e.clientX, drag.x), top: Math.min(e.clientY, drag.y), right: Math.max(e.clientX, drag.x), bottom: Math.max(e.clientY, drag.y) };
+        r.width = r.right - r.left; r.height = r.bottom - r.top; put(band, r); drag.r = r;
+        if (e.clientY > innerHeight - 24) scrollBy(0, 12); else if (e.clientY < 24) scrollBy(0, -12);
+        return;
+      }
+      var p = partAt(e.clientX, e.clientY); if (p) put(hover, p.getBoundingClientRect()); else hover.style.display = 'none';
+    });
+    layer.addEventListener('mouseleave', function () { hover.style.display = 'none'; });
+    addEventListener('mouseup', function (e) {
+      if (!drag || !on) return; var d = drag; drag = null; band.style.display = 'none';
+      if (d.moved && d.r) {
+        var got = within(d.r);
+        picked = d.add ? picked.concat(got.filter(function (g) { return picked.indexOf(g) < 0; })) : got;
+      } else {
+        var p = partAt(e.clientX, e.clientY); if (!p) return;
+        var at = picked.indexOf(p);
+        if (d.add) { if (at >= 0) picked.splice(at, 1); else picked.push(p); }
+        else picked = picked.length === 1 && at === 0 ? [] : [p];
+      }
+      send(!d.add && picked.length > 0);
+    });
+    addEventListener('scroll', function () { if (on) { draw(); hover.style.display = 'none'; } }, { passive: true });
+    addEventListener('resize', function () { if (on) draw(); });
+    document.body.appendChild(layer);
+  }
+  addEventListener('message', function (m) {
+    var d = m.data || {}; if (m.source !== P || d.type !== 'preserve-area-mode') return;
+    on = !!d.on;
+    if (on && !layer) setup();
+    if (!layer) return;
+    layer.style.display = on ? 'block' : 'none';
+    if (on) {
+      picked = (d.sels || []).map(function (s) { try { return document.querySelector(s); } catch (e) { return null; } }).filter(Boolean);
+      if (picked.length) send(); else draw();
+      if (picked[0]) picked[0].scrollIntoView({ block: 'center' });
+    } else { picked = []; draw(); }
+  });
+}
+const AREA_BRIDGE = `<script id="preserve-area">(function(){var __name=function(f){return f};(${areaBridge.toString()})()})()</script>`;
+// Wrangler's bundler adds __name(fn, "name") calls inside functions; the page has no __name, so AREA_BRIDGE gives it one
+// (without it the script stopped at its first call in production, 2026-12-18); tests slice the source between 'function areaBridge()' and
+// 'const AREA_BRIDGE', so keep comments out of that gap.
+
 const REVIEW_BRIDGE = `<script id="preserve-review">(function(){var on=false,P=window.parent,layer=null,box=null,COL={issue:'#e5484d',tour:'#111',credit:'#b07d10',finding:'#6e56cf','finding-done':'#8b8d98','tour-draft':'#8b8d98'};function lum(r,g,b){return(r*299+g*587+b*114)/1000}var cv=null;function dark(dot){var r=dot.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,st=document.elementsFromPoint(x,y);for(var i=0;i<st.length;i++){var e=st[i];if(e.className==='preserve-pin'||e===layer||(layer&&layer.contains(e)))continue;if(e.tagName==='IMG'||e.tagName==='VIDEO'){var w=e.naturalWidth||e.videoWidth,h=e.naturalHeight||e.videoHeight;if(w&&h){try{var q=e.getBoundingClientRect();cv=cv||document.createElement('canvas');cv.width=cv.height=1;var cx=cv.getContext('2d');cx.drawImage(e,Math.max(0,Math.min(w-1,(x-q.left)/q.width*w)),Math.max(0,Math.min(h-1,(y-q.top)/q.height*h)),1,1,0,0,1,1);var px=cx.getImageData(0,0,1,1).data;if(px[3]>128)return lum(px[0],px[1],px[2])<110}catch(err){}}}for(var a=e;a&&a!==document.documentElement;a=a.parentElement){var c=getComputedStyle(a).backgroundColor,m=c&&c.match(/[0-9.]+/g);if(m&&(m.length<4||+m[3]>.5))return lum(+m[0],+m[1],+m[2])<110}return false}return false}
 function blk(e){return e&&e.closest&&(e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]')||e.closest('header,footer')||document.body)}
 function idOf(b){if(b===document.body)return 'el:body';if(/^(HEADER|FOOTER)$/.test(b.tagName)&&!b.id)return 'el:'+b.tagName.toLowerCase();var own=/^yui_/.test(b.id||'')?'':b.id;return own||b.getAttribute('data-block-id')||(b.getAttribute('data-section-id')?'section:'+b.getAttribute('data-section-id'):b.id)}
@@ -262,7 +491,10 @@ async function serveCopy(req, env, ctx, id, rest) {
   const kit = typeof kitId === 'string' && /^[a-z0-9]{4,20}$/.test(kitId) ? kitId : null;
   if (kit && text) text = adobeNames(text, adobeKv.names);
   const fontCss = (fonts?.length ? fontTags(fonts) : '') + (kit ? `<link rel="stylesheet" href="https://use.typekit.net/${kit}.css">` : '');
-  if (kit && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
+  const brandRec = asset || !file.endsWith('.html') || typeof rec.studio !== 'string' ? null : await lookup(env, `brand:${rec.studio}`);
+  const bkit = brandKit(brandRec) && brandKit(brandRec) !== kit ? brandKit(brandRec) : null;
+  const brand = brandRec ? brandCss(brandRec) + (bkit ? `<link rel="stylesheet" href="https://use.typekit.net/${bkit}.css">` : '') : '';
+  if ((kit || bkit) && h.has('content-security-policy')) h.set('content-security-policy', withAdobe(h.get('content-security-policy')));
   // ?review&visitor is the app's "View full size" in review: the owner's signed link, drawn as visitors will see it once
   // Live (Tour & Talent included, no pin bridge), so the Tour can be checked before Accept (Jeremy, 2026-12-05).
   const reviewLink = !asset && url(req).searchParams.has('review');
@@ -273,7 +505,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     h.set('cache-control', 'no-store');
     const live = !kit && inReview && file.endsWith('.html') ? adobeLiveTags(adobeKv?.live) : '';
     if (live && h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace("font-src 'self' data:", "font-src 'self' data: https://use.typekit.net"));
-    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + pageLinks), { headers: h });
+    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + AREA_BRIDGE + pageLinks), { headers: h });
     reviewFonts = live;
   }
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so
@@ -301,7 +533,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }
@@ -339,6 +571,21 @@ export default {
       const obj = await env.COPIES.get(`platform/fonts/${font[1]}.woff2`);
       if (!obj) return new Response(null, { status: 404 });
       return new Response(obj.body, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': ROBOTS } });
+    }
+    // Brand font files (runner.mjs brandFonts): named by their content, so they never change.
+    const bf = /^\/_p\/bf\/([0-9a-f]{12})\.(woff2|woff|ttf|otf)$/.exec(url.pathname);
+    if (bf) {
+      const obj = await env.COPIES.get(`platform/bf/${bf[1]}.${bf[2]}`);
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': `font/${bf[2]}`, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-robots-tag': ROBOTS } });
+    }
+    // The studio's icon for the Tour pill (runner.mjs brandIcons): named by its content. An SVG opened on its own runs
+    // nothing: the sandbox and the empty policy keep its scripts from this site.
+    const bi = /^\/_p\/bi\/([0-9a-f]{12})\.(png|jpg|gif|webp|ico|svg)$/.exec(url.pathname);
+    if (bi) {
+      const obj = await env.COPIES.get(`platform/bi/${bi[1]}.${bi[2]}`);
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': BI_TYPE[bi[2]], 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': ROBOTS } });
     }
     if (url.pathname === '/_p/tour.js') {
       const obj = await env.COPIES.get('platform/tour.js');

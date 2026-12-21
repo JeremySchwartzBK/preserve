@@ -3,8 +3,8 @@
 --      captures say which page they belong to. Design: product/runner-and-pages-design.md, section A1.
 --   2. The original capture of each page is kept (privately, in R2 under captures/<copy>/<page>/) while the copy is
 --      being built or refined, so refinements and fixes can rebuild from what the site looked like at capture time.
---      Retention (Jeremy, 2026-10-18): deleted when the copy is accepted, or after 30 days with no activity if it never
---      is, or when the copy is deleted. The copy runner does the deleting (runner.mjs, sweepCaptures).
+--      Retention (Jeremy, 2026-10-18; idle window 30 days -> six months, Jeremy 2026-12-19): deleted when the copy is
+--      accepted, or after six months with no activity if it never is, or when the copy is deleted. The copy runner does the deleting (runner.mjs, sweepCaptures).
 -- Safe to run more than once.
 
 -- Pages ------------------------------------------------------------------------------------------------------------
@@ -122,7 +122,8 @@ alter table copy_capture enable row level security;
 revoke all on copy_capture from anon, authenticated;
 
 -- Which stored captures are due for deletion, and why. Accepted = the copy has a live version (accepted copies never
--- change, so the capture has no further use). Idle = never accepted and nothing has happened for 30 days.
+-- change, so the capture has no further use). Idle = never accepted and nothing has happened for six months
+-- (Jeremy 2026-12-19, was 30 days: capture is the big cost, so an unclaimed Preserve is kept in case they come back).
 create or replace view capture_due as
 select k.id, k.prefix, k.parts,
   case when c.id is null then 'copy-deleted' when c.live_version is not null then 'accepted' else 'idle' end as why
@@ -131,5 +132,5 @@ where k.deleted_at is null and (
   c.id is null or c.live_version is not null or
   greatest(c.updated_at, k.created_at,
     (select max(greatest(p.created_at, p.resolved_at, (p.meta->>'marked_at')::timestamptz)) from copy_pin p where p.copy_id = c.id),
-    (select max(j.queued_at) from copy_job j where j.copy_id = c.id)) < now() - interval '30 days');
+    (select max(j.queued_at) from copy_job j where j.copy_id = c.id)) < now() - interval '180 days');
 revoke all on capture_due from anon, authenticated;

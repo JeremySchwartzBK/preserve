@@ -1,0 +1,36 @@
+// A picture that fades in as it finishes loading is not an entrance (check.mjs probeMotion): lazy loaders fade every
+// picture in when it arrives, and a copy whose pictures are simply there has lost nothing. A part the page's own design
+// fades in when it is scrolled to still counts.
+// Usage: node test-motion-picture-load.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launch, sleep } from './lib.mjs';
+import { probeMotion } from './check.mjs';
+import { serve } from './gate.mjs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-picture-load-'));
+fs.mkdirSync(path.join(root, 'p'));
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const page = (designed) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px;padding:40px;box-sizing:border-box}
+img.lazy{display:block;width:400px;height:300px;background:#ccc;opacity:0;transition:opacity 1s}img.lazy.loaded{opacity:1}
+#card{margin-left:700px;width:400px;height:300px;background:#36c;${designed ? 'opacity:0;transform:translateY(40px);transition:opacity .6s,transform .6s' : ''}}#card.in{opacity:1;transform:none}</style>
+<section>Top</section><section><img class="lazy" data-src="/slow.png" alt=""><div class="frame" style="margin-top:40px;width:400px;height:300px;opacity:0;transition:opacity 1s"><img data-src="/slow.png" alt="" style="display:block;width:400px;height:300px" class="inframe"></div></section><section><div id="card">Card</div></section><section>End</section>
+<script>var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;var t=e.target;io.unobserve(t);if(t.tagName==='IMG'){t.onload=function(){t.classList.add('loaded');if(t.parentElement.className==='frame')t.parentElement.style.opacity=1};t.src=t.getAttribute('data-src')}else t.classList.add('in')})},{threshold:0.2});
+document.querySelectorAll('img.lazy,img.inframe,#card').forEach(function(e){io.observe(e)})</script>`;
+fs.writeFileSync(path.join(root, 'p', 'desktop.html'), page(true));
+fs.mkdirSync(path.join(root, 'q'));
+fs.writeFileSync(path.join(root, 'q', 'desktop.html'), page(false));
+const srv = await serve(root), real = await launch();
+// The picture takes a moment to come, as over a network.
+const slow = { newContext: async (o) => { const ctx = await real.newContext(o); await ctx.route('**/slow.png', async (r) => { await sleep(400); await r.fulfill({ contentType: 'image/png', body: PNG }); }); return ctx; } };
+try {
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const p = await probeMotion(slow, `${base}/p/desktop`, 'desktop'), q = await probeMotion(slow, `${base}/q/desktop`, 'desktop');
+  const ep = Object.values(p.__entrances || {}), eq = Object.values(q.__entrances || {});
+  assert.equal(eq.length, 0, 'a page whose only fade is a picture arriving has no entrances: ' + JSON.stringify(q.__entrances));
+  assert.equal(ep.length, 1, 'the card the design fades in still counts, the picture does not: ' + JSON.stringify(p.__entrances));
+  assert.ok(ep[0].px > 700, 'and it is the card');
+  console.log('motion picture load: ok');
+} finally { await real.close(); srv.close(); }

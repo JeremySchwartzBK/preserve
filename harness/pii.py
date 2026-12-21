@@ -14,6 +14,9 @@ from urllib.parse import urlparse
 EMAIL = re.compile(r'(?<![\w.+-])([A-Za-z0-9._%+-]+)(@|\s*[\[(]\s*at\s*[\])]\s*)([A-Za-z0-9-]+(?:(?:\.|\s*[\[(]\s*dot\s*[\])]\s*)[A-Za-z0-9-]+)*(?:\.|\s*[\[(]\s*dot\s*[\])]\s*)([A-Za-z]{2,24}))\b', re.I)
 IMG_EXT = re.compile(r'^(png|jpe?g|gif|webp|svg|avif|js|css|woff2?|ttf|otf)$', re.I)
 PHONE = re.compile(r'(?<![\w/#.=-])(\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?([\s.\- ]{0,2})([2-9]\d{2})([\s.\- ])(\d{4})(?![\w-])')
+# A number written the way its own country dials it, with the leading 0 (01483 222022, (02) 9999 9999, 01 23 45 67 89):
+# 9 to 11 digits in two to five groups. The Skin and Wellness Clinic's number stayed in its Preserve (Dec 15 spot check).
+NATIONAL_PHONE = re.compile(r'(?<![\w/#.=:,+-])\(?0\d{1,4}\)?(?:[\s.\- ]\d{2,8}){1,4}(?![\w-]|[.,]\d)')
 INTL_PHONE = re.compile(r'(?<![\w/#.=-])\+(?!1\b)(\d{1,3})((?:[\s.\- ]?\(?\d{1,5}\)?){2,6})(?![\w-])')
 SUFFIX = r'(?:St|Street|Ave|Av|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pl|Place|Ct|Court|Ter|Terrace|Cir|Circle|Pkwy|Parkway|Hwy|Highway|Sq|Square|Plaza|Broadway|Bowery|Row|Trail|Pike|Alley|Loop|Yard|Mews|Close|Gardens|Crescent|Grove|Walk|Rise|Wharf|Quay|Parade|Gate)'
 STREET = re.compile(r'\b\d{1,6}[A-Za-z]?(?:-\d{1,5})?\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:(?:[A-Z0-9][\w\'.-]*\s+){1,4}' + SUFFIX + r'|Broadway|Bowery)\b\.?(?:\s*(?:,\s*)?(?:#|Apt\.?|Suite|Ste\.?|Unit|Fl\.?|Floor|Rm\.?|Room)\s*[\w-]+)?(?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b\.?)?')
@@ -26,7 +29,11 @@ UK_POST = re.compile(r'\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b')
 CA_POST = re.compile(r'\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b')
 AU_CITY = re.compile(r'\b((?:[A-Z][\w\'-]*\s){0,2}[A-Z][\w\'-]*)(,?\s+)(NSW|VIC|QLD|SA|WA|TAS|ACT|NT)(,?\s+)(\d{4})\b')
 # European streets: "Körnerstr. 19", "Prinsengracht 263", "12 rue de Rivoli", "Via Roma 5"
-EU_STREET = re.compile(r'\b[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)e|weg|gasse|platz|allee|damm|laan|straat|gracht|kade|gade|vej|gatan|vägen)\s*\d+[a-z]?\b'
+# A street named in two words keeps both in the match ("Landstr. Hauptstr. 13", "Landstraßer Hauptstraße 13",
+# "Berliner Straße 5"), and so does a stair and door after the house number, as Austrian addresses write them
+# ("13/3/36"): otherwise half the street name and the door number stayed in the copy (tailg.at, 2026-12-11).
+EU_STREET = re.compile(r'\b(?:[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)er)\s+)?[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)e|weg|gasse|platz|allee|damm|laan|straat|gracht|kade|gade|vej|gatan|vägen)\s*\d+[a-z]?(?:/\d+){0,3}\b'
+                       r'|\b[\wÀ-ſ-]+er\s+(?:str\.|stra(?:ss|ß)e)\s*\d+[a-z]?(?:/\d+){0,3}\b'
                        r'|\b\d{1,4}[a-z]?,?\s+(?:rue|avenue|av\.|boulevard|bd|place|chemin|allée|quai|impasse)\s+(?:de\s+la\s+|des\s+|du\s+|de\s+l\'|de\s+|d\')?[\wÀ-ſ\'-]+(?:\s+[\wÀ-ſ\'-]+){0,3}'
                        r'|\b(?:via|viale|piazza|corso|calle|avenida|plaza|paseo|rua|carrer)\s+(?:[\wÀ-ſ\'-]+\s+){1,4}\d{1,4}\b', re.I)
 NL_CITY = re.compile(r'\b\d{4}\s?[A-Z]{2}\s+[A-ZÀ-Þ][\wÀ-ſ-]+\b')
@@ -76,6 +83,11 @@ def make(domain):
         if len(digits) < 7: return m.group(0)
         found.append(('phone', m.group(0)))
         return '+' + m.group(1) + re.sub(r'\d', '0', m.group(2))
+    def national(m):
+        digits = re.sub(r'\D', '', m.group(0))
+        if not 9 <= len(digits) <= 11 or not digits.strip('0'): return m.group(0)
+        found.append(('phone', m.group(0)))
+        return re.sub(r'\d', '0', m.group(0))
     def street(m):
         found.append(('address', m.group(0)))
         return '123 Main Street'
@@ -85,7 +97,7 @@ def make(domain):
         return 'Anytown' + m.group(2) + st + m.group(4) + '12345'
     def text(t):
         t = EMAIL.sub(email, t)
-        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t)
+        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t); t = NATIONAL_PHONE.sub(national, t)
         t = STREET.sub(street, t); t = CITY.sub(city, t)
         def sub(rx, to, t):
             def f(m): found.append(('address', m.group(0))); return to(m) if callable(to) else to

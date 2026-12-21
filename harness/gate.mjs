@@ -6,13 +6,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, probeStuck } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
+import { currentReplica } from '../platform/worker/src/index.js';
+import { probeControls, compareControls } from './controls.mjs';
+import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
 import { rulesRecord } from './rules.mjs';
@@ -35,6 +38,8 @@ export const LIMITS = {
 // Behavior check (behavior.mjs): moving pictures, videos under a still, hover, drag and scroll effects. On by default;
 // PRESERVE_BEHAVIOR_CHECK=0 turns it off.
 const BEHAVIOR_CHECK = process.env.PRESERVE_BEHAVIOR_CHECK !== '0';
+// Every arrow, dot and buy button pressed on both pages (controls.mjs). Off switch: PRESERVE_CONTROLS_CHECK=0.
+const CONTROLS_CHECK = process.env.PRESERVE_CONTROLS_CHECK !== '0';
 // Part-by-part check (layout.mjs): each block's size, place, text wrapping, pictures and embedded widgets against the
 // same block on the live page, at desktop, tablet and phone widths. On by default; PRESERVE_LAYOUT_CHECK=0 turns it off.
 const LAYOUT_CHECK = process.env.PRESERVE_LAYOUT_CHECK !== '0';
@@ -56,6 +61,11 @@ const BEHAVIOR_TEXT = {
   'arrows-lost': 'the arrows beside a row of items scroll it on the live page and do nothing here',
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
+  'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
+  'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
+  'control-missing': 'arrows or dots a part has on the live page are missing',
+  'control-looks-different': 'arrows or dots are drawn differently (thinner, another colour or size)',
+  'buy-button-no-note': 'a buy button does nothing instead of showing the preview note',
 };
 // The pinned parts, which the motion check watches wherever they sit on the page.
 const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolean))];
@@ -95,6 +105,9 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
         await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
         out[prof] = { firstScreen: await diffPct(path.join(siteDir, `ref-${prof}.png`), path.join(siteDir, `live2-${prof}.png`)), fullPage: await diffPct(path.join(siteDir, `ref-full-${prof}.png`), path.join(siteDir, `live2-full-${prof}.png`)) };
+        // Pictures the live page itself cannot show (an address the owner's site no longer has a file for): the copy
+        // cannot show them either, and is not held for them (gate: broken-images counts what the copy lost).
+        out[prof].brokenImages = await page.evaluate(countBrokenImages).catch(() => 0);
         lap(`live ${prof}: pictures`);
         out[prof].galleries = await probeGalleries(browser, url, prof); lap(`live ${prof}: galleries`); // what the copy's galleries are held to
         out[prof].motion = await probeMotion(browser, url, prof, { focus: pinIds() }); lap(`live ${prof}: motion`); // and the parts that move by themselves
@@ -155,6 +168,23 @@ export function judgeGalleries(live, copy) {
 // Only what a second look found again, gallery by gallery.
 export const keepRepeated = (first, second) => Object.fromEntries(Object.entries(first).map(([code, l]) => [code, l.filter((x) => (second[code] || []).some((y) => y.key === x.key))]));
 
+// Entrances the live page plays and the copy does not (check.mjs probeMotion's __entrances, keyed in:<row>:<col>).
+// One near the same place answers for it: the next cell over counts, since the copy's page can sit a little higher or
+// lower. So does the same row band holding at least as many of the same kind in the copy as on the live page, whatever
+// the column: a row of logos that fade in turn by themselves is caught on whichever logo is fading at that moment, a
+// different one on each side (girlfriend.com's press logos, 2026-12-13).
+export const entranceNear = (E, key) => { const [, r, k] = key.split(':').map(Number); for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) if (E[`in:${r + dr}:${k + dk}`]) return true; return false; };
+// Pictures that do not load in the copy, less those that do not load on the live page either.
+// A copy most of whose links and buttons take no clicks, with nothing clickable in the middle of the screen: the mark
+// a dropped full-page window left on the page behind it (gap row 210). A window that is still open keeps `top`.
+export function pageTakesNoClicks(d) { return !!d && d.controls >= 3 && d.dead > d.controls / 2 && !d.top; }
+
+export function brokenLost(copy, live) { return Math.max(0, (copy || 0) - (live || 0)); }
+export function lostEntrances(liveE, copyE) {
+  const band = (E, r, how) => Object.entries(E).filter(([k, v]) => Math.abs(+k.split(':')[1] - r) <= 1 && v.how === how).length;
+  return Object.keys(liveE).filter((k) => { if (entranceNear(copyE, k)) return false; const r = +k.split(':')[1], how = liveE[k].how, c = band(copyE, r, how); return !(c > 0 && c >= band(liveE, r, how)); });
+}
+
 export function serve(root) {
   const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
   return new Promise((resolve) => {
@@ -162,8 +192,22 @@ export function serve(root) {
       let p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
       if (!fs.existsSync(p) && fs.existsSync(p + '.html')) p += '.html';
       if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('nf'); }
+      // A part of a file when a part is asked for, as the viewer's storage answers: a film asks for its next stretch
+      // when it has played what it holds, and with only whole files on offer it stopped dead there, so a looping film
+      // that plays for visitors read as frozen after its first seconds (The Landmark Project, 2026-12-13).
+      const size = fs.statSync(p).size, rg = !p.endsWith('.html') && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (rg && (rg[1] || rg[2])) {
+        const start = rg[1] ? +rg[1] : Math.max(0, size - +rg[2]), end = rg[1] && rg[2] ? Math.min(+rg[2], size - 1) : size - 1;
+        if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+        res.writeHead(206, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1, ...policyHeaders(p.split('.').pop()) });
+        return fs.createReadStream(p, { start, end }).pipe(res);
+      }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
-      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...policyHeaders(p.split('.').pop()) });
+      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(p.endsWith('.html') ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop()) });
+      // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
+      // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
+      // BLS, 2026-12-11).
+      if (p.endsWith('.html')) return res.end(currentReplica(fs.readFileSync(p, 'utf8')));
       fs.createReadStream(p).pipe(res);
     }).listen(0, '127.0.0.1', () => resolve(srv));
   });
@@ -200,7 +244,11 @@ export function detect(siteDir, exportReport) {
   // secondary nav bar ("subnav") is plain links once drawn, which the capture keeps.
   const wmPlugins = [...markup.matchAll(/data-wm-plugin="([\w-]+)"/g)].map((m) => m[1]).filter((p) => !['subnav'].includes(p));
   const ownerSrc = [...body.matchAll(/<script\b[^>]*src="([^"]+)"/gi)].map((m) => m[1]).filter((s) => /cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|assets\.codepen\.io|githack|github\.io|squarewebsites|sqspthemes|squarespacewebsites|ghost-plugins|will-myers|willmyers|kerbco|schwartz-edmisten|spark-plugin|static1\.squarespace\.com\/static\/[0-9a-f]{24}\/t\/.*\.js|storage\.googleapis\.com\/squarestylist/i.test(s) && !/jquery[.-]?[0-9.]*(\.min)?\.js|recaptcha/i.test(s))
-    .filter((s) => !/codepen\.io\/3198845|willmyer|willmyethewebsiteguy/i.test(s) || wmPlugins.length);
+    .filter((s) => !/codepen\.io\/3198845|willmyer|willmyethewebsiteguy/i.test(s) || wmPlugins.length)
+    // A carousel library whose carousels the copy plays with its own player (capture.mjs data-pv-swiper, build.mjs
+    // SLIDER_SCRIPT) leaves nothing frozen: Beachapalooza's gliding photo strip carried this note for the Swiper file
+    // (2026-12-15). It still counts where the page has a carousel the capture did not record.
+    .filter((s) => !/\/swiper(@[\d.]+)?\/|swiper-bundle|swiper(\.min)?\.js/i.test(s) || !/data-pv-swiper=/.test(markup) || [...markup.matchAll(/<[^>]*class="[^"]*\bswiper-initialized\b[^>]*>/g)].some((m) => !/data-pv-swiper=/.test(m[0])));
   if (owner.length || ownerSrc.length) found[5] = `owner code needing jQuery/Squarespace: ${owner.length} inline, ${ownerSrc.length} external (${ownerSrc.slice(0, 3).join(', ').slice(0, 160)})`;
   // Frames saved as real content (frames.mjs) are not pictures: no note for them.
   const stills = (exportReport?.stills || []).filter((s) => s.src !== 'saved frame');
@@ -241,7 +289,10 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   // quiet: seen only where the review can't show it (window sizes between the two layouts), so it is kept for our
   // triage but not shown to the person (runner.mjs). A finding also seen in a layout the review shows is not quiet.
   const fail = (code, detail, limitation = null, { quiet = false } = {}) => {
-    const spots = layoutSpots?.[code]?.map((p) => ({ ...p, layout: layoutName })) || [];
+    // A marker's place inside its block always lies between 0 and 1: the database refuses anything else, and a refused
+    // marker ends the whole job as an error, so a place outside that range is pulled to the nearest edge here.
+    const unit = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : v);
+    const spots = layoutSpots?.[code]?.map((p) => ({ ...p, ...('x' in p ? { x: unit(p.x) } : {}), ...('y' in p ? { y: unit(p.y) } : {}), layout: layoutName })) || [];
     const same = reasons.find((r) => r.code === code);
     if (same) { if (spots.length) same.spots = [...(same.spots || []), ...spots]; same.detail += ' / ' + detail; if (!quiet) delete same.quiet; return; }
     reasons.push({ code, detail, limitation, ...(spots.length ? { spots } : {}), ...(quiet ? { quiet: true } : {}) });
@@ -323,7 +374,12 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const L = (s) => `${prof}: ${s}`;
       if (c.loadError) fail('copy-did-not-load', L(c.loadError));
       if (c.externalRequests.length) fail('outside-requests', L(c.externalRequests.join(', ')));
-      if (c.brokenImages > LIMITS.brokenImages) fail('broken-images', L(`${c.brokenImages} images don't load`));
+      // A picture that does not load on the live page either is the page as it stands, not a miss of ours (BLS Child
+      // Development Center: one picture's address answers "not found" on the owner's own site; gap row 213).
+      { const liveBroken = info.liveSelfDiff?.[prof]?.brokenImages || 0, lost = brokenLost(c.brokenImages, liveBroken);
+        if (lost > LIMITS.brokenImages) fail('broken-images', L(`${lost} images don't load`));
+        if (liveBroken) info.liveBrokenImages = { ...(info.liveBrokenImages || {}), [prof]: liveBroken }; }
+      if (pageTakesNoClicks(c.deadControls)) fail('page-takes-no-clicks', L(`${c.deadControls.dead} of ${c.deadControls.controls} links and buttons take no clicks`));
       if (c.blankImages > LIMITS.blankImages) fail('blank-images', L(`${c.blankImages} images never draw (no file, or too small to load)`));
       if (c.stuckInvisible > LIMITS.stuckInvisible) {
         // Only what is visible on the live page: blocks that stay invisible there too (titles shown on hover, buttons
@@ -384,6 +440,33 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin
         // only reads "looks fixed" when its part was actually seen moving in the copy.
         (info.pinMotion ||= {})[prof] = { moving: Object.keys(liveM).filter((k) => liveM[k]?.moving), copyMoving: Object.keys(copyM).filter((k) => copyM[k]?.moving || copy2[k]?.moving) };
+        // Parts that slide, fade or draw themselves in as they are scrolled to on the live page must come in on the copy
+        // too, near the same place (the next cell over counts: the copy's page can sit a little higher or lower).
+        {
+          const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
+          let lost = lostEntrances(liveE, copyE);
+          if (lost.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
+            lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
+            // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
+            // something on a timer is not an entrance, however the looks fell.
+            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k)); }
+          }
+          info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
+          // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
+          const blank = (S, k) => S && S[k] === false;
+          let empty = Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && blank(copyM.__shown, k));
+          if (empty.length) {
+            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
+            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
+          }
+          info.motion[prof].blankOnScroll = empty.length;
+          if (empty.length) { layoutSpots['missing-on-scroll'] = empty.slice(0, 3).map((k) => liveM.__shownAt?.[k] || { blockId: k }); fail('missing-on-scroll', L(`${empty.length} part(s) of the page show up as you scroll on the live page but stay empty in the copy`), 5); }
+          if (lost.length) { const spots = lost.map((k) => liveE[k].at); layoutSpots['entrance-missing'] = spots.slice(0, 3); fail('entrance-missing', L(`${lost.length} part(s) ${[...new Set(lost.map((k) => liveE[k].how))].join(' / ')} in as you scroll on the live page but are simply there in the copy`), 5); }
+        }
         if (frozen.length) { layoutSpots['widget-frozen'] = frozen.slice(0, 3); fail('widget-frozen', L(`${frozen.length} part(s) move by themselves on the live page but stay still: ${frozen.map((f) => f.blockId).slice(0, 3).join(', ')}`), 5); }
       }
       // What the live page does when hovered, dragged or scrolled, the copy must do too (behavior.mjs).
@@ -411,6 +494,31 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         }
         for (const [code, all] of Object.entries(found)) {
           const list = code === 'scroll-effect-lost' ? all.filter((x) => !playsLive.has(x.at?.blockId) && !(x.at?.comp && playsLive.size)) : all;
+          if (!list.length) continue;
+          layoutSpots[code] = list.slice(0, 3).map((x) => x.at);
+          fail(code, L(`${list.length > 1 ? list.length + ' places: ' : ''}${BEHAVIOR_TEXT[code]} (${list.slice(0, 3).map((x) => x.detail).join('; ')})`));
+        }
+      }
+      // Every control a visitor can press, pressed on both pages (controls.mjs): what behavior.mjs can't name in advance.
+      // Confirmed by a second look, as above, before it holds.
+      if (CONTROLS_CHECK) {
+        mark(`${prof}-controls`);
+        const look = async () => {
+          const live = await withBrowser((b) => probeControls(b, url, prof));
+          const copy = await withBrowser((b) => probeControls(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
+          return { live, copy, found: compareControls(live, copy, prof) };
+        };
+        const first = await look();
+        if (first.live.error) warnings.push(L(`controls check on the live page: ${first.live.error}`));
+        if (first.copy.error) warnings.push(L(`controls check on the copy: ${first.copy.error}`));
+        info.controls = { ...(info.controls || {}), [prof]: { live: first.live, copy: first.copy } };
+        let found = first.found;
+        if (Object.values(found).some((l) => l.length)) {
+          const again = (await look()).found, key = (x) => x.detail;
+          // The same finding on the second look; a press is judged by the same control, so its words match.
+          found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
+        }
+        for (const [code, list] of Object.entries(found)) {
           if (!list.length) continue;
           layoutSpots[code] = list.slice(0, 3).map((x) => x.at);
           fail(code, L(`${list.length > 1 ? list.length + ' places: ' : ''}${BEHAVIOR_TEXT[code]} (${list.slice(0, 3).map((x) => x.detail).join('; ')})`));
@@ -544,6 +652,14 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
 
   // Known limitations present on the original page.
   info.detected = detect(siteDir, exportReport);
+  // What the page is built from, read from its code (inventory.mjs): its add-ons by name, and each part's features. An
+  // add-on we don't know yet is said in the warnings, so a new kind of site is reported rather than found by a person.
+  try {
+    const html = fs.readFileSync(path.join(siteDir, 'rendered-desktop.html'), 'utf8');
+    info.inventory = inventory(html);
+    const unknown = info.inventory.addons.filter((a) => a.startsWith('unknown '));
+    if (unknown.length) warnings.push(`add-ons we haven't learned yet: ${unknown.map((a) => a.slice(8)).join(', ')}`);
+  } catch { /* no rendered page saved: nothing to read */ }
   for (const [n, what] of Object.entries(info.detected)) {
     if (NOTE[n]) notes.push({ limitation: +n, text: NOTE[n], detail: what });
     else warnings.push(`known limitation #${n} (ships): ${what}`);
@@ -575,7 +691,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   console.error(`  check timings (s): ${Object.entries(info.timings).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const result = reasons.length ? 'fail' : notes.length ? 'ship-with-note' : 'pass';
   // What our rules did on this copy (rules.mjs), kept with the verdict.
-  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
+  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), ...(info.inventory ? { inventory: { addons: info.inventory.addons, site: info.inventory.site } } : {}), ...(info.controls ? { controls: Object.fromEntries(Object.entries(info.controls).map(([p, v]) => [p, { live: v.live?.counts, copy: v.copy?.counts }])) } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
   fs.writeFileSync(path.join(siteDir, 'verdict.json'), JSON.stringify(verdict, null, 1));
   return verdict;
 }

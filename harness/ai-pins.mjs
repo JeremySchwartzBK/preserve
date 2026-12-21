@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep } from './lib.mjs';
+import { PROFILES, launch, sleep, hideOverlays } from './lib.mjs';
 import { diffPct } from './check.mjs';
 import { codeOf, optionsFor, ACTION_IDS } from './fix-menu.mjs';
 
@@ -84,6 +84,10 @@ export async function frames(browser, url, pin, dir, side) {
     await page.goto(url, { waitUntil: 'load', timeout: 60000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await sleep(1500);
+    // The live page as the copy saves it: without the pop-ups, cookie notices and bars the capture drops on purpose.
+    // A sign-up pop-up that opened over the live frames was read as "missing from the Preserve", a good copy went to
+    // review and the fixer spent its time drawing the pop-up back (spot check 3, 2026-12-17, gap row 249).
+    if (side === 'live') await hideOverlays(page).catch(() => {});
     const facts = await page.evaluate(([find, id]) => {
       const el = eval(`(${find})`)(id);
       if (!el) return null;

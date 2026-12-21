@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
 
 
 
@@ -302,7 +302,11 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
           const drag = async (still = false) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
-            const before = await shot(g.i);
+            // A still gallery is looked at once its picture has stopped changing, before the drag and after it: tiles
+            // that fade a label in under the pointer were still fading out 200 ms after the pointer left, so a plain grid
+            // read as "drags" on the live page and held a good copy (spot check 3, 2026-12-17, gap row 250).
+            const rest = async () => { let q = await shot(g.i); for (let k = 0; k < 8 && q; k++) { await sleep(300); const q1 = await shot(g.i); if (!q1 || !moved(q, q1)) return q1 || q; q = q1; } return q; };
+            const before = r.autoplay ? await shot(g.i) : await rest();
             // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
             // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
             // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
@@ -324,7 +328,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
             if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
-            const after = await shot(g.i);
+            const after = r.autoplay ? await shot(g.i) : await rest();
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
@@ -373,9 +377,47 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // screens are each watched for a couple of seconds with fixed and sticky parts hidden, and each block whose pixels
 // change is "moving". Galleries are left to probeGalleries. Keyed by block id so gate.mjs can hold the copy to the
 // live page. Run without __pvStill, as visitors see it.
-const MOTION_SCREENS = 3, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02;
+// The whole page, and parts with no block too (Jeremy, 2026-12-12, "a robust check must include motion"): on ramp.com
+// (no Squarespace blocks) this saw nothing move on either page while the copy had frozen its hero row, its review
+// marquees and its product animations; on any site it never looked below the third screen. Every screen is now
+// watched, and every screen is cut into cells (a quarter of the width by a third of the
+// height, at fixed places down the page, so the live page and the copy name the same cell the same way).
+const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
+// Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by
+// itself while the page stands still? A logo that fades in when its turn comes, or a strip of reviews stepping along
+// every ten seconds, reads as an entrance whenever a look happens to fall on its move, and no short wait tells it from
+// one (girlfriend.com's press logos and review strip, 2026-12-13). Asked only about entrances about to be reported
+// as lost: each cell is gone to, left to settle, and watched for up to thirty seconds (the logos took turns over more than twelve). Returns the keys that moved.
+export async function movesByItself(browser, url, profileName, keys, { ms = 30000, settle = 2500 } = {}) {
+  const out = new Set();
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
+    const look = (r, c) => page.evaluate(([r, c, rows, cols]) => {
+      const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, top = r * ch - scrollY, left = c * cw, m = {};
+      for (const e of document.body.getElementsByTagName('*')) {
+        const b = e.getBoundingClientRect(); if (b.bottom < top || b.top > top + ch || b.right < left || b.left > left + cw || b.width * b.height < 150 || b.width * b.height > innerWidth * innerHeight * 0.6) continue;
+        const s = getComputedStyle(e); if (s.visibility === 'hidden') continue;
+        e.__pvMk = e.__pvMk || ('m' + Math.random().toString(36).slice(2));
+        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate];
+      }
+      return m;
+    }, [r, c, MOTION_ROWS, MOTION_COLS]).catch(() => ({}));
+    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[3] !== b[3]) || Math.abs(a[2] - b[2]) > 0.3);
+    for (const key of keys) {
+      const m = /^in:(\d+):(\d+)$/.exec(key); if (!m) continue;
+      const r = +m[1], c = +m[2];
+      await page.evaluate(([r, rows]) => { const ch = Math.round(innerHeight / rows); scrollTo(0, Math.max(0, r * ch + ch / 2 - innerHeight / 2)); }, [r, MOTION_ROWS]); await sleep(settle);
+      let before = await look(r, c);
+      for (let t = 0; t < ms && !out.has(key); t += 600) { await sleep(600); const now = await look(r, c); for (const k in now) if (moved(before[k], now[k])) { out.add(key); break; } before = now; }
+    }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
+
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
@@ -384,10 +426,72 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   const out = {};
+    // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
+    // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
+    // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
+    const LOOK = (below) => {
+      const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
+      // The one picture that fills this part, if that is what it holds.
+      const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
+      for (const e of document.body.getElementsByTagName('*')) {
+        if (n > 4000) break;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(e.tagName)) continue;
+        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw || r.width * r.height < 150 || r.width * r.height > vw * vh * 0.6) continue;
+        // A line under a word is as wide as the word: measured to the pixel pair, since a typeface arriving changes
+        // it by a few hundredths, which read as the line being drawn in; and never a part that is not shown (the
+        // labels of a closed menu: The Landmark Project, 2026-12-13).
+        n++; const c = getComputedStyle(e); if (c.position === 'fixed' || c.position === 'sticky' || c.visibility === 'hidden') continue;
+        // Nor a part of something pinned to the window (a sign-up pop-up that fades in over the live page after a
+        // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part, once
+        // it is laid out (not yet shown, it has no box to place it by).
+        if (e.__pvPin === undefined && e.offsetParent) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        if (e.__pvPin) continue;
+        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
+        // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
+        // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
+        // each child then read as moving by itself.
+        // A picture still arriving, or just arrived: many sites fade each picture in as it finishes loading (a lazy
+        // loader's one-second fade). That is the picture loading, not an entrance of the page's design: a copy whose
+        // pictures are simply there has lost nothing. Read as such it held four of five fresh copies of sites that
+        // otherwise matched live screen for screen (2026-12-15). Its own fade is taken as finished.
+        // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
+        const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
+        const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+      }
+      return [...m].map(([k, v]) => [k, v]);
+    };
+    const looks = (below = 0) => page.evaluate(LOOK, below).then((a) => new Map(a)).catch(() => new Map());
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    // The first moments too: how the first screen looks just as the page's content is ready, against once it has
+    // settled (an opening animation the copy lost opens finished).
+    // That first look is taken by the page itself, a moment after its content is ready: asked for from here, it came
+    // late on a busy machine (three checks side by side), after the copy's opening had already played, and the
+    // opening then read as lost though the copy plays it (one check in five of the same saved copy, 2026-12-14).
+    // And more than once (as the content is ready, then 80 and 150 ms on): a copy's opening starts the instant the
+    // page does and is over in about 0.6 s, so one look 150 ms in met it mostly played, and later still on a busy
+    // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
+    // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
+    // from how it settles.
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
+    const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
+    const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
+    // The earliest look a part is in.
+    const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
+    await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    if (!isCopy) await hideOverlays(page).catch(() => {});
+    // Hiding the live page's bars and pop-ups, to bring it to the state the copy is saved in, moves what sits below
+    // them: a part 44 px lower in its first look than once settled, by our own doing. With a script that had also
+    // just set the part's position, that read as the part sliding in, and a copy that matches was held for a lost
+    // entrance (a heading with drawn underlines under an announcement bar, 2026-12-16). The first looks are moved
+    // by as much as the hiding moved each part, for parts it did nothing else to.
+    if (!isCopy) {
+      const P = await looks(); await hideOverlays(page).catch(() => {}); const Q = await looks();
+      for (const [k, q] of Q) { const p = P.get(k); if (!p || p[6] !== q[6] || p[2] !== q[2]) continue; const dx = q[0] - p[0], dy = q[1] - p[1]; if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+        for (const M of [...early, A0]) { const a = M.get(k); if (a && !a.__sh) { a[0] += dx; a[1] += dy; a.__sh = 1; } } }
+    }
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), h = await page.evaluate(() => document.documentElement.scrollHeight);
     // A block laid over a video that is playing (a section's background video) moves: which part of the video moves
@@ -407,6 +511,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return ids;
     }).catch(() => []);
+    const videoBoxes = () => page.evaluate(async () => {
+      const vids = [...document.querySelectorAll('video')].filter((v) => !v.paused && v.readyState >= 2);
+      const t0 = vids.map((v) => v.currentTime); await new Promise((r) => setTimeout(r, 300));
+      return vids.filter((v, i) => v.currentTime !== t0[i]).map((v) => { const r = v.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; });
+    }).catch(() => []);
     const overVideo = new Set();
     const watch = async () => {
       const blocks = await page.evaluate((gSel) => {
@@ -425,6 +534,24 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
       }, GALLERY_SEL);
+      // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
+      // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
+      // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
+      const cells = await page.evaluate(([gSel, cols, rows]) => {
+        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
+        const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
+        const row0 = Math.ceil(scrollY / ch);
+        for (let r = row0; (r + 1) * ch - scrollY <= innerHeight + 1; r++) for (let k = 0; k < cols; k++) {
+          const c = { left: k * cw, right: (k + 1) * cw, top: r * ch - scrollY, bottom: (r + 1) * ch - scrollY, width: cw, height: ch };
+          if (over(gal, c, 0.5)) continue;
+          const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
+          if (!hit || hit.closest('[data-pv-hid]')) continue;
+          const at = window.__preserveAnchor(hit, cx, cy);
+          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
+        }
+        return out;
+      }, [GALLERY_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       const shots = [];
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).
@@ -438,6 +565,30 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         return changed / (Math.ceil(bl.w / 2) * Math.ceil(bl.h / 2));
       };
       for (const id of await videoBlocks()) overVideo.add(id);
+      const vids = await videoBoxes();
+      // Whether each cell shows anything once settled, scrolled to with the wheel: text that comes in as the visitor
+      // scrolls and never does in the copy leaves a cell blank there (BetterPet Pro, 2026-12-12).
+      const shown = (a, bl) => { let n = 0, s1 = 0, s2 = 0; for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 3) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 3) { const k = (y * a.width + x) * 4, v = a.data[k] * 0.3 + a.data[k + 1] * 0.59 + a.data[k + 2] * 0.11; n++; s1 += v; s2 += v * v; } return n > 0 && Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2)) > 6; };
+      out.__shown ||= {};
+      out.__shownAt ||= {};
+      // The live page counts as showing something only by the middle of a cell, the copy by the whole cell: words that
+      // just reach into a cell's edge on the live page (an address line longer than the stand-in that replaces it in
+      // the copy) are no sign of a part gone missing (Haddonfield Chiropractic, 2026-12-12).
+      const core = (bl) => (isCopy ? bl : { ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
+      // A cell mostly under a playing video shows something whatever the frame looks like (calm water in a film is as
+      // even as an empty spot; The Landmark Project, 2026-12-12).
+      const underVideo = (bl) => vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+      // The copy's cell shows something when either the whole of it or its middle does: a small cloud in the middle
+      // of a cell of even sky stood out there and was lost in the whole, so the copy alone read as empty (Air
+      // Skydiving Club, 2026-12-13).
+      const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      for (const bl of cells) {
+        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        const prev = out[bl.key];
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+      }
       for (const bl of blocks) {
         const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
         const id = bl.at.blockId, prev = out[id];
@@ -445,11 +596,75 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
+    const entrances = {}; let ahead = new Map();
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // Long enough for entrance animations to finish: only motion that keeps going counts.
-      await page.evaluate((y) => scrollTo(0, y), i * vh); await sleep(2500);
+      // Scrolled the way a visitor does, with the wheel, a quarter of a screen at a time: some sites bring parts in only
+      // on wheel scrolling, and jumping straight there showed them (BetterPet Pro's text by the wavy line, 2026-12-12).
+      // Each part's first look is the earliest one: as it stood just below the window before the scroll, or at the
+      // wheel step that brought it in. A look taken only once the screen was reached met some entrances half played,
+      // and which ones depended on where a part sat on its screen: a copy laid out a few dozen pixels lower than the
+      // live page (a stand-in typeface) then read as having lost them (Fondation Rilke on a phone, 2026-12-12).
+      const A = new Map(i ? ahead : A0), first = (M) => { for (const [k, v] of M) if (!A.has(k)) A.set(k, v); };
+      if (i) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); first(await looks(0.3)); } await sleep(150); const at = await page.evaluate(() => scrollY); if (Math.abs(at - i * vh) > vh / 3) await page.evaluate((y) => scrollTo(0, y), i * vh); }
+      await sleep(120);
+      if (i) first(await looks());
+      await sleep(i < 3 ? 2380 : 1380);
+      const B = await looks();
       await watch();
+      // What changed between the two, and not again since (that would be something moving by itself).
+      const C = await looks(0.3); ahead = C;
+      if (!A.size) continue;
+      const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
+      const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
+      // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
+      // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
+      // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
+      // seems to have come in, so most screens are not scrolled twice.
+      if (!i) for (const [k, b] of B) { const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
+      const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
+      const linked = new Set();
+      if (cand.length) {
+        // On the first screen the page is at its top, so there the quarter screen is down and back up.
+        const q = Math.round(vh / 4) * (i ? 1 : -1);
+        // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
+        // had moved made every such part seem to stay put.
+        const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
+        await page.mouse.wheel(0, -q); await reach(y0 - q); const D = await looks(0.3);
+        await page.mouse.wheel(0, q); await reach(y0); const E = await looks(0.3);
+        const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+      }
+      // A part that changes again while the page stands still moves by itself: a slide of a strip that steps along on
+      // a timer, a logo that fades in when its turn comes. Whether one read as an entrance depended on the moment the
+      // looks fell on, differently on the live page and the copy, and held a copy that plays them all (girlfriend.com's
+      // announcement strip and press logos, 2026-12-13). Where something seems to have come in, the screen is watched
+      // a little over three seconds more, and what changed again is left out. Nor does a part count whose middle rests
+      // beside the window (a strip of slides wider than the screen, moved along by its slider).
+      const beside = (b) => b[0] + b[4] / 2 < 0 || b[0] + b[4] / 2 > cw * MOTION_COLS;
+      const seems = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && !linked.has(k) && !beside(b)).map(([k]) => k);
+      const selfMoving = new Set();
+      if (seems.length) for (let t = 0; t < 2; t++) { await sleep(1600); const D = await looks(0.3); for (const k of seems) if (D.has(k) && changed(C.get(k) || B.get(k), D.get(k))) selfMoving.add(k); ahead = D; }
+      for (const [k, b] of B) {
+        const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
+        const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
+        const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
+        // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
+        // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the
+        // page instead; the review marker's place has to lie between 0 and 1, so storing the finding was refused and
+        // the whole job ended as an error (found placing ramp.com by hand, 2026-12-13, before this check went live).
+        if (!entrances[key]) {
+          const f = (v) => +Math.min(1, Math.max(0, v || 0)).toFixed(3);
+          const at = await page.evaluate((k) => { for (const e of document.querySelectorAll('body *')) if (e.__pvLk === k) { const a = window.__preserveAnchor(e); return { blockId: a.blockId, x: a.x, y: a.y, pageY: a.pageY, label: a.label }; } return null; }, k).catch(() => null);
+          const tall = at ? 0 : await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+          entrances[key] = { how, px: Math.round(cx), at: at || { blockId: 'el:body', x: f(cx / (cw * MOTION_COLS)), y: f(cy / (tall || cy * 2)), pageY: Math.round(cy) } };
+        }
+        if (process.env.PV_DEBUG_ENT) console.log('ENT', key, how, await page.evaluate((k) => { for (const e of document.querySelectorAll('body *')) if (e.__pvLk === k) { const ch = []; for (let a = e; a; a = a.parentElement) ch.push(a.tagName + '.' + String(a.className.baseVal ?? a.className).slice(0, 30) + ':' + getComputedStyle(a).position); return ch.slice(0, 8).join(' < ') + ' pin=' + e.__pvPin + ' offP=' + (e.offsetParent && e.offsetParent.tagName); } return '?'; }, k).catch(() => '?'));
+      }
     }
+    out.__entrances = entrances;
     for (const id of focus) {
       if (out[id]) continue;
       const ok = await page.evaluate((id) => {
@@ -466,6 +681,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, animatedImage: true };
     }
     for (const id of overVideo) if (out[id] && !out[id].moving) out[id] = { ...out[id], moving: true, overVideo: true };
+    for (const k of Object.keys(out)) if (k.startsWith('cell:') && out[k].at && out[out[k].at.blockId] && !out[out[k].at.blockId].at?.cell) delete out[k];
   } catch (e) { out.__error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
   return out;
@@ -518,6 +734,22 @@ export async function probeStuck(browser, url, profileName) {
     return await scanStuck(page, h, vh);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
+}
+
+// In the page: the share of the links and buttons on show that take no clicks, because a part around them is marked
+// "inert" or lets the pointer through. A page's own full-page window marks everything behind it this way while it is
+// open; when the window is dropped from the copy and the mark stays, the whole page is dead (gap row 210). `top` says
+// whether something that does take clicks sits at the middle of the first screen (an open window that was kept).
+export function deadControls() {
+  const seen = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[onclick]')].filter((e) => {
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false;
+    const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none';
+  });
+  // Only a mark on the whole page counts for "lets the pointer through": a closed menu's links carry it by design.
+  const off = [document.documentElement, document.body].some((e) => getComputedStyle(e).pointerEvents === 'none');
+  const dead = seen.filter((e) => e.closest('[inert]') || (off && getComputedStyle(e).pointerEvents === 'none')).length;
+  const mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return { controls: seen.length, dead, top: !!mid && mid !== document.body && mid !== document.documentElement };
 }
 
 // In the page: the pictures on show that have no picture to draw. One that reports no size is asked to decode before
@@ -598,7 +830,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
   // block given the provider's still (build.mjs EMBED_SCRIPT, gap 130): the live block often draws nothing in the
   // capture browser while the copy shows the still (caoa.ca, 2026-12-08 check).
-  const videoRects = () => page.evaluate(() => [...document.querySelectorAll('video, [data-pv-embed]')].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20));
+  // And a background video box (capture.mjs mediaBackgrounds, data-pv-bgvideo; live, the provider's player in a
+  // .sqs-video-background box or one we would mark the same way): the provider often will not start it in our
+  // browser, so one live look shows the film, the next a blank box, and the copy its still (22nd of Never's YouTube
+  // hero read as 68% of the first screen differing, a false hold; Soda Creek spot check, 2026-12-15).
+  const videoRects = () => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((v) => { const r = v.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((r) => r.w > 20 && r.h > 20), VIDEO_AREAS);
   out.videoMask = await videoRects().catch(() => []);
   // Scroll through, then look for broken images and elements stuck invisible (scroll animations that never ran).
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -610,6 +846,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.stuckAt = stuckAt;
   // Animated pictures too (lib.mjs ANIMATED_IMAGE_RECTS), once the scroll has loaded the lazy ones.
   out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
+  // And parts an endless animation keeps moving (lib.mjs ENDLESS_MOTION_RECTS).
+  out.videoMask.push(...await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => []));
   const stuck = stuckList.length;
   out.stuckInvisible = stuck; out.stuckSamples = stuckList.slice(0, 4);
   // Faces the page actually drew with, once scrolled through (a browser loads a face only when text needs it), so the
@@ -632,6 +870,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     return !i.complete && (r.width === 0 || r.height === 0);
   }).map((i) => window.__preserveAnchor(i.getBoundingClientRect().width > 4 ? i : i.parentElement)));
   out.brokenImages = await page.evaluate(countBrokenImages);
+  out.deadControls = await page.evaluate(deadControls).catch(() => null);
   // What the check counts (and holds on) is placed too, so a blank image is never a finding without a marker
   // (Gucha Gucha, 2026-11-21: the count found one, the list above didn't, and it fell off the page).
   const blankCounted = await page.evaluate(`(${blankImages})().map((i) => window.__preserveAnchor(i))`);
@@ -764,7 +1003,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
         await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';

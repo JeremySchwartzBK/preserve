@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { passwordPage, lastWords } from './lib.mjs';
+import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
@@ -29,6 +29,7 @@ import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
 import { fixPins, keepFixes } from './fix-pins.mjs';
+import { captureProgress } from './capture-progress.mjs';
 import { shareFiles } from './share-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +55,16 @@ const job = { id, url, state: 'working', step: null, steps: [], startedAt: new D
 const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringify(job, null, 1));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
-const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
+// How long one page's check may take. Forty-five minutes until 2026-12-19: in the five days before, 103 checks ran on
+// the live runner, one in ten took over 36 minutes, one finished 15 seconds short of the limit and two were stopped
+// at it (one on both tries, so the site never got a copy). A long page with a lot of motion takes 44 minutes on a
+// development machine with no part hanging: the live page, each layout and the other window widths all take long.
+const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
+// How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
+// five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
+const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
+// How many pages of one copy are checked at the same time (1 = one after another, as before).
+const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, argv, { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -66,9 +76,9 @@ function run(cmd, argv, timeoutMs) {
 }
 // Steps that run for an inner page say which page (job.steps[].page); the submitted page's steps look as before.
 let onPage = '';
-async function step(name, fn) {
-  job.step = name; save(); log(name, onPage ? `(${onPage})` : '');
-  const t0 = Date.now(), page = onPage ? { page: onPage } : {};
+async function step(name, fn, on = onPage) {
+  job.step = name; save(); log(name, on ? `(${on})` : '');
+  const t0 = Date.now(), page = on ? { page: on } : {};
   try { const r = await fn(); job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page }); return r; }
   catch (e) { job.steps.push({ name, s: Math.round((Date.now() - t0) / 1000), ...page, error: String(e.message).slice(0, 500) }); throw e; }
 }
@@ -123,9 +133,21 @@ const COVERED = ['squarespace', ...(process.env.PRESERVE_PLATFORMS || '').split(
 async function checkUrl(p) {
   const pre = await step('check-url', async () => {
     const r = await fetch(p.url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
-    const html = await r.text();
+    let html = await r.text(), status = r.status, finalUrl = r.url;
+    // A refusal that isn't "not here" or "private" (403, 429, 5xx) can be the site turning away a plain request from a
+    // server while it opens for a browser (angiemizzell.com, 2026-12-14): ask the way capture will, in the browser.
+    if (status >= 400 && ![400, 401, 404, 410].includes(status)) {
+      const b = await launch();
+      try {
+        const pg = await b.newPage();
+        const res = await pg.goto(p.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        log('check-url', `plain request answered ${status}; the browser got ${res?.status()}`);
+        if (res) { status = res.status(); finalUrl = pg.url(); html = await pg.content(); }
+      } catch (e) { log('check-url', 'browser look failed', String(e.message).slice(0, 200)); }
+      finally { await b.close().catch(() => {}); }
+    }
     const seen = Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
-    return { status: r.status, finalUrl: r.url, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, r.url, seen) };
+    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, finalUrl, seen) };
   });
   if (p.path === '') job.preflight = pre;
   if (pre.platform && pre.platform !== 'squarespace') process.env.PRESERVE_PLATFORM = pre.platform;
@@ -137,7 +159,9 @@ async function checkUrl(p) {
 // 2-4. One page: capture the live page at phone and desktop width, build the script-free fast copy, export it as plain
 // files for a static host.
 async function pageTask(p) {
-  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], 20 * 60e3));
+  // Stopped at its limit, it says how far the capture had got, so a site that never finishes says where it sat.
+  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], CAPBUILD_CAP_MIN * 60e3)
+    .catch((e) => { if (/timed out/.test(e.message)) e.message += ` (${captureProgress(p.siteDir)})`; throw e; }));
   fs.rmSync(p.stage, { recursive: true, force: true });
   p.exportReport = await step('export', async () => { const o = await run('node', ['export-static.mjs', p.siteDir, path.basename(p.stage), path.dirname(p.stage)], 15 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'export-report.json'), JSON.stringify(r, null, 1)); return r; });
   // Our own stylesheet in place of Squarespace's: what each element displays, no Squarespace code or naming.
@@ -174,15 +198,25 @@ async function finish() {
   if (pages.length > 1) job.sharedFiles = await step('shared-files', () => shareFiles(pages));
   // The check runs as its own process with a time cap, like every other step: a check that hangs is stopped, browsers
   // and all, and the job fails saying so instead of holding its runner (the usual check takes 15 to 20 minutes).
-  for (const p of [...pages]) await forPage(p, async () => { try { p.verdict = await step('quality-check', async () => {
+  // The pages of one copy are checked side by side, up to CHECK_TOGETHER at a time (2026-12-14: a check is mostly
+  // waiting on pages, and one after another a three-page copy took over two hours). Each check is its own process and
+  // is handed its own page's pins, so nothing is shared between them but the machine.
+  const checkOne = async (p) => { try { p.verdict = await step('quality-check', async () => {
     // Scripts of ours switched off for this job (PRESERVE_OFF, rules.mjs) leave the copy before it is checked.
     if (process.env.PRESERVE_OFF) for (const f of ['desktop.html', 'mobile.html']) { const file = path.join(p.stage, f); if (fs.existsSync(file)) fs.writeFileSync(file, stripOff(fs.readFileSync(file, 'utf8'))); }
     const args = path.join(p.siteDir, 'check-job.json');
     fs.writeFileSync(args, JSON.stringify({ id: path.basename(p.stage), url: p.url, siteDir: p.siteDir, copyDir: p.stage, exportReport: p.exportReport, scrubOutput: p.scrub, ownCssReport: p.ownCssReport, steadyReport: p.steadyReport }));
     fs.rmSync(path.join(p.siteDir, 'verdict.json'), { force: true });
-    await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check' });
+    const env = { ...process.env }; if (p.pins) env.PRESERVE_PINS = p.pins; else delete env.PRESERVE_PINS;
+    await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check', env });
     return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
-  }); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } });
+  }, p.path); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } };
+  const waiting = [...pages]; let stopped = null;
+  // Every check that started is waited for, so none is left running behind a job that has already failed.
+  await Promise.all(Array.from({ length: Math.min(CHECK_TOGETHER, waiting.length) }, async () => {
+    while (waiting.length && !stopped) { try { await checkOne(waiting.shift()); } catch (e) { stopped = e; } }
+  }));
+  if (stopped) throw stopped;
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };
 // The copy's verdict is its worst page's; findings keep which page they're on once there is more than one. Fonts are
@@ -234,9 +268,9 @@ try {
         catch (e) { log('vetting skipped', String(e.message).slice(0, 200)); }
         finally { srv.close(); }
       }
-      // Before the person's first look, findings the check is almost always right about get refinement's own fix
-      // (autofix.mjs, Part C, Jeremy 2026-12-07). Fixed ones never reach review; the rest show as usual.
-      if (!REFINING && autoFixOn() && p.verdict.reasons?.some((r) => r.spots?.length)) {
+      // Before the person's first look, what the check found gets refinement's own fix, page-wide findings too
+      // (autofix.mjs, Part C, Jeremy 2026-12-07, widened 2026-12-15). Fixed ones never reach review; the rest show as usual.
+      if (!REFINING && autoFixOn() && p.verdict.reasons?.length) {
         try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }

@@ -34,7 +34,7 @@ const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } }
 assert.equal(await open(desk, '/p'), false, 'link on a computer: the button by default');
 assert.equal((await look(desk, '/p')).label, 'Take the design tour · 4 stops · 1 min', 'the button says what it is and how long it takes');
 assert.equal((await look(desk, '/p?n=1')).label, 'Take the design tour · 1 stop · 1 min', 'one stop');
-assert.equal((await look(desk, '/p?n=0')).label, 'Talent', 'Talent alone keeps its own name');
+assert.equal((await look(desk, '/p?n=0')).label, 'Team', 'Team alone keeps its own name');
 assert.equal(await open(desk, `/p?s=${q({ link: true })}`), true, 'link switched on: open');
 assert.equal(await open(desk, `/p?s=${q({ desktop: true })}`), false, 'another view switched on leaves the link as the button');
 assert.equal(await open(desk, '/f?w=1440', true), false, 'Desktop embed: the button by default');

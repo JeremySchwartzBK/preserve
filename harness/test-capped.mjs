@@ -25,3 +25,7 @@ assert.equal((await runCapped(process.execPath, ['-e', 'console.log("done")'], 5
 await assert.rejects(runCapped(process.execPath, ['-e', 'console.log("why"); process.exit(3)'], 5000, { label: 'x' }), /x exited 3: why/);
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('capped: ok');
+
+// A step can be handed its own environment (pages checked side by side each get their own pins file).
+assert.equal((await runCapped(process.execPath, ['-e', 'console.log(process.env.PV_T || "none")'], 5000, { env: { ...process.env, PV_T: 'mine' } })).trim(), 'mine');
+assert.equal((await runCapped(process.execPath, ['-e', 'console.log(process.env.PV_T || "none")'], 5000)).trim(), 'none');

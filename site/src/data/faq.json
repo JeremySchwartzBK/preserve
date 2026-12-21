@@ -1,0 +1,11 @@
+[
+  { "q": "Which sites can I preserve?", "a": "Squarespace sites today, with more platforms to follow. If you paste a page from another platform, we’ll tell you and can let you know when we support it.", "help": "make-your-first-preserve", "home": true },
+  { "q": "How long does it take?", "a": "Usually {{captureTime}}, depending on the site. We email you when your Preserve is ready to review.", "help": "make-your-first-preserve", "home": true },
+  { "q": "Will my Preserve change if my client updates their site?", "a": "No. A Preserve keeps the page as it looked when we captured it. Once you accept it, it stays that way, even if the site is redesigned or taken down.", "help": "accepted-preserves-never-change", "home": true },
+  { "q": "Can I edit a Preserve after I accept it?", "a": "You can always edit its Tour, its Team and Tools, and its link name. The page itself never changes, so check it carefully during review.", "help": "accepted-preserves-never-change", "home": false },
+  { "q": "What if something doesn’t look right?", "a": "During review, point to anything that’s off and we’ll make another pass, called a refinement. Each refinement tells you plainly what was fixed and what wasn’t.", "help": "review-and-refinement", "home": true },
+  { "q": "Why might a font look different?", "a": "Some fonts are licensed to the site’s platform, not to you, so we can’t serve them. We show a close free substitute unless you upload your own licensed files or connect your Adobe Fonts account.", "help": "fonts-and-substitutes", "home": false },
+  { "q": "Can people find my Preserves on Google?", "a": "No. Preserves are hidden from search engines, and we replace emails, phone numbers and addresses with placeholders. People see a Preserve only through your link or your portfolio.", "help": "what-is-a-preserve", "home": true },
+  { "q": "What does it cost?", "a": "You pay once for each Preserve you accept, and it stays online. Starting a Preserve and reviewing it is free.", "help": "pricing-and-payment", "home": true },
+  { "q": "Do I need my client’s permission?", "a": "You confirm that you have permission to include the page in your portfolio or other marketing materials, the same as for screenshots.", "help": "what-is-a-preserve", "home": false }
+]

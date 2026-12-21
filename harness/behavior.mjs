@@ -246,8 +246,8 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     }
 
     // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
-    // and the rows it moves are counted (scrollers.mjs). Every platform but Squarespace for now, like the capture's side of it.
-    if (otherPlatform()) {
+    // and the rows it moves are counted (scrollers.mjs). On every platform, like the capture's side of it.
+    {
       const ar = await probeScrollArrows(page);
       for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
     }
@@ -320,6 +320,13 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           sib.dataset.pvBack = sib.style.visibility || '-'; sib.style.setProperty('visibility', 'hidden', 'important');
         }
         const st = document.createElement('style'); st.id = 'pv-head-back'; st.textContent = 'html,body{background:#f0f!important;background-image:none!important}'; document.head.appendChild(st);
+        // Written on the elements themselves as well: a copy's own stylesheet can state the page's background with
+        // more weight than that rule (a class name on the body, marked important), and the backdrop then stayed white
+        // on the copy only; a see-through header that turns white on scroll read as changing on the live page and not
+        // in the copy (a false "scroll effect lost", gap row 237). The boxes around the header are made see-through.
+        const paint = (e, v) => { e.dataset.pvBg = e.style.getPropertyValue('background') + '|' + e.style.getPropertyPriority('background'); e.style.setProperty('background', v, 'important'); };
+        paint(document.documentElement, '#f0f'); paint(document.body, '#f0f');
+        for (let a = head.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) paint(a, 'transparent');
       });
       // Fixed and sticky things (the header over every section) hidden while a section is pictured.
       // By how they are placed as well as by name: Goondiwindi Cotton's header is a "page-header" in a pinned box, so it
@@ -340,7 +347,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const r2 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
       const b = await shot(page);
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) e.removeAttribute('data-pv-hid'); });
-      if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
+      if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-bg]')) { const [v, pr] = e.dataset.pvBg.split('|'); e.style.removeProperty('background'); if (v) e.style.setProperty('background', v, pr); delete e.dataset.pvBg; } for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
       const dy = Math.round(r2.top - r1.top), dx = Math.round(r2.left - r1.left);
       const top = Math.max(0, Math.round(r1.top), -dy), bottom = Math.min(vh, Math.round(r1.top + r1.h), vh - dy);

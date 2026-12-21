@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+import PreserveForm from '../components/PreserveForm.astro';
+import AuditForm from '../components/AuditForm.astro';
+import LiveDemo from '../components/LiveDemo.astro';
+import Faq from '../components/Faq.astro';
+import faq from '../data/faq.json';
+---
+<Base>
+  <section class="hero">
+    <div class="wrap">
+      <h1>Keep the sites you design, exactly as they launched.</h1>
+      <p class="lede">Client sites change after you hand them over. Preserve keeps a working copy of each one as it looked at launch, to share with future clients as a link or inside your portfolio.</p>
+      <PreserveForm id="hero" />
+      <p class="alt">Works with Squarespace sites today. Free to start and review; you pay when you accept a Preserve.</p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Not a screenshot. The real page.</h2>
+      <p class="lede">Scroll it, open the menu, watch it move. This is a Preserve, live on this page.</p>
+      <div style="margin-top:28px"><LiveDemo id="7hccyux7" name="coulsonpc.com" /></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Your work, as you made it</h2>
+      <div class="points">
+        <div><h3>It works, not just looks</h3><p>Menus, galleries, video and motion all work, on phone and desktop.</p></div>
+        <div><h3>It never changes</h3><p>Once you accept a Preserve, it stays as it was, even if the site is redesigned or taken down.</p></div>
+        <div><h3>It shows your thinking</h3><p>Add Tour Stops that explain your choices, and credit your Team and Tools.</p></div>
+        <div><h3>It fits your portfolio</h3><p>Share a link, or embed it on your own site with a Desktop or Phone code.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="audit">
+    <div class="wrap split">
+      <div>
+        <h2>Is your portfolio still showing what you built?</h2>
+        <p class="lede">Give us your portfolio’s address. We’ll check each project against its live site and email you what has changed since launch.</p>
+        <p><a href="/audit/">How the audit works</a></p>
+      </div>
+      <AuditForm id="home" />
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap text">
+      <h2>Questions</h2>
+      <Faq items={faq.filter((q) => q.home)} />
+      <p style="margin-top:20px"><a href="/faq/">All questions</a> · <a href="/help/">Help Center</a></p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Preserve your first page</h2>
+      <PreserveForm id="foot" />
+    </div>
+  </section>
+</Base>
