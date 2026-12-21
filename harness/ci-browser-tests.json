@@ -17,6 +17,7 @@
   {"name": "The check's file server answers a request for part of a file", "file": "test-gate-serve-range.mjs", "secs": 3},
   {"name": "A carousel of words alone is recorded like any other", "file": "test-capture-text-carousel.mjs", "secs": 11},
   {"name": "Webflow's own slider is recorded with its arrows", "file": "test-capture-webflow-slider.mjs", "secs": 24},
+  {"name": "A section of tabs with a slider each is not one gallery", "file": "test-capture-sliders-in-tabs.mjs", "secs": 24},
   {"name": "A gallery that builds its pages as it goes is recorded with a few pages built", "file": "test-capture-gallery-builds.mjs", "secs": 40},
   {"name": "Words a script boxed inside a paragraph stay in the paragraph when the page is saved", "file": "test-capture-box-in-paragraph.mjs", "secs": 30},
   {"name": "A provider background player dropped straight into a box is kept as a background video", "file": "test-bgvideo-frame-box.mjs", "secs": 30},
