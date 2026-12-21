@@ -1014,16 +1014,37 @@ export function openedFilms($) {
   });
   return n;
 }
+// A Vimeo or YouTube player the owner pasted in as code (an embed block, a code block: Minnie Bird's franchise film,
+// 2026-12-21) was saved as a still with nothing behind it. Its box now starts the provider's player like a video block:
+// on a tap, or by itself once in view when the site's own address had it start by itself without sound (autoplay and
+// muted), muted and looping as the address asked. The still stays until the player draws over it.
+export function embedFilms($) {
+  let n = 0;
+  $('iframe').each((_, el) => {
+    const f = $(el), box = f.parent();
+    if (!box.length || box.is('body') || f.closest('[data-pv-embed],[data-pv-bgvideo]').length) return;
+    const src = (f.attr('src') || f.attr('data-src') || '').replace(/&amp;/g, '&');
+    const v = embedVideoId(`<iframe src="${src.replace(/"/g, '')}">`); if (!v) return;
+    const on = (k) => new RegExp(`[?&]${k}=(1|true)(&|$)`, 'i').test(src);
+    const auto = on('autoplay') && (on('muted') || on('mute') || on('background'));
+    const t = (f.attr('title') || '').slice(0, 120);
+    box.attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t } : {}), ...(auto ? { m: 1, ...(on('loop') || on('background') ? { l: 1 } : {}) } : {}) }));
+    if (auto) box.attr('data-pv-embed-auto', '');
+    n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
-function start(box){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
+function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
 f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
 :'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
+if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1';
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
-if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);f.focus&&f.focus()}
-function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
+if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);if(hand&&f.focus)f.focus()}
+function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
 document.addEventListener('click',hit,true);
 if(window.IntersectionObserver){var io=new IntersectionObserver(function(l){l.forEach(function(x){var b=x.target;if(x.isIntersecting)start(b);else if(b.__pv){var f=b.querySelector('iframe[data-pv-runtime]');if(f)f.remove();b.__pv=0}})});
 [].forEach.call(document.querySelectorAll('[data-pv-embed-auto]'),function(b){io.observe(b)})}
@@ -2495,6 +2516,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
       });
       if (!ruleOff('openedFilms')) openedFilms($);
+      if (!ruleOff('embedFilms')) embedFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);

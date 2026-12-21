@@ -221,7 +221,9 @@ export function detect(siteDir, exportReport) {
   // Section background videos on Vimeo/YouTube play through the provider's player (capture.mjs mediaBackgrounds), so only
   // the other ones (video blocks, embeds) still show a still.
   // Video blocks wrapping a Vimeo/YouTube player play it when tapped (build.mjs EMBED_SCRIPT), so they don't count either.
-  const noBgVideo = body.replace(/\sdata-(config-url|pv-bgvideo)="[^"]*"/gi, '').replace(/(<div[^>]*class="[^"]*sqs-video-wrapper[^"]*"[^>]*?)\sdata-html="[^"]*"/gi, '$1');
+  // So do Vimeo/YouTube players pasted in as code (build.mjs embedFilms): they play by themselves or on a tap.
+  const noBgVideo = body.replace(/\sdata-(config-url|pv-bgvideo)="[^"]*"/gi, '').replace(/(<div[^>]*class="[^"]*sqs-video-wrapper[^"]*"[^>]*?)\sdata-html="[^"]*"/gi, '$1')
+    .replace(/<iframe\b[^>]*\s(?:data-)?src=["'][^"']*(?:player\.vimeo\.com\/video\/\d|youtube(?:-nocookie)?\.com\/embed\/[\w-]{11})[^>]*>/gi, '');
   if (/(youtube(-nocookie)?\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d)/i.test(noBgVideo)) found[1] = 'YouTube/Vimeo video';
   // Squarespace video blocks meant to be watched (not section backgrounds) lose sound and controls.
   if (/class="[^"]*sqs-block-video|data-block-type="32"|video-player-container/i.test(body)) found[3] = 'video block';
