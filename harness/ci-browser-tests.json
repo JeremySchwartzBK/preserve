@@ -266,6 +266,7 @@
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 60},
   {"name": "A passing server error is never saved as the copy: the page is asked for again, and a site that stays down stops the capture", "file": "test-capture-error-page.mjs", "secs": 120},
   {"name": "A first-screen picture written into the page itself gets no preload line (no leftover capture address)", "file": "test-atf-data-hero.mjs", "secs": 90},
+  {"name": "A site font pulled in with @import still loads once the first screen's rules are written into the page", "file": "test-atf-import.mjs", "secs": 8},
   {"name": "A page drawn by an app framework survives the hover and press tests", "file": "test-acts-framework-owned.mjs", "secs": 20},
   {"name": "A window a press opens is kept with what it held while open", "file": "test-acts-emptied.mjs", "secs": 20},
   {"name": "A film in a window a press opens waits for the window", "file": "test-acts-window-film.mjs", "secs": 20},
