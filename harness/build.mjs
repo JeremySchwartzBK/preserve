@@ -334,8 +334,8 @@ var W0=sw.clientWidth,w0=sl[0].getBoundingClientRect().width;
 var gap=cfg.gap!=null?cfg.gap:(parseFloat(sl[0].style.marginRight)||0);
 var spv=fade?1:typeof cfg.spv==='number'?cfg.spv:Math.max(1,Math.round((W0+gap)/(w0+gap)));
 var auto=!fade&&cfg.spv===null;
-var speed=cfg.speed!=null?cfg.speed:400,loop=!!cfg.loop,autoH=cfg.autoHeight||sw.classList.contains('swiper-autoheight');
-var cur=0;sl.forEach(function(e,i){if(e.classList.contains('swiper-slide-active'))cur=i});
+var speed=cfg.speed!=null&&!isNaN(+cfg.speed)?+cfg.speed:400,loop=!!cfg.loop,autoH=cfg.autoHeight||sw.classList.contains('swiper-autoheight');
+var cur=0;sl.forEach(function(e,i){if(!dup(i)&&e.classList.contains('swiper-slide-active'))cur=i});
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
 function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].className)}
 function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
@@ -397,7 +397,7 @@ function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
-var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},cfg.autoplay+(reduce?0:speed))}
+var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+1)},+cfg.autoplay+(reduce?0:speed))}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
 if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
 draw(false);restart();
@@ -1007,16 +1007,37 @@ export function openedFilms($) {
   });
   return n;
 }
+// A Vimeo or YouTube player the owner pasted in as code (an embed block, a code block: Minnie Bird's franchise film,
+// 2026-12-21) was saved as a still with nothing behind it. Its box now starts the provider's player like a video block:
+// on a tap, or by itself once in view when the site's own address had it start by itself without sound (autoplay and
+// muted), muted and looping as the address asked. The still stays until the player draws over it.
+export function embedFilms($) {
+  let n = 0;
+  $('iframe').each((_, el) => {
+    const f = $(el), box = f.parent();
+    if (!box.length || box.is('body') || f.closest('[data-pv-embed],[data-pv-bgvideo]').length) return;
+    const src = (f.attr('src') || f.attr('data-src') || '').replace(/&amp;/g, '&');
+    const v = embedVideoId(`<iframe src="${src.replace(/"/g, '')}">`); if (!v) return;
+    const on = (k) => new RegExp(`[?&]${k}=(1|true)(&|$)`, 'i').test(src);
+    const auto = on('autoplay') && (on('muted') || on('mute') || on('background'));
+    const t = (f.attr('title') || '').slice(0, 120);
+    box.attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t } : {}), ...(auto ? { m: 1, ...(on('loop') || on('background') ? { l: 1 } : {}) } : {}) }));
+    if (auto) box.attr('data-pv-embed-auto', '');
+    n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
-function start(box){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
+function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
 f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
 :'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
+if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1';
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
-if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);f.focus&&f.focus()}
-function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b)}
+if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);if(hand&&f.focus)f.focus()}
+function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
 document.addEventListener('click',hit,true);
 if(window.IntersectionObserver){var io=new IntersectionObserver(function(l){l.forEach(function(x){var b=x.target;if(x.isIntersecting)start(b);else if(b.__pv){var f=b.querySelector('iframe[data-pv-runtime]');if(f)f.remove();b.__pv=0}})});
 [].forEach.call(document.querySelectorAll('[data-pv-embed-auto]'),function(b){io.observe(b)})}
@@ -2089,6 +2110,33 @@ const ROOT_ADD_ONLY = /^\s*(?:(?:document\.(?:documentElement|body)\.classList\.
 // as the lit one; the player then took the faint look for "lit" and the bright one for the rest. Capstones' and Eddie
 // Rocket's heroes showed four bright dots and a faint one for the slide on show, the reverse of the live page
 // (gap row 168, 2026-12-15).
+// A looping carousel saved the way Swiper 11 keeps its loop (no copies of slides: the slides themselves moved round,
+// so the saved row reads 2, 3, 0, 1) is put back in its own order here, with a copy of the last slide before the first
+// and of the first after the last, as earlier Swipers saved their loops. The player (SLIDER_SCRIPT) then plays it
+// forward round the loop. Taken as saved, from the slide at the end of the row the next one was back at its start and
+// the row slid backwards across every slide (Minnie Bird's Will Myers hero, the third press of "next", 2026-12-21).
+// Done before the stylesheet step measures the page, so our stylesheet is written for the row as it will stand: done
+// in the browser after it, the slide on show took another slide's look (a tint and square corners).
+function loopInOrder($) {
+  let n = 0;
+  $('[data-pv-swiper]').each((_, sw) => {
+    let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
+    if (!cfg.loop || cfg.effect === 'fade' || $(sw).hasClass('swiper-fade') || $(sw).hasClass('swiper-vertical')) return;
+    const wr = $(sw).find('.swiper-wrapper').first(); if (!wr.length) return;
+    const sl = wr.children('.swiper-slide').toArray(); if (sl.length < 2) return;
+    const idx = sl.map((e) => $(e).attr('data-swiper-slide-index'));
+    if (sl.some((e) => /swiper-slide-duplicate(\s|$)/.test($(e).attr('class') || '')) || idx.some((v) => v == null || v === '' || isNaN(+v))) return;
+    const k = typeof cfg.spv === 'number' && !cfg.bp ? Math.min(sl.length, Math.ceil(cfg.spv)) : sl.length;
+    const ord = sl.slice().sort((a, b) => $(a).attr('data-swiper-slide-index') - $(b).attr('data-swiper-slide-index'));
+    const twin = (e) => { const c = $(e).clone(); c.addClass('swiper-slide-duplicate').removeClass('swiper-slide-active').removeAttr('id').removeAttr('data-pv-at').attr('aria-hidden', 'true'); c.find('[id]').removeAttr('id'); c.find('[data-pv-at]').removeAttr('data-pv-at'); return c; };
+    const head = ord.slice(ord.length - k).map(twin), tail = ord.slice(0, k).map(twin);
+    for (const e of ord) wr.append(e);
+    for (const c of head.reverse()) wr.prepend(c);
+    for (const c of tail) wr.append(c);
+    n++;
+  });
+  return n;
+}
 function openOnFirst($) {
   $('[data-pv-swiper]').each((_, sw) => {
     let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
@@ -2276,7 +2324,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2402,6 +2450,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('.summary-block-setting-design-carousel .summary-carousel-pager-next').length) $('body').append(SUMMARY_PAGER_SCRIPT);
       if ($('svg.sqs-shape').filter((_, e) => !!$(e).attr('viewBox')).length) $('body').append(SHAPE_FIT_SCRIPT);
       $('body').append(MENU_SCRIPT);
+      if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
@@ -2491,6 +2540,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
       });
       if (!ruleOff('openedFilms')) openedFilms($);
+      if (!ruleOff('embedFilms')) embedFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);

@@ -613,7 +613,7 @@ export const ANIMATED_IMAGE_RECTS = async () => {
 // most of them and one look shows the film, the next a blank box or the still. The page's own video elements, an
 // embed given the provider's still (data-pv-embed), and a background video box: ours in the copy (data-pv-bgvideo),
 // the template's on the live page.
-export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url]';
+export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 // Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
 // Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
 // comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
