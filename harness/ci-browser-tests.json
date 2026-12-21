@@ -106,6 +106,7 @@
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
   {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 30},
+  {"name": "A reviews badge and a preview link are not read as previous arrows", "file": "test-controls-not-arrows.mjs", "secs": 10},
   {"name": "A dots-only carousel is recorded by stepping it with the arrow keys", "file": "test-carousel-keys.mjs", "secs": 30},
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "A row that goes round keeps both arrows and goes round in the copy", "file": "test-scroller-loop.mjs", "secs": 24},
