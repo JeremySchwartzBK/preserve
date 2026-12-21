@@ -474,6 +474,10 @@ const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
 // covered by a licensed file the studio uploaded earlier (the Preserve simply uses it).
 const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision));
 const fontsToCheck = (c) => unanswered(c);
+// Adobe fonts still waiting for "Connect account" or "Use substitute" (or, if the connection broke, "I don't have an
+// Adobe account"): the Fonts step shows those buttons until one is chosen (fontGroups).
+const adobeToAnswer = (c) => fontsShown(c).some((f) => f.holder === 'platform') && !['ok', 'checking'].includes(store.adobe?.()?.state) && !adobeNoAccount(c);
+const fontsNeedAnswer = (c) => fontsToCheck(c).length + (adobeToAnswer(c) ? 1 : 0);
 // Pins to fix: new since the last refinement, or still different from the live site after it (a pin is never needed twice).
 // After a refinement only new issues ask for another one: the person's new pins and newly found suspected issues
 // marked "Fix issue". What the refinement worked on is answered under Appear fixed / Do not appear fixed (refinedOf).
@@ -508,8 +512,9 @@ function copyPage(id) {
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
     // only the Tour, Team, link name and Live/Archived stay editable.
     : [['share', 'Share'], ['tour', 'Tour'], ['talent', 'Team']];
-  // After a refinement, opening the Preserve goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
-  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && c.lastRoundAt ? 'check' : tabs[0][0];
+  // Fonts that still need an answer come first: opening a Preserve in review starts on Fonts (Jeremy, 2026-12-21).
+  // Otherwise, after a refinement, it goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
+  if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && fontsNeedAnswer(c) ? 'fonts' : review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
   const key = `${id}|${pg?.id || ''}|${view.layout}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
@@ -551,7 +556,7 @@ function copyPage(id) {
   const [pill, ptone] = c.manualReviewAt && review ? WITH_TEAM_PILL : STATUS[c.status];
   $('#ttl').innerHTML = `${esc(c.title)} <span class="pill ${ptone}">${pill}</span>`;
   $('#expand').textContent = `${view.wide ? 'Show' : 'Hide'} ${review ? 'review panel' : 'panel'}`;
-  const nf = fontsToCheck(c).length;
+  const nf = fontsNeedAnswer(c);
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
   app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t; view.pinFor = null; sendMode(); copyPage(id); }));
   // The page tabs: each with how many suspected issues on it still need an answer (in review), a page left out marked.
