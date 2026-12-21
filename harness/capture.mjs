@@ -4812,6 +4812,12 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
+    // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
+    // gives the live page (lib.mjs hideOverlays): a reveal library works out where each part comes in when it starts
+    // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
+    // recorded fading in half a screen below the window, so the copy had them shown before a visitor got there and
+    // was held for entrances it lost (2026-12-21). Every platform but Squarespace.
+    if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
