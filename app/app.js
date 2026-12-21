@@ -1262,12 +1262,17 @@ function wireTourPath(c) {
 }
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
+// A link is opened only when it is all the box holds (harness/tour-draft.mjs readSource); with other words around it,
+// the whole box is read as notes. Say so while typing (Jeremy, 2026-12-18).
+const linkPlusText = (v) => { const t = String(v || '').trim(); return /https?:\/\/\S+/i.test(t) && !/^https?:\/\/\S+$/i.test(t); };
+const LINK_NOTE = 'We’ll read this as notes and won’t open the link. To use a case study page, paste only its link.';
 // part: 'status' (how the draft is going) or 'suggestions' (what came back); left out, the box for asking.
 function draftBox(c, part) {
   if (!store.draftsOn?.()) return '';
   const d = c.tourDraft, sug = suggestedOf(c);
   if (!d) return `<div class="draftbox on"><h3>${SPARK} Generate with AI</h3>
     <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study or project brief, or type what you’d want a viewer of this Preserve to know." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
+    <p class="fine warn" id="tdlink" aria-live="polite"${linkPlusText(view.draftSrc) ? '' : ' hidden'}>${LINK_NOTE}</p>
     ${view.draftFiles || view.draftBrief ? uploadSlots() : '<p><button class="link" id="tdfiles">+ Add your writing voice or a project brief</button></p>'}
     <button class="btn small" id="tdgo">Generate Tour</button>
     <p class="fine">Takes about two minutes. AI can draft this Tour once.</p></div>`;
@@ -1333,7 +1338,7 @@ async function pickFile(kind, c) {
 
 function wireDraft(c) {
   const P = $('#panel'), src = $('#tdsrc');
-  if (src) src.oninput = () => { view.draftSrc = src.value; };
+  if (src) src.oninput = () => { view.draftSrc = src.value; const n = $('#tdlink'); if (n) n.hidden = !linkPlusText(src.value); };
   const go = $('#tdgo');
   if (go) go.onclick = async () => {
     go.disabled = true;

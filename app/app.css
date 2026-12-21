@@ -341,3 +341,4 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .draftbox.on #tdback,.draftbox.on #tdfiles{font-size:.85rem;text-align:left}.draftbox.on p:has(#tdfiles){margin:0 0 10px}
 /* Tour CTA copy matches the Tour section's (Jeremy, 2026-12-17): dark heading in sentence case, dark body text. */
 .ctabox h3{color:var(--ink);text-transform:none;letter-spacing:0;font-size:1rem;font-weight:650}.ctabox .fine{color:var(--ink);font-size:.9rem}
+#tdlink[hidden]{display:none}.draftbox.on #tdlink{margin:-2px 0 8px}
