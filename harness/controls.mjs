@@ -69,6 +69,11 @@ const FIND = (start) => {
     if (e.closest(`header, #header, .header, nav, footer, ${buy ? '' : 'form, '}[class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo]`)) continue;
     if (e.parentElement?.closest('[data-pv-ctl]')) continue;   // the button, not the arrow drawn inside it
     if (e.querySelector('button, [role="button"], a[href]')) continue;   // a wrapper around the buttons, not one
+    // An arrow drawn beside the words of a link to another page is the link's own mark, not a control ("Learn More ->"):
+    // on the live page a press starts the link's hover move, in the copy it shows the note, and Zalcore's seven card
+    // links read as arrows that do nothing (Webflow baseline, 2026-12-21).
+    const link = !buy && e.parentElement?.closest('a[href]');
+    if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && (link.textContent || '').trim().length > (e.textContent || '').trim().length) continue;
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     const kind = BUYX.test(text) ? 'buy' : ARROW.test(w) || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;

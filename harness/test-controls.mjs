@@ -30,7 +30,8 @@ ${dead ? '' : "document.querySelectorAll('.next').forEach(function(b){b.onclick=
 <script id="preserve-replica">(function(){})();</script></body></html>`;
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'controls-'));
-const pages = { live: row(), dead: row({ dead: true }), nodots: row({ dots: false }), thin: row({ stroke: 1 }), strips: row({ strips: true }) };
+const linked = row().replace('<section data-section-id="s2">', '<section data-section-id="s3"><div style="width:900px;height:200px;margin:0 auto"><a id="more" href="/services" style="display:inline-flex">Learn More<span class="text-link-arrow-wrap" style="display:inline-block;width:24px;height:24px;transition:transform .3s"></span></a></div></section><section data-section-id="s2">').replace('</script>', ";document.getElementById('more').addEventListener('click',function(){this.lastChild.style.transform='translateX(40px)';this.parentNode.style.background='#fc0'});</script>");
+const pages = { linked, live: row(), dead: row({ dead: true }), nodots: row({ dots: false }), thin: row({ stroke: 1 }), strips: row({ strips: true }) };
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -50,6 +51,8 @@ try {
   ok('arrows drawn with a thinner line are caught', thin['control-looks-different'].some((x) => /line/.test(x.detail)));
   const strips = compareControls(live, await probeControls(b, `${base}/strips/desktop`, 'desktop', { isCopy: true }), 'desktop');
   ok('a row whose slides shrink to strips while moving is caught', strips['control-moves-differently'].length > 0);
+  const lk = await probeControls(b, `${base}/linked/desktop`, 'desktop');
+  ok('an arrow drawn inside a link to another page is not a control', !Object.keys(lk.counts).some((k) => /^page\|s3\|/.test(k)) && (lk.counts['page|s1|dot'] || 0) === 3);
   ok('the buy button shows the preview note in the copy', !same['buy-button-no-note'].length);
 } finally { await b.close(); srv.close(); }
 
