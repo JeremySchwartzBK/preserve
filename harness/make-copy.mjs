@@ -128,8 +128,12 @@ const PLATFORM_SIGNS = {
   shopify: /cdn\.shopify\.com|Shopify\.theme|shopify-features/i,
   webflow: /data-wf-site=|website-files\.com/i,
 };
-// Prototype (not for production): PRESERVE_PLATFORMS=shopify,webflow adds those to the covered list.
-const COVERED = ['squarespace', ...(process.env.PRESERVE_PLATFORMS || '').split(',').filter((x) => PLATFORM_SIGNS[x])];
+// Prototype (not for production): PRESERVE_PLATFORMS=shopify,webflow adds those to the covered list. "any" (custom-built
+// sites, 2026-12-21) also takes a page that shows none of the signs above; the capture has no "custom" branch, so the page
+// goes through the same platform-neutral steps as any other site that isn't Squarespace.
+const ENV_PLATFORMS = (process.env.PRESERVE_PLATFORMS || '').split(',').map((x) => x.trim());
+const COVERED = ['squarespace', ...ENV_PLATFORMS.filter((x) => PLATFORM_SIGNS[x])];
+const ANY_PAGE = ENV_PLATFORMS.includes('any');
 async function checkUrl(p) {
   const pre = await step('check-url', async () => {
     const r = await fetch(p.url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
@@ -147,7 +151,7 @@ async function checkUrl(p) {
       finally { await b.close().catch(() => {}); }
     }
     const seen = Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
-    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, finalUrl, seen) };
+    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || (ANY_PAGE && !seen.length && /<html|<body/i.test(html) ? 'any' : null), passwordPage: passwordPage(html, finalUrl, seen) };
   });
   if (p.path === '') job.preflight = pre;
   if (pre.platform && pre.platform !== 'squarespace') process.env.PRESERVE_PLATFORM = pre.platform;
