@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 // 1728: a window wider than the capture's. Sizes a site's script writes from the window stood at the capture width in
@@ -119,7 +119,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     // Endless animations (Second Story's sliding strip of pictures) at their start, on the live page and in the copy:
     // otherwise each photo catches them at a different moment and the pages read as different (Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => null);
-    if (!copy) { await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }); await sleep(300); }
+    if (!copy) { await page.evaluate(markPromos).catch(() => 0); if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }); await sleep(300); }
     // With its bars gone the live page is given what any visitor's window gives it sooner or later, a real change of
     // width (one pixel wider and back), as the capture does before it reads measured heights (markMeasuredVars):
     // Horizon answers the bar going with a header-group height of 0 and a real resize with the header's own height,

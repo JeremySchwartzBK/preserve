@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -1203,6 +1203,24 @@ const MEASURE_VARS = () => {
     for (const [where, el] of [['r', document.documentElement], ['b', document.body]]) if (el) for (let i = 0; i < el.style.length; i++) { const n = el.style[i]; if (n.startsWith('--') && !n.startsWith('--pv-') && /^-?\d+(\.\d+)?px$/.test(el.style.getPropertyValue(n).trim())) now[where + n] = el.style.getPropertyValue(n).trim(); }
     return { out, now };
 };
+// Heights a site's code writes straight on a part, in pixels, from the window's height: a hero "as tall as the window
+// less the announcement bar". The copy kept the number for the capture window with the dropped bar still counted
+// (Little Howdy's hero stopped 42 px short of the window's foot, and kept that height in any other window; 2026-12-11).
+// Lists the candidates (a pixel height or min-height in a part's own style, between 0.4 and 1.05 windows tall, at
+// least half the window wide) with their numbers now; markMeasuredVars reads them at two window heights.
+const MEASURE_HEIGHTS = () => {
+  const out = {}; let n = document.querySelectorAll('[data-pv-mhc]').length;
+  for (const e of document.querySelectorAll('body [style*="height"]')) {
+    if (Object.keys(out).length >= 40) break;
+    for (const p of ['height', 'min-height']) {
+      const m = /^(\d+(?:\.\d+)?)px$/.exec(e.style.getPropertyValue(p).trim()); if (!m) continue;
+      const v = +m[1]; if (v < innerHeight * 0.4 && !e.hasAttribute('data-pv-mhc')) continue;
+      if (!e.hasAttribute('data-pv-mhc')) { if (v > innerHeight * 1.05 || e.getBoundingClientRect().width < innerWidth * 0.5) continue; e.setAttribute('data-pv-mhc', String(++n)); }
+      out[e.getAttribute('data-pv-mhc') + '|' + p] = v;
+    }
+  }
+  return out;
+};
 export async function markMeasuredVars(page) {
   try {
     const a = await page.evaluate(MEASURE_VARS);
@@ -1220,6 +1238,20 @@ export async function markMeasuredVars(page) {
     const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
     await nudge(); await sleep(500);
     const b = await page.evaluate(MEASURE_VARS);
+    // Written heights, with the overlays still hidden: read now and with the window 100 px taller. One that grows with
+    // the window by a round share of those 100 px is "that share of the window, less what is left over" (the header,
+    // say; a hidden bar leaves nothing). MEASURED_VARS_SCRIPT writes it again in the copy for the visitor's window.
+    const marks = [];
+    const h1 = vp ? await page.evaluate(MEASURE_HEIGHTS).catch(() => ({})) : {};
+    if (Object.keys(h1).length) {
+      await page.setViewportSize({ width: vp.width, height: vp.height + 100 }).catch(() => {}); await sleep(500);
+      const h2 = await page.evaluate(MEASURE_HEIGHTS).catch(() => ({}));
+      for (const [k, v] of Object.entries(h1)) {
+        const d = (h2[k] ?? v) - v, f = [1, 0.75, 0.5].find((x) => Math.abs(d - 100 * x) < 1.5); if (!f) continue;
+        const off = Math.round((vp.height * f - v) * 100) / 100; if (off < -1.5 || off > vp.height * 0.5) continue;
+        marks.push([k.split('|')[0], k.split('|')[1], f, Math.max(0, off)]);
+      }
+    }
     await tag.evaluate((t) => t.remove()).catch(() => {});
     await nudge(); await sleep(400);
     const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
@@ -1227,7 +1259,11 @@ export async function markMeasuredVars(page) {
     for (const k of changed) { const o = k[0], n = k.slice(1); out.push(b.out.find((x) => x.o === o && x.n === n) || { n, o, t: 's', v: b.now[k] }); }
     // Parts marked for a reading that was dropped keep a mark nothing reads; harmless.
     await page.evaluate((out) => { if (out.length) document.documentElement.setAttribute('data-pv-mvars', JSON.stringify(out)); }, out);
-    return out.length;
+    await page.evaluate((marks) => {
+      for (const [id, p, f, off] of marks) { const e = document.querySelector(`[data-pv-mhc="${id}"]`); if (e) e.setAttribute('data-pv-mh', [e.getAttribute('data-pv-mh'), `${p}:${f}:${off}`].filter(Boolean).join(';')); }
+      for (const e of document.querySelectorAll('[data-pv-mhc]')) e.removeAttribute('data-pv-mhc');
+    }, marks).catch(() => {});
+    return out.length + marks.length;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
@@ -3718,20 +3754,40 @@ export async function shadowStills(page, outDir, prof, info) {
   for (let i = 0; i < n; i++) {
     const el = await page.$(`[data-preserve-still="${i}"]`);
     if (!el) continue;
-    await el.scrollIntoViewIfNeeded().catch(() => {}); await sleep(600);
+    await el.scrollIntoViewIfNeeded().catch(() => {});
+    // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
+    // opens lands in the photo (see below). Parked in the corner first, on other platforms.
+    if (otherPlatform()) await page.mouse.move(0, 0).catch(() => {});
+    await sleep(600);
     // Fixed headers and badges that don't contain the widget would otherwise land in the photo, and so would marketing
     // pop-ups (the copy drops them). Faded out rather than made invisible: a pop-up's inner box that sets its own
     // visibility showed through and landed in a refinement's photo (chelsey arce's newsletter pop-up, 2026-11-17).
-    await page.evaluate(([i, sel]) => {
+    await page.evaluate(([i, sel, other]) => {
       const w = document.querySelector(`[data-preserve-still="${i}"]`);
       const hide = (e) => { if (e.hasAttribute('data-preserve-hid') || e.contains(w)) return; e.setAttribute('data-preserve-hid', e.style.getPropertyValue('opacity') + '|' + e.style.getPropertyPriority('opacity')); e.style.setProperty('opacity', '0', 'important'); };
       for (const e of document.querySelectorAll(sel)) hide(e);
       for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed') hide(e);
-    }, [i, OVERLAY_SELECTORS.join(',')]);
+      // On other platforms also: a header that sticks to the top of the window while the page scrolls is over the
+      // widget just as a fixed one is, with whatever menu panel hangs from it, and a widget's own floating part (a
+      // video app's pop-out player, pinned to the window from inside its shadow root) is not in the widget's place in
+      // the page. Goondiwindi Cotton's video carousel was saved as a photo with the store's open "Sale" menu and the
+      // app's docked mini player in it, and the check passed the copy (measuring thread, 2026-12-11).
+      if (other) {
+        const wr = w.getBoundingClientRect();
+        for (const e of document.querySelectorAll('body *')) {
+          if (getComputedStyle(e).position !== 'sticky' || e.contains(w) || w.contains(e)) continue;
+          const r = e.getBoundingClientRect(); let bottom = r.bottom;
+          for (const c of e.querySelectorAll('*')) { const cs = getComputedStyle(c); if (cs.position === 'absolute' && cs.visibility !== 'hidden' && cs.display !== 'none') bottom = Math.max(bottom, c.getBoundingClientRect().bottom); }
+          if (r.width > 0 && r.height > 0 && r.top < wr.bottom && bottom > wr.top && r.left < wr.right && r.right > wr.left) hide(e);
+        }
+        const inShadow = (root) => { for (const e of root.querySelectorAll('*')) { if (getComputedStyle(e).position === 'fixed') { if (!e.hasAttribute('data-preserve-hid')) { e.setAttribute('data-preserve-hid', e.style.getPropertyValue('opacity') + '|' + e.style.getPropertyPriority('opacity')); e.style.setProperty('opacity', '0', 'important'); (window.__pvShadowHid ||= []).push(e); } } else if (e.shadowRoot) inShadow(e.shadowRoot); } };
+        for (const e of document.querySelectorAll('body *')) if (e.shadowRoot) inShadow(e.shadowRoot);
+      }
+    }, [i, OVERLAY_SELECTORS.join(','), otherPlatform()]);
     const box = await el.boundingBox();
     const file = `${prof}-${i}.png`;
     const ok = box && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: 15000 }).then(() => true, () => false);
-    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-hid]')) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } });
+    await page.evaluate(() => { for (const e of [...document.querySelectorAll('[data-preserve-hid]'), ...(window.__pvShadowHid || [])]) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } window.__pvShadowHid = []; });
     await el.evaluate((e, f) => { if (f) e.setAttribute('data-preserve-still', f); else e.removeAttribute('data-preserve-still'); }, ok ? file : null);
     if (ok) info.shadowStills[file] = { tag: await el.evaluate((e) => e.tagName.toLowerCase()), w: Math.round(box.width), h: Math.round(box.height) };
   }
@@ -3775,6 +3831,21 @@ const WS_SNAP = (ownsPad) => {
       for (const x of b) if (!a.has(x)) S.add(x);
       for (const x of a) if (!b.has(x)) S.add(x);
       if (S.size > 6) e.__pvCx = 1; else if (S.size) { cls = {}; for (const x of S) cls['.' + x] = b.has(x) ? '1' : ''; }
+    }
+    // So is a mark the script puts on a part as an attribute of its own ("fit-nav" on a header whose links no longer
+    // fit beside the logo, "hidden" on the links, so that the rules fold them into a menu button: Reverie Hats' links
+    // ran 73 px off the window's edge at 1024 wide in the copy, where the live page shows the button; Shopify round
+    // 3): listed with a question mark before its name, '1' and its value where the part carries it, '' where not.
+    if (!svg) {
+      const av = {};
+      for (const at of e.attributes) { const n = at.name; if (at.value.length > 60 || /^(class|style|id|href|src|srcset|sizes|value|title|alt|data-pv-|data-preserve|data-pz)/.test(n)) continue; av[n] = at.value; }
+      if (e.__pvA0 === undefined) e.__pvA0 = av;
+      else if (!e.__pvCx) {
+        for (const n of new Set([...Object.keys(av), ...Object.keys(e.__pvA0)])) if (av[n] !== e.__pvA0[n]) (e.__pvAs ||= new Set()).add(n);
+        if (e.__pvAs && e.__pvAs.size > 4) e.__pvCx = 1;
+        else if (e.__pvAs) { cls ||= {}; for (const n of e.__pvAs) cls['?' + n] = n in av ? '1' + av[n] : ''; }
+      }
+      if (e.__pvCx) cls = null;
     }
     if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = 'w' + (++window.__pvWsN); out[e.__pvWs] = cls; continue; }
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
@@ -3839,10 +3910,10 @@ export async function widthSizes(page, prof) {
   const s0 = await snap(); await sleep(700); const s0b = await snap();
   const S = {}, again = {}; let s1, C0 = {};
   // What each part's class names were before the tour, for the names that came or went on the way.
-  const bases = () => page.evaluate(() => { const o = {}; for (const e of document.body.getElementsByTagName('*')) { if (!e.__pvWs || !e.__pvCs || e.__pvCx) continue; const a = new Set(e.__pvC0.split(/\s+/).filter(Boolean)); o[e.__pvWs] = {}; for (const x of e.__pvCs) o[e.__pvWs]['.' + x] = a.has(x) ? '1' : ''; } return o; }).catch(() => ({}));
+  const bases = () => page.evaluate(() => { const o = {}; for (const e of document.body.getElementsByTagName('*')) { if (!e.__pvWs || (!e.__pvCs && !e.__pvAs) || e.__pvCx) continue; const a = new Set(e.__pvC0.split(/\s+/).filter(Boolean)); o[e.__pvWs] = {}; for (const x of e.__pvCs || []) o[e.__pvWs]['.' + x] = a.has(x) ? '1' : ''; for (const n of e.__pvAs || []) o[e.__pvWs]['?' + n] = n in e.__pvA0 ? '1' + e.__pvA0[n] : ''; } return o; }).catch(() => ({}));
   // A class name reads as it did before the tour wherever a look did not list it (it is listed from the first look
   // that finds it changed); a written value that is not there reads ''; a part that is not there reads null.
-  const at0 = (snap, id, p) => (p[0] === '.' ? (C0[id] && p in C0[id] ? (snap[id] && p in snap[id] ? snap[id][p] : C0[id][p]) : null) : snap[id] ? snap[id][p] ?? '' : null);
+  const at0 = (snap, id, p) => (p[0] === '.' || p[0] === '?' ? (C0[id] && p in C0[id] ? (snap[id] && p in snap[id] ? snap[id][p] : C0[id][p]) : null) : snap[id] ? snap[id][p] ?? '' : null);
   try {
     for (const w of widths) S[w] = await at(w);
     // Where the live page jumps between two widths, look again half-way, a few times over: the jump is then known to
@@ -3881,7 +3952,9 @@ export async function widthSizes(page, prof) {
     // A class name follows the window only when it is back as it was once the window is: one that stays (a part
     // marked "seen" as it first comes into view) is the page moving on, and so is one that comes and goes more than
     // twice along the widths.
-    if (p[0] === '.') { if (back === base && wsTable(rows).filter((r) => r[2]).length <= 2 && Object.keys(tables).filter((k) => Object.keys(tables[k]).some((q) => q[0] === '.')).length < 40) { (tables[id] ||= {})[p] = wsTable(rows); n++; classes++; } else notBack++; continue; }
+    // An attribute counts as such a mark when it has two states in all (there or not, one word or another): a number
+    // a script keeps on a part for its own sums (a ratio, a font size) is not one.
+    if (p[0] === '.' || p[0] === '?') { if (back === base && (p[0] === '.' || new Set(rows.map((r) => r[1])).size <= 2) && wsTable(rows).filter((r) => r[2]).length <= 2 && Object.keys(tables).filter((k) => Object.keys(tables[k]).some((q) => q[0] === '.' || q[0] === '?')).length < 40) { (tables[id] ||= {})[p] = wsTable(rows); n++; classes++; } else notBack++; continue; }
     if (back == null) { notBack++; if (process.env.PV_DEBUG_WS) console.log('gone', id, p, JSON.stringify(rows).slice(0, 300)); continue; }
     if (!wsSame(back, base)) {
       rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
@@ -4711,6 +4784,8 @@ export async function capture(url, outDir) {
     // Popups and notice bars set aside now, before anything is measured: a notice bar pressed closed gives back the
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
+    // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
+    if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));

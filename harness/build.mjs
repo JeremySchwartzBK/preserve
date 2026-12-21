@@ -1394,7 +1394,8 @@ function fixSharedAdds($) {
 // read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
 // them (marked 1) or writes another kind of value. Runs before our other scripts, and again when the window changes.
 // A class name the site's script gave a part at some widths only (listed with a dot before it, '1' where the part
-// carries it) is put on and taken off the same way. Such a part is marked data-pv-wfit, which has our stylesheet step
+// carries it) is put on and taken off the same way, and so is an attribute of the script's own (listed with a
+// question mark, '1' and its value where the part carries it). Such a part is marked data-pv-wfit, which has our stylesheet step
 // look for the window width where the name switches and write the look on either side of it (own-css.mjs).
 // A value is ours only while it reads as we left it: one that no longer stands as saved when the copy opens, or that
 // something else has written since our last turn (a carousel player moving its slides), is left to whoever wrote it.
@@ -1405,12 +1406,12 @@ function val(S,w){var i=0;while(i<S.length-2&&w>S[i+1][0])i++;var a=S[i],b=S[i+1
 var na=a[1].match(N)||[],nb=b[1].match(N)||[];
 if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return w<(a[0]+b[0])/2?a[1]:b[1];
 var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
-function get(e,p){var c=p.charAt(0);return (c==='.'?(e.classList.contains(p.slice(1))?'1':''):c==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
+function get(e,p){var c=p.charAt(0);return (c==='.'?(e.classList.contains(p.slice(1))?'1':''):c==='?'?(e.hasAttribute(p.slice(1))?'1'+e.getAttribute(p.slice(1)):''):c==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
 function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
 function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
-if(!own){own=o[2]={};for(var q in T)if(q!=='~'){own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0;if(q.charAt(0)==='.'&&own[q])e.setAttribute('data-pv-wfit','')}}
+if(!own){own=o[2]={};for(var q in T)if(q!=='~'){own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0;if((q.charAt(0)==='.'||q.charAt(0)==='?')&&own[q])e.setAttribute('data-pv-wfit','')}}
 for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
-if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
+if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='?'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v.slice(1))}else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
 fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
 })();</script>`;
 // A dropped overlay that the page's own styles wait for: a rule written for "while this part is not here yet"
@@ -1875,7 +1876,8 @@ each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
 // The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
-// share of the window's height, or the heights of the marked parts added up. A part the copy dropped (an announcement
+// share of the window's height, or the heights of the marked parts added up. So are heights written on a part itself
+// from the window's height (data-pv-mh "height:share:less", capture.mjs MEASURE_HEIGHTS). A part the copy dropped (an announcement
 // bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens, when
 // a marked part changes size (a header whose font arrives late was measured 17 px too tall and never again, and our
 // stylesheet was written with that number for one of its states) and when the window's width changes, not when only
@@ -1883,10 +1885,11 @@ each();addEventListener('DOMContentLoaded',each);
 // phone's address bar sliding away would make a hero jump, and a full-page photo resizes the window for a moment, which
 // put our stylesheet's before and after pictures 7% apart on Lachenaie's phone page.
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
-var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}if(!L||!L.length)return;
+var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}L=L||[];var H=[].slice.call(document.querySelectorAll('[data-pv-mh]'));if(!L.length&&!H.length)return;
 function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
 function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t)return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
-var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')})}
+var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')});
+H.forEach(function(e){e.getAttribute('data-pv-mh').split(';').forEach(function(x){var a=x.split(':'),v=innerHeight*a[1]-a[2];if(v>0)e.style.setProperty(a[0],(Math.round(v*100)/100)+'px')})})}
 var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
 if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
@@ -2504,7 +2507,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
-      if ($('[data-pv-mvars]').length) $('body').append(MEASURED_VARS_SCRIPT);
+      if ($('[data-pv-mvars],[data-pv-mh]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }
     $('body').append(REPLICA_SCRIPT);

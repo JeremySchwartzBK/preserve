@@ -232,10 +232,10 @@ async function layoutCss(base, stage, layout, report) {
     // rule (The Dial, Nov 19: the newsletter form stacks under a 340px box, about a 380px window, but the copy kept
     // the side-by-side form from 390px all the way down to 321px). Find those window widths by trying them.
     // Our own scripts can switch a class as a box crosses a width too (build.mjs NEWSLETTER_FIT_SCRIPT, marked
-    // data-pv-wfit): the same search finds where.
+    // data-pv-wfit): the same search finds where, by the part's class names and attributes.
     const hasC = await page.evaluate(() => window.__oc.hasContainerRules()), hasFit = await page.evaluate(() => !!document.querySelector('[data-pv-wfit]'));
     if (hasC || hasFit) {
-      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate((hasC) => (hasC ? window.__oc.containerSig() : '') + '|' + [...document.querySelectorAll('[data-pv-wfit]')].map((e) => e.className).join('|'), hasC); };
+      const sigAt = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(60); return page.evaluate((hasC) => (hasC ? window.__oc.containerSig() : '') + '|' + [...document.querySelectorAll('[data-pv-wfit]')].map((e) => e.className + '~' + [...e.attributes].filter((a) => !/^(class|style|data-pv-|data-pz)/.test(a.name)).map((a) => a.name + '=' + a.value).join(',')).join('|'), hasC); };
       let pw = lo, ps = await sigAt(lo);
       for (let w = lo + 16; ; w = Math.min(hi, w + 16)) {
         const s = await sigAt(w);
