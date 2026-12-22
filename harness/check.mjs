@@ -382,7 +382,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // marquees and its product animations; on any site it never looked below the third screen. Every screen is now
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
-const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
+const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 // Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by
@@ -558,9 +558,19 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         return out;
       }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
-      const shots = [];
+      // And a fourth just after the middle one, MOTION_ALT_MS later, for a second path through the same span: a part
+      // that changes on a steady beat is back as it was whenever a gap holds a whole number of its beats, and with
+      // the time a picture takes on a busy machine that happened by chance. A blink every 300 ms then read as still,
+      // on the live page or in the copy, in about one check in three (2026-12-22). Both paths still need a change in
+      // each of their two halves, so a part that changes once (an entrance) does not count.
+      const shots = []; let alt = null;
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).
-      for (let k = 0; k < 3; k++) { if (k) await sleep(MOTION_GAP_MS); shots.push(PNG.sync.read(await page.screenshot({ scale: 'css' }))); }
+      for (let k = 0; k < 3; k++) {
+        if (k) await sleep(k === 2 ? Math.max(0, MOTION_GAP_MS - MOTION_ALT_MS) : MOTION_GAP_MS);
+        shots.push(PNG.sync.read(await page.screenshot({ scale: 'css' })));
+        if (k === 1) { await sleep(MOTION_ALT_MS); alt = PNG.sync.read(await page.screenshot({ scale: 'css' })); }
+      }
+      const paths = (bl) => Math.max(Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl)), Math.min(changedIn(shots[0], alt, bl), changedIn(alt, shots[2], bl)));
       const changedIn = (a, b, bl) => {
         let changed = 0;
         for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 2) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 2) {
@@ -589,13 +599,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
       for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
       for (const bl of cells) {
-        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
         const prev = out[bl.key];
         if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
       }
       for (const bl of blocks) {
-        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const frac = paths(bl);
         const id = bl.at.blockId, prev = out[id];
         if (!prev || frac > prev.frac) out[id] = { moving: frac >= MOTION_MIN, frac: +frac.toFixed(3), at: bl.at };
       }
