@@ -369,7 +369,7 @@ function card(c) {
     ${shotOf(c, t)}
     <div class="meta">${open ? `<a href="#/copy/${c.id}" class="title">` : '<span class="title">'}${c.status === 'review' ? '<i class="dot" aria-hidden="true"></i>' : ''}${esc(c.title)}${open ? '</a>' : '</span>'}<span class="pill ${tone}">${label}</span></div>
     <div class="sub">${esc(hostOf(c))} · ${day(c.created)}</div>
-    ${pending ? `<div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>` : ''}
+    ${pending ? `<div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${e.long ? 'We’re investigating why your Preserve is taking longer than usual.' : etaLine(e)}</p></div>` : ''}
     ${c.refineFailed ? '<p class="note small">This refinement didn’t finish and we’re investigating.</p>' : ''}
     ${accepted ? `<div class="actions"><button class="btn small" data-link="${c.id}">Copy link</button><button class="btn small secondary" data-embed="${c.id}">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <div class="actions minor"><label class="switch"><input type="checkbox" data-live="${c.id}" ${c.status === 'archived' ? '' : 'checked'}><span class="knob"></span><span class="on">Live</span><span class="off">Archived</span></label>
@@ -1954,7 +1954,6 @@ let waitTimer = null;
 async function waitingPage(token) {
   clearTimeout(waitTimer);
   if (!$('#waitpg')) app.innerHTML = '<div class="signin"><div class="card narrow" id="waitpg"><div class="spin big"></div></div></div>';
-  if ($('#chem')) return;   // the address is being changed: leave it alone
   const s = await store.startStatus(token);
   if (location.hash !== `#/started/${token}`) return;
   if (!s || s.error) return signIn({ note: 'We couldn’t find that Preserve. Sign in to see your Preserves.' });
@@ -1964,30 +1963,18 @@ async function waitingPage(token) {
   const unsupported = ['not-supported', 'not-squarespace'].includes(s.job?.code), address = ['page-unreachable', 'password-protected'].includes(s.job?.code);
   const top = pending
     ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}</p>
-      <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>`
+      <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${e.long ? 'We’re investigating why your Preserve is taking longer than usual.' : etaLine(e)}</p></div>`
     : failed ? `<h1>${unsupported ? 'We can’t preserve this site yet' : address ? 'We couldn’t open this page' : 'We couldn’t finish this Preserve'}</h1>
       <p class="sub">${unsupported ? 'We’ll let you know when we’ve expanded coverage to this site.' : address ? 'Check the address and that the site is public, then try again.' : 'We’ve been told and we’re on it.'}</p>`
     : `<h1>Your Preserve is ready</h1><p class="sub">${s.emailed ? `We’ve emailed <b>${esc(s.email)}</b> a link to review it.` : `We’re emailing <b>${esc(s.email)}</b> a link to review it now.`}</p>`;
-  const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> when it’s ready to review. It comes from ${SENDER}, so if you don’t see it, check your spam folder. Adding that address to your contacts helps.</p>
-      ${s.changeable ? '<button class="link" id="chg">Wrong address? Change it</button>' : ''}<p class="fine">You can close this page.</p></div>` : '';
+  // Kept short (Jeremy, 2026-12-22: the spam advice and "Wrong address? Change it" were too much; bounces are to be
+  // counted a few days after launch instead).
+  const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> from ${SENDER} when it’s ready to review.</p><p class="fine">You can close this page.</p></div>` : '';
   const read = failed ? '' : `<section class="whilewait"><h2>${pending ? 'While you wait' : 'Before you review'}</h2>
       <p>A Tour turns your Preserve into a case study: short notes on the page that explain the thinking behind your choices. It’s what prospective clients remember.</p>
       <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Tour</a></section>`;
   $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
   if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
-  if ($('#chg')) $('#chg').onclick = () => {
-    $('#mailto').innerHTML = `<form id="chem"><label>Email<input type="email" id="newem" required value="${esc(s.email)}" autocomplete="email"></label><p class="fine typo" id="typo" hidden></p>
-      <p class="err" id="err" hidden></p><div class="row end"><button type="button" class="btn secondary" id="nochg">Cancel</button><button class="btn">Save</button></div></form>`;
-    const em = $('#newem'); em.focus();
-    em.onblur = () => { const fix = emailSlip(em.value); $('#typo').hidden = !fix; if (fix) { $('#typo').innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; $('#typo').hidden = true; }; } };
-    $('#nochg').onclick = () => { $('#chem').remove(); waitingPage(token); };
-    $('#chem').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const err = await store.changeStartEmail(token, em.value.trim());
-      if (err) { $('#err').textContent = err; $('#err').hidden = false; return; }
-      $('#chem').remove(); toast('Address changed.'); waitingPage(token);
-    };
-  };
   if (pending) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 30000);
   else if (!s.emailed && !failed) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 60000);
 }

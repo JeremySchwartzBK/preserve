@@ -17,6 +17,11 @@ const q = alertFor({ ...calm, queued: 30, oldest_min: 95, working: 2 });
 assert.match(q.subject, /queue backing up/);
 assert.match(q.text, /30 jobs waiting, the oldest for 95 minutes; 2 being made now/);
 
+const sl = alertFor({ ...calm, slow: [{ copy: 'p3k9xw2a', url: 'https://example.com/', attempt: 1, step: 'quality-check', min: 64 }] });
+assert.match(sl.subject, /running long/);
+assert.match(sl.text, /1 copy job is taking longer than usual/);
+assert.match(sl.text, /p3k9xw2a.*https:\/\/example\.com\/[\s\S]*64 minutes so far, now at quality-check/);
+
 const w = alertFor(calm, 'container failed to start');
 assert.match(w.subject, /runner not starting/);
 assert.match(w.text, /container failed to start/);
