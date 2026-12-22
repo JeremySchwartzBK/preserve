@@ -1,25 +1,44 @@
-// A frame laid over a box that gets its height from padding (padding-top 56.25%, the frame absolute at 100%): the still
-// picture that stands in for it is laid over the box the same way, so the box keeps its height at any width (it came
-// out twice as tall: Diane Hill's film, 2026-12-22). A frame in the page's flow keeps the picture in the flow.
-// Usage: node test-embed-still-over-box.mjs
+// A film pasted in with the provider's own embed code (a box kept in shape by padding, the frame laid over it) keeps
+// its box's size when the frame becomes a still: the still lies over the box as the frame did. In the flow it made the
+// box twice as tall (wepropel.org, 2026-12-22: a 740px film's section came out 1,480px taller). And a player that
+// says it will not play away from the site's own address is recognised, so the copy does not start it over the still.
+// Usage: node test-embed-still-over-box.mjs   (needs Playwright's Chromium)
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { overBox, stillPlace } from './embed-still.mjs';
+import { playerRefuses, fillsItsBox, stillHtml } from './embed-still.mjs';
+
+assert.ok(playerRefuses('Sorry\n\nBecause of its privacy settings, this video cannot be played here.\n\nLearn More'));
+assert.ok(playerRefuses('Video unavailable\nPlayback on other websites has been disabled by the video owner'));
+assert.ok(!playerRefuses('Propel Manifiesto\n00:42'), 'a player that plays is not one that refuses');
+assert.ok(!playerRefuses(''));
+const flat = stillHtml({ file: 'a/x.webp', w: 600, h: 300 });
+assert.ok(/aspect-ratio:600\/300/.test(flat) && !/position:absolute/.test(flat) && /cursor:pointer/.test(flat), 'a frame in the flow: as before');
+assert.equal(stillHtml({ file: null, w: 600, h: 300 }), '<div class="preserve-embed-blank" style="width:100%;max-width:600px;height:300px"></div>', 'an empty box in the flow: as before');
+assert.ok(!/cursor:pointer/.test(stillHtml({ file: 'a/x.webp', w: 600, h: 300, refused: true })), 'a film that cannot be started does not look pressable');
+assert.equal(stillHtml({ file: null, w: 0, h: 0 }), '');
+
+const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const browser = await launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
-  await page.setContent(`<body style="margin:0"><div id="box" style="position:relative;padding-top:56.25%"><iframe id="f" style="border:0;position:absolute;top:0;height:100%;width:100%"></iframe></div>
-<div id="flow" style="width:600px"><iframe id="g" width="600" height="300" style="border:0"></iframe></div></body>`);
-  const over = await page.$eval('#f', overBox), none = await page.$eval('#g', overBox);
-  assert.ok(over && over.t === 0 && over.l === 0 && over.wp === 100 && over.hp === 100, 'the frame over a padded box is seen as such: ' + JSON.stringify(over));
-  assert.equal(none, null, 'a frame in the flow is not');
-  const h0 = await page.$eval('#box', (e) => e.offsetHeight);
-  await page.evaluate(([a, b]) => { for (const [id, st] of [['f', a], ['g', b]]) { const i = document.createElement('img'); i.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="563"/>'; i.setAttribute('style', 'display:block;' + st); document.getElementById(id).replaceWith(i); i.id = id; } },
-    [stillPlace({ over, w: 1000, h: 563 }), stillPlace({ over: none, w: 600, h: 300 })]);
-  const at = async () => page.evaluate(() => [document.getElementById('box').offsetHeight, document.getElementById('f').offsetHeight, document.getElementById('g').offsetHeight]);
-  const [h1, p1, g1] = await at();
-  assert.equal(h1, h0, `the box keeps its height: ${h1} vs ${h0}`); assert.equal(p1, h0, 'the picture fills it'); assert.equal(g1, 300, 'the picture in the flow keeps its shape');
-  await page.setViewportSize({ width: 500, height: 800 });
-  const [h2, p2] = await at(); assert.ok(Math.abs(h2 - 281) <= 1 && p2 === h2, `and at another width: ${h2}, ${p2}`);
-  console.log('embed still over box: ok');
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.setContent(`<!doctype html><body style="margin:0"><div id="sec"><div id="box" style="padding:56.25% 0 0 0;position:relative"><iframe id="over" srcdoc="x" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></iframe></div></div>
+    <div id="sec2"><iframe id="flow" srcdoc="x" width="600" height="300" style="border:0;display:block"></iframe></div></body>`);
+  const h = () => page.evaluate(() => [document.getElementById('sec').offsetHeight, document.getElementById('sec2').offsetHeight]);
+  const before = await h();
+  assert.deepEqual(before, [563, 300], 'the page as the site wrote it: ' + before);
+  assert.equal(await page.$eval('#over', fillsItsBox), true, 'the frame laid over its box is seen as such');
+  assert.equal(await page.$eval('#flow', fillsItsBox), false, 'a frame in the flow is not');
+  await page.evaluate(([a, b, c]) => { document.getElementById('over').outerHTML = a; document.getElementById('flow').outerHTML = b; window.__old = c; },
+    [stillHtml({ file: PIC, w: 1000, h: 563, fill: true }), stillHtml({ file: PIC, w: 600, h: 300 }), stillHtml({ file: PIC, w: 1000, h: 563 })]);
+  assert.deepEqual(await h(), before, 'the stills take the room the frames took');
+  const r = await page.$eval('#box img', (e) => { const q = e.getBoundingClientRect(); return [q.top, q.width, q.height]; });
+  assert.deepEqual(r, [0, 1000, 562.5], 'the still covers the box: ' + r);
+  // Without the fix (the still in the flow of the padded box) the section is twice as tall.
+  await page.evaluate(() => { document.querySelector('#box img').outerHTML = window.__old; });
+  assert.ok((await h())[0] > before[0] * 1.9, 'this page does double without the fix');
+  // An empty box that stands in for a frame over its box lies over it too.
+  await page.evaluate((a) => { document.querySelector('#box img').outerHTML = a; }, stillHtml({ file: null, w: 1000, h: 563, fill: true }));
+  assert.deepEqual(await h(), before, 'the empty box too');
 } finally { await browser.close(); }
+console.log('embed still over its box: ok');
+process.exit(0);
