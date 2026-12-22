@@ -443,7 +443,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const toks = m.map((x) => new Set(String(x.e.className.baseVal ?? x.e.className).split(/\s+/).filter(Boolean)));
         const common = [...toks[0]].filter((c) => toks.every((t) => t.has(c))); if (!common.length) continue;
         const extra = toks.map((t) => [...t].filter((c) => !common.includes(c)).length);
-        if (extra.filter((n) => n > 0).length !== 1) continue;
+        // The one that is "on" may say so in words for screen readers instead (aria-current, aria-selected or
+        // aria-pressed on one of them alone): Opro Mouthguards' slideshow dots, where the dot of the slide that shows
+        // changed nothing when pressed and stayed dead in the copy (2026-12-22).
+        const said = m.map((x) => ['aria-current', 'aria-selected', 'aria-pressed'].some((a) => { const v = x.e.getAttribute(a); return v != null && v !== 'false'; }));
+        if (extra.filter((n) => n > 0).length !== 1 && !(extra.every((n) => !n) && said.filter(Boolean).length === 1)) continue;
         for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with

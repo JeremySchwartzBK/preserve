@@ -1,0 +1,42 @@
+// A slideshow whose slides sit side by side in a scrolling box, each slide's picture see-through until the slide is
+// "is-active". The site moves the box on a timer and gives the name by its own count. The copy's player scrolled from
+// slide to slide and the name stayed on the slide that was saved with it: the other slide came by as an empty band,
+// and the check read "a slideshow that plays by itself on the live page stays still" (Opro Mouthguards' hero,
+// Shopify held-back stores, 2026-12-22). The capture learns the name from the site's own steps and the player moves
+// it to the slide the row stands on. Usage: node test-scrollers-here.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { recordScrollers, SCROLLER_SCRIPT } from './scrollers.mjs';
+
+const PAGE = `<!doctype html><html><head><style>body{margin:0}
+.show{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}.show>*{flex:0 0 900px;height:300px;scroll-snap-align:start}
+.slide .pic{height:100%;opacity:0;transition:opacity .2s}.slide.is-active .pic{opacity:1}
+</style></head><body>
+<slide-show><div class="show" id="show"><div class="slide is-active"><div class="pic" style="background:#246"></div></div><div class="slide"><div class="pic" style="background:#a63"></div></div><div class="slide"><div class="pic" style="background:#3a6"></div></div></div></slide-show>
+<div style="height:1500px"></div>
+<script>(function(){var s=document.getElementById('show'),k=[].slice.call(s.children),i=0;setInterval(function(){k[i].classList.add('leaving');setTimeout(function(){k[i].classList.remove('leaving','is-active');i=(i+1)%k.length;k[i].classList.add('is-active');s.scrollTo({left:i*900,behavior:'auto'})},200)},2000)})();</script>
+</body></html>`;
+
+const browser = await chromium.launch({ executablePath: process.env.PRESERVE_CHROMIUM || undefined });
+try {
+  const run = async (cur) => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await page.setContent(PAGE);
+    const rec = await recordScrollers(page, { cur });
+    const html = await page.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+    await page.close();
+    const copy = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await copy.setContent(html.replace('</body>', SCROLLER_SCRIPT + '</body>'));
+    const seen = new Set();
+    // What shows over six seconds: the slide the box stands on, and whether its picture is drawn.
+    for (let t = 0; t < 30; t++) { await copy.waitForTimeout(200); seen.add(await copy.evaluate(() => { const s = document.getElementById('show'), i = Math.round(s.scrollLeft / 900); if (Math.abs(s.scrollLeft - i * 900) > 2) return 'moving'; return i + ':' + (+getComputedStyle(s.children[i].firstElementChild).opacity > 0.9 ? 'drawn' : 'empty'); })); }
+    await copy.close(); return { rec, seen: [...seen].filter((x) => x !== 'moving').sort() };
+  };
+  const a = await run(true);
+  assert.deepEqual(a.rec.list[0].cur, ['is-active'], 'the name of the slide that shows is learned, not the one of the slide about to leave: ' + JSON.stringify(a.rec.list));
+  assert.ok(a.seen.length >= 2, 'the copy plays: ' + a.seen);
+  assert.ok(a.seen.every((x) => /:drawn$/.test(x)), 'every slide the copy rests on shows its picture: ' + a.seen);
+  const b = await run(false);
+  assert.ok(b.seen.some((x) => /:empty$/.test(x)), 'without it a slide comes by empty: ' + b.seen);
+  console.log('scrollers here: ok');
+} finally { await browser.close(); }

@@ -12,6 +12,7 @@ try {
     <button type="button" id="q" class="quick-add-btn" title="Add to cart" data-action="add"><span>Add to cart</span></button>
     <button type="button" id="i" aria-label="Buy it now"><svg width="20" height="20"></svg></button>
     <button type="button" id="o" onclick="window.plain=1">Show sizes</button>
+    <button type="button" id="c"><span>Choose options</span></button>
     <span data-pv-actc="3"><button type="button" id="r" onclick="window.rec=1">Add to bag</button></span>
     ${REPLICA_SCRIPT}</body>`);
   const note = () => p.evaluate(() => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('|'));
@@ -21,5 +22,7 @@ try {
   await p.click('#q'); assert.match(await note(), /Forms and checkout have been disabled/, 'a quick-add button shows the note');
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#i'); assert.match(await note(), /Forms and checkout/, 'so does one named only by its label');
+  await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
+  await p.click('#c'); assert.match(await note(), /Forms and checkout/, 'and one that opens a product\'s choices to buy it (Mackage, 2026-12-22)');
   console.log('ok');
 } finally { await b.close(); }
