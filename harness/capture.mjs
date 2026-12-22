@@ -4848,9 +4848,13 @@ export async function capture(url, outDir) {
         if (bad(resp)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the site answered with an error (${resp.status()}) each of the ${n + 1} times its page was asked for; nothing was copied`); }
         if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
       } }
-    info.finalUrl = page.url();
+    // (The page's address can read "about:blank" for a moment when the answer came through a redirect and the
+    // document is not committed yet: the whole copy was then built around no address and the build stopped with
+    // "Invalid URL"; thestonefly.com, 2026-12-22. A short wait, and failing that the address the answer came from.)
+    for (let t = 0; t < 25 && !/^https?:/.test(page.url()); t++) await sleep(200);
+    info.finalUrl = /^https?:/.test(page.url()) ? page.url() : resp.url();
     info.status = resp.status();
-    const home = new URL(page.url()), title0 = await page.title().catch(() => ''); let left = null;
+    const home = new URL(info.finalUrl), title0 = await page.title().catch(() => ''); let left = null;
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
