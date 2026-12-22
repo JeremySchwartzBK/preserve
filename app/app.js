@@ -369,7 +369,7 @@ function card(c) {
     ${shotOf(c, t)}
     <div class="meta">${open ? `<a href="#/copy/${c.id}" class="title">` : '<span class="title">'}${c.status === 'review' ? '<i class="dot" aria-hidden="true"></i>' : ''}${esc(c.title)}${open ? '</a>' : '</span>'}<span class="pill ${tone}">${label}</span></div>
     <div class="sub">${esc(hostOf(c))} · ${day(c.created)}</div>
-    ${pending ? `<div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>` : ''}
+    ${pending ? `<div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${e.long ? 'We’re investigating why your Preserve is taking longer than usual.' : etaLine(e)}</p></div>` : ''}
     ${c.refineFailed ? '<p class="note small">This refinement didn’t finish and we’re investigating.</p>' : ''}
     ${accepted ? `<div class="actions"><button class="btn small" data-link="${c.id}">Copy link</button><button class="btn small secondary" data-embed="${c.id}">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <div class="actions minor"><label class="switch"><input type="checkbox" data-live="${c.id}" ${c.status === 'archived' ? '' : 'checked'}><span class="knob"></span><span class="on">Live</span><span class="off">Archived</span></label>
@@ -392,21 +392,15 @@ function newCopy() {
   // drawn again from scratch, wiping the address being typed (every 5 seconds while another Preserve was being made,
   // and on coming back to the tab; product QA, 2026-12-09).
   if ($('#newpf')) return;
-  const from = newFrom, guest = !store.me();
-  const etaWords = guest ? `It usually takes 30 to 90 minutes, depending on the site. We’ll email you from ${SENDER} when it’s ready to review.` : 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
-  (guest ? (b) => { app.innerHTML = `<div class="signin">${b}</div>`; } : (b) => shell(b, { back: '#/' }))(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
+  const from = newFrom;
+  if (!store.me()) return guestCards(from);
+  const etaWords = 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
+  shell(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
-    <label class="check"><input type="checkbox" id="perm" required><span>${PERMISSION}</span></label>
-    ${guest ? `<h2 class="sendto">Where should we send your Preserve?</h2>
-    <label>Email<input type="email" id="email" required placeholder="you@studio.com" autocomplete="email"></label>
-    <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div>` : ''}
-    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
-    <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p>
-    ${guest ? `<div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
-    <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p>` : ''}</div>`);
-  if (guest) wireGuest();
-  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
+    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
+    <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
+  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
   let picked = null;
@@ -423,12 +417,11 @@ function newCopy() {
         if (list.length) {
           picked = new Set();
           pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = etaWords; });
-          $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
+          $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Start Preserve';
           return;
         }
       }
     }
-    if (guest) return startAsGuest(url, [...(picked || [])], fail);
     const r = await store.create(url, [...(picked || [])]);
     if (r.error) return fail(r.error);
     if (from?.replace && from.replace !== r.id && store.copy(from.replace)?.status === 'failed') store.remove(from.replace);
@@ -448,10 +441,10 @@ function newCopy() {
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
 const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
-function pagePicker(list, picked, limit, reset) {
+function pagePicker(list, picked, limit, reset, bare = false) {
   const box = $('#pick'); box.hidden = false;
-  box.innerHTML = `<div class="picker"><div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
-    <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>
+  box.innerHTML = `<div class="picker${bare ? ' bare' : ''}">${bare ? '' : `<div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
+    <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>`}
     <input type="search" id="pq" placeholder="Search this site’s pages" aria-label="Search this site’s pages"><div id="pl"></div><p class="fine" id="pn"></p></div>`;
   const row = (g) => `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
   const draw = () => {
@@ -460,16 +453,16 @@ function pagePicker(list, picked, limit, reset) {
     else {
       const menu = list.filter((g) => g.menu), rest = list.filter((g) => !g.menu && !g.group), groups = {};
       list.filter((g) => !g.menu && g.group).forEach((g) => (groups[g.group] ||= []).push(g));
-      $('#pl').innerHTML = (menu.length ? `<p class="fgroup"><b>In the site’s menu</b></p>${menu.map(row).join('')}` : '')
+      $('#pl').innerHTML = (menu.length ? `<p class="fgroup"><b>In the top navigation</b></p>${menu.map(row).join('')}` : '')
         + (rest.length ? `<p class="fgroup"><b>${menu.length ? 'Other pages' : 'Pages'}</b></p>${rest.slice(0, 60).map(row).join('')}` : '')
         + Object.entries(groups).map(([k, l]) => `<details class="pgroup" ${l.some((g) => picked.has(g.url)) ? 'open' : ''}><summary>${esc(cap(k.replace(/-/g, ' ')))} <span class="fine">${l.length}</span></summary>${l.slice(0, 60).map(row).join('')}${l.length > 60 ? '<p class="fine">Search to find more.</p>' : ''}</details>`).join('');
     }
     $('#pl').querySelectorAll('[data-pu]').forEach((b) => (b.onchange = () => { b.checked ? picked.add(b.dataset.pu) : picked.delete(b.dataset.pu); draw(); }));
     $('#pn').textContent = picked.size ? `${cap(count(picked.size, 'page'))} picked, plus the one you entered.` : '';
-    $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
+    if ($('#eta')) $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
   };
   $('#pq').oninput = draw;
-  $('#paddr').onclick = reset;
+  if ($('#paddr')) $('#paddr').onclick = reset;
   draw();
 }
 
@@ -1849,8 +1842,6 @@ function drawSettings() {
 // should we send your Preserve?" in place of an account step. The build starts at once (platform/host/src/email-start.js);
 // the "Preserve is ready" email's link signs them in, and the account appears then. Google signs in first instead.
 const SENDER = 'hello@mail.preserve.studio';
-// The permission line Jeremy approved (sign-up plan, 2026-10-26), on every new Preserve.
-const PERMISSION = 'I have permission to include this website page in my portfolio or other marketing materials.';
 const TOUR_GUIDE = `${HOME}/help/make-a-great-tour/`;
 // Common address slips: a near miss of a big mail service, or of .com.
 const MAIL_HOSTS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'me.com', 'live.com', 'proton.me', 'protonmail.com', 'msn.com', 'mac.com', 'googlemail.com'];
@@ -1874,6 +1865,61 @@ function emailSlip(email) {
 }
 
 let tsWidget = null, tsToken = null;
+// Starting from the website without an account (Jeremy, 2026-12-22): two cards, the pages to Preserve, then the email
+// address (pages first, so the next screen shows their own site; the email and Start Preserve close it). The pages card
+// is skipped when the site lists no other pages. The address typed on the website comes along unseen, and shows only
+// when it can't be opened.
+function guestCards(from) {
+  app.innerHTML = `<div class="signin"><div class="card narrow" id="newpf"><form id="f" novalidate>
+    <div id="look"><div class="spin big"></div><p class="lede center">Looking at your site…</p></div>
+    <div id="addr" hidden><h1>New Preserve</h1><label>Page address<input id="u" placeholder="https://www.clientsite.com/" value="${esc(from?.url || '')}"></label></div>
+    <div id="step1" hidden><h1>Pages to Preserve</h1><p class="lede" id="pickline"></p><div id="pick" hidden></div></div>
+    <div id="step2" hidden><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
+      <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
+      <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div></div>
+    <p class="err" id="err" hidden></p><p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back to page selector</button></p>
+    <button class="btn wide" id="go" hidden>Next</button></form>
+    <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
+    <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
+  wireGuest();
+  let step = 0, picked = new Set(), hasPages = false, url = '';
+  const label = () => (step === 2 ? 'Start Preserve' : step === 1 ? 'Next' : 'Continue');
+  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
+  const show = (n) => {
+    step = n; $('#look').hidden = true; $('#addr').hidden = n !== 0; $('#step1').hidden = n !== 1; $('#step2').hidden = n !== 2;
+    $('#alt').hidden = n !== 2; $('#back2').hidden = !(n === 2 && hasPages);
+    $('#err').hidden = true; $('#go').hidden = false; $('#go').disabled = false; $('#go').textContent = label();
+    if (n === 2) { botCheck(); $('#email').focus(); }
+  };
+  // Check the address and look for the site's other pages: at once with the address from the website, or after
+  // "Continue" when it has to be typed or corrected.
+  const look = async () => {
+    url = $('#u').value.trim();
+    if (!url) { show(0); return fail('Enter the address of the page you designed.'); }
+    const problem = store.checkPage ? await store.checkPage(url) : null;
+    if (problem) { show(0); return fail(problem); }
+    const limit = store.pageLimit?.() || 0;
+    const list = limit > 0 ? await store.sitePages(url) : [];
+    hasPages = list.length > 0; picked = new Set();
+    if (!hasPages) return show(2);
+    $('#pickline').textContent = `Select up to ${num(limit)} ${limit === 1 ? 'page' : 'pages'} to Preserve, in addition to the page you entered.`;
+    pagePicker(list, picked, limit, null, true);
+    show(1);
+  };
+  $('#back').onclick = () => show(1);
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    $('#err').hidden = true;
+    if (step === 0) { $('#go').disabled = true; $('#go').textContent = 'Checking the address…'; return look(); }
+    if (step === 1) return show(2);
+    const em = $('#email');
+    if (!em.value.trim() || !em.checkValidity()) return fail('Enter the email address we should send your Preserve to.');
+    $('#go').disabled = true;
+    return startAsGuest(url, [...picked], fail);
+  };
+  if (from?.url) look(); else show(0);
+}
+
 function wireGuest() {
   const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), t: Date.now() })); } catch {} };
   $('#g').onclick = async () => { keep(); const err = await store.signInGoogle(); if (err) { $('#err').textContent = err; $('#err').hidden = false; } };
@@ -1885,9 +1931,13 @@ function wireGuest() {
     hint.hidden = !fix;
     if (fix) { hint.innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; hint.hidden = true; }; }
   };
-  // The bot check (Cloudflare Turnstile): its script once, its box here.
+}
+
+// The bot check (Cloudflare Turnstile): its script once, its box in #ts, drawn when that card shows.
+function botCheck() {
+  if (!$('#ts') || $('#ts').childElementCount) return;
   tsToken = null;
-  const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
+  const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, appearance: 'interaction-only', callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
   if (window.turnstile) draw();
   else if (!document.getElementById('tsjs')) {
     const sc = document.createElement('script'); sc.id = 'tsjs'; sc.async = true;
@@ -1899,7 +1949,8 @@ function wireGuest() {
 
 async function startAsGuest(url, pages, fail) {
   const email = $('#email').value.trim();
-  if (!tsToken) return fail('Confirm you’re not a bot first: tick the box above the button.');
+  if (!tsToken) return fail('We’re still checking you’re not a bot. Try again in a few seconds, or tick the box if one appears.');
+  $('#go').disabled = true;
   $('#go').textContent = 'Starting your Preserve…';
   const r = await store.startByEmail(email, url, pages, tsToken);
   tsToken = null; try { window.turnstile?.reset(tsWidget); } catch {}
@@ -1912,10 +1963,31 @@ async function startAsGuest(url, pages, fail) {
 // The waiting page, for someone who started with just an email: what to do while it's made (a guide to writing a
 // great Tour, Jeremy 2026-12-22), with the time to finish kept small, and the address we'll email.
 let waitTimer = null;
+// The Adobe step on the waiting page (Jeremy, 2026-12-22): his words, with "Do it later".
+const adobeStart = {};
+const adobeStartLater = (token, set) => { const key = `preserve-adobe-later:${token.slice(0, 16)}`; try { if (set) localStorage.setItem(key, '1'); return localStorage.getItem(key) === '1'; } catch { return !!set; } };
+function adobeStartStep(token) {
+  const li = $('#adli');
+  if (!li) return;
+  li.hidden = false;
+  li.innerHTML = `<b>Connect Adobe Creative Cloud</b>
+    <p>The website you’re preserving uses fonts that require an Adobe Creative Cloud subscription. To connect your account, log in to your Adobe Creative Cloud account and create an API key, then paste it here. If you don’t have Adobe Creative Cloud, we’ll use close substitutes.</p>
+    <p><a href="${ADOBE_TOKENS}" target="_blank" rel="noopener">How to create your Adobe Fonts API key</a></p>
+    <input id="adkey" autocomplete="off" spellcheck="false" placeholder="Paste your key" aria-label="Adobe Fonts API key">
+    <p class="fine bad" id="aderr" aria-live="polite"></p>
+    <div class="row"><button class="btn" type="button" id="adgo">Save key</button><button class="btn secondary" type="button" id="adlater">Do it later</button></div>`;
+  $('#adlater').onclick = () => { adobeStartLater(token, true); li.innerHTML = '<b>Connect Adobe Creative Cloud</b><p>You can connect it when you review your Preserve.</p>'; };
+  $('#adgo').onclick = async () => {
+    const b = $('#adgo'); b.disabled = true; b.textContent = 'Saving…';
+    const err = await store.connectAdobeForStart(token, $('#adkey').value);
+    if (err) { $('#aderr').textContent = err; b.disabled = false; b.textContent = 'Save key'; return; }
+    li.innerHTML = '<b>Adobe Creative Cloud connected</b><p>Your Adobe fonts will show in your Preserve.</p>';
+  };
+}
+
 async function waitingPage(token) {
   clearTimeout(waitTimer);
   if (!$('#waitpg')) app.innerHTML = '<div class="signin"><div class="card narrow" id="waitpg"><div class="spin big"></div></div></div>';
-  if ($('#chem')) return;   // the address is being changed: leave it alone
   const s = await store.startStatus(token);
   if (location.hash !== `#/started/${token}`) return;
   if (!s || s.error) return signIn({ note: 'We couldn’t find that Preserve. Sign in to see your Preserves.' });
@@ -1924,31 +1996,31 @@ async function waitingPage(token) {
   const e = pending ? eta(c) : null;
   const unsupported = ['not-supported', 'not-squarespace'].includes(s.job?.code), address = ['page-unreachable', 'password-protected'].includes(s.job?.code);
   const top = pending
-    ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}</p>
-      <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>`
+    ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}${s.pages > 1 ? ` · ${num(s.pages)} pages` : ''}</p>
+      <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${e.long ? 'We’re investigating why your Preserve is taking longer than usual.' : etaLine(e)}</p></div>`
     : failed ? `<h1>${unsupported ? 'We can’t preserve this site yet' : address ? 'We couldn’t open this page' : 'We couldn’t finish this Preserve'}</h1>
       <p class="sub">${unsupported ? 'We’ll let you know when we’ve expanded coverage to this site.' : address ? 'Check the address and that the site is public, then try again.' : 'We’ve been told and we’re on it.'}</p>`
     : `<h1>Your Preserve is ready</h1><p class="sub">${s.emailed ? `We’ve emailed <b>${esc(s.email)}</b> a link to review it.` : `We’re emailing <b>${esc(s.email)}</b> a link to review it now.`}</p>`;
-  const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> when it’s ready to review. It comes from ${SENDER}, so if you don’t see it, check your spam folder. Adding that address to your contacts helps.</p>
-      ${s.changeable ? '<button class="link" id="chg">Wrong address? Change it</button>' : ''}<p class="fine">You can close this page.</p></div>` : '';
-  const read = failed ? '' : `<section class="whilewait"><h2>${pending ? 'While you wait' : 'Before you review'}</h2>
-      <p>A Tour turns your Preserve into a case study: short notes on the page that explain the thinking behind your choices. It’s what prospective clients remember.</p>
-      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Tour</a></section>`;
-  $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
+  // Kept short (Jeremy, 2026-12-22: the spam advice and "Wrong address? Change it" were too much; bounces are to be
+  // counted a few days after launch instead).
+  const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> from ${SENDER} when it’s ready to review.</p><p class="fine">You can close this page.</p></div>` : '';
+  // Jeremy's words (2026-12-22 mockup): what to get ready while it's made. The Adobe step shows only while it's made,
+  // when the page uses Adobe fonts, for a studio nobody has signed in to yet, before a key is saved, and until "Do it
+  // later" (remembered on this device for this Preserve). The list is drawn once, so a half-typed key survives the
+  // 30-second refresh, which only redraws the top.
+  const later = adobeStartLater(token);
+  const askAdobe = pending && s.guest && !s.adobe && !later && (adobeStart[token] ??= store.startAdobe ? store.startAdobe(token) : Promise.resolve(null));
+  const k = `${pending}|${failed}|${!!askAdobe}`;
+  const read = failed ? '' : `<section class="whilewait" id="wprep" data-k="${k}"><h2>Prepare to review and finalize your Preserve</h2>
+      <ul><li>(Optional) Collect context for an AI-generated Tour:<ul><li>A voice.md file or other document that summarizes your brand voice</li><li>Materials related to this project, such as a brief or case study</li></ul></li>
+      <li><a href="${TOUR_GUIDE}" target="_blank" rel="noopener">Learn</a> how to make an effective Tour through your Preserve.</li>
+      <li id="adli" hidden></li></ul></section>`;
+  if ($('#wprep') && $('#wprep').dataset.k === k) $('#wtop').innerHTML = `${top}${mail}`;
+  else {
+    $('#waitpg').innerHTML = `<div id="wtop">${top}${mail}</div>${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
+    if (askAdobe) askAdobe.then((yes) => yes && location.hash === `#/started/${token}` && adobeStartStep(token));
+  }
   if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
-  if ($('#chg')) $('#chg').onclick = () => {
-    $('#mailto').innerHTML = `<form id="chem"><label>Email<input type="email" id="newem" required value="${esc(s.email)}" autocomplete="email"></label><p class="fine typo" id="typo" hidden></p>
-      <p class="err" id="err" hidden></p><div class="row end"><button type="button" class="btn secondary" id="nochg">Cancel</button><button class="btn">Save</button></div></form>`;
-    const em = $('#newem'); em.focus();
-    em.onblur = () => { const fix = emailSlip(em.value); $('#typo').hidden = !fix; if (fix) { $('#typo').innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; $('#typo').hidden = true; }; } };
-    $('#nochg').onclick = () => { $('#chem').remove(); waitingPage(token); };
-    $('#chem').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const err = await store.changeStartEmail(token, em.value.trim());
-      if (err) { $('#err').textContent = err; $('#err').hidden = false; return; }
-      $('#chem').remove(); toast('Address changed.'); waitingPage(token);
-    };
-  };
   if (pending) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 30000);
   else if (!s.emailed && !failed) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 60000);
 }

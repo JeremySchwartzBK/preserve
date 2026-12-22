@@ -333,7 +333,7 @@ export const store = {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return 'That doesn’t look like a web address.'; }
     const { data: { session } } = await sb.auth.getSession();
     try {
-      const r = await fetch(`${HOST}/page-check?url=${encodeURIComponent(u.href)}`, { headers: { authorization: `Bearer ${session?.access_token || ''}` }, signal: AbortSignal.timeout(12000) });
+      const r = await fetch(`${HOST}/page-check?url=${encodeURIComponent(u.href)}`, { headers: session ? { authorization: `Bearer ${session.access_token}` } : {}, signal: AbortSignal.timeout(12000) });
       if (!r.ok) return null;
       // The check answers a code and its sentence (platform/host/src/page-check.js); people see the sentence. The code
       // alone used to show ("page-unreachable") on New Preserve (product QA, 2026-12-09).
@@ -349,7 +349,7 @@ export const store = {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return []; }
     const { data: { session } } = await sb.auth.getSession();
     try {
-      const r = await fetch(`${HOST}/site-pages?url=${encodeURIComponent(u.href)}`, { headers: { authorization: `Bearer ${session?.access_token || ''}` }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`${HOST}/site-pages?url=${encodeURIComponent(u.href)}`, { headers: session ? { authorization: `Bearer ${session.access_token}` } : {}, signal: AbortSignal.timeout(15000) });
       return r.ok ? (await r.json()).pages || [] : [];
     } catch { return []; }
   },
@@ -371,6 +371,15 @@ export const store = {
     } catch (e) { return { error: say(e) }; }
   },
   async startStatus(token) { const { data, error } = await sb.rpc('start_status', { tok: token }); return error ? { error: error.message } : data; },
+  // The Adobe step on the waiting page (schema-email-start-adobe.sql): does the page use Adobe fonts, and save the key.
+  startAdobe: (token) => fetch(`${HOST}/adobe-check?start=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((j) => j.adobe ?? null, () => null),
+  async connectAdobeForStart(token, key) {
+    const { error } = await sb.rpc('connect_adobe_for_start', { tok: token, api_key: key });
+    if (!error) return null;
+    if (error.message === 'not-an-adobe-key') return 'That doesn’t look like an Adobe Fonts API key. Copy the whole key and paste it again.';
+    if (error.message === 'sign-in-first') return 'This email address already has an account. Connect Adobe Creative Cloud when you review your Preserve.';
+    return ERRORS[error.message] || say(error);
+  },
   async changeStartEmail(token, email) { const { error } = await sb.rpc('change_start_email', { tok: token, em: email }); return error ? (START_ERRORS[error.message] || say(error)) : null; },
   // The ready email's link: a fresh sign-in made at the moment it's opened. { copy } once signed in, or { expired, email }.
   async readyLink(token) {

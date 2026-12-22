@@ -113,9 +113,14 @@ export default {
     }
     if (url.pathname === '/adobe-check' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
-      return adobeCheck(req, { lookup: async (id) => {
+      return adobeCheck(req, { lookup: async (id, start) => {
         const db = postgres(env.DATABASE_URL, { max: 1, prepare: false });
-        try { const [r] = await db`select source_url from copy where id = ${id} and created_at > now() - interval '15 minutes'`; return r?.source_url || null; }
+        try {
+          const [r] = start
+            ? await db`select c.source_url from email_start e join copy c on c.id = e.copy_id where e.token = ${start}`
+            : await db`select source_url from copy where id = ${id} and created_at > now() - interval '15 minutes'`;
+          return r?.source_url || null;
+        }
         finally { await db.end(); }
       } });
     }

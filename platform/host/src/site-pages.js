@@ -56,7 +56,7 @@ export async function sitePages(req, { signedIn, fetch: f = fetch, timeoutMs = 8
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   const url = new URL(req.url).searchParams.get('url') || '';
   if (url.length > 2000 || !OK_URL.test(url) || LOCAL.test(url)) return answer({ error: 'bad-url' }, 400);
-  const who = await signedIn((req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')).catch(() => null);
+  const who = await signedIn((req.headers.get('authorization') || '').replace(/^Bearer(\s+|$)/i, '')).catch(() => null);
   if (!who) return answer({ error: 'not-signed-in' }, 401);
   const get = async (u, accept) => {
     const r = await f(u, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36', accept } });
