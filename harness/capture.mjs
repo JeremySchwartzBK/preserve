@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
-import { captureVideos, startVideos, wholeFiles } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
@@ -243,6 +243,25 @@ export function restoreMarks() {
   // A silent film the site played (markPlayedVideos) keeps what starts it in the copy.
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
+}
+// A film a loader empties while it is out of the window: the loader takes the film's address off the element when it
+// leaves the window and puts it back when it returns, keeping it in "data-src" meanwhile (an Instagram feed app's row
+// of twenty short films). The page is saved with most of them out of the window, so each was an empty box in the
+// copy: no address, no picture, nothing playing, and the row read as "stays empty as you scroll" (Little Cup Coffee,
+// Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
+// the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
+// others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
+export function fillEmptiedVideos() {
+  const out = [];
+  for (const v of document.querySelectorAll('video[data-src]')) {
+    if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
+    let u; try { u = new URL(v.getAttribute('data-src'), location.href); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    v.setAttribute('src', u.href); v.setAttribute('data-pv-vsrc', '');
+    if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  return out;
 }
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
@@ -4867,7 +4886,7 @@ export async function capture(url, outDir) {
 
   // Answers of "busy, try later" (429, 502, 503, 504) to what a page's own scripts ask their own site for, per page:
   // see "loaded again" below.
-  const busy = new Map(), stayedBusy = new Set();
+  const busy = new Map(), stayedBusy = new Set(), emptied = new Set();
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
     try { const st = r.status(), q = r.request(); if ((st === 429 || (st >= 502 && st <= 504)) && /^(xhr|fetch)$/.test(q.resourceType()) && q.method() === 'GET' && new URL(u).host === new URL(page.url()).host) { if (!busy.has(page)) busy.set(page, new Set()); busy.get(page).add(u); } } catch { /* a page mid-navigation */ }
@@ -5104,6 +5123,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
@@ -5149,6 +5169,20 @@ export async function capture(url, outDir) {
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
   info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
+  // Films whose address was put back (fillEmptiedVideos) and that the page never asked for while it was captured:
+  // fetched now, so the copy has them. At most twelve, and none over the size a whole file may have; the rest keep
+  // their address and stay empty boxes of the same size.
+  { let n = 0;
+    for (const u of emptied) {
+      if (manifest[u] || n >= 12) continue; n++;
+      try {
+        const r = await ctx.request.get(u, { timeout: 120000 }); if (r.status() !== 200) continue;
+        const body = await r.body(); if (!body.length || body.length > WHOLE_MAX_BYTES) continue;
+        const file = hash(u); fs.writeFileSync(path.join(outDir, 'raw', file), body);
+        manifest[u] = { status: 200, ct: r.headers()['content-type'] || 'video/mp4', file, size: body.length, type: 'media' };
+      } catch { /* left as it is */ }
+    }
+    if (emptied.size) info.emptiedVideosFetched = n; }
   info.wholeFiles = await wholeFiles(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
