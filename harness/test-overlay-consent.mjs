@@ -15,8 +15,8 @@ try {
     assert.equal(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${host} hidden`);
   }
   // Named by class, id or attribute (CookieYes, Osano, Finsweet Cookie Consent on Webflow sites; HubSpot's cookie sheet
-  // and Hotjar's survey box, Dec 11).
-  for (const open of ['<div class="cky-consent-container"', '<div class="cc-window"', '<div fs-cc="banner"', '<div fs-consent-element="banner"', '<div id="hs-eu-cookie-confirmation"', '<div id="hs-banner-parent"', '<div class="_hj-widget-container _hj-widget-theme-light"', '<div class="_hj_feedback_container"']) {
+  // and Hotjar's survey box, Dec 11; Ketch's root, whose id ends in a code, Betterment, Dec 22).
+  for (const open of ['<div class="cky-consent-container"', '<div class="cc-window"', '<div fs-cc="banner"', '<div fs-consent-element="banner"', '<div id="lanyard_root__2rFYkS1nHP0dBLoguhmD8K"', '<div id="hs-eu-cookie-confirmation"', '<div id="hs-banner-parent"', '<div class="_hj-widget-container _hj-widget-theme-light"', '<div class="_hj_feedback_container"']) {
     await p.setContent(`<!doctype html><body style="margin:0;height:2000px;background:#123"><h1>Site</h1>${open} style="position:fixed;left:10px;right:10px;bottom:10px;height:300px;background:#fff">Cookies</div></body>`);
     assert.notEqual(await p.evaluate(() => document.elementFromPoint(195, 500).tagName), 'BODY', `${open} shows before`);
     await p.addStyleTag({ content: OVERLAY_HIDE_CSS });
