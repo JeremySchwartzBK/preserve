@@ -81,6 +81,52 @@ assert.ok(b1.y > b0.y + 250, 'dragging moves it down');
 await refresh(); await sleep(300);
 assert.ok(Math.abs((await bar()).y - b1.y) < 2, 'and it stays put through a redraw');
 
+// A text box dragged bigger keeps its size through a redraw (the AI Tour's context box, Jeremy 2026-12-22).
+await page.keyboard.press('Escape'); await sleep(300);
+await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+// Tour CTA on the Tour tab: applied, the fields close back to the button and where it links (Jeremy, 2026-12-22).
+if (await page.$('#ctaedit')) { await page.click('#ctaedit'); await sleep(400); }
+await page.fill('#scl', 'Book a call'); await page.fill('#scu', 'studio.example/contact'); await sleep(800);
+await page.click('#scapply'); await sleep(400);
+await page.locator('#cdlg button[value=ok]').click(); await sleep(800);
+assert.equal(await page.$('#scl'), null, 'the fields close once applied');
+assert.match(await page.textContent('#ctasum'), /Book a call.*Links to studio\.example\/contact/s, 'showing the button and where it links');
+await page.click('#ctaedit'); await sleep(400);
+assert.equal(await page.inputValue('#scl'), 'Book a call', 'Edit opens them again');
+if (!(await page.$('#tdsrc'))) { await page.getByText('Generate with AI').first().click(); await sleep(600); }
+const box = await page.locator('#tdsrc').boundingBox();
+await page.mouse.move(box.x + box.width - 3, box.y + box.height - 3); await page.mouse.down();
+await page.mouse.move(box.x + box.width - 3, box.y + box.height + 160, { steps: 8 }); await page.mouse.up(); await sleep(200);
+const tall = Math.round((await page.locator('#tdsrc').boundingBox()).height);
+assert.ok(tall > box.height + 100, `the box can be dragged bigger (${box.height} to ${tall})`);
+await page.click('#tdsrc'); await page.keyboard.type('A case study', { delay: 10 });
+await refresh(); await sleep(300);
+assert.ok(Math.abs((await page.locator('#tdsrc').boundingBox()).height - tall) < 3, 'and stays that size through a redraw');
+assert.equal(await page.inputValue('#tdsrc'), 'A case study', 'with its words');
+
+// On a phone narrower than the phone layout, the review window shrinks the page to fit instead of cutting off its
+// right edge (Jeremy's iPhone, 2026-12-22).
+await page.click('#expand'); await sleep(400);   // the panel hidden on a wide window...
+await page.setViewportSize({ width: 360, height: 780 }); await sleep(300);
+await page.evaluate(() => { location.hash = '#/'; }); await sleep(500);
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+assert.equal(await page.isVisible('#expand'), false, 'no Hide review panel button where the panel sits under the Preserve');
+assert.equal(await page.isVisible('#panel'), true, 'and the panel shows');
+// Review opens on Desktop even on a phone (Jeremy, 2026-12-22), and the desktop page fits the window too.
+const fitNow = () => page.evaluate(() => { const f = document.querySelector('#fw').getBoundingClientRect(), r = document.querySelector('#fr').getBoundingClientRect(); return { fw: Math.round(f.width), right: Math.round(r.right - f.right), w: Math.round(r.width), h: Math.round(r.bottom - f.bottom), cls: document.querySelector('#fw').className }; });
+const d0 = await fitNow();
+assert.match(d0.cls, /desktop/, 'review opens on Desktop on a phone');
+assert.ok(d0.right <= 1 && Math.abs(d0.h) <= 2, `and the desktop page fits (${JSON.stringify(d0)})`);
+if (await page.getByText('Phone', { exact: true }).count()) { await page.getByText('Phone', { exact: true }).first().click(); await sleep(600); }
+const fit = await page.evaluate(() => { const f = document.querySelector('#fw').getBoundingClientRect(), r = document.querySelector('#fr').getBoundingClientRect(); return { fw: Math.round(f.width), right: Math.round(r.right - f.right), w: Math.round(r.width), h: Math.round(r.bottom - f.bottom) }; });
+assert.ok(fit.fw < 390, `the window is narrower than the phone layout (${fit.fw})`);
+assert.ok(fit.right <= 1 && fit.w <= fit.fw, `and the page fits inside it (${JSON.stringify(fit)})`);
+assert.ok(Math.abs(fit.h) <= 2, `top to bottom too (${JSON.stringify(fit)})`);
+
 assert.deepEqual(errors, [], 'nothing threw');
 await browser.close(); srv.close();
 console.log('app small changes: ok');

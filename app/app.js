@@ -471,7 +471,9 @@ function pagePicker(list, picked, limit, reset, bare = false) {
 // a background refresh never reloads it or scrolls it back to the top; only the side panel is redrawn.
 // Desktop is shown at a real 1440px desktop width, scaled down to fit, so the copy lays out as it would on a monitor.
 const DESKTOP_W = 1440, PHONE_W = 390;
-let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
+// Review always opens on Desktop, on every device and every way in: the ready email, the dashboard, after a refinement
+// (Jeremy, 2026-12-22; phones used to open on Phone).
+let view = { id: null, layout: 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
 // A layout as the Desktop / Phone switch names it: an issue's line used to say "desktop" or "mobile" (product QA, 2026-12-09).
 const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
@@ -608,7 +610,11 @@ function fitFrame() {
     fr.style.width = DESKTOP_W + 'px'; fr.style.height = fw.clientHeight / s + 'px';
     fr.style.transform = `scale(${s})`; fr.style.transformOrigin = '0 0';
   } else {
-    fr.style.width = PHONE_W + 'px'; fr.style.height = '100%'; fr.style.transform = '';
+    // The phone layout is drawn PHONE_W wide. On a phone the window is narrower than that (about 357 on Jeremy's
+    // iPhone), and the right edge was cut off (2026-12-22): it shrinks to fit, as the desktop layout does.
+    const s = Math.min(1, fw.clientWidth / PHONE_W);
+    fr.style.width = PHONE_W + 'px'; fr.style.height = s < 1 ? fw.clientHeight / s + 'px' : '100%';
+    fr.style.transform = s < 1 ? `scale(${s})` : ''; fr.style.transformOrigin = '0 0';
   }
 }
 addEventListener('resize', fitFrame);
@@ -1726,7 +1732,7 @@ function ctaSection(inTour) {
   // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
   if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
-    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
+    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>${ap.url ? `<p class="fine ctalink">Links to <a href="${esc(ap.url)}" target="_blank" rel="noopener">${esc(ap.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a></p>` : ''}` : ''}</section>`;
   const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
   return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
@@ -1762,6 +1768,9 @@ function wireStudioCta(again = settingsPage) {
     if (await saveCtaSetAll()) return;
     const err = await store.applyStudioCta();
     if (err) return toast(err);
+    // On a Preserve's Tour tab the fields close again once applied, back to the button and where it links (Jeremy,
+    // 2026-12-22: they used to stay open after the save, under the note that it was saved).
+    view.ctaOpen = false;
     toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
   };
   if ($('#scclear')) $('#scclear').onclick = async () => {
@@ -1769,6 +1778,7 @@ function wireStudioCta(again = settingsPage) {
     clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
     const err = await store.clearStudioCta();
     if (err) return toast(err);
+    view.ctaOpen = false;
     toast('Tour CTA cleared.'); redraw();
   };
 }
@@ -1800,6 +1810,18 @@ function keepTyping(draw) {
   el.value = was.v; el.focus();
   try { el.setSelectionRange(was.s, was.e); } catch {}
 }
+// A text box dragged bigger keeps that size. Every redraw (every five seconds while a Preserve is being made) drew it
+// again at its first size: the AI Tour's context box shrank back as Jeremy typed in it (2026-12-22). Its size is
+// noted when a drag ends and put back on the same box, by id or data- attribute, whenever the page is drawn again.
+const boxSizes = new Map();
+addEventListener('pointerup', () => app.querySelectorAll('textarea').forEach((t) => {
+  const k = boxKey(t);
+  if (k && (t.style.height || t.style.width)) boxSizes.set(k, { height: t.style.height, width: t.style.width });
+}));
+new MutationObserver(() => {
+  if (!boxSizes.size) return;
+  app.querySelectorAll('textarea').forEach((t) => { const z = boxSizes.get(boxKey(t)); if (z && !t.style.height && !t.style.width) Object.assign(t.style, z); });
+}).observe(app, { childList: true, subtree: true });
 // A box is found again by its id, or else by its first data- attribute (the brand color and font-name boxes).
 function boxKey(el) {
   if (el.id) return '#' + CSS.escape(el.id);
@@ -2093,7 +2115,7 @@ function route() {
   if (h !== '/') location.hash = '#/';
   dashboard();
 }
-addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; route(); });
+addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; if (location.hash.startsWith('#/copy/')) view.layout = 'desktop'; route(); });
 store.onChange(route);
 route();
 
