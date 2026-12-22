@@ -392,20 +392,14 @@ function newCopy() {
   // drawn again from scratch, wiping the address being typed (every 5 seconds while another Preserve was being made,
   // and on coming back to the tab; product QA, 2026-12-09).
   if ($('#newpf')) return;
-  const from = newFrom, guest = !store.me();
-  const etaWords = guest ? `It usually takes 30 to 90 minutes, depending on the site. We’ll email you from ${SENDER} when it’s ready to review.` : 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
-  (guest ? (b) => { app.innerHTML = `<div class="signin">${b}</div>`; } : (b) => shell(b, { back: '#/' }))(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
-    <form id="f">${guest ? `<h2 class="sendto">Where should we send your Preserve?</h2>
-    <label>Email<input type="email" id="email" required placeholder="you@studio.com" autocomplete="email"${from?.url ? ' autofocus' : ''}></label>
-    <p class="fine typo" id="typo" hidden></p>` : ''}
-    <label${guest ? ' class="addr"' : ''}>Page address<input id="u" placeholder="https://www.clientsite.com/" required${guest && from?.url ? '' : ' autofocus'} value="${esc(from?.url || '')}"></label>
+  const from = newFrom;
+  if (!store.me()) return guestCards(from);
+  const etaWords = 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
+  shell(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
+    <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
-    ${guest ? '<div id="ts" class="ts"></div>' : ''}
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
-    <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p>
-    ${guest ? `<div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
-    <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p>` : ''}</div>`);
-  if (guest) wireGuest();
+    <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
@@ -428,7 +422,6 @@ function newCopy() {
         }
       }
     }
-    if (guest) return startAsGuest(url, [...(picked || [])], fail);
     const r = await store.create(url, [...(picked || [])]);
     if (r.error) return fail(r.error);
     if (from?.replace && from.replace !== r.id && store.copy(from.replace)?.status === 'failed') store.remove(from.replace);
@@ -448,10 +441,10 @@ function newCopy() {
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
 const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
-function pagePicker(list, picked, limit, reset) {
+function pagePicker(list, picked, limit, reset, bare = false) {
   const box = $('#pick'); box.hidden = false;
-  box.innerHTML = `<div class="picker"><div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
-    <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>
+  box.innerHTML = `<div class="picker${bare ? ' bare' : ''}">${bare ? '' : `<div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
+    <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>`}
     <input type="search" id="pq" placeholder="Search this site’s pages" aria-label="Search this site’s pages"><div id="pl"></div><p class="fine" id="pn"></p></div>`;
   const row = (g) => `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
   const draw = () => {
@@ -469,7 +462,7 @@ function pagePicker(list, picked, limit, reset) {
     $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
   };
   $('#pq').oninput = draw;
-  $('#paddr').onclick = reset;
+  if ($('#paddr')) $('#paddr').onclick = reset;
   draw();
 }
 
@@ -1872,6 +1865,53 @@ function emailSlip(email) {
 }
 
 let tsWidget = null, tsToken = null;
+// Starting from the website without an account (Jeremy, 2026-12-22): two cards, an email address, then the pages to
+// Preserve; the second is skipped when the site lists no other pages. The address typed on the website comes along.
+function guestCards(from) {
+  const url = from?.url || '';
+  app.innerHTML = `<div class="signin"><div class="card narrow" id="newpf"><form id="f" novalidate>
+    <div id="step1"><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
+      <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address" autofocus>
+      <p class="fine typo" id="typo" hidden></p>
+      <label id="addr"${url ? ' hidden' : ''}>Page address<input id="u" placeholder="https://www.clientsite.com/" value="${esc(url)}"></label></div>
+    <div id="step2" hidden><h1>Pages to Preserve</h1><p class="lede" id="pickline"></p><div id="pick" hidden></div></div>
+    <div id="ts" class="ts"></div>
+    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Submit</button>
+    <p class="fine" id="eta" hidden></p>
+    <p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back</button></p></form>
+    <div id="alt"><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
+    <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
+  wireGuest();
+  let step = 1, picked = null;
+  const label = () => (step === 2 ? 'Start Preserve' : 'Submit');
+  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
+  const show = (n) => {
+    step = n; $('#step1').hidden = n !== 1; $('#step2').hidden = n !== 2; $('#alt').hidden = n !== 1; $('#back2').hidden = n !== 2;
+    $('#eta').hidden = n !== 2; $('#err').hidden = true; $('#go').disabled = false; $('#go').textContent = label();
+  };
+  $('#back').onclick = () => show(1);
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    $('#err').hidden = true;
+    const u = $('#u').value.trim();
+    if (step === 2) { $('#go').disabled = true; return startAsGuest(u, [...picked], fail); }
+    const em = $('#email');
+    if (!em.value.trim() || !em.checkValidity()) return fail('Enter the email address we should send your Preserve to.');
+    if (!u) { $('#addr').hidden = false; return fail('Enter the address of the page you designed.'); }
+    $('#go').disabled = true; $('#go').textContent = 'Checking the address…';
+    const problem = store.checkPage ? await store.checkPage(u) : null;
+    if (problem) { $('#addr').hidden = false; return fail(problem); }
+    const limit = store.pageLimit?.() || 0;
+    $('#go').textContent = 'Looking for the site’s other pages…';
+    const list = limit > 0 ? await store.sitePages(u) : [];
+    if (!list.length) return startAsGuest(u, [], fail);
+    picked = new Set();
+    $('#pickline').textContent = `Select up to ${num(limit)} ${limit === 1 ? 'page' : 'pages'} to Preserve, in addition to the page you entered.`;
+    pagePicker(list, picked, limit, null, true);
+    show(2);
+  };
+}
+
 function wireGuest() {
   const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), t: Date.now() })); } catch {} };
   $('#g').onclick = async () => { keep(); const err = await store.signInGoogle(); if (err) { $('#err').textContent = err; $('#err').hidden = false; } };
@@ -1898,6 +1938,7 @@ function wireGuest() {
 async function startAsGuest(url, pages, fail) {
   const email = $('#email').value.trim();
   if (!tsToken) return fail('Confirm you’re not a bot first: tick the box above the button.');
+  $('#go').disabled = true;
   $('#go').textContent = 'Starting your Preserve…';
   const r = await store.startByEmail(email, url, pages, tsToken);
   tsToken = null; try { window.turnstile?.reset(tsWidget); } catch {}
