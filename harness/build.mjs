@@ -2279,17 +2279,21 @@ function openOnFirst($) {
 // Not on the list: its mouse cursors, which have no player of ours yet.
 const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
 // Does this code drive the round the capture recorded on parts of the page (timed-parts.mjs)? It names something
-// that changes in the round (a class name, or two of the words) and one of the parts it changes on (by a class the
-// part always carries, or its id).
+// that changes in the round (a class name, two of the words, or one of a picture's photos) and one of the parts it
+// changes on (by a class the part always carries, its id, or an attribute of the site's own that it carries: AEO
+// Conf's code finds its two pictures by "[data-hero-carousel-image]"; left in, it went on changing them under our
+// player, and under our stylesheet's reading of each stop).
 function drivesTimedParts($, t) {
   if (!$('html[data-pv-tparts]').length) return false;
   const q = (x) => !!x && (t.includes(`'${x}'`) || t.includes(`"${x}"`) || t.includes('`' + x + '`'));
   let hit = false;
   $('[data-pv-tp]').each((_, e) => {
     if (hit) return; let p; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch { return; }
-    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2) return;
+    const photos = Object.keys(e.attribs).filter((a) => /^data-pv-tpsrc-\d+$/.test(a)).map((a) => String(e.attribs[a]).split(/[?#]/)[0].split('/').pop()).filter((f) => f.length > 5);
+    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2 && !photos.some((f) => t.includes(f))) return;
     const stable = ($(e).attr('class') || '').split(/\s+/).filter((c) => c && !(p.v || []).includes(c)), id = $(e).attr('id');
-    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id)))) hit = true;
+    const own = Object.keys(e.attribs).filter((a) => /^data-/.test(a) && !/^data-(pv|preserve|pz)(-|$)/.test(a));
+    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id))) || own.some((a) => new RegExp('\\[\\s*' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[\\]=~|^$*]').test(t))) hit = true;
   });
   return hit;
 }

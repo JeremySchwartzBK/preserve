@@ -4,7 +4,9 @@
 // between two photos; and the press recorder, trying a control while a photo changed, kept the change as that
 // press's doing ("this picture gets that alt text and is hidden"), which then held in the copy for good.
 // 1. The recorder finds the whole round (four stops), each picture's photos and which one it has at each stop.
-// 2. The build puts each picture on the saved stop's photo, whatever it showed when the page was saved.
+// 2. The build puts each picture on the saved stop's photo, whatever it showed when the page was saved, and knows
+//    the site's code as the round's driver by the attribute it finds its pictures with (left in, it went on changing
+//    them under our player).
 // 3. The copy goes round all four photos in the site's order, with their alt texts.
 // 4. A press tried while the round goes on is kept for what it opens, and says nothing about the round's pictures.
 // Usage: node test-timed-parts-photos.mjs   (needs Playwright's Chromium)
@@ -12,7 +14,7 @@ import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
 import { launch, sleep } from './lib.mjs';
 import { timedPartsArm, timedParts, TP_SKIP, TPARTS_SCRIPT } from './timed-parts.mjs';
-import { settleTimedParts } from './build.mjs';
+import { settleTimedParts, drivesTimedParts } from './build.mjs';
 import { LISTEN_INIT, recordInteractions } from './interact.mjs';
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -74,6 +76,9 @@ try {
   // 2. The build: saved while showing other photos than the saved stop's.
   const html = await page.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML); await page.context().close();
   const $ = cheerio.load(html), cur = JSON.parse($('html').attr('data-pv-tparts')).cur;
+  assert.ok(drivesTimedParts($, DRIVER), 'the code that goes round is known as the driver by the attribute it finds its pictures with');
+  assert.ok(!drivesTimedParts($, 'document.querySelector("[data-hero-carousel]").classList.add("is-active")'), 'code that names another part is not');
+  assert.ok(drivesTimedParts($, 'var el=document.getElementById("x");el.src="/img/photo-2.gif";document.querySelectorAll("[data-hero-carousel-image]")'), 'nor need it name a class: one of the photos will do');
   $('.slot').attr('src', 'https://site.test/other.gif').attr('alt', 'Other').attr('data-preserve-current', 'https://site.test/other.gif').removeClass('is-active');
   assert.equal(settleTimedParts($), 2);
   $('.slot').each((i, e) => { const tp = JSON.parse($(e).attr('data-pv-tp')); assert.equal($(e).attr('src'), marks[i].src[tp.p[cur]], 'the saved stop\'s photo'); assert.equal($(e).attr('alt'), tp.al[cur]); assert.equal($(e).attr('data-preserve-current'), undefined); });
