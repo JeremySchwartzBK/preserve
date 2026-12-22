@@ -4468,6 +4468,11 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
     if (!gone) return L.includes(s);
     return !L.includes(s) && L.some((t) => !E.includes(t));
   }, [w === W ? 'end' : w, k, gone]);
+  // Once to another width and back first: a site drawn on the server and taken over by its script in the browser
+  // (Framer) draws its parts anew at the first change of width, without the server's wrappers. Compared with the page as
+  // it arrived, Billow's own parts at 1440 were taken for other widths' and some of its parts showed twice at 1024.
+  await page.setViewportSize({ width: WV_PROBES[0], height: H }); await sleep(1200);
+  await page.setViewportSize({ width: W, height: H }); await sleep(1500);
   await look(W);
   const probes = WV_PROBES.filter((w) => w !== W);
   for (const w of probes) { await page.setViewportSize({ width: w, height: H }); await sleep(1200); await look(w); }
