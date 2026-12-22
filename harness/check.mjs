@@ -821,7 +821,10 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const named = [...document.querySelectorAll(sels.join(','))].filter(vis).map((e) => e.className.toString().slice(0, 40));
     // Pinned layers owner code builds again when the page opens (steady.mjs restart: data-pv-fixed-ids on its script).
     const built = new Set([...document.querySelectorAll('script[data-pv-fixed-ids]')].flatMap((x) => x.getAttribute('data-pv-fixed-ids').split(' ')));
-    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; const r = e.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
+    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; const r = e.getBoundingClientRect();
+      // (The share of the window it covers: a cart or quick-view drawer parked beside the window, slid out with a transform until it is opened, covers none of it. Gaia Baby's three drawers held its copy, Shopify round 4, 2026-12-22.)
+      const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      return on > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
     return [...named, ...big].slice(0, 5);
   }, OVERLAY_SELECTORS);
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
