@@ -11,7 +11,7 @@ export function pageUsesAdobe(html) {
   return /"typekitId"\s*:\s*"[a-z0-9]{4,20}"/i.test(html);
 }
 
-const ID = /^[a-z0-9]{8}$/;
+const ID = /^[a-z0-9]{8}$/, TOKEN = /^[A-Za-z0-9_-]{16,200}$/;
 // Where the app runs. Only these pages may ask.
 const ORIGINS = ['https://app.preserve.studio', 'https://preserve-app.pages.dev', 'https://test.preserve-app.pages.dev'];
 const MAX_BYTES = 6e6;
@@ -22,9 +22,11 @@ export async function adobeCheck(req, { lookup, fetch: f = fetch, timeoutMs = 60
   const origin = req.headers.get('origin') || '';
   const cors = ORIGINS.includes(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
   const answer = (body, status = 200) => Response.json(body, { status, headers: { ...cors, 'cache-control': 'no-store' } });
-  const id = new URL(req.url).searchParams.get('copy') || '';
-  if (!ID.test(id)) return answer({ error: 'bad-copy' }, 400);
-  const url = await lookup(id);
+  const q = new URL(req.url).searchParams, id = q.get('copy') || '', start = q.get('start') || '';
+  // start=<token>: the waiting page of a Preserve started with just an email (its private link stands in for the
+  // 15-minute window, since that page can be open for hours).
+  if (start ? !TOKEN.test(start) : !ID.test(id)) return answer({ error: 'bad-copy' }, 400);
+  const url = await lookup(id, start || null);
   if (!url || !/^https?:\/\//i.test(url)) return answer({ error: 'not-found' }, 404);
   try {
     const r = await f(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', accept: 'text/html' } });

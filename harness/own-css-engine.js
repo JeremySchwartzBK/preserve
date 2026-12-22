@@ -56,9 +56,13 @@
   const specNum = (t) => t[0] * 1e6 + t[1] * 1e3 + t[2];
 
   // Declarations as written in a rule (shorthands kept, so var() inside shorthands survives).
-  function decls(style) {
+  // (A style attribute is read as written. The browser's own text for it cannot write a shorthand that holds a
+  // variable once a longhand of it follows: Billow's button, "background: linear-gradient(var(--token…), …)" then
+  // "background-color: transparent", came back as "background-image: ;" and the other longhands with no value, and
+  // the copy's button had no colour at all. Framer sites, 2026-12-22.)
+  function decls(style, text) {
     const out = [];
-    for (const d of splitTop(style.cssText, ';')) {
+    for (const d of splitTop(text != null ? text : style.cssText, ';')) {
       const i = d.indexOf(':'); if (i < 0) continue;
       const name = d.slice(0, i).trim().toLowerCase(); let v = d.slice(i + 1).trim();
       if (!name || name.startsWith('--')) continue;
@@ -236,6 +240,12 @@
 
   function resolveVars(el, pseudo, v, prop) {
     let cs = null;
+    // What is inside a url() is an address, not CSS: a var() there is text the browser never fills in. Framer writes
+    // its logos as a mask whose SVG says fill="var(--…)"; filled in, the address broke, the picture failed to load, and
+    // the copy's logo was blank (Billow, Framer sites, 2026-12-22). Set aside while the rest is filled in.
+    const urls = [];
+    v = v.replace(/url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"']*)\s*\)/g, (m) => { urls.push(m); return `\u0000${urls.length - 1}\u0000`; });
+    const back = (x) => x.replace(/\u0000(\d+)\u0000/g, (_, i) => urls[+i]);
     for (let g = 0; g < 500 && v.includes('var('); g++) {
       // A name may hold escaped characters: Webflow writes a variable whose source was deleted as
       // "--…medium\<deleted\|variable-d524…\>". Not read as a name, its var() stayed in our rule with nothing to
@@ -258,6 +268,7 @@
     // inherited value, or the starting one. Written out filled in, it is thrown away as it is read instead, and
     // whatever the browser gives that kind of element shows: Goondiwindi Cotton's account, search and cart icons took
     // the page's dark blue on the live page and a link's bright blue in the copy (Shopify round 2, 2026-12-11).
+    v = back(v);
     if (prop && !prop.startsWith('--') && !v.includes('var(') && CSS.supports(prop, 'unset') && !CSS.supports(prop, v)) return 'unset';
     return v;
   }
@@ -357,7 +368,7 @@
   function inlineVars() {
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
-      const ds = decls(e.style);
+      const ds = decls(e.style, e.getAttribute('style'));
       out[e.getAttribute('data-pz')] = ds.map(([k, v, i]) => `${k}:${v.includes('var(') ? resolveVars(e, '', v, k) : v}${i ? '!important' : ''}`).join(';');
     }
     return out;
@@ -369,7 +380,7 @@
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
       const o = {};
-      for (const [k, v, i] of decls(e.style)) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v, k);
+      for (const [k, v, i] of decls(e.style, e.getAttribute('style'))) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v, k);
       if (Object.keys(o).length) out[e.getAttribute('data-pz')] = o;
     }
     return out;

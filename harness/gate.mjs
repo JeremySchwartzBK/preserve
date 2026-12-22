@@ -20,6 +20,17 @@ import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
 import { rulesRecord, ruleOff } from './rules.mjs';
 
+// Parts that move by themselves on the live page and stay still in the copy, from one look at each (check.mjs
+// probeMotion). Still means still: a part that moves in the copy, only less between the look's two pictures than on
+// the live page, is not held as frozen. A drawing that plays the same file at the same pace changed 2.2% of its cell
+// on the live page and 1.4% in the copy, where it starts as it comes into view and so is at another point of its
+// round when looked at (Advalo, phone, 2026-12-22). Half of what counts as moving is enough here.
+// PRESERVE_OFF=stillMeansStill: only what counts as moving.
+export const heldStill = (liveM, copyM) => {
+  const stirs = (m) => !!m && (m.moving || (!ruleOff('stillMeansStill') && m.frac >= 0.01));
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]));
+};
+
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
 export const LIMITS = {
   // Re-calibrated 2026-10-17 after the comparison started lining rows up (check.mjs diffPct): good copies of the six
@@ -439,7 +450,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const liveM = info.liveSelfDiff[prof]?.motion || {};
         const copyM = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
         info.motion = { ...(info.motion || {}), [prof]: { live: Object.values(liveM).filter((m) => m?.moving).length, copy: Object.values(copyM).filter((m) => m?.moving).length } };
-        let frozen = Object.entries(liveM).filter(([k, m]) => m?.moving && copyM[k] && !copyM[k].moving);
+        let frozen = heldStill(liveM, copyM);
         // Confirm before holding: a second look at both pages. Small changes that come and go (a block caught mid
         // entrance, a blinking caret, a picture still loading) made this flaky: in the Nov 16 showcase re-run the same
         // seven sites flagged different blocks, or none, when looked at again (2026-11-18).
@@ -451,7 +462,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         let copy2 = {};
         if (frozen.length) {
           const { live: live2, copy } = await secondLook(); copy2 = copy;
-          frozen = frozen.filter(([k]) => live2[k]?.moving && copy2[k] && !copy2[k].moving);
+          const again = new Set(heldStill(live2, copy2).map(([k]) => k)); frozen = frozen.filter(([k]) => again.has(k));
         }
         frozen = frozen.map(([, m]) => m.at);
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin

@@ -11,6 +11,7 @@ import { rewriteUrls } from './server.mjs';
 import { OVERLAY_SELECTORS, PROFILES, otherPlatform } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
+import { TPARTS_SCRIPT } from './timed-parts.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -2288,6 +2289,46 @@ function openOnFirst($) {
 // page of 34 sites used it) and the start-up call of its pop-up window, which only pages with a pop-up link need.
 // Not on the list: its mouse cursors, which have no player of ours yet.
 const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
+// Does this code drive the round the capture recorded on parts of the page (timed-parts.mjs)? It names something
+// that changes in the round (a class name, or two of the words) and one of the parts it changes on (by a class the
+// part always carries, or its id).
+function drivesTimedParts($, t) {
+  if (!$('html[data-pv-tparts]').length) return false;
+  const q = (x) => !!x && (t.includes(`'${x}'`) || t.includes(`"${x}"`) || t.includes('`' + x + '`'));
+  let hit = false;
+  $('[data-pv-tp]').each((_, e) => {
+    if (hit) return; let p; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch { return; }
+    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2) return;
+    const stable = ($(e).attr('class') || '').split(/\s+/).filter((c) => c && !(p.v || []).includes(c)), id = $(e).attr('id');
+    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id)))) hit = true;
+  });
+  return hit;
+}
+// The recorded round made ready for our player: a round that reaches inside something another player of ours moves
+// is left to that player, and every part is put on the stop the round's record names as the saved one (the page went on changing
+// between the record and the saving, so parts could be caught on different stops: BetterPet's copy showed the word
+// of one stop over the picture of another).
+function settleTimedParts($) {
+  const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
+  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').removeAttr('data-pv-tp'); return 0; };
+  if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
+  const cur = ((c.cur | 0) % c.n + c.n) % c.n; let n = 0;
+  // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
+  // would be moved by two timers. The whole round is left to it.)
+  if ($('[data-pv-tp]').filter((_, e) => $(e).closest('[data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack]').length > 0).length) return drop();
+  $('[data-pv-tp]').each((_, e) => {
+    let p = null; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch {}
+    if (!p || !Array.isArray(p.s) || p.s.length !== c.n) { $(e).removeAttr('data-pv-tp'); return; }
+    // One driver for one part: a picture the round fades in every few seconds was also recorded as coming in when
+    // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
+    // (three of BetterPet's five pictures on phone).
+    $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
+    for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
+    if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
+    n++;
+  });
+  return n || drop();
+}
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src') || !$(el).parents('body').length) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
@@ -2313,6 +2354,12 @@ function ownerScriptKind($, el, captured = CAPTURED) {
     const c = JSON.parse($('html[data-pv-tcyc], body[data-pv-tcyc]').first().attr('data-pv-tcyc') || 'null');
     if (c && Array.isArray(c.v) && c.v.length > 1 && c.v.every((x) => t.includes(`'${x}'`) || t.includes(`"${x}"`))) return null;
   } catch {}
+  // And for classes and words the code changes on a timer on parts inside the page, when the capture recorded the
+  // round (timed-parts.mjs, data-pv-tp): our player goes round and our stylesheet's rules hang on its mark. The owner's
+  // code going round too wrote each word twice and, setting a part's whole class afresh, took our stylesheet's name
+  // off it: BetterPet's headline word lost its box while its pictures, styled by rules that no longer had that code's
+  // class names, stood still (2026-12-22).
+  if (!ruleOff('timedParts') && drivesTimedParts($, t)) return null;
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
   // Code that begins by importing a module under a short name ("import { hydrate } from '@theme/section-hydration'")
   // leans on the page's own table of where such names live, which goes with the page's scripts: kept, it only puts an
@@ -2472,7 +2519,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2707,6 +2754,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('drawnAnimations') && $('[data-pv-lottie]').length) $('body').append(LOTTIE_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
+      if ($('html[data-pv-tparts]').length && settleTimedParts($)) $('body').append(TPARTS_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       if ($('#preserve-acts-data').length) {

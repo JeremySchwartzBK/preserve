@@ -38,5 +38,14 @@ const site = (map) => async (u) => (map[u] !== undefined ? new Response(map[u]) 
 }
 ok('refuses without a sign-in', (await sitePages(req(home, 'bad'), { signedIn, fetch: site({}) })).status === 401);
 ok('refuses a local address', (await sitePages(req('http://localhost/'), { signedIn, fetch: site({}) })).status === 400);
+// A guest's request carries an empty "Bearer " header, which arrives trimmed to "Bearer": it must reach the guest
+// path as no token, not as a bad sign-in (the picker was skipped for guests, 2026-12-22).
+{
+  const seen = [];
+  const guestOk = async (t) => { seen.push(t); return t ? null : { id: null, guest: true }; };
+  const r = new Request(`https://host/site-pages?url=${encodeURIComponent(home)}`, { headers: { origin: 'https://app.preserve.studio', authorization: 'Bearer ' } });
+  const res = await sitePages(r, { signedIn: guestOk, fetch: site({}) });
+  ok('an empty Bearer header counts as a guest', res.status !== 401 && seen[0] === '');
+}
 if (fails) { console.log(fails, 'failed'); process.exit(1); }
 console.log('site pages: all pass');

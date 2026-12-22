@@ -420,7 +420,7 @@ function lottieFile(c) {
     if (!fs.existsSync(path.join(assetDir, id + '.lottie.js'))) { fs.writeFileSync(path.join(assetDir, id + '.lottie.js'), `__pvLottie(${JSON.stringify(id)},${text});`); bytes += text.length; }
     return { id, f: `a/${id}.lottie.js`, p: `a/${player}` };
   })());
-  return lottieMemo.get(c.src).then((k) => (k ? { ...k, loop: c.loop === 0 ? 0 : 1, dir: c.dir === -1 ? -1 : 1 } : null));
+  return lottieMemo.get(c.src).then((k) => (k ? { ...k, loop: c.loop === 0 ? 0 : 1, dir: c.dir === -1 ? -1 : 1, ...(c.dur > 0 ? { dur: +c.dur } : {}) } : null));
 }
 
 for (const layout of ['desktop', 'mobile']) {

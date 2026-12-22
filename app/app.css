@@ -354,3 +354,11 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 .whilewait{margin:22px 0 0;padding:22px 0 0;border-top:1px solid var(--line)}
 .whilewait h2{font-size:1.15rem;margin:0 0 6px}
 .whilewait p{margin:0 0 14px}
+/* The two start cards for people coming from the website (guestCards): same width on both steps. */
+#newpf [hidden]{display:none !important}
+.signin #newpf{width:100%;max-width:520px}
+#newpf .picker.bare{margin-top:4px}
+.whilewait ul{margin:0 0 16px;padding-left:20px}.whilewait li{margin:4px 0}.whilewait ul ul{margin:4px 0 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
+.whilewait h2+ul{margin-top:10px}

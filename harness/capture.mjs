@@ -11,11 +11,12 @@ import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks,
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
-import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN } from './interact.mjs';
+import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
+import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -5297,6 +5298,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
+    if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
     // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
     // gives the live page (lib.mjs hideOverlays): a reveal library works out where each part comes in when it starts
     // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
@@ -5326,6 +5328,8 @@ export async function capture(url, outDir) {
     // the copy (spot check 2, 2026-12-16, gap row 240). Nothing in it knows a platform.
     if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile', cur: otherPlatform() && !ruleOff('rowHere') ? (ruleOff('rowHereAttrs') ? true : 2) : false });
     if (!ruleOff('classCycles')) (info.classCycles ||= {})[prof] = await classCycles(page);
+    // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
+    if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
     if (prof !== 'mobile') await watchPointerMarks(page);
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
@@ -5357,8 +5361,10 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
-    if (info.interactions?.[prof]?.error === FROZEN && !noPress.has(prof)) {
-      info.errors.push(`${prof}: ${FROZEN}; captured again without presses`);
+    // (So too one where the presses ran far past their time: the page was left wherever a press that never ended put it.)
+    const gaveUp = [FROZEN, STALLED].find((x) => info.interactions?.[prof]?.error === x);
+    if (gaveUp && !noPress.has(prof)) {
+      info.errors.push(`${prof}: ${gaveUp}; captured again without presses`);
       noPress.add(prof); profs.push(prof); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); continue;
     }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));

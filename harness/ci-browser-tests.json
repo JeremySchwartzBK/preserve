@@ -2,6 +2,8 @@
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 60},
   {"name": "The press recorder gives up on a tab that stops answering, and the layout is taken again without presses", "file": "test-interact-frozen.mjs", "secs": 120},
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 60},
+  {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
+  {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 90},
@@ -306,6 +308,7 @@
   {"name": "The scroll record is made with the pointer on nothing", "file": "test-scroll-linked-pointer-off.mjs", "secs": 10},
   {"name": "A rule added by script keeps a shorthand that uses named values", "file": "test-capture-added-rule-shorthand.mjs", "secs": 6},
   {"name": "An endless ticker of two wide halves never shows a blank stretch", "file": "test-strip-wide-halves.mjs", "secs": 10},
+  {"name": "An animation with a value per background layer keeps the page's keyframes", "file": "test-own-motion-layers.mjs", "secs": 30},
   {"name": "A slide the site hides until it is shown is shown when the copy's arrow brings it in", "file": "test-gallery-hidden-slides.mjs", "secs": 12},
   {"name": "A still that replaces a film laid over its box keeps the box's size, and a player that refuses to play is known", "file": "test-embed-still-over-box.mjs", "secs": 4},
   {"name": "A slick carousel with no arrows that is dragged is recorded with its arrow keys", "file": "test-slick-keys.mjs", "secs": 24},
@@ -448,5 +451,7 @@
   {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25},
   {"name": "A playing drawing at another frame is not the page differing at other widths", "file": "test-resize-drawn-animation.mjs", "secs": 90},
   {"name": "A menu saved as a picture is reported by the check", "file": "test-check-pictured-links.mjs", "secs": 60},
-  {"name": "An entrance that starts from a pose below the window's foot is kept", "file": "test-reveal-late-shifted.mjs", "secs": 60}
+  {"name": "An entrance that starts from a pose below the window's foot is kept", "file": "test-reveal-late-shifted.mjs", "secs": 60},
+  {"name": "Only a part that really stays still is held as frozen, not one that moves a little less than live", "file": "test-gate-held-still.mjs", "secs": 5},
+  {"name": "Words and pictures a site changes on a timer, round and round, go round in the copy", "file": "test-timed-parts.mjs", "secs": 30}
 ]
