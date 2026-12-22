@@ -699,12 +699,24 @@ async function layoutCss(base, stage, layout, report) {
       }
       classOf[i] = sig.get(key);
     }
+    // Each such rule is written once. A part the owner's code fills with thousands of like pieces (a backdrop of 4,608
+    // squares drawn into one picture) got the same rule once per piece: every piece then answered to every copy of it,
+    // and each restyle of the page took seconds where the live site takes a hundredth. The copy scrolled in jerks
+    // and its check ran out its hour (mark01.design, Webflow round f3, 2026-12-22). Of like rules the last is the
+    // one kept, so which rule wins where two apply stays as it was.
+    const adoptedRules = [];
     for (const g of adopted) {
       const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
       const root = `.u${g.p}>${name(g.tag, g.cls)}`;
       unique.add(g.p);
-      for (const [ps, d] of Object.entries(rest[g.i] || {})) css += `${root}${ps}{${ser(d)}}\n`;
-      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) css += `${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`;
+      for (const [ps, d] of Object.entries(rest[g.i] || {})) adoptedRules.push(`${root}${ps}{${ser(d)}}\n`);
+      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`);
+    }
+    {
+      const last = new Map(adoptedRules.map((r, k) => [r, k]));
+      const kept = ruleOff('adoptedOnce') ? adoptedRules : adoptedRules.filter((r, k) => last.get(r) === k);
+      if (kept.length < adoptedRules.length) report.adoptedRulesSaved = adoptedRules.length - kept.length;
+      css += kept.join('');
     }
     // Width and reduced-motion differences: on the shared class when every element of it changes alike.
     const members = {};
