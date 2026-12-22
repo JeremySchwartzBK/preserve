@@ -228,6 +228,7 @@
   {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 60},
   {"name": "Copies a reel makes in a wide window during the width tour are saved hidden", "file": "test-width-sizes-born.mjs", "secs": 40},
   {"name": "A class name a site script gives a part by window width follows the visitor's window", "file": "test-width-classes.mjs", "secs": 60},
+  {"name": "What the pointer rests on is not taken for something that follows the window's width", "file": "test-width-pointer-parked.mjs", "secs": 20},
   {"name": "A link to a place on the same page is kept, whatever its name holds", "file": "test-scrub-same-page-link.mjs", "secs": 30},
   {"name": "A picture written into the page is never taken for a first-screen file", "file": "test-first-screen-inline-picture.mjs", "secs": 8},
   {"name": "A capture stopped at its time limit says how far it had got", "file": "test-capture-progress.mjs", "secs": 5},

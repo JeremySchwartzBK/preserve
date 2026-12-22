@@ -4050,6 +4050,13 @@ export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
   const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
+  // The pointer rests wherever the last step left it, often mid-window. As the window changes width the page moves
+  // under it, and whatever it then points at answers: a hero of three columns, each showing its own picture when
+  // pointed at, had a different column under the pointer at 1024, 1440 and 2240, the class that marks the shown picture
+  // was written down as something that changes with the window's width, and the copy opened at 1024 or 1728 on a
+  // different picture than the live page (Tenn Travel, a third of the first screen; Shopify round 4, 2026-12-22).
+  // Parked in the corner for the width pass. Not on Squarespace until a site check there.
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(0, 0).catch(() => {}); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
   const snap = () => page.evaluate(WS_SNAP, ownsPad);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
