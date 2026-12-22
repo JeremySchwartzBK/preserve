@@ -4776,7 +4776,7 @@ export async function capture(url, outDir) {
       } }
     info.finalUrl = page.url();
     info.status = resp.status();
-    const home = new URL(page.url()); let left = null;
+    const home = new URL(page.url()), title0 = await page.title().catch(() => ''); let left = null;
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
@@ -4864,6 +4864,9 @@ export async function capture(url, outDir) {
     // are part of its design, not a popup: marked so the quality check doesn't count them as a popup left on the page
     // (check.mjs; six of seven such holds in the Nov 16 showcase re-run). Looked for with the marketing overlays
     // hidden, and never anything with an email box or popup wording, so a signup popup is still caught.
+    // A page whose own router moved it to another page in place (no new document) left it too.
+    // Its title changed with it: a picture viewer left showing its own address (a gallery's lightbox) keeps the page's.
+    if (!left) { try { const u = new URL(page.url()); if ((u.pathname !== home.pathname || u.host !== home.host) && (await page.title()) !== title0) left = u.pathname; } catch {} }
     if (left) {
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
       // Never an empty page saved as the copy.
