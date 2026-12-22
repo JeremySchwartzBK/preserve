@@ -259,8 +259,16 @@ export function snapshotDom() {
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     // (One the site itself shut down before the page is saved is known by what was noted while it ran: noteSwipers.)
     const w = el.swiper || el.__pvSwiper; if (!w || !w.params) continue;
+    // A site may tell Swiper its own names for the row and the slides ("wrapperClass", "slideClass"; usual where the
+    // slides come from a Webflow collection list, whose boxes carry Webflow's names): our slider script and the steps
+    // here knew a row and its slides only by Swiper's names, so such a slideshow stood still with dead arrows (CIM, a
+    // never-seen Webflow site, two of them, 2026-12-22). Marked here as Swiper itself holds them; Swiper's own names
+    // are not added, which would bring Swiper's stylesheet rules onto boxes the site styled itself.
+    try { const wrE = w.wrapperEl || (w.$wrapperEl && w.$wrapperEl[0]);
+      if (wrE instanceof Element && wrE.parentElement === el && !wrE.classList.contains('swiper-wrapper')) { wrE.setAttribute('data-pv-sw-w', '');
+        for (const sE of Array.from(w.slides || [])) if (sE instanceof Element && sE.parentElement === wrE && !sE.classList.contains('swiper-slide')) sE.setAttribute('data-pv-sw-s', ''); } } catch {}
     // (Shut down part-way along a row that plays by itself, it is put back on its first slide, where a visitor finds it.)
-    if (!el.swiper && !w.params.loop) { const wr = [...el.children].find((c) => c.classList.contains('swiper-wrapper')), sl = wr ? [...wr.children].filter((c) => c.classList.contains('swiper-slide')) : [];
+    if (!el.swiper && !w.params.loop) { const wr = [...el.children].find((c) => c.matches('.swiper-wrapper, [data-pv-sw-w]')), sl = wr ? [...wr.children].filter((c) => c.matches('.swiper-slide, [data-pv-sw-s]')) : [];
       if (sl.length > 1 && !sl[0].classList.contains('swiper-slide-active')) { if (/translate3d\(/.test(wr.style.transform)) wr.style.transform = 'translate3d(0px, 0px, 0px)';
         sl.forEach((e, i) => { e.classList.toggle('swiper-slide-active', i === 0); e.classList.toggle('swiper-slide-next', i === 1); e.classList.remove('swiper-slide-prev'); }); } }
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
@@ -303,7 +311,7 @@ export function snapshotDom() {
     // autoplay, one slide after another.
     // Speed and delay are kept as numbers when the site wrote them as text: an add-on's "500" made the copy's timer
     // "4500" + "500" = 4500500 ms, so the hero never moved on (eatminniebird's Will Myers section slider, 2026-12-21).
-    const p = w.params, a = p.autoplay, apOn = a && (a === true || a.enabled !== false), wr0 = [...el.children].find((c) => c.classList.contains('swiper-wrapper'));
+    const p = w.params, a = p.autoplay, apOn = a && (a === true || a.enabled !== false), wr0 = [...el.children].find((c) => c.matches('.swiper-wrapper, [data-pv-sw-w]'));
     // (A count of slides written as text, "1", is a count all the same: SquareKicker's section sliders. Taken for
     // slides the site sizes itself, each kept the width of the window it was saved in.)
     const spvN = typeof p.slidesPerView === 'number' ? p.slidesPerView : typeof p.slidesPerView === 'string' && /^\d+(\.\d+)?$/.test(p.slidesPerView.trim()) ? +p.slidesPerView : null;

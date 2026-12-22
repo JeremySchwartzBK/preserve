@@ -295,6 +295,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // window showed them shifted, and nothing advanced. This script lays them out again for the window's own width on
 // load and on every resize, and plays them the way the site did: fade or slide, its speed, autoplay delay and loop
 // (read at capture into data-pv-swiper; without it, fade from the class name and no autoplay), arrows and dots.
+// The row and its slides are known by Swiper's names or, where the site gave Swiper names of its own, by the capture's
+// marks (data-pv-sw-w, data-pv-sw-s).
 // One that moves up and down a slide at a time ("vert") is laid out and moved along the other axis, with no dragging
 // (a drag up or down is the page's scroll); any other vertical one is left as saved. Arrows found near the row and
 // not handed to it by the site must be this row's (mineToo, as in the capture).
@@ -335,8 +337,8 @@ function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)
 var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),off:z(b)}}
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
-var wr=sw.querySelector('.swiper-wrapper');if(!wr)return;var V=sw.classList.contains('swiper-vertical');if(V&&!/"vert":1/.test(sw.getAttribute('data-pv-swiper')||''))return;
-var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});
+var wr=sw.querySelector('.swiper-wrapper,[data-pv-sw-w]');if(!wr)return;var V=sw.classList.contains('swiper-vertical');if(V&&!/"vert":1/.test(sw.getAttribute('data-pv-swiper')||''))return;
+var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')||e.hasAttribute('data-pv-sw-s')});
 var full=sl.filter(function(e){if(e.textContent.trim()||e.querySelector('img,picture,video,svg,canvas,iframe,object,embed'))return true;return[e].concat([].slice.call(e.querySelectorAll('*'))).some(function(x){return getComputedStyle(x).backgroundImage.indexOf('url(')>=0})});
 if(full.length>=2&&full.length<sl.length){sl.forEach(function(e){if(full.indexOf(e)<0)e.style.setProperty('display','none','important')});sl=full}
 var n=sl.length;if(n<2)return;
@@ -2156,8 +2158,8 @@ function loopInOrder($) {
   $('[data-pv-swiper]').each((_, sw) => {
     let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
     if (!cfg.loop || cfg.effect === 'fade' || $(sw).hasClass('swiper-fade') || $(sw).hasClass('swiper-vertical')) return;
-    const wr = $(sw).find('.swiper-wrapper').first(); if (!wr.length) return;
-    const sl = wr.children('.swiper-slide').toArray(); if (sl.length < 2) return;
+    const wr = $(sw).find('.swiper-wrapper, [data-pv-sw-w]').first(); if (!wr.length) return;
+    const sl = wr.children('.swiper-slide, [data-pv-sw-s]').toArray(); if (sl.length < 2) return;
     const idx = sl.map((e) => $(e).attr('data-swiper-slide-index'));
     if (sl.some((e) => /swiper-slide-duplicate(\s|$)/.test($(e).attr('class') || '')) || idx.some((v) => v == null || v === '' || isNaN(+v))) return;
     const k = typeof cfg.spv === 'number' && !cfg.bp ? Math.min(sl.length, Math.ceil(cfg.spv)) : sl.length;
@@ -2175,8 +2177,8 @@ function openOnFirst($) {
   $('[data-pv-swiper]').each((_, sw) => {
     let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
     if (!cfg.autoplay || $(sw).hasClass('swiper-vertical') || $(sw).attr('data-pv-states') !== undefined) return;
-    const wr = $(sw).find('.swiper-wrapper').first(); if (!wr.length) return;
-    const sl = wr.children('.swiper-slide').toArray(); if (sl.length < 2) return;
+    const wr = $(sw).find('.swiper-wrapper, [data-pv-sw-w]').first(); if (!wr.length) return;
+    const sl = wr.children('.swiper-slide, [data-pv-sw-s]').toArray(); if (sl.length < 2) return;
     const ri = (e, i) => { const v = $(e).attr('data-swiper-slide-index'); return v != null && v !== '' ? +v : i; };
     let first = sl.findIndex((e, i) => !/swiper-slide-duplicate(\s|$)/.test($(e).attr('class') || '') && ri(e, i) === 0); if (first < 0) first = 0;
     if (sl.some((e) => $(e).hasClass('swiper-slide-active'))) sl.forEach((e, i) => $(e).toggleClass('swiper-slide-active', i === first));
