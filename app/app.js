@@ -2,7 +2,7 @@
 // (A "Preserve" is what the code calls a copy; the word copy stays out of what people read, where it reads as page text.)
 // Plain JS, no build step. Routes: #/ dashboard, #/new, #/copy/<id>, #/settings (#/plan, its old address, goes there).
 import { store, PLANS } from './store.js';
-import { GOOGLE } from './config.js';
+import { GOOGLE, HOME } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
 import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
 
@@ -133,14 +133,21 @@ function underwayCard(c, refine, then) {
 const noShot = (img) => { const d = document.createElement('div'); d.className = 'noshot'; d.textContent = img.alt; img.replaceWith(d); };
 window.preserveNoShot = noShot;
 
+// Signing out lands on the home page, preserve.studio (Jeremy, 2026-12-21). The demo stays in the app: it has no
+// account to leave, and the sign-in screen is where it starts again.
+async function signOut() {
+  await store.signOut();
+  if (store.real) location.href = HOME; else location.hash = '#/';
+}
+
 function shell(body, { back } = {}) {
   app.innerHTML = `<header class="top"><a href="#/" class="brand">Preserve</a>
-    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Back</a>` : ''}<a href="#/settings">Settings</a>
+    <nav>${back ? `<a href="${back}" class="back">${ic('back')} Dashboard</a>` : ''}<a href="#/settings">Settings</a>
     <button class="link" id="out">Sign out</button></nav></header>
     <main>${body}</main>
     <dialog id="cdlg"></dialog>
     ${store.real ? '' : '<div class="demo-bar">Demo: everything here is stored only in this browser, and new Preserves are simulated. <button class="link" id="reset">Reset demo</button></div>'}`;
-  $('#out').onclick = async () => { await store.signOut(); location.hash = '#/'; };
+  $('#out').onclick = signOut;
   if ($('#reset')) $('#reset').onclick = () => { store.reset(); location.hash = '#/'; };
   readyTitle();
 }
@@ -356,6 +363,7 @@ function card(c) {
   const accepted = ['ready', 'paused', 'archived'].includes(c.status);
   const del = `<button class="link danger" data-del="${c.id}">Delete</button>`;
   // A pending or failed Preserve has no page to open (Jeremy, 2026-11-24): its picture only shows how it's going.
+  // An accepted Preserve's View opens what visitors see, in a new tab, like View on its Share tab (Jeremy, 2026-12-21).
   const pending = c.status === 'processing', open = !pending && c.status !== 'failed', e = pending ? eta(c) : null;
   return `<article class="copy">
     ${shotOf(c, t)}
@@ -363,7 +371,7 @@ function card(c) {
     <div class="sub">${esc(hostOf(c))} · ${day(c.created)}</div>
     ${pending ? `<div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>` : ''}
     ${c.refineFailed ? '<p class="note small">This refinement didn’t finish and we’re investigating.</p>' : ''}
-    ${accepted ? `<div class="actions"><button class="btn small" data-link="${c.id}">Copy link</button><button class="btn small secondary" data-embed="${c.id}">Copy embed code</button></div>
+    ${accepted ? `<div class="actions"><button class="btn small" data-link="${c.id}">Copy link</button><button class="btn small secondary" data-embed="${c.id}">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <div class="actions minor"><label class="switch"><input type="checkbox" data-live="${c.id}" ${c.status === 'archived' ? '' : 'checked'}><span class="knob"></span><span class="on">Live</span><span class="off">Archived</span></label>
         <a class="link" href="#/copy/${c.id}">Manage</a><span class="push"></span>${del}</div>`
       : c.status === 'review' ? `<div class="actions"><a class="btn small" href="#/copy/${c.id}">Review</a></div><div class="actions minor">${del}</div>`
@@ -502,7 +510,7 @@ const toFixAll = (c) => c.lastRoundAt ? pinsFor(c, 'check').filter((p) => p.at >
 function copyPage(id) {
   const c = store.copy(id);
   if (!c || c.status === 'deleted') { location.hash = '#/'; return; }
-  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false, tourPath: null, draftFiles: false, ctaOpen: false };
+  if (view.id !== id) view = { ...view, id, page: null, tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {}, draftSrc: '', draftBrief: null, draftVoiceOff: false, tourPath: null, draftFiles: false, ctaOpen: false, hintAt: null };
   // Pending (a first copy or a refinement) and failed Preserves have no page of their own: no access while a refinement
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
@@ -827,9 +835,30 @@ function areaHint() {
   const h = $('#hint'); if (!h) return;
   const n = view.area?.sels?.length || 0;
   h.classList.add('act');
-  h.innerHTML = `<span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  h.innerHTML = `<span class="grip" title="Drag to move" aria-hidden="true">⠿</span><span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
   $('#adone').onclick = areaDone;
   $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
+  moveableBar(h);
+}
+// The bar sits over the top of the preview, often right on the site's own menu, and it takes clicks while a stop's
+// area is being selected: Dave couldn't pick the location menu under it on his Judge Global Preserve (2026-12-21).
+// It can be dragged anywhere over the preview, and stays where it was put while this Preserve is open.
+function moveableBar(h) {
+  const fw = $('#fw'); if (!fw) return;
+  const place = () => {
+    if (!view.hintAt) return;
+    const x = Math.max(0, Math.min(view.hintAt.x, fw.clientWidth - h.offsetWidth)), y = Math.max(0, Math.min(view.hintAt.y, fw.clientHeight - h.offsetHeight));
+    Object.assign(h.style, { left: `${x}px`, top: `${y}px`, transform: 'none' });
+  };
+  place();
+  h.onpointerdown = (e) => {
+    if (e.target.closest('button') || e.button) return;
+    e.preventDefault();
+    const r = h.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    h.setPointerCapture(e.pointerId); h.classList.add('drag');
+    h.onpointermove = (m) => { const f = fw.getBoundingClientRect(); view.hintAt = { x: m.clientX - f.left - dx, y: m.clientY - f.top - dy }; place(); };
+    h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; h.classList.remove('drag'); };
+  };
 }
 function areaDone() {
   const a = view.area, forWhat = view.pinFor, id = view.id; if (!a?.sels?.length) return;
@@ -962,7 +991,7 @@ function panel(c, review) {
       <div class="stack"><button class="btn wide" data-t2="check">Next: Look and Feel</button></div>`;
   } else if (view.tab === 'tour') {
     // Saving the button redraws this panel; keep what is being typed in the other box.
-    const ae = document.activeElement, keepCta = ae && /^(cta[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
+    const ae = document.activeElement, keepCta = ae && /^(sc[lu]|tdsrc)$/.test(ae.id || '') ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     const lost = pinsFor(c, 'tour').filter((p) => onScreen(c, p) && view.missing.includes(stopAt(p).blockId)).length;
     P.innerHTML = `${flash}<h2>Guided Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
@@ -970,7 +999,7 @@ function panel(c, review) {
       ${ctaSection(true)}
       ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
-    wireStudioCta(() => copyPage(c.id));
+    wireStudioCta(() => keepTyping(() => copyPage(c.id)));
     wireDraft(c);
     wireTourPath(c);
   } else if (view.tab === 'talent') {
@@ -1457,6 +1486,10 @@ function readerBox() {
 const FONT_ROLES = [['heading', 'Headline font', 'Tour stop titles and names in Team', 'Newsreader'], ['body', 'Text font', 'Everything else: stops, buttons and the visitor note', 'Inter']];
 const FACE_W = /^([1-9]00( [1-9]00)?|normal|bold)$/;
 const sameFont = (a, b) => (!a && !b) || (!!a && !!b && a.use === b.use && a.family === b.family);
+// A font that comes with the computer (Helvetica Neue, Georgia) can't be served to visitors whose computer lacks it, and
+// the reader looks for no substitute for it, so the menus used to offer only our standard fonts: Armin's site, set in
+// Helvetica Neue, imported no fonts (2026-12-21). These free fonts are drawn to the same widths.
+const SYSTEM_SUBS = { helvetica: 'Arimo', 'helvetica neue': 'Arimo', arial: 'Arimo', times: 'Tinos', 'times new roman': 'Tinos', georgia: 'Gelasio', courier: 'Cousine', 'courier new': 'Cousine', 'segoe ui': 'Inter', 'system-ui': 'Inter', '-apple-system': 'Inter', blinkmacsystemfont: 'Inter' };
 function fontChoices(role, ar) {
   const f = ar?.fonts?.brand?.[role], out = [];
   if (f?.family) {
@@ -1467,7 +1500,8 @@ function fontChoices(role, ar) {
         .filter((x) => /^https?:\/\//.test(x.url || '') && FACE_W.test(x.weight) && ['normal', 'italic', 'oblique'].includes(x.style)).slice(0, 12);
       if (files.length) out.push({ k: 'site', label: `${f.family}, your site’s own font files`, spec: { use: 'upload', family: f.family, files }, upload: true });
     }
-    if (f.substitute && f.substitute !== f.family) out.push({ k: 'sub', label: `${f.substitute}, the closest free font to ${f.family}`, spec: { use: 'substitute', family: f.substitute, of: f.family } });
+    const sub = f.substitute || (f.kind === 'system' ? SYSTEM_SUBS[f.family.toLowerCase()] : null);
+    if (sub && sub !== f.family) out.push({ k: 'sub', label: `${sub}, the closest free font to ${f.family}`, spec: { use: 'substitute', family: sub, of: f.family } });
   }
   return out;
 }
@@ -1587,7 +1621,9 @@ const saveBrandAll = () => { clearTimeout(brandTimer); return (brandSaving = bra
 function wireBrand() {
   const box = $('#brand'); if (!box) return;
   const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
-  const redraw = () => { const y = scrollY; settingsPage(); scrollTo(0, y); };
+  // A box's change lands as it loses focus, before the click that took the focus elsewhere has put it in the next box:
+  // redrawn at once, that next box was gone and the click with it. Drawn a moment later, the next box keeps the cursor.
+  const redraw = () => setTimeout(() => { const y = scrollY; settingsPage(); scrollTo(0, y); });
   const set = (k, v, again) => {
     brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
     if (again) return redraw();
@@ -1614,7 +1650,16 @@ function wireBrand() {
   // in, its best guess fills the form and is saved (not applied).
   const take = (a) => {
     if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
-    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess, ...(iconChoices(a.result)[0] ? { icon: iconChoices(a.result)[0] } : {}) }; saveBrandSoon(); return true;
+    auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess, ...(iconChoices(a.result)[0] ? { icon: iconChoices(a.result)[0] } : {}) };
+    // The font menus start on the site's fonts too, not on our standard ones (Jeremy, 2026-12-21): the font itself when
+    // it can be used with no more steps, else its closest free font. One that needs a step first (the studio's word on
+    // its own font files, or an Adobe connection) is left in the menu to pick.
+    const adobeOn = store.adobe?.() && store.adobe().state !== 'disconnected';
+    for (const [role] of FONT_ROLES) {
+      const ch = fontChoices(role, a.result), site = ch.find((c) => c.k === 'site' && !c.upload && (!c.adobe || adobeOn)), pick = site || ch.find((c) => c.k === 'sub');
+      if (pick && store.brandFontsReady?.()) brandDraft.fonts = { ...(brandDraft.fonts || {}), [role]: pick.spec };
+    }
+    saveBrandSoon(); return true;
   };
   const poll = () => {
     clearTimeout(auditPoll);
@@ -1739,7 +1784,27 @@ function profileSection() {
     <dl class="facts">${me.name ? `<dt>Name</dt><dd>${esc(me.name)}</dd>` : ''}${me.email ? `<dt>Email</dt><dd>${esc(me.email)}</dd>` : ''}${st.name ? `<dt>Business</dt><dd>${esc(st.name)}</dd>` : ''}</dl>
     <div class="row"><button class="btn small secondary" id="out2">Sign out</button></div></section>`;
 }
-function settingsPage() {
+// Settings redraws whenever anything changes: every five seconds while a Preserve is being made, and while a brand
+// import is under way. That put back what was saved and dropped what was being typed, so Armin and Dave lost their
+// site's address in Branding mid-word (Jeremy, 2026-12-21). The box being typed in now keeps its words and cursor.
+const settingsPage = () => keepTyping(drawSettings);
+function keepTyping(draw) {
+  const ae = document.activeElement;
+  const typing = ae && app.contains(ae) && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && /^(text|url|search|email)$/.test(ae.type)));
+  const key = typing ? boxKey(ae) : null, was = key && { v: ae.value, s: ae.selectionStart, e: ae.selectionEnd };
+  draw();
+  const el = key && app.querySelector(key);
+  if (!el || el === ae) return;
+  el.value = was.v; el.focus();
+  try { el.setSelectionRange(was.s, was.e); } catch {}
+}
+// A box is found again by its id, or else by its first data- attribute (the brand color and font-name boxes).
+function boxKey(el) {
+  if (el.id) return '#' + CSS.escape(el.id);
+  const a = [...el.attributes].find((x) => x.name.startsWith('data-'));
+  return a ? `${el.tagName.toLowerCase()}[${a.name}="${a.value.replace(/["\\]/g, '\\$&')}"]` : null;
+}
+function drawSettings() {
   const cur = store.plan();
   shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
@@ -1752,7 +1817,7 @@ function settingsPage() {
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
     <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
-  if ($('#out2')) $('#out2').onclick = async () => { await store.signOut(); location.hash = '#/'; };
+  if ($('#out2')) $('#out2').onclick = signOut;
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   wireBrand();
   wireStudioCta();
@@ -1806,7 +1871,9 @@ function route() {
   if (h === '/new') return newCopy();
   if (h === '/settings') return settingsPage();
   if (h === '/plan') { location.hash = '#/settings'; return; }
-  if (h.startsWith('/copy/')) return copyPage(h.split('/')[2]);
+  // A refresh redraws the Preserve's page too: the box being typed in keeps its words (Armin lost letters in the Tour
+  // CTA, 2026-12-21). A redraw after a save goes straight to copyPage, so a saved box isn't filled again.
+  if (h.startsWith('/copy/')) return keepTyping(() => copyPage(h.split('/')[2]));
   if (h !== '/') location.hash = '#/';
   dashboard();
 }
