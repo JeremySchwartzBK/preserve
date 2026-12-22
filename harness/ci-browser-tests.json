@@ -52,6 +52,7 @@
   {"name": "Our liquid-image ripple draws over the picture only and never leaves it blank", "file": "test-liquid.mjs", "secs": 8},
   {"name": "Our refracted circles and lines bend the picture, follow the pointer or scroll, and rest plain", "file": "test-refract.mjs", "secs": 13},
   {"name": "Whole-page pictures stay as wide as the window", "file": "test-full-width.mjs", "secs": 3},
+  {"name": "A full-page photo shows restarted entrances at their end", "file": "test-full-photo-resize.mjs", "secs": 15},
   {"name": "Our own stylesheet's check leaves out parts the owner's code would build again", "file": "test-own-css-owner.mjs", "secs": 28},
   {"name": "Animated pictures, and parts laid over them, count as moving", "file": "test-motion-animated.mjs", "secs": 8},
   {"name": "Blocks that can't be seen, or sit over a slideshow, aren't judged by what's behind them", "file": "test-motion-hidden.mjs", "secs": 8},

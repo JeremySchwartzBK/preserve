@@ -662,8 +662,22 @@ export async function fullPageShot(page, opts = {}) {
   // The window's set width, not innerWidth: a phone browser zooms out to fit what sticks out, and innerWidth grows with it.
   const w = page.viewportSize()?.width;
   const h = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0)).catch(() => 0);
-  if (!w || !h) return page.screenshot({ ...opts, fullPage: true });
-  return page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
+  // The browser tells the page its window changed as it takes a photo taller than the window. A theme that sets
+  // its rows up again on that message starts their entrance once more, and the photo caught them at their first,
+  // unseen moment: both photos of Opro Mouthguards' live page showed its "Explore collections" section empty, the
+  // copy showed it as visitors do, and it was held for 43% of the page differing (Shopify held-back stores,
+  // 2026-12-22). While the photo is taken, an animation with an end that starts on that message is taken to its end
+  // (the ones already running are left alone). Not on Squarespace until a site check.
+  const guard = otherPlatform() && !ruleOff('photoResize');
+  if (guard) await page.evaluate(() => {
+    const had = new Set(document.getAnimations()), end = () => { for (const a of document.getAnimations()) { if (had.has(a)) continue; const t = a.effect && a.effect.getComputedTiming(); if (t && isFinite(t.endTime)) { try { a.finish(); } catch {} } had.add(a); } };
+    const on = () => { end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); }); };
+    addEventListener('resize', on); window.__pvPhotoOff = () => { removeEventListener('resize', on); delete window.__pvPhotoOff; };
+  }).catch(() => {});
+  try {
+    if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
+    return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
+  } finally { if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {}); }
 }
 
 // Galleries, carousels and slideshows, and their "next" / "previous" arrows (check.mjs probeGalleries, capture.mjs

@@ -1,0 +1,31 @@
+// A photo taller than the window makes the browser tell the page its window changed. A theme that sets its rows up
+// again on that message restarts their entrance, and the photo caught them unseen: Opro Mouthguards' live
+// "Explore collections" section came out empty in both photos of the live page (Shopify held-back stores,
+// 2026-12-22). An animation with an end that starts on that message is shown at its end in the photo.
+// Usage: node test-full-photo-resize.mjs
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+process.env.PRESERVE_PLATFORM = 'shopify';
+const { launch, fullPageShot } = await import('./lib.mjs');
+
+const PAGE = `<!doctype html><style>body{margin:0;background:#fff}@keyframes in{from{opacity:0}to{opacity:1}}
+#card{width:400px;height:300px;margin:40px;background:#c00}#card.in{animation:in .8s both}#spin{width:50px;height:50px;background:#00c;animation:in 1s infinite alternate}
+</style><div id="card" class="in"></div><div id="spin"></div><div style="height:2400px"></div>
+<script>addEventListener('resize',function(){var c=document.getElementById('card');c.classList.remove('in');void c.offsetWidth;c.classList.add('in')})</script>`;
+const browser = await launch();
+try {
+  const red = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'photoResize'; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    await page.setContent(PAGE); await page.waitForTimeout(1200);
+    const { data } = await sharp(await fullPageShot(page)).extract({ left: 200, top: 150, width: 20, height: 20 }).raw().toBuffer({ resolveWithObject: true });
+    const left = await page.evaluate(() => typeof window.__pvPhotoOff); await page.close();
+    return { r: data[0], g: data[1], left };
+  };
+  const a = await red(false);
+  assert.ok(a.r > 180 && a.g < 40, 'the card is photographed as it stands once in: ' + JSON.stringify(a));
+  assert.equal(a.left, 'undefined', 'nothing of ours is left on the page');
+  const b = await red(true);
+  assert.ok(b.g > 150, 'without it the photo catches the card as it starts again: ' + JSON.stringify(b));
+  console.log('full photo resize: ok');
+} finally { delete process.env.PRESERVE_OFF; await browser.close(); }
