@@ -38,6 +38,8 @@ try {
     foot: document.querySelector('footer').getAttribute('data-pv-spy'),
   }));
   assert.deepEqual(got, { h1: 'up', c0: 'fade0', c1: null, foot: '1' });
+  // The look it had comes back with it: the classes the page had added as it was scrolled (eNavvi's section).
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('section').className, document.querySelector('h1').className, document.querySelector('.card.x').className]), ['hero a', 't', 'card x']);
   // A silent film the site played, drawn again without what starts it (a Framer site after the tour of widths).
   await page.evaluate(() => { const v = document.createElement('video'); v.setAttribute('data-pv-played', ''); document.body.appendChild(v); });
   await page.evaluate(noteMarks);
