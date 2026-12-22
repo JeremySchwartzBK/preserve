@@ -231,9 +231,27 @@ export function restoreMarks() {
   const L = window.__pvMarks || []; delete window.__pvMarks;
   let gone = 0, back = 0;
   const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
+  // The part the site drew again comes back with the look it had, not only our marks: its new elements start from the
+  // site's first state (eNavvi, 2026-12-22: React drew a section again after a press without the class its own scroll
+  // watcher had added, so the section was saved see-through and stayed empty in the copy, though our entrance mark
+  // was put back). Old and new are walked side by side while their elements match, and each new one takes the old
+  // one's classes and written styles.
+  const walked = new Set(), at = (path) => { let x = document.body; for (const i of path) { x = x && x.children[i]; if (!x) break; } return x; };
+  const same = (a, b) => a.tagName === b.tagName && firstCls(a.getAttribute('class') || '') === firstCls(b.getAttribute('class') || '');
+  const walk = (o, n) => {
+    if (!same(o, n)) return;
+    for (const a of ['class', 'style']) { const v = o.getAttribute(a); if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
+    if (o.children.length === n.children.length) for (let i = 0; i < o.children.length; i++) walk(o.children[i], n.children[i]);
+  };
+  for (const m of L) {
+    if (m.e.isConnected) continue;
+    let r = m.e, k = 0; while (r.parentElement) { r = r.parentElement; k++; }
+    if (walked.has(r) || k >= m.path.length) continue; walked.add(r);
+    const x = at(m.path.slice(0, m.path.length - k)); if (x && x !== r) walk(r, x);
+  }
   for (const m of L) {
     if (m.e.isConnected) continue; gone++;
-    let x = document.body; for (const i of m.path) { x = x && x.children[i]; if (!x) break; }
+    const x = at(m.path);
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
     if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) continue;
