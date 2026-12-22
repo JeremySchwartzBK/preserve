@@ -2226,6 +2226,12 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
+  // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
+  // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
+  // page (first-copy fix, 2026-12-22). Past the window's bottom right corner no part is pointed at, and the page is
+  // not told the pointer left through the top, which some pages take as "about to leave".
+  if (!ruleOff('scrollPointerOff')) { const vp = page.viewportSize(); if (vp) { await page.mouse.move(vp.width + 50, vp.height + 50).catch(() => {}); await sleep(300); } }
   await page.evaluate(() => {
     window.__pvSL = new Set();
     window.__pvSLo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1) window.__pvSL.add(m.target); });
