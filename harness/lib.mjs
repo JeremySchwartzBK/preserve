@@ -158,6 +158,18 @@ export const OVERLAY_SELECTORS = [
 // the element (inKind's offer drawer, borrachito, Nov 30) beats a style sheet's display:none!important, and was in every
 // picture of the live phone page the copy was compared with.
 export const OVERLAY_HIDE_CSS = OVERLAY_SELECTORS.join(',') + '{display:none!important;visibility:hidden!important}';
+
+// A style of ours put in a live page. A site whose security policy refuses styles written into the page (Boom
+// Supersonic, 2026-12-22: style-src 'self' and one other address) refuses page.addStyleTag, which threw and ended its
+// capture; a style sheet built in script and adopted by the document is not refused. Returns a function that takes
+// the style out again.
+export async function addStyle(page, css) {
+  try { const t = await page.addStyleTag({ content: css }); return () => t.evaluate((x) => x.remove()).catch(() => {}); }
+  catch {
+    const id = await page.evaluate((css) => { const s = new CSSStyleSheet(); s.replaceSync(css); const L = (window.__pvSheets ||= []); L.push(s); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; return L.length - 1; }, css).catch(() => -1);
+    return () => page.evaluate((id) => { const s = (window.__pvSheets || [])[id]; if (s) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== s); }, id).catch(() => {});
+  }
+}
 // A pop-up that locks the page while it is open (Attentive's text sign-up on Lindsay Letters, 2026-12-11: ten seconds
 // after arrival it writes overflow hidden, position absolute and inset 0 on <html> and <body> through their style
 // attributes; the phone page then could not scroll for the whole capture, nothing below the first screen was
@@ -303,7 +315,7 @@ export async function hideOverlays(page) {
   // whose sign-up layer had locked it was photographed one window tall, and the copy, which scrolls, was held for
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
-  await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+  await addStyle(page, OVERLAY_HIDE_CSS);
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
 }

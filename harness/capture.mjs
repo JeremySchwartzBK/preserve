@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -1428,7 +1428,7 @@ export async function markMeasuredVars(page) {
     // so 0 left a white band with the white logo and menu on it (IE Galleryz, measuring K18, 2026-12-10).
     const vp = page.viewportSize();
     const nudge = async () => { if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); } else await page.evaluate(() => dispatchEvent(new Event('resize'))); };
-    const tag = await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+    const unhide = await addStyle(page, OVERLAY_HIDE_CSS);
     await nudge(); await sleep(500);
     const b = await page.evaluate(MEASURE_VARS);
     // Written heights, with the overlays still hidden: read now and with the window 100 px taller. One that grows with
@@ -1445,7 +1445,7 @@ export async function markMeasuredVars(page) {
         marks.push([k.split('|')[0], k.split('|')[1], f, Math.max(0, off)]);
       }
     }
-    await tag.evaluate((t) => t.remove()).catch(() => {});
+    await unhide();
     await nudge(); await sleep(400);
     const changed = Object.keys(b.now).filter((k) => a.now[k] !== undefined && a.now[k] !== b.now[k]);
     let out = a.out.filter((x) => !changed.includes(x.o + x.n));
@@ -5201,7 +5201,7 @@ export async function capture(url, outDir) {
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
-    await page.addStyleTag({ content: OVERLAY_HIDE_CSS });
+    await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
     await page.screenshot({ path: path.join(outDir, `ref-${prof}.png`) });
     await fullPageShot(page, { path: path.join(outDir, `ref-full-${prof}.png`) }).catch(() => {});

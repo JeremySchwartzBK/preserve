@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import * as cheerio from 'cheerio';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS } from './lib.mjs';
+import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle } from './lib.mjs';
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -995,7 +995,7 @@ export async function shots(base, layout, name) {
     // Transitions off once the page has settled: a full-page photo resizes the window for a moment, sizes written with
     // the window width change, and text with a transition is caught part way through, at a different point each time
     // (Back Bipoc's hover list, 2-4% apart between two photos of the same copy; gap row 128). Settled parts don't move.
-    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important}' }).catch(() => 0);
+    await addStyle(page, '*,*::before,*::after{transition:none!important}');
     await ready(); await sleep(300);
     // A full-page photo can itself make images reload; take it until two in a row agree.
     let shot = await page.screenshot({ fullPage: true });
