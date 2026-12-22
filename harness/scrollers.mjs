@@ -14,12 +14,14 @@
 //              data-pv-scr-items on the element whose children are the items, when that is not the box itself
 //   build    SCROLLER_SCRIPT plays it back with the browser's own smooth scrolling.
 //   check    probeScrollArrows(page): the same finding on the live page and on the copy, for behavior.mjs.
-import { sleep, OVERLAY_SELECTORS } from './lib.mjs';
+import { sleep, OVERLAY_SELECTORS, otherPlatform } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 // In the page: the boxes, and the buttons beside them that may be their arrows. Marks them data-pv-scq / data-pv-scb
 // (numbers) and returns their count. A button counts as a likely arrow by its name alone (class, label, attributes);
 // whether it is one is only ever decided by pressing it and seeing a box move.
-export function findScrollers(max) {
+export function findScrollers(arg) {
+  const max = Array.isArray(arg) ? arg[0] : arg, named = Array.isArray(arg) && !!arg[1];
   const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
   const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
   // An arrow can be see-through until the row is pointed at, and the back one hidden while the row rests at its start.
@@ -41,7 +43,13 @@ export function findScrollers(max) {
     if (boxes.length >= max) break;
   }
   const HINT = /next|prev(?!iew)|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
-  const hint = (b) => HINT.test([...b.attributes].filter((a) => !/^(style|href|src|data-pv-)/.test(a.name)).map((a) => a.name + ' ' + (a.value.length < 200 ? a.value : '')).join(' '));
+  // A button with nothing in its own name can still say what it is: by the only words it holds ("Next", "Previous",
+  // for screen readers), or by the theme's own element it sits in alone (<carousel-next-button><button class=
+  // "circle-button">: Mackage's journal row, whose arrows were never pressed and did nothing in the copy,
+  // 2026-12-22). Not on Squarespace until a site check.
+  const SAYS = /^(next|previous|prev|forward|back)\b/i;
+  const hint0 = (b) => HINT.test([...b.attributes].filter((a) => !/^(style|href|src|data-pv-)/.test(a.name)).map((a) => a.name + ' ' + (a.value.length < 200 ? a.value : '')).join(' '));
+  const hint = (b) => hint0(b) || (named && (SAYS.test((b.textContent || '').trim()) || (!!b.parentElement && b.parentElement.tagName.includes('-') && b.parentElement.querySelectorAll('button,[role="button"],a').length === 1 && HINT.test(b.parentElement.tagName))));
   let n = 0;
   const roots = new Set(boxes.map((e) => e.closest(BLOCK) || e.parentElement?.parentElement || e.parentElement));
   for (const root of roots) {
@@ -179,7 +187,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
   const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   try {
-    const n = await page.evaluate(findScrollers, max);
+    const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames')]);
     res.boxes = n.boxes; if (!n.boxes) return res;
     // Moving by themselves: every box watched at once from the top of the page (a hero slideshow), untouched.
     await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
@@ -293,7 +301,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
 
 // For the check: which arrows scroll a row, on the live page or on the copy. { <part>: presses that moved a row }.
 export async function probeScrollArrows(page, { max = 14 } = {}) {
-  const n = await page.evaluate(findScrollers, max).catch(() => null);
+  const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames')]).catch(() => null);
   if (!n || !n.boxes || !n.buttons) return {};
   const where = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-pv-scq]')].map((e) => [e.getAttribute('data-pv-scq'), window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'page' }]))).catch(() => ({}));
   const found = await pressArrows(page);
