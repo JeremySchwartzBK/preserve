@@ -46,7 +46,11 @@ export async function drawnAnimations(page) {
       if (n < 4) { out.left.push({ why: 'does not move by itself', src: src.slice(-48) }); continue; }
       const at = (names) => { for (const e of chain) for (const nm of names) { const v = e.getAttribute(nm); if (v != null) return v; } return null; };
       const loop = at(['data-loop', 'data-anim-loop', 'loop']), dir = at(['data-direction']);
-      box.setAttribute('data-pv-lottie', JSON.stringify({ src, loop: loop != null && /^(0|false)$/i.test(loop.trim()) ? 0 : 1, dir: dir != null && +dir === -1 ? -1 : 1 }));
+      // How long one round is to take, in seconds, where the page says so (Webflow's "duration" setting, data-duration:
+      // its code plays the file at its own length over this one; 0 is the file's own pace). A hint that only adds:
+      // without it the file plays at its own pace.
+      const dur = parseFloat(at(['data-duration']));
+      box.setAttribute('data-pv-lottie', JSON.stringify({ src, loop: loop != null && /^(0|false)$/i.test(loop.trim()) ? 0 : 1, dir: dir != null && +dir === -1 ? -1 : 1, ...(dur > 0 && dur < 3600 ? { dur } : {}) }));
       out.kept++;
     }
     scrollTo(0, y0);
@@ -109,6 +113,7 @@ function start(e){if(e.__pvL)return;var c;try{c=JSON.parse(e.getAttribute('data-
 function go(){if(e.__pvL===2||!window.lottie||!D[c.id])return;e.__pvL=2;
 [].slice.call(e.children).forEach(function(o){var t=o.tagName.toLowerCase();if(t==='svg'||t==='canvas')o.remove()});
 var a;try{a=window.lottie.loadAnimation({container:e,renderer:'svg',loop:c.loop!==0,autoplay:false,animationData:JSON.parse(JSON.stringify(D[c.id]))})}catch(x){return}
+if(c.dur>0)try{var n=a.getDuration();if(n>0&&Math.abs(n-c.dur)>.01)a.setSpeed(n/c.dur)}catch(x){}
 if(c.dir===-1){a.setDirection(-1);a.goToAndStop(Math.max(0,a.totalFrames-1),true)}a.play();e.__pvAnim=a}
 if(window.lottie)go();else{Q.push(go);if(!lib){lib=1;add(c.p,function(){Q.forEach(function(g){g()});Q=[]})}}
 if(!D[c.id]){(W[c.id]=W[c.id]||[]).push(go);if(!asked[c.id]){asked[c.id]=1;add(c.f)}}}

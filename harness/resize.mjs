@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { diffPct } from './check.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, addStyle, ENDLESS_MOTION_RECTS } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 // 1728: a window wider than the capture's. Sizes a site's script writes from the window stood at the capture width in
@@ -186,6 +187,8 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           // comparison below as well.
           const drawn = ruleOff('widthsDrawn') ? [] : await fresh.page.evaluate(ENDLESS_MOTION_RECTS, 'drawn').catch(() => []);
           if (drawn.length) { timed.push(...drawn); r.drawnLeftOut = drawn.length; }
+          // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
+          { const round = await fresh.page.evaluate(TIMED_PART_RECTS).catch(() => []); if (round.length) { timed.push(...round); r.roundLeftOut = round.length; } }
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
           // keeps the real form. The block's place and size still count.
@@ -198,7 +201,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); lap(`widths ${prof} ${w}: copy resized`);
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
-          if (timed.length - drawn.length) r.slideshowsLeftOut = timed.length - drawn.length;
+          if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
           // (What is left out as a drawing is left out here too: its frames are not the page differing from itself.)
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png', null, drawn, dpr), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png', null, drawn, dpr) };
           r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, drawn, drawn.length ? dpr : 1, null, { shift: 40 });
