@@ -292,6 +292,7 @@
   {"name": "Parts inside a section that is hidden as a whole keep their entrances", "file": "test-reveal-inside-holder.mjs", "secs": 25},
   {"name": "A header that sticks on scroll stays stuck in the copy", "file": "test-scroll-spy-stuck-header.mjs", "secs": 20},
   {"name": "What a header does on scroll is recorded with the pointer off the page", "file": "test-scroll-spy-pointer-off.mjs", "secs": 30},
+  {"name": "A part the header carries is not taken for a section of the page", "file": "test-scroll-spy-carried-target.mjs", "secs": 30},
   {"name": "A link with data-action never leaves the copy", "file": "test-replica-action-link.mjs", "secs": 15},
   {"name": "A link that only tells a plugin to open a window opens it in the copy, and it closes again", "file": "test-acts-script-link.mjs", "secs": 40},
   {"name": "A part a press moves elsewhere in the page (a phone menu lifted into a layer) is moved in the copy too, and put back", "file": "test-acts-moved-part.mjs", "secs": 60},

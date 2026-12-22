@@ -2642,7 +2642,7 @@ export async function headerScroll(page) {
 export async function scrollSpy(page) {
   // What the page does on scroll is read with the pointer on nothing (lib.mjs parkPointer).
   if (otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(300); }
-  const out = await page.evaluate(() => {
+  const out = await page.evaluate(async (inFlow) => {
     const T = [], seen = new Set();
     for (const a of document.querySelectorAll('a[href^="#"]')) {
       const id = a.getAttribute('href').slice(1); if (!id || seen.has(id)) continue; seen.add(id);
@@ -2651,10 +2651,24 @@ export async function scrollSpy(page) {
       const r = t.getBoundingClientRect(); if (r.height < 40) continue;
       T.push(t);
     }
+    // A section stays where it is on the page as the page scrolls. A part the window carries along does not, and is no
+    // section: Babywinkel's skip links name its search box and its menu drawer, both inside the header, the header's
+    // switch to "fixed" was tied to the drawer (held by the window, so always "reached"), and the copy opened with the
+    // header in its scrolled look and the message strip above it gone (2026-12-22). Not on Squarespace until a site check.
+    if (inFlow && T.length) {
+      const top = (t) => t.getBoundingClientRect().top + scrollY, shown = (t) => { const c = getComputedStyle(t); return c.visibility !== 'hidden' && c.display !== 'none'; };
+      const was = T.map(top), H = document.documentElement.scrollHeight - innerHeight, y = Math.min(H, Math.round(innerHeight * 1.5));
+      if (y > 60) {
+        scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350));
+        const now = T.map(top);
+        scrollTo({ top: 0, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350));
+        for (let i = T.length - 1; i >= 0; i--) if (Math.abs(now[i] - was[i]) > Math.max(8, y * 0.5) || !shown(T[i])) T.splice(i, 1);
+      }
+    }
     T.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
     T.forEach((t, i) => t.setAttribute('data-preserve-spyt', String(i)));
     return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
-  });
+  }, otherPlatform() && !ruleOff('spyTargetsInFlow'));
   const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
   // No sections named by links within the page (BetterPet Pro's "how it works" panel: the text beside the wavy line is
   // switched by a class name as each card passes; no links): the switches are found the same way and tied to whichever
