@@ -333,7 +333,7 @@ export const store = {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return 'That doesn’t look like a web address.'; }
     const { data: { session } } = await sb.auth.getSession();
     try {
-      const r = await fetch(`${HOST}/page-check?url=${encodeURIComponent(u.href)}`, { headers: { authorization: `Bearer ${session?.access_token || ''}` }, signal: AbortSignal.timeout(12000) });
+      const r = await fetch(`${HOST}/page-check?url=${encodeURIComponent(u.href)}`, { headers: session ? { authorization: `Bearer ${session.access_token}` } : {}, signal: AbortSignal.timeout(12000) });
       if (!r.ok) return null;
       // The check answers a code and its sentence (platform/host/src/page-check.js); people see the sentence. The code
       // alone used to show ("page-unreachable") on New Preserve (product QA, 2026-12-09).
@@ -349,7 +349,7 @@ export const store = {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return []; }
     const { data: { session } } = await sb.auth.getSession();
     try {
-      const r = await fetch(`${HOST}/site-pages?url=${encodeURIComponent(u.href)}`, { headers: { authorization: `Bearer ${session?.access_token || ''}` }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`${HOST}/site-pages?url=${encodeURIComponent(u.href)}`, { headers: session ? { authorization: `Bearer ${session.access_token}` } : {}, signal: AbortSignal.timeout(15000) });
       return r.ok ? (await r.json()).pages || [] : [];
     } catch { return []; }
   },

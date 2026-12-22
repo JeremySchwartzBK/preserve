@@ -395,18 +395,18 @@ function newCopy() {
   const from = newFrom, guest = !store.me();
   const etaWords = guest ? `It usually takes 30 to 90 minutes, depending on the site. We’ll email you from ${SENDER} when it’s ready to review.` : 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
   (guest ? (b) => { app.innerHTML = `<div class="signin">${b}</div>`; } : (b) => shell(b, { back: '#/' }))(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
-    <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
+    <form id="f">${guest ? `<h2 class="sendto">Where should we send your Preserve?</h2>
+    <label>Email<input type="email" id="email" required placeholder="you@studio.com" autocomplete="email"${from?.url ? ' autofocus' : ''}></label>
+    <p class="fine typo" id="typo" hidden></p>` : ''}
+    <label${guest ? ' class="addr"' : ''}>Page address<input id="u" placeholder="https://www.clientsite.com/" required${guest && from?.url ? '' : ' autofocus'} value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
-    <label class="check"><input type="checkbox" id="perm" required><span>${PERMISSION}</span></label>
-    ${guest ? `<h2 class="sendto">Where should we send your Preserve?</h2>
-    <label>Email<input type="email" id="email" required placeholder="you@studio.com" autocomplete="email"></label>
-    <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div>` : ''}
-    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
+    ${guest ? '<div id="ts" class="ts"></div>' : ''}
+    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
     <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p>
     ${guest ? `<div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p>` : ''}</div>`);
   if (guest) wireGuest();
-  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
+  const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
   let picked = null;
@@ -423,7 +423,7 @@ function newCopy() {
         if (list.length) {
           picked = new Set();
           pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = etaWords; });
-          $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
+          $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Start Preserve';
           return;
         }
       }
@@ -1849,8 +1849,6 @@ function drawSettings() {
 // should we send your Preserve?" in place of an account step. The build starts at once (platform/host/src/email-start.js);
 // the "Preserve is ready" email's link signs them in, and the account appears then. Google signs in first instead.
 const SENDER = 'hello@mail.preserve.studio';
-// The permission line Jeremy approved (sign-up plan, 2026-10-26), on every new Preserve.
-const PERMISSION = 'I have permission to include this website page in my portfolio or other marketing materials.';
 const TOUR_GUIDE = `${HOME}/help/make-a-great-tour/`;
 // Common address slips: a near miss of a big mail service, or of .com.
 const MAIL_HOSTS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'me.com', 'live.com', 'proton.me', 'protonmail.com', 'msn.com', 'mac.com', 'googlemail.com'];
