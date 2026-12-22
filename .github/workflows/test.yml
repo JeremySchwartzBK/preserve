@@ -4,9 +4,18 @@ on:
   push:
     branches: [main]
   workflow_call:   # deploy.yml runs these before any deploy
+# A new push to a pull request replaces the run for the commit before it: without this, every push queued nine more
+# jobs behind the ones it had just made pointless, and on 2026-12-22 the whole repository waited over an hour for a
+# runner. Runs on main, and the ones deploy.yml calls, each keep a group of their own and are never cancelled.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Every job has a time limit with room above its slowest normal run (a browser part takes 25 to 40 minutes; the
+# others a minute or two). Without one a hung job holds a runner for six hours, as one did on main that same day.
 jobs:
   website:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +28,7 @@ jobs:
         run: npm ci && npm run build
   platform:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -133,6 +143,7 @@ jobs:
   # Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
   browser-part:
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +164,7 @@ jobs:
   # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
   viewer:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -173,6 +185,7 @@ jobs:
   # One result for all the parts, under the name the single job had.
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: browser-part
     if: always()
     steps:
