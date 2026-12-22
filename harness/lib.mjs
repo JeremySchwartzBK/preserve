@@ -230,8 +230,8 @@ export async function addStyle(page, css) {
 // recorded as a visitor sees it, the header was saved in its scrolled look and the lock itself was saved, since the
 // page was already locked when capture noted how it arrived). We set the pop-up aside, so its lock goes with it: while
 // a known or marked pop-up covers at least half the window, style properties on <html> and <body> that stop the
-// page scrolling are taken off, each one only if the page stays free without it. Classes are left alone (the site's
-// own). Watches the two style attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
+// page scrolling are taken off, each one only if the page stays free without it. Where no style property is the lock,
+// a single class that is. Watches the two style and class attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
 // sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
 export function unlockPromoLock(sel) {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
@@ -252,16 +252,22 @@ export function unlockPromoLock(sel) {
       if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
     }
     for (const [off] of undo) off();
-    if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
-    let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
-    return n;
+    if (!rootLocked()) { let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } } return n; }
+    for (const [, on] of undo) on();
+    // The lock can be a class the pop-up's own code puts on <html> or <body> (Klaviyo's
+    // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
+    // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
+    for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      e.classList.remove(c); if (!rootLocked()) return 1; e.classList.add(c);
+    }
+    return 0;
   };
   const n = once();
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
     const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style'] });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'] });
   }
   return n;
 }

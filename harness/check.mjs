@@ -817,6 +817,13 @@ export async function countBrokenImages() {
 // lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
 // is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
 // Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
+// Runs in the page: true when the window cannot scroll (overflow hidden or clip reaches it from <html>, or from
+// <body> when <html> leaves it alone) although the page is at least 300 px taller than the window.
+export function lockedPage() {
+  const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
+  const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
+  return lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300;
+}
 export function emptyPage() {
   const b = document.body; if (!b) return true;
   if ((b.innerText || '').trim()) return false;
@@ -955,6 +962,14 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   if (isCopy && !out.loadError) {
     const empty = await page.evaluate(emptyPage).catch(() => false);
     if (empty) out.loadError = 'the copy shows an empty page: no words and no pictures';
+  }
+  // Nor a copy a visitor cannot scroll: a pop-up's lock saved on <html> or <body> (overflow hidden for the window)
+  // while the page runs on below it. Every probe here scrolls by script, which a lock does not stop, so Girlfriend
+  // Collective's copy, held at its first screen for anyone with a wheel or a finger, came out "ready" (Shopify round 4,
+  // seen by eye 2026-12-22). Other platforms for now, until a look over stored Squarespace copies.
+  if (isCopy && !out.loadError && otherPlatform() && !ruleOff('copyScrolls')) {
+    const locked = await page.evaluate(lockedPage).catch(() => false);
+    if (locked) out.loadError = 'the copy cannot be scrolled: the page is locked at its first screen';
   }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)

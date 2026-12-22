@@ -48,5 +48,21 @@ try {
   await p.evaluate(popup); await p.evaluate(lock);
   await hideOverlays(p);
   assert.equal(await canScroll(p), true, 'the check sees the live page unlocked');
+  // The lock as a class of the pop-up's own (Klaviyo): the class goes when the pop-up is open, now or later, and the
+  // store's other classes stay; without a pop-up it stays.
+  const html2 = html.replace('<style>', '<style>.app-prevent-body-scrolling{overflow:hidden}').replace('<body>', '<body class="template-index light">');
+  const locked = (p) => p.evaluate(() => document.body.className);
+  await p.setContent(html2);
+  await p.evaluate(popup); await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling'));
+  assert.equal(await p.evaluate(unlockPromoLock, sel), 1, 'the lock class is taken off');
+  assert.equal((await locked(p)).split(/\s+/).sort().join(' '), 'light template-index', 'and only that class');
+  await p.setContent(html2);
+  await p.evaluate(unlockPromoLock, sel);
+  await p.evaluate(popup); await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling')); await p.waitForTimeout(100);
+  assert.ok(!/prevent/.test(await locked(p)), 'a later pop-up’s lock class is undone by itself');
+  await p.setContent(html2);
+  await p.evaluate(unlockPromoLock, sel);
+  await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling')); await p.waitForTimeout(100);
+  assert.ok(/prevent/.test(await locked(p)), 'a lock class without a pop-up is left alone');
   console.log('ok');
 } finally { await b.close(); }

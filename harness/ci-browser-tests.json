@@ -149,6 +149,7 @@
   {"name": "A picture whose address waits under another data name gets its file", "file": "test-capture-manual-src.mjs", "secs": 5},
   {"name": "Text a site sizes to fill its box keeps filling it at every width", "file": "test-fit-text.mjs", "secs": 6},
   {"name": "A component that only arranges the page's own content keeps its shadow tree instead of becoming a picture", "file": "test-capture-shadow-kept.mjs", "secs": 10},
+  {"name": "A copy saved locked at its first screen is not ready", "file": "test-check-locked-page.mjs", "secs": 5},
   {"name": "Heights a theme measures into style variables are worked out again in the copy", "file": "test-measured-vars.mjs", "secs": 5},
   {"name": "A height a theme writes on a part from the window's height is written again in the copy", "file": "test-measured-heights.mjs", "secs": 5},
   {"name": "A header its site folds into a menu button as the window narrows folds in the copy", "file": "test-width-states.mjs", "secs": 12},
