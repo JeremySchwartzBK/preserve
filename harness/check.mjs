@@ -608,6 +608,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const prev = out[bl.key];
         if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
       }
+      // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
+      // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
+      // opens, so every look catches the same stop: on BetterPet's phone page the left quarter of the picture, which
+      // differs between most stops, hardly did between those two, twice, and the copy was held as frozen there
+      // (2026-12-22). Where the round is seen going in any cell its parts cover, all the cells they cover count.
+      if (isCopy) {
+        const round = await page.evaluate(() => (document.documentElement.hasAttribute('data-pv-tparts') ? [...document.querySelectorAll('[data-pv-tp]')].map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2) : [])).catch(() => []);
+        const over = round.length ? cells.filter((bl) => round.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h)) : [];
+        if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+      }
       for (const bl of blocks) {
         const frac = paths(bl);
         const id = bl.at.blockId, prev = out[id];
