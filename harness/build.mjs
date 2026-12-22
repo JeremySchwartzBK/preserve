@@ -1102,6 +1102,10 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 // something else of ours brings it in then (the stand-in for Squarespace's site-wide entrances, MOTION_SCRIPT), and
 // played over that, the record showed the first screen at once and then made it jump (Minaa B, 2026-12-12). Where
 // such a part stands shown all the same (the next paragraph's case), the record is its only entrance and plays.
+// Unseen is judged for every part before any record is set waiting: a part inside one that has an entrance of its
+// own (a section that fades in, its heading and form then sliding in one after the other) would otherwise find the
+// section already held at its first frame by us, count as unseen by its own styles, and never play: the newsletter
+// section at the foot of Tenn Travel's page faded in with its words simply there (Shopify round 4, 2026-12-22).
 // Where a rule marked "!important" holds a property the entrance animates (a template's own "shown" rule, carried into
 // our stylesheet: Squarespace's site-wide fade-in sets opacity that way, so the first screen of such copies opened
 // with everything already there; Ryan Matthew Cohn, 2026-12-12), a browser animation cannot move it. Such a property
@@ -1115,8 +1119,9 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
 if(window.__pvStill||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
 function unseen(e){for(var o=1,i=0;e&&e.nodeType===1&&i<8;e=e.parentElement,i++){var s=getComputedStyle(e);if(s.visibility==='hidden')return true;o*=+s.opacity;if(o<.05)return true}return false}
-var L=[];[].forEach.call(document.querySelectorAll('[data-pv-reveal]'),function(el){var c;try{c=JSON.parse(el.getAttribute('data-pv-reveal'))}catch(e){return}if(!el.animate||!c||!c.a)return;
-if(c.f<0&&unseen(el))return;
+var L=[],Q=[];[].forEach.call(document.querySelectorAll('[data-pv-reveal]'),function(el){var c;try{c=JSON.parse(el.getAttribute('data-pv-reveal'))}catch(e){return}if(!el.animate||!c||!c.a)return;
+if(c.f<0&&unseen(el))return;Q.push([el,c])});
+Q.forEach(function(q){var el=q[0],c=q[1];
 var as=[],sp=[];c.a.forEach(function(x){try{var o={duration:x.d,delay:(x.dl||0)+(c.st||0),easing:x.e||'linear',iterations:x.n||1,direction:x.dir||'normal',fill:'both'};if(x.pe)o.pseudoElement=x.pe;var a=el.animate(x.k,o);a.pause();as.push(a);sp.push(x.pe?null:[x.k,o])}catch(e){}});
 if(as.length)L.push({el:el,f:+c.f||0,as:as,sp:sp})});
 if(!L.length)return;
