@@ -298,6 +298,7 @@
   {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
   {"name": "A press that swaps part of the page for something else leaves the page whole", "file": "test-acts-swap-restored.mjs", "secs": 6},
   {"name": "A menu button that swaps its own icon is kept, and shows the right icon open and closed", "file": "test-acts-icon-swap.mjs", "secs": 6},
+  {"name": "A press that a site's own router turns into another page is sent back and left out", "file": "test-acts-router-away.mjs", "secs": 12},
   {"name": "Closing a recorded state undoes only what opening it changed", "file": "test-acts-undo-only-done.mjs", "secs": 4},
   {"name": "A window the check's own tests opened is closed before the scroll test", "file": "test-behavior-opened-window.mjs", "secs": 25},
   {"name": "A phone menu button inside a header box that listens for it is pressed and closes again", "file": "test-acts-phone-menu-box.mjs", "secs": 25},

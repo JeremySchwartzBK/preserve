@@ -287,7 +287,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     new MutationObserver((rs) => { for (const r of rs) { const o = M.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; M.set(r.target, o); } } })
       .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
   }).catch(() => 0);
-  const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; };
+  let last = null; const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; last = why; };
   // Parts that put elements in and take them out by themselves (a hero that types prompts and swaps pictures on its
   // own clock), found by watching the page for a few seconds first. What happens inside them while we press is
   // theirs, not the press's: flora.ai's hero added reply lines while a header menu was hovered, so each menu read as
@@ -418,6 +418,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   await page.evaluate(() => {
     window.__pvOpen = window.open; window.open = () => { window.__pvNavs++; return null; };
     window.__pvNavs = 0;
+    // Where the page is: a site whose own router changes pages in place (Next.js and the like) moves the address
+    // without loading a new document (see "goes to another page" below).
+    window.__pvPath0 = location.pathname;
     // Last in line: a link click no script took over would have gone to another page (counted, then stopped).
     window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !/^#/.test(a.getAttribute('href') || '') && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
     addEventListener('click', window.__pvStopNav);
@@ -660,7 +663,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
   // (The hovers a sweep of the pointer found come last: effects, where the others are the menus a visitor needs.)
   const order = [...cands.filter((c) => c.k === 'h' && c.why !== 'sweep'), ...cands.filter((c) => c.k !== 'h'), ...cands.filter((c) => c.k === 'h' && c.why === 'sweep')], hoverKept = new Set();
+  // The site's own router moving the page elsewhere in place (see the end of each press below), and sending it back.
+  const routedAway = () => page.evaluate(() => location.pathname !== window.__pvPath0).catch(() => false);
+  const routeBack = async () => {
+    await page.evaluate(() => history.back()).catch(() => {});
+    for (let k = 0; k < 25 && await routedAway(); k++) await sleep(200);
+    await sleep(800); await settle();
+    return !(await routedAway());
+  };
   for (const c of order) {
+    const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
     if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
@@ -970,9 +982,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }
     }
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
+    // A press the site's own router took over (a Next.js link or button: the address and the whole page change in
+    // place, no new document, seconds later once the other page's data has come). Left like that, the page was saved
+    // as the other page: Altos Labs' home was saved as its Featured page (custom-site round 0, 2026-12-21). The router
+    // is sent back, and the press is left out as one that goes to another page.
+    if (c.k === 'c' && await routedAway()) {
+      if (states.length > kept0) { states.length = kept0; } else if (out.skipped[last] > 0) out.skipped[last]--;
+      skip('goes to another page');
+      if (!(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+    }
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
 
+  // A router that answered the last press late.
+  if (!out.error) { await sleep(2000); if (await routedAway()) { skip('goes to another page'); if (!(await routeBack())) out.error = 'the page went to another page while we clicked'; } }
   // An empty part our undo put back that the page has made anew by now (see __pvUntwin) goes again.
   await page.evaluate(() => { for (const n of window.__pvPutBack || []) { const p = n.parentElement; if (n.isConnected && p && [...p.children].some((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim())) n.remove(); } }).catch(() => {});
   // What lay over the last few we couldn't press, for the record.
