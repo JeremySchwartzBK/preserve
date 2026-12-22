@@ -83,6 +83,11 @@ const FIND = (start) => {
     const named = ARROW.test(w) && !/preview|review|rating|badge|\bstars?\b/i.test(w);
     const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
+    // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
+    // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
+    // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
+    // by pictures. A film's play button still is.
+    if (kind === 'play' && /pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;
     // The part the control moves: the nearest box around it big enough to hold a row of pictures.
     let part = e.parentElement;
     while (part && part !== document.body) { const q = part.getBoundingClientRect(); if (q.width >= 200 && q.height >= 100 && q.width * q.height >= 4 * r.width * r.height) break; part = part.parentElement; }
@@ -129,6 +134,7 @@ const FIND = (start) => {
       if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
       const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
       if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
+      if (/pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;   // a slideshow's pause button: see above
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
       const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
