@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -5244,6 +5244,8 @@ export async function capture(url, outDir) {
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
     const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
+    // The phone page in the window the copy will have (lib.mjs phoneRootClip).
+    if (await phoneRootClip(page).catch(() => false)) (info.phoneRootClip ||= {})[prof] = true;
     if (!ruleOff('lateStarts')) { const ls = await lateStarts(page).catch(() => []); if (ls.length) { (info.lateStarts ||= {})[prof] = ls; await sleep(1000); } }
     if (!ruleOff('embedStandIns')) { const es = await embedStandIns(page).catch(() => []); if (es.length) (info.embedStandIns ||= {})[prof] = es; }
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a

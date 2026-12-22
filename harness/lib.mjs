@@ -369,6 +369,22 @@ export async function passEntryScreens(page) {
   return passed;
 }
 
+// A phone page with something wider than the screen gets a wider layout window in the browser (Gaia Baby: one banner
+// picture 480 px wide made the window 481 by 1039 on a 390 by 844 phone): a pinned section a "window" tall is taller,
+// the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
+// page clips sideways at its root (build.mjs CLIP_CSS), so its window is the phone's. Capture and every look the
+// check takes at the live page give the live page the same clip first, so both are the same window; the check held
+// the copy for four differences that were only this (2026-12-22). Other platforms, phone-sized windows only.
+// PRESERVE_OFF=phoneRootClip. -> true when the clip was needed.
+export async function phoneRootClip(page) {
+  if (!otherPlatform() || ruleOff('phoneRootClip')) return false;
+  const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
+  const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
+  if (!wide) return false;
+  await addStyle(page, 'html,body{overflow-x:clip}'); await sleep(300);
+  return true;
+}
+
 // Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
 // window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
@@ -392,6 +408,7 @@ export async function hideOverlays(page) {
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
   await addStyle(page, OVERLAY_HIDE_CSS);
+  await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
 }
