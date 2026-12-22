@@ -4,7 +4,7 @@
 import { shell } from './embed-frame.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { PLANS } from './store-local.js';
-import { SUPABASE_URL, SUPABASE_KEY, VIEW, HOST } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, VIEW, HOST, TURNSTILE_SITEKEY } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' } });
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
@@ -24,6 +24,21 @@ let signedInAs = null;   // who the data on screen belongs to
 const justUploaded = {};
 const listeners = new Set();
 const emit = () => listeners.forEach((f) => f());
+// What a start with just an email can be refused for (start_by_email, schema-email-start.sql), as people read it.
+const START_ERRORS = {
+  'bad-email': 'That doesn’t look like an email address.',
+  'bot-check': 'We couldn’t confirm you’re not a bot. Refresh the page and try again.',
+  'starts-paused': 'We’ve paused new Preserves for a little while. Try again later, or sign in to your account.',
+  'busy-today': 'We’ve had a lot of new Preserves today. Try again tomorrow, or sign in to your account.',
+  'email-limit': 'This email address has started three Preserves today. Try again tomorrow, or sign in to your account.',
+  'email-busy': 'A Preserve for this email address is already being made. We’ll email you when it’s ready, and you can start another then.',
+  'ip-limit': 'Several Preserves have been started from here today. Try again tomorrow, or sign in to your account.',
+  'site-limit': 'This site has had several Preserves started today. Try again tomorrow.',
+  'daily-limit': 'This account has made its limit of new Preserves for today. You can make more tomorrow.',
+  'plan-limit': 'This account’s Live Preserves are all in use. Sign in to archive one or upgrade.',
+  'already-sent': 'We’ve already sent the email, so the address can’t change now.',
+  'too-many': 'The address has been changed too many times.',
+};
 const AUDIT_COLS = 'url,state,result,error,requested_at,finished_at';
 const auditOf = (r) => ({ url: r.url, state: r.state, result: r.result, error: r.error, at: r.requested_at, done: r.finished_at });
 const say = (e) => { const m = e?.message || String(e); return ERRORS[m] ?? (m === 'daily-limit' ? `Your studio has made ${studio?.daily_limit ?? 20} new Preserves in the last 24 hours, which is the limit. You can make more tomorrow. Refinements aren’t counted.` : m === 'plan-limit' ? `Your ${planOf().name} plan’s Live Preserves are all in use. Archive a Live Preserve or upgrade your plan first.` : unsaid(m)); };
@@ -328,7 +343,7 @@ export const store = {
   },
   // How many more pages of the site a new Preserve may take (studio.page_limit, schema-inner-pages.sql): 0 until a plan
   // turns the page picker on.
-  pageLimit: () => studio?.page_limit || 0,
+  pageLimit: () => (me ? studio?.page_limit || 0 : 5),   // a guest gets the usual allowance (schema-inner-pages.sql)
   // The site's other pages, from its sitemap, menu pages first (platform/host/src/site-pages.js); [] when unknown.
   async sitePages(url) {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return []; }
@@ -343,6 +358,31 @@ export const store = {
     try { return { id: await (pages.length ? rpc('request_copy_pages', { page_url: u.href, pages }) : rpc('request_copy', { page_url: u.href })) }; } catch (e) { return { error: say(e) }; }
   },
   refine: (id) => act('refine_copy', { cid: id }),
+  // Starting with just an email (platform/host/src/email-start.js, schema-email-start.sql). Off until the bot check
+  // has its key (config.js), so until then people sign in first as before.
+  guestStart: !!TURNSTILE_SITEKEY,
+  turnstileKey: TURNSTILE_SITEKEY,
+  async startByEmail(email, url, pages, turnstile) {
+    let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return { error: 'That doesn’t look like a web address.' }; }
+    try {
+      const r = await fetch(`${HOST}/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, url: u.href, pages, turnstile }), signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => ({}));
+      return j.token ? { token: j.token } : { error: START_ERRORS[j.error] || say(j.error || 'failed') };
+    } catch (e) { return { error: say(e) }; }
+  },
+  async startStatus(token) { const { data, error } = await sb.rpc('start_status', { tok: token }); return error ? { error: error.message } : data; },
+  async changeStartEmail(token, email) { const { error } = await sb.rpc('change_start_email', { tok: token, em: email }); return error ? (START_ERRORS[error.message] || say(error)) : null; },
+  // The ready email's link: a fresh sign-in made at the moment it's opened. { copy } once signed in, or { expired, email }.
+  async readyLink(token) {
+    try {
+      const r = await fetch(`${HOST}/ready-link`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }), signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => ({}));
+      if (j.expired) return { expired: true, email: j.email };
+      if (!j.token_hash) return { error: true };
+      const { error } = await sb.auth.verifyOtp({ token_hash: j.token_hash, type: 'magiclink' });
+      return error ? { error: true } : { copy: j.copy };
+    } catch { return { error: true }; }
+  },
   requestManualReview: (id) => act('request_manual_review', { cid: id }),
   MAX_ROUNDS: 20,
 };

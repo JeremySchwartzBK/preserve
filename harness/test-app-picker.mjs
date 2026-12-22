@@ -27,7 +27,7 @@ page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
 await page.goto(base + '/?demo&pages', { waitUntil: 'load' }); await sleep(800);
 await page.getByText('Continue with Google').click(); await sleep(900);
 await page.evaluate(() => { location.hash = '#/new'; }); await sleep(700);
-await page.fill('#u', 'minaab.com'); await page.click('#go'); await sleep(1200);
+await page.fill('#u', 'minaab.com'); await page.check('#perm'); await page.click('#go'); await sleep(1200);
 assert.ok(await page.locator('#pick').isVisible(), 'the picker opens once the address checks out');
 assert.equal(await page.locator('.pg').first().textContent(), 'About/about', 'menu pages first');
 assert.equal(await page.locator('details.pgroup').count(), 2, 'deeper pages folded by section');
@@ -45,7 +45,7 @@ assert.deepEqual(chosen, ['https://minaab.com/about', 'https://minaab.com/work',
 await page.goto(base + '/?demo', { waitUntil: 'load' }); await sleep(800);
 if (await page.getByText('Continue with Google').count()) { await page.getByText('Continue with Google').click(); await sleep(900); }
 await page.evaluate(() => { location.hash = '#/new'; }); await sleep(700);
-await page.fill('#u', 'breathpod.com'); await page.click('#go'); await sleep(1500);
+await page.fill('#u', 'breathpod.com'); await page.check('#perm'); await page.click('#go'); await sleep(1500);
 assert.ok(!(await page.locator('#pick').isVisible()), 'no picker without pages in the plan');
 assert.deepEqual(errors, [], 'no page errors');
 await browser.close(); srv.close();
