@@ -257,7 +257,11 @@ export function restoreMarks() {
     let x = at(m.path);
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
-    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) {
+    // (Or the wrapper is gone and its only child stands in its place: Framer draws a part first inside a wrapper of
+    // the server's and later, once its script has the page, without one. Billow's 1440 picture label lost its "other
+    // widths" mark that way and showed beside the 1024 one.)
+    const kid = m.e.children.length === 1 ? m.e.children[0] : null;
+    if (!x || (!(x.tagName === m.tag && firstCls(x.getAttribute('class') || '') === firstCls(m.cls)) && !(kid && same(kid, x)))) {
       // Else, where the page was drawn again with its parts in other places, the one element anywhere of the same kind,
       // with the same class names and the same label or words, that has no mark of ours yet. Altos Labs' page was drawn
       // again after its menu links had switched pages in place and back: 17 of its 33 marks found nothing in their
