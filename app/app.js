@@ -1865,51 +1865,60 @@ function emailSlip(email) {
 }
 
 let tsWidget = null, tsToken = null;
-// Starting from the website without an account (Jeremy, 2026-12-22): two cards, an email address, then the pages to
-// Preserve; the second is skipped when the site lists no other pages. The address typed on the website comes along.
+// Starting from the website without an account (Jeremy, 2026-12-22): two cards, the pages to Preserve, then the email
+// address (pages first, so the next screen shows their own site; the email and Start Preserve close it). The pages card
+// is skipped when the site lists no other pages. The address typed on the website comes along unseen, and shows only
+// when it can't be opened.
 function guestCards(from) {
-  const url = from?.url || '';
   app.innerHTML = `<div class="signin"><div class="card narrow" id="newpf"><form id="f" novalidate>
-    <div id="step1"><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
-      <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address" autofocus>
-      <p class="fine typo" id="typo" hidden></p>
-      <label id="addr"${url ? ' hidden' : ''}>Page address<input id="u" placeholder="https://www.clientsite.com/" value="${esc(url)}"></label></div>
-    <div id="step2" hidden><h1>Pages to Preserve</h1><p class="lede" id="pickline"></p><div id="pick" hidden></div></div>
-    <div id="ts" class="ts"></div>
-    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Submit</button>
+    <div id="look"><div class="spin big"></div><p class="lede center">Looking at your site…</p></div>
+    <div id="addr" hidden><h1>New Preserve</h1><label>Page address<input id="u" placeholder="https://www.clientsite.com/" value="${esc(from?.url || '')}"></label></div>
+    <div id="step1" hidden><h1>Pages to Preserve</h1><p class="lede" id="pickline"></p><div id="pick" hidden></div></div>
+    <div id="step2" hidden><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
+      <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
+      <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div></div>
+    <p class="err" id="err" hidden></p><button class="btn wide" id="go" hidden>Next</button>
     <p class="fine" id="eta" hidden></p>
     <p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back</button></p></form>
-    <div id="alt"><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
+    <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
   wireGuest();
-  let step = 1, picked = null;
-  const label = () => (step === 2 ? 'Start Preserve' : 'Submit');
+  let step = 0, picked = new Set(), hasPages = false, url = '';
+  const label = () => (step === 2 ? 'Start Preserve' : step === 1 ? 'Next' : 'Continue');
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
   const show = (n) => {
-    step = n; $('#step1').hidden = n !== 1; $('#step2').hidden = n !== 2; $('#alt').hidden = n !== 1; $('#back2').hidden = n !== 2;
-    $('#eta').hidden = n !== 2; $('#err').hidden = true; $('#go').disabled = false; $('#go').textContent = label();
+    step = n; $('#look').hidden = true; $('#addr').hidden = n !== 0; $('#step1').hidden = n !== 1; $('#step2').hidden = n !== 2;
+    $('#alt').hidden = n !== 2; $('#back2').hidden = !(n === 2 && hasPages); $('#eta').hidden = n !== 1;
+    $('#err').hidden = true; $('#go').hidden = false; $('#go').disabled = false; $('#go').textContent = label();
+    if (n === 2) { botCheck(); $('#email').focus(); }
+  };
+  // Check the address and look for the site's other pages: at once with the address from the website, or after
+  // "Continue" when it has to be typed or corrected.
+  const look = async () => {
+    url = $('#u').value.trim();
+    if (!url) { show(0); return fail('Enter the address of the page you designed.'); }
+    const problem = store.checkPage ? await store.checkPage(url) : null;
+    if (problem) { show(0); return fail(problem); }
+    const limit = store.pageLimit?.() || 0;
+    const list = limit > 0 ? await store.sitePages(url) : [];
+    hasPages = list.length > 0; picked = new Set();
+    if (!hasPages) return show(2);
+    $('#pickline').textContent = `Select up to ${num(limit)} ${limit === 1 ? 'page' : 'pages'} to Preserve, in addition to the page you entered.`;
+    pagePicker(list, picked, limit, null, true);
+    show(1);
   };
   $('#back').onclick = () => show(1);
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     $('#err').hidden = true;
-    const u = $('#u').value.trim();
-    if (step === 2) { $('#go').disabled = true; return startAsGuest(u, [...picked], fail); }
+    if (step === 0) { $('#go').disabled = true; $('#go').textContent = 'Checking the address…'; return look(); }
+    if (step === 1) return show(2);
     const em = $('#email');
     if (!em.value.trim() || !em.checkValidity()) return fail('Enter the email address we should send your Preserve to.');
-    if (!u) { $('#addr').hidden = false; return fail('Enter the address of the page you designed.'); }
-    $('#go').disabled = true; $('#go').textContent = 'Checking the address…';
-    const problem = store.checkPage ? await store.checkPage(u) : null;
-    if (problem) { $('#addr').hidden = false; return fail(problem); }
-    const limit = store.pageLimit?.() || 0;
-    $('#go').textContent = 'Looking for the site’s other pages…';
-    const list = limit > 0 ? await store.sitePages(u) : [];
-    if (!list.length) return startAsGuest(u, [], fail);
-    picked = new Set();
-    $('#pickline').textContent = `Select up to ${num(limit)} ${limit === 1 ? 'page' : 'pages'} to Preserve, in addition to the page you entered.`;
-    pagePicker(list, picked, limit, null, true);
-    show(2);
+    $('#go').disabled = true;
+    return startAsGuest(url, [...picked], fail);
   };
+  if (from?.url) look(); else show(0);
 }
 
 function wireGuest() {
@@ -1923,7 +1932,11 @@ function wireGuest() {
     hint.hidden = !fix;
     if (fix) { hint.innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; hint.hidden = true; }; }
   };
-  // The bot check (Cloudflare Turnstile): its script once, its box here.
+}
+
+// The bot check (Cloudflare Turnstile): its script once, its box in #ts, drawn when that card shows.
+function botCheck() {
+  if (!$('#ts') || $('#ts').childElementCount) return;
   tsToken = null;
   const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
   if (window.turnstile) draw();
