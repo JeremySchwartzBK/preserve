@@ -2545,7 +2545,15 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // (capture.mjs adds the attributes wherever it can, so this is the rare leftover).
       // Not the pictures of a strip our ticker moves: saved part-way along, the ones off to the side never came near
       // enough to load, took no room, and the strip's band stood empty and too low (Zalcore's client logos, 2026-12-11).
-      $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy'); $(el).attr('decoding', 'async'); });
+      // Nor the slides of a row or slideshow that plays by itself: a waiting slide is clipped away, so the browser
+      // starts loading its picture only as the slide comes in, and each step of the first round arrives empty. Four
+      // small slideshows side by side, a picture every two seconds, showed one picture of four in the phone copy's
+      // photo and read as standing still (Tote Label's Instagram tiles, 2026-12-22). The live page loads them all
+      // too. Rows a visitor moves by hand keep waiting pictures. Rule eagerAutoSlides.
+      const auto = new Set();
+      if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
+      const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
+      $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy'); $(el).attr('decoding', 'async'); });
     }
     {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
