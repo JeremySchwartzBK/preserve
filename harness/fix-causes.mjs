@@ -14,7 +14,8 @@
 // fix's pull request adds its entry to fix-causes-solved.json, so merging the fix is what closes the cause.
 //
 // Usage: node fix-causes.mjs [--db] [--results <dir>]... [--min-sites N] [--json] [--fixes] [--all]
-//   --db             attempts saved with pins in the database (SUPABASE_PROJECT_REF, as for platform/db.mjs)
+//   --db             attempts saved in the database, by refinements (on pins) and by the first copy's own fixer (on
+//                    the job) (SUPABASE_PROJECT_REF, as for platform/db.mjs)
 //   --results <dir>  try-fix-pin.mjs result files (*result.json); causes.json there may add { "<name>": { site, cause } }
 //   --fixes          include each kept fix's code, as a worked example for the shared fix
 //   --all            also list solved groups and attempts whose cause was not found
@@ -90,10 +91,30 @@ export async function fromDb() {
     'layout', p.layout, 'note', p.body, 'at', p.created_at, 'fix', p.meta->'fix', 'round', p.meta->'fix_round') order by p.created_at), '[]'::json) as r
     from copy_pin p join copy c on c.id = p.copy_id where p.meta ? 'fix_round'`);
   const list = rows?.[0]?.r ?? rows;
-  return (typeof list === 'string' ? JSON.parse(list) : list).filter((r) => !r.round?.reapplied).map((r) => ({
+  const pins = (typeof list === 'string' ? JSON.parse(list) : list).filter((r) => !r.round?.reapplied).map((r) => ({
     id: `pin:${r.id}`, site: host(r.url), at: r.at, status: r.status, kept: !!(r.fix && r.round?.kept), note: r.note, summary: r.round?.summary || r.fix?.summary || r.round?.error || null,
     layout: r.layout, block: r.block, cause: r.fix?.cause || r.round?.cause || null, fix: r.fix || null,
   }));
+  // Fixes the first copy made by itself, before anyone reviewed it (autofix.mjs): each try is kept with its cause in the
+  // job's own record, not on a pin, so this list never saw them. By 2026-12-21 the first copy had kept 26 fixes, 14 of
+  // them for faults in our own scripts or styles, and none had reached a shared fix this way.
+  const jobs = await target().run(`select coalesce(json_agg(json_build_object('id', j.id, 'url', coalesce(j.url, c.source_url), 'status', c.status, 'at', j.finished_at,
+    'attempts', j.verdict->'info'->'autoFix'->'attempts') order by j.finished_at), '[]'::json) as r
+    from copy_job j join copy c on c.id = j.copy_id where jsonb_typeof(j.verdict->'info'->'autoFix'->'attempts') = 'array'`);
+  const jl = jobs?.[0]?.r ?? jobs;
+  return [...pins, ...firstCopy(typeof jl === 'string' ? JSON.parse(jl) : jl)];
+}
+
+// jobs: [{ id, url, status, at, attempts: [{ code, block, layout, kept, summary, why, cause }] }] -> sightings. A try
+// with no cause said nothing about why (most are calls the AI never answered) and is left out.
+export function firstCopy(jobs = []) {
+  const out = [];
+  for (const j of jobs) (j.attempts || []).forEach((a, i) => {
+    if (!a || !a.cause || !a.cause.where) return;
+    out.push({ id: `first:${j.id}:${i}`, site: host(j.url), at: j.at, status: j.status, kept: !!a.kept, note: a.code ? `first copy, finding ${a.code}` : 'first copy',
+      summary: a.summary || a.why || null, layout: a.layout || null, block: a.block || null, cause: a.cause, fix: null });
+  });
+  return out;
 }
 
 const NEXT = { back: 'SEEN AGAIN after a shared fix', draft: 'Draft a shared fix', gap: 'Gap: no local fix worked', watch: 'Watch (one site so far)', solved: 'Solved' };
