@@ -1736,7 +1736,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate((tiedToo) => {
+  return page.evaluate(([tiedToo, strips]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0;
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -1755,6 +1755,12 @@ export async function markIntros(page) {
       // row 222; the copy had it simply there and the entrance check held it). A plain fade on a part that holds the
       // slides and is not one of them.
       if (e.closest('[data-pv-gal]') && !(!e.closest('[data-pv-gi]') && e.querySelectorAll('[data-pv-gi]').length >= 2 && l.a.every((x) => !x.pe && x.k.every((f) => Object.keys(f).every((p) => /^(offset|easing|composite|opacity)$/.test(p)))))) continue;
+      // The strip a slideshow library slides its pictures along is moved by the slideshow, never by an opening: a row
+      // that plays by itself took its first step while the page opened, the step read as the strip's opening, and the
+      // copy, which runs such slideshows with a script of ours (marked later, when the page is saved), was given a
+      // second hand on the same strip (five of the six on Tote Label's page; its picture row that plays by itself
+      // stood still; Shopify round 4, 2026-12-22). Not on Squarespace until a site check there.
+      if (strips && e.matches(strips)) continue;
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
@@ -1770,7 +1776,7 @@ export async function markIntros(page) {
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
     }
     return n;
-  }, !ruleOff('introScrollTied')).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
 }
 
 export const JUMP_INIT = () => {
@@ -4065,6 +4071,13 @@ export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
   const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
+  // The pointer rests wherever the last step left it, often mid-window. As the window changes width the page moves
+  // under it, and whatever it then points at answers: a hero of three columns, each showing its own picture when
+  // pointed at, had a different column under the pointer at 1024, 1440 and 2240, the class that marks the shown picture
+  // was written down as something that changes with the window's width, and the copy opened at 1024 or 1728 on a
+  // different picture than the live page (Tenn Travel, a third of the first screen; Shopify round 4, 2026-12-22).
+  // Parked in the corner for the width pass. Not on Squarespace until a site check there.
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(0, 0).catch(() => {}); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
   const snap = () => page.evaluate(WS_SNAP, ownsPad);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
