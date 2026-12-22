@@ -199,7 +199,8 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       // Read once, shortly after the row has come to rest: a name given to the slide about to leave, a moment before
       // the next move, is not the name of the slide that shows.
       const items = boxes.map((e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); return k.length >= 2 && k.length <= 40 ? k : null; });
-      const look = (i) => { const e = boxes[i], K = items[i], l = e.getBoundingClientRect().left; let b = 0, bd = Infinity; K.forEach((c, j) => { const d = Math.abs(c.getBoundingClientRect().left - l); if (d < bd) { bd = d; b = j; } }); return { at: b, cls: K.map((c) => String(c.getAttribute('class') || '')) }; };
+      const look = (i) => { const e = boxes[i], K = items[i], l = e.getBoundingClientRect().left; let b = 0, bd = Infinity; K.forEach((c, j) => { const d = Math.abs(c.getBoundingClientRect().left - l); if (d < bd) { bd = d; b = j; } }); return { at: b, cls: K.map((c) => String(c.getAttribute('class') || '')), att: K.map(AT) }; };
+      const AT = (c) => { const o = {}; for (const a of c.attributes) { if (a.name === 'class' || a.name === 'style' || a.name === 'id' || /^data-(pv|preserve)-/.test(a.name) || a.value.length > 24) continue; o[a.name] = a.value; } return o; }, flips = (a0, a1, b0, b1) => { const t = []; for (const n of new Set([...Object.keys(a0), ...Object.keys(a1)])) { const on = a0[n] ?? null, off = a1[n] ?? null; if (on !== off && (b0[n] ?? null) === off && (b1[n] ?? null) === on) t.push([n, on, off]); } return t.length <= 4 ? t : []; };
       const rests = boxes.map(() => []), still = boxes.map(() => 0), now = boxes.map(() => null);
       while (performance.now() - t0 < ms) {
         await new Promise((r) => setTimeout(r, 100));
@@ -211,15 +212,16 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       const hereOf = (i) => { const R = now[i] ? [...rests[i], now[i]] : rests[i]; for (let k = 1; k < R.length; k++) { const a = R[k - 1], b = R[k]; if (a.at === b.at) continue;
           const T = (c) => new Set(c.split(/\s+/).filter(Boolean)), a0 = T(a.cls[a.at]), a1 = T(b.cls[a.at]), b0 = T(a.cls[b.at]), b1 = T(b.cls[b.at]);
           const t = [...a0].filter((c) => !a1.has(c) && b1.has(c) && !b0.has(c)); if (t.length && t.length <= 4) return t; } return null; };
+      const hereAOf = (i) => { const R = now[i] ? [...rests[i], now[i]] : rests[i]; for (let k = 1; k < R.length; k++) { const a = R[k - 1], b = R[k]; if (a.at === b.at) continue; const t = flips(a.att[a.at], b.att[a.at], a.att[b.at], b.att[b.at]); if (t.length) return t; } return null; };
       const step = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
-      return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e), here: watchHere && items[i] ? hereOf(i) : null }));
+      return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e), here: watchHere && items[i] ? hereOf(i) : null, hereA: watchHere === 2 && items[i] ? hereAOf(i) : null }));
     }, [watchMs, cur]).catch(() => []);
     const autos = new Map();
     auto.forEach((a, i) => {
       const fw = a.moves.filter(([, d]) => d > 8); if (!fw.length) return;
       // Its rhythm: the time between two moves, else how long the first one took to come (never under two seconds).
       const ms = fw.length >= 2 ? fw[1][0] - fw[0][0] : fw[0][0];
-      autos.set(i, { auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }), ...(a.here ? { cur: a.here } : {}) });
+      autos.set(i, { auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }), ...(a.here ? { cur: a.here } : {}), ...(a.hereA ? { curA: a.hereA } : {}) });
     });
     const found = await pressArrows(page, [...autos.keys()]);
     if (found.error) { res.error = found.error; }
@@ -256,7 +258,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
     // the item left has lost and the item reached has gained is the row's "here" name. Not on Squarespace until a
     // site check.
     const marked = [...new Set([...arrows.map((f) => f.box), ...drags, ...autos.keys()])];
-    const curs = !cur ? [] : await page.evaluate(async (ids) => {
+    const curs = !cur ? [] : await page.evaluate(async ([ids, attrs]) => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
       const put = (e, x) => { const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; };
       for (const i of ids) {
@@ -265,16 +267,18 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
         const K = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (K.length < 2 || K.length > 40) continue;
         const at = () => { const l = e.getBoundingClientRect().left; let b = 0, bd = Infinity; K.forEach((c, j) => { const d = Math.abs(c.getBoundingClientRect().left - l); if (d < bd) { bd = d; b = j; } }); return b; };
         const cls = () => K.map((c) => new Set(String(c.getAttribute('class') || '').split(/\s+/).filter(Boolean)));
+        const AT = (c) => { const o = {}; for (const a of c.attributes) { if (a.name === 'class' || a.name === 'style' || a.name === 'id' || /^data-(pv|preserve)-/.test(a.name) || a.value.length > 24) continue; o[a.name] = a.value; } return o; }, flips = (a0, a1, b0, b1) => { const t = []; for (const n of new Set([...Object.keys(a0), ...Object.keys(a1)])) { const on = a0[n] ?? null, off = a1[n] ?? null; if (on !== off && (b0[n] ?? null) === off && (b1[n] ?? null) === on) t.push([n, on, off]); } return t.length <= 4 ? t : []; };
+        const A0 = K.map(AT);
         const home = e.scrollLeft, i0 = at(), C0 = cls(), j = i0 + 1 < K.length ? i0 + 1 : i0 - 1;
         put(e, home + K[j].getBoundingClientRect().left - K[i0].getBoundingClientRect().left); await wait(700);
-        const i1 = at(), C1 = cls();
+        const i1 = at(), C1 = cls(), A1 = K.map(AT);
         put(e, home); await wait(450);
         if (i1 === i0) continue;
-        const t = [...C0[i0]].filter((c) => !C1[i0].has(c) && C1[i1].has(c) && !C0[i1].has(c));
-        if (t.length && t.length <= 4) out.push([i, t]);
+        const t = [...C0[i0]].filter((c) => !C1[i0].has(c) && C1[i1].has(c) && !C0[i1].has(c)), ta = attrs ? flips(A0[i0], A1[i0], A0[i1], A1[i1]) : [];
+        if ((t.length && t.length <= 4) || ta.length) out.push([i, t.length <= 4 ? t : [], ta]);
       }
       return out;
-    }, marked).catch(() => []);
+    }, [marked, cur === 2]).catch(() => []);
     const marks = arrows.map((f) => ({ ...f, by: pressSize(f) }));
     res.list = await page.evaluate(([marks, drags, autos, curs]) => {
       const out = []; let id = 0;
@@ -283,7 +287,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
         const i = +e.getAttribute('data-pv-scq'), mine = marks.filter((m) => m.box === i), a = autos.find(([k]) => k === i);
         if (!mine.length && !drags.includes(i) && !a) return;
         // A box that hides what overflows (the theme moved it itself): in the copy a finger scrolls it as a scrolling box.
-        const cfg = { id }; if (getComputedStyle(e).overflowX === 'hidden') cfg.clip = 1; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]); { const c = curs.find(([k]) => k === i); if (c && !cfg.cur) cfg.cur = c[1]; }
+        const cfg = { id }; if (getComputedStyle(e).overflowX === 'hidden') cfg.clip = 1; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]); { const c = curs.find(([k]) => k === i); if (c && !cfg.cur && c[1].length) cfg.cur = c[1]; if (c && !cfg.curA && c[2] && c[2].length) cfg.curA = c[2]; }
         e.setAttribute('data-pv-scr', JSON.stringify(cfg));
         let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
         if (p !== e) p.setAttribute('data-pv-scr-items', id);
@@ -332,8 +336,8 @@ var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-s
 function ends(){var x=tgt!==null?tgt:s.scrollLeft,m=max(),w=m<=1||x<=1?'s':x>=m-1?'e':'a';btns.forEach(function(b,i){var o=sts[i]&&sts[i][w];if(!o)return;
 for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k],'important')}})}
 btns.forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(byOf(b));ends();auto()},true)});
-function here(){if(!c.cur)return;var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return;var l=s.getBoundingClientRect().left,b=0,bd=Infinity;
-k.forEach(function(e,i){var d=Math.abs(e.getBoundingClientRect().left-l);if(d<bd){bd=d;b=i}});k.forEach(function(e,i){c.cur.forEach(function(n){if(e.classList.contains(n)!==(i===b))e.classList.toggle(n,i===b)})})}
+function here(){if(!c.cur&&!c.curA)return;var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return;var l=s.getBoundingClientRect().left,b=0,bd=Infinity;
+k.forEach(function(e,i){var d=Math.abs(e.getBoundingClientRect().left-l);if(d<bd){bd=d;b=i}});k.forEach(function(e,i){(c.cur||[]).forEach(function(n){if(e.classList.contains(n)!==(i===b))e.classList.toggle(n,i===b)});(c.curA||[]).forEach(function(a){var v=i===b?a[1]:a[2];if(v===null){if(e.hasAttribute(a[0]))e.removeAttribute(a[0])}else if(e.getAttribute(a[0])!==v)e.setAttribute(a[0],v)})})}
 var st;s.addEventListener('scroll',function(){here();clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
 addEventListener('load',ends);addEventListener('resize',ends);ends();here();
 var timer=null;function auto(){clearTimeout(timer);if(!c.auto||reduce||window.__pvStill)return;
