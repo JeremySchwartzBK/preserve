@@ -1851,7 +1851,7 @@ function drawSettings() {
 const SENDER = 'hello@mail.preserve.studio';
 // The permission line Jeremy approved (sign-up plan, 2026-10-26), on every new Preserve.
 const PERMISSION = 'I have permission to include this website page in my portfolio or other marketing materials.';
-const TOUR_GUIDE = `${HOME}/help/great-tours/`;
+const TOUR_GUIDE = `${HOME}/help/make-a-great-tour/`;
 // Common address slips: a near miss of a big mail service, or of .com.
 const MAIL_HOSTS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'me.com', 'live.com', 'proton.me', 'protonmail.com', 'msn.com', 'mac.com', 'googlemail.com'];
 const near = (a, b) => {   // edit distance of at most two, with a swap counting as one
@@ -1933,7 +1933,7 @@ async function waitingPage(token) {
       ${s.changeable ? '<button class="link" id="chg">Wrong address? Change it</button>' : ''}<p class="fine">You can close this page.</p></div>` : '';
   const read = failed ? '' : `<section class="whilewait"><h2>${pending ? 'While you wait' : 'Before you review'}</h2>
       <p>A Tour turns your Preserve into a case study: short notes on the page that explain the thinking behind your choices. It’s what prospective clients remember.</p>
-      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to write a great Tour</a></section>`;
+      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Tour</a></section>`;
   $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
   if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
   if ($('#chg')) $('#chg').onclick = () => {
