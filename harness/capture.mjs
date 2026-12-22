@@ -592,7 +592,7 @@ async function swipeTests(page, out) {
 }
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -603,10 +603,38 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const blockOf = (e) => e.closest(BLOCK) || e.parentElement;
     const cand = new Set([...document.querySelectorAll(gSel)]);
     for (const b of document.querySelectorAll(nSel)) { const c = b.closest(gSel); if (c) cand.add(c); }
+    // A carousel nothing names but its arrows (an app's reviews or Instagram row: a "previous" and a "next" button
+    // beside a single row of like parts, in boxes with names of the app's own; Judge.me on Contourkin, Instafeed on
+    // Alias Mae, Shopify round 4, 2026-12-22): the smallest box that holds both arrows and such a row is the gallery.
+    // A grid in several rows with "next page" under it is not a row.
+    const rowIn = (p) => {
+      let n = 0;
+      for (const t of p.querySelectorAll('*')) {
+        if (++n > 600) break;
+        if (t.children.length < 3) continue;
+        const k0 = t.children[0], key = (e) => e.tagName + '.' + ((e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
+        const kids = [...t.children].filter((c) => key(c) === key(k0)).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 40 && r.height > 40);
+        if (kids.length < 3) continue;
+        const hs = kids.map((r) => r.height).sort((x, y) => x - y), h = hs[hs.length >> 1];
+        if (Math.max(...kids.map((r) => r.top)) - Math.min(...kids.map((r) => r.top)) <= h * 0.6) return kids.length;
+      }
+      return 0;
+    };
+    const byArrows = new Set();
+    if (arrowRows) for (const b of document.querySelectorAll(nSel)) {
+      if (b.closest('a[href]') || !shown(b)) continue;
+      // (A box that is named a carousel but holds no pictures, only cards of words: its row counts for it.)
+      { const c = b.closest(gSel); if (c) { if (c.querySelector(pSel) && rowIn(c)) byArrows.add(c); continue; } }
+      for (let p = b.parentElement, d = 0; p && p !== document.body && d < 6; p = p.parentElement, d++) {
+        if (!p.querySelector(pSel)) continue;
+        const r = p.getBoundingClientRect(); if (r.height > innerHeight * 1.5) break;
+        if (rowIn(p)) { cand.add(p); byArrows.add(p); break; }
+      }
+    }
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || pics(c) < 2 || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      if (r.width < 100 || r.height < 60 || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
       const b = blockOf(c), prev = byBlock.get(b);
@@ -1145,7 +1173,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
