@@ -1,5 +1,5 @@
 // A silent video the site's own code started is given its own "autoplay" at capture, so it plays in the copy with the
-// script gone; one that never played, or already has autoplay, is left as it is (capture.mjs markPlayedVideos).
+// script gone; one that never played is left as it is (capture.mjs markPlayedVideos).
 // Lindsay Letters' theme starts its hero video from a <video-media> element (first Shopify round, 2026-12-09).
 // And a video further down that the site starts only when it is in the window, a moment after it gets there, is
 // visited first (visitSilentVideos), so it too is found to have played (Lindsay Letters' second video on phones).
@@ -35,12 +35,14 @@ try {
   assert.equal(await page.evaluate(() => document.getElementById('lazy').played.length), 0, 'the video further down has not played yet');
   assert.equal(await visitSilentVideos(page), 1, 'the video further down plays once visited');
   assert.equal(await page.evaluate(() => scrollY), 0, 'the page is left where it was');
-  assert.equal(await page.evaluate(markPlayedVideos), 2, 'the videos the script started are marked, and no other');
+  assert.equal(await page.evaluate(markPlayedVideos), 3, 'the videos that played silently are marked, and no other');
   const a = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('video')].map((v) => [v.id, [v.hasAttribute('autoplay'), v.hasAttribute('loop'), v.hasAttribute('data-pv-played')]])));
   assert.deepEqual(a.themed, [true, true, true], 'it gets autoplay and keeps its loop');
   assert.deepEqual(a.lazy, [true, true, true], 'the one further down gets autoplay too');
   assert.deepEqual(a.idle, [false, false, false], 'a video that never played is left alone');
-  assert.deepEqual(a.own, [true, false, false], 'one with its own autoplay is left alone');
+  // One with its own autoplay is marked too, so that a site that draws it again (a Framer site after the tour of
+  // widths, 2026-12-22) can't leave it without what starts it.
+  assert.deepEqual(a.own, [true, false, true], 'one with its own autoplay keeps it');
   console.log('capture played video: ok');
 } finally { await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 process.exit(0);
