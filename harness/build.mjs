@@ -2010,6 +2010,10 @@ function each(){document.querySelectorAll('img[data-pv-dims]').forEach(function(
 each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
+// A component that only arranges the page's own content keeps its shadow tree (capture.mjs shadowStills,
+// data-pv-shadow): attached again here, so its slots and rules lay the content out as on the live page.
+export const SHADOW_SCRIPT = `<script id="preserve-shadow">(function(){[].forEach.call(document.querySelectorAll('[data-pv-shadow]'),function(e){try{if(e.shadowRoot||!e.attachShadow)return;var h=decodeURIComponent(escape(atob(e.getAttribute('data-pv-shadow'))));e.attachShadow({mode:'open'}).innerHTML=h}catch(x){}})})();</script>`;
+
 // The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
 // share of the window's height, or the heights of the marked parts added up. So are heights written on a part itself
 // from the window's height (data-pv-mh "height:share:less", capture.mjs MEASURE_HEIGHTS). A part the copy dropped (an announcement
@@ -2708,6 +2712,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
+      if ($('[data-pv-shadow]').length) $('body').append(SHADOW_SCRIPT);
       if ($('[data-pv-mvars],[data-pv-mh]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }

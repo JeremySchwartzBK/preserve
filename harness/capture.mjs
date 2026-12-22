@@ -4126,9 +4126,35 @@ function afterCanvasStills() {
 // Widgets built as web components (e.g. a third-party search box) draw inside a shadow root, which a DOM snapshot can't
 // keep, so the copy would show nothing there. Photograph each visible one now, as the visitor sees it, and mark the
 // element so the export puts the picture in its place (same size; clicking it shows the replica note).
+// On other platforms a component that only arranges content of the page (a theme's <overflow-list> around the menu's
+// own links, a <scroll-shadow> around a row, a product card element) is kept as it is instead: its shadow tree, a slot
+// or two and a few rules, is written on the element (data-pv-shadow) and the copy attaches it again (build.mjs
+// SHADOW_SCRIPT). A picture there lost the links, the hover looks and every recorded press inside, and was a picture
+// of whatever stood behind a see-through header: Cranks and Coffee's whole menu was a strip of the hero photo with
+// white words on it, on a white header once the page scrolled, in a copy the check called ready (2026-12-22). Only
+// a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
-  const n = await page.evaluate(() => {
-    let i = 0;
+  const keep = otherPlatform() && !ruleOff('shadowKept');
+  const [n, kept] = await page.evaluate(async (keep) => {
+    let i = 0; const kept = [];
+    const tree = async (el) => {
+      const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
+      for (const e of sr.querySelectorAll('*')) if (e.shadowRoot || /^(IMG|PICTURE|VIDEO|AUDIO|IFRAME|SCRIPT|OBJECT|EMBED|CANVAS)$/.test(e.tagName)) return null;
+      let css = ''; try { for (const sh of sr.adoptedStyleSheets || []) for (const r of sh.cssRules) css += r.cssText; } catch { return null; }
+      // A style sheet the tree links to (a theme's overflow-list.css) is written into it.
+      const box = document.createElement('div'); box.innerHTML = sr.innerHTML;
+      const from = [...sr.querySelectorAll('link')], to = [...box.querySelectorAll('link')];
+      for (let k = 0; k < from.length; k++) {
+        if (!/stylesheet/i.test(from[k].rel)) { to[k].remove(); continue; }
+        let t = null; try { t = [...from[k].sheet.cssRules].map((r) => r.cssText).join(''); } catch {}
+        if (t === null) try { const r = await fetch(from[k].href); if (r.ok) t = await r.text(); } catch {}
+        if (t === null) return null;
+        const st = document.createElement('style'); st.textContent = t; to[k].replaceWith(st);
+      }
+      const html = (css ? '<style>' + css + '</style>' : '') + box.innerHTML;
+      if (html.length > 40000 || /url\(|@import/i.test(html)) return null;
+      return html;
+    };
     for (const el of document.querySelectorAll('*')) {
       // Custom elements whose drawing lives in a shadow root (open or closed): defined, sized, and no light-DOM content.
       const tag = el.tagName.toLowerCase();
@@ -4143,10 +4169,13 @@ export async function shadowStills(page, outDir, prof, info) {
       // <shopify-chat>, 900 px added to the page, first Shopify round 2026-12-09). Floating app widgets are left as
       // the empty elements they are without their scripts, like the chat and offer overlays the copy drops.
       if (!pinned && getComputedStyle(el).position === 'fixed') continue;
+      const html = keep && !pinned ? await tree(el) : null;
+      if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
-    return i;
-  });
+    return [i, kept];
+  }, keep);
+  if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
   info.shadowStills = info.shadowStills || {};
