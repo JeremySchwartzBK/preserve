@@ -32,5 +32,10 @@ const drift = await run('drift', '{"id":0,"auto":0,"strip":{"drift":23.9}}', 'da
 assert.ok(drift.firstScreen.pct < 3 && drift.slideshowsLeftOut === 1, `a self-moving row is left out: ${JSON.stringify(drift.firstScreen)}`);
 const row = await run('row', '{"id":0,"auto":0,"strip":{"drift":0}}', 'data-pv-gal');
 assert.ok(row.firstScreen.pct > 50, `a row that stays put is compared as before: ${JSON.stringify(row.firstScreen)}`);
+// A row that steps along on a timer (a theme's hero built as a scrolling row; Tilezone, 2026-12-22) is the same case.
+const scr = await run('scr', '{"id":0,"auto":5500,"autoBy":"n:1"}', 'data-pv-scr');
+assert.ok(scr.firstScreen.pct < 3 && scr.slideshowsLeftOut === 1, `a row that steps along by itself is left out: ${JSON.stringify(scr.firstScreen)}`);
+const scr0 = await run('scr0', '{"id":0,"drag":1}', 'data-pv-scr');
+assert.ok(scr0.firstScreen.pct > 50, `a row that only moves when asked is compared as before: ${JSON.stringify(scr0.firstScreen)}`);
 console.log('resize swiper autoplay: ok');
 process.exit(0);
