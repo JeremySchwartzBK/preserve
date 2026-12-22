@@ -737,11 +737,31 @@ async function swipeTests(page, out) {
       // the slides moved, the copy steps one slide per swipe, and the gallery is put back on its first slide.
       if (!r.strip.drag) {
         const reach = Math.max(120, box.w * 0.6), from = x0 + reach / 2;
+        // With a mouse, from a place with no words under it and with nothing selected: a press on words starts
+        // selecting them, and code that takes a quick sideways move for a swipe may ignore it while words are
+        // selected (Webflow's slider does: Tax Star's testimonials moved on under the mouse on the live page, but
+        // both swipes here began on the quote and read "no swipe", so the copy's did nothing; 2026-12-22). The row
+        // through the middle is tried first, then rows nearer the top and the bottom.
+        let ys = y0, xs = from, flick = 0;
+        if (!touch && !ruleOff('swipeOffWords')) { const at = await page.evaluate(([x0, w, y, top, h, vh, reach]) => {
+          const words = (x, y) => { const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null, n = r && r.startContainer;
+            if (!n || n.nodeType !== 3 || !n.nodeValue.trim()) return false;
+            const q = document.createRange(); q.selectNodeContents(n); return [...q.getClientRects()].some((c) => x >= c.left - 2 && x <= c.right + 2 && y >= c.top - 2 && y <= c.bottom + 2); };
+          // (And where the first quick move stays on one part: the same code drops a press whose pointer has left the
+          // part it began on before the move is seen.)
+          for (const one of [true, false]) for (const f of [0.5, 0.2, 0.8, 0.08, 0.92, 0.35, 0.65]) for (const fx of [0.3, 0.4, 0.2, 0.1, 0.45]) {
+            const yy = Math.max(10, Math.min(vh - 10, top + h * f)), xx = Math.min(x0 + w * fx, x0 + reach / 2), e = document.elementFromPoint(xx, yy);
+            if (!e || !window.__pvG.contains(e) || e.closest('a, button, input, textarea, select') || words(xx, yy)) continue;
+            if (one && (document.elementFromPoint(xx - 64, yy) !== e || words(xx - 64, yy))) continue;
+            return [xx, yy, one ? 60 : 0]; }
+          return null;
+        }, [x0, box.w, y0, b2.y, b2.h, box.vh, reach]).catch(() => null); if (at) [xs, ys, flick] = at; }
         const swipeOnce = async () => {
-          await sleep(300); const xsA = await page.evaluate(() => window.__pvXs());
-          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: y0 }] }); else { await page.mouse.move(from, y0); await page.mouse.down(); }
-          for (let k = 1; k <= 6; k++) { const x = from - reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
-          await upp(); await sleep(1300);
+          await sleep(300); if (!touch) await page.evaluate(() => { try { getSelection().removeAllRanges(); } catch {} }).catch(() => {});
+          const xsA = await page.evaluate(() => window.__pvXs());
+          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: ys }] }); else { await page.mouse.move(xs, ys); await page.mouse.down(); if (flick) { await page.mouse.move(xs - flick, ys); await sleep(30); } }
+          for (let k = 1; k <= 6; k++) { const x = touch ? from - reach * k / 6 : xs - flick - (reach - flick) * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: ys }] }); else await page.mouse.move(x, ys); await sleep(30); }
+          await upp(); await sleep(1300); if (!touch) await page.evaluate(() => { try { getSelection().removeAllRanges(); } catch {} }).catch(() => {});
           const xsB = await page.evaluate(() => window.__pvXs());
           // Slide by slide: a reel shows each slide in the same place in turn, so the places on screen alone don't change.
           return xsB.some((x, j) => Math.abs(x - xsA[j]) > 40);
