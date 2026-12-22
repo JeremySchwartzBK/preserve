@@ -453,7 +453,7 @@ function pagePicker(list, picked, limit, reset, bare = false) {
     else {
       const menu = list.filter((g) => g.menu), rest = list.filter((g) => !g.menu && !g.group), groups = {};
       list.filter((g) => !g.menu && g.group).forEach((g) => (groups[g.group] ||= []).push(g));
-      $('#pl').innerHTML = (menu.length ? `<p class="fgroup"><b>In the site’s menu</b></p>${menu.map(row).join('')}` : '')
+      $('#pl').innerHTML = (menu.length ? `<p class="fgroup"><b>In the top navigation</b></p>${menu.map(row).join('')}` : '')
         + (rest.length ? `<p class="fgroup"><b>${menu.length ? 'Other pages' : 'Pages'}</b></p>${rest.slice(0, 60).map(row).join('')}` : '')
         + Object.entries(groups).map(([k, l]) => `<details class="pgroup" ${l.some((g) => picked.has(g.url)) ? 'open' : ''}><summary>${esc(cap(k.replace(/-/g, ' ')))} <span class="fine">${l.length}</span></summary>${l.slice(0, 60).map(row).join('')}${l.length > 60 ? '<p class="fine">Search to find more.</p>' : ''}</details>`).join('');
     }
