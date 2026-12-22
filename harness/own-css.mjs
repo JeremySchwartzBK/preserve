@@ -180,6 +180,16 @@ async function layoutCss(base, stage, layout, report) {
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
+    // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read
+    // with the name already on another word than the saved page marks, and the rules written for one class switched
+    // at a time carried the word change as well. The owner's long timers (a second or more) do not run in this page,
+    // so it stays as it was saved; short ones, which finish the code's own setting up, run as usual. The owner's code
+    // asks for its timers through these two names (build.mjs wraps it so).
+    if (!ruleOff('holdOwnerTimers')) await ctx.addInitScript(() => {
+      window.__pvOwnerTimeout = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setTimeout(fn, ms, ...a); };
+      window.__pvOwnerInterval = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setInterval(fn, ms, ...a); };
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
@@ -530,6 +540,8 @@ async function layoutCss(base, stage, layout, report) {
     const ownerCls = await page.evaluate(() => {
       const s = new Set();
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
+      // The same asked of jQuery (addClass('is-visible'), removeClass('in out')): names written out, one or several.
+      for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/\.\s*(?:add|remove|toggle)Class\(\s*['"]([\w\s-]+)['"]/g)) for (const c of m[1].split(/\s+/)) if (c) s.add(c);
       // A carousel the owner's kept code runs with the real Swiper (the element carries .swiper): Swiper moves its marks
       // along (the slide in view, the ones beside it, the dot that is lit) and sites style by them (Volatus's trips: the
       // slide in view full size and clear, the rest smaller and faded, the card's text shown only on the one in view).
@@ -543,12 +555,16 @@ async function layoutCss(base, stage, layout, report) {
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate((C) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND]) => {
           const out = new Set();
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
             const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
-            if (kind && e.parentElement) for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz'));
+            if (kind && e.parentElement) { for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz')); }
+            // With no name of its own to tell its kind by (a row of plain <b> words of which one is "is-visible"),
+            // the ones beside it are those with the same tag: each is shown with the name too, or only the one that
+            // carried it when the page was saved ever gets the look that goes with it. A dozen at most.
+            else if (!kind && !NO_PLAIN_KIND && e.parentElement) { let n = 0; for (const x of e.parentElement.children) if (x !== e && x.tagName === e.tagName && x.hasAttribute('data-pz') && n++ < 12) out.add(+x.getAttribute('data-pz')); }
             // The same part of the boxes beside its own: a row of tabs is often a list whose items each wrap one plain
             // link (list > item > paragraph > link), so the links are not side by side and carry no class of their own.
             // Only the tab lit when the page was saved, and one the recorder happened to press, got the lit look; the
@@ -566,7 +582,7 @@ async function layoutCss(base, stage, layout, report) {
             }
           }
           return [...out].slice(0, 40);
-        }, C);
+        }, [C, ruleOff('plainKind')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);

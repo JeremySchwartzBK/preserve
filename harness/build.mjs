@@ -2318,11 +2318,17 @@ function settleTimedParts($) {
   });
   return n || drop();
 }
+const WAITS_FOR_PAGE = /(?:jQuery|\$)\s*\(\s*document\s*\)\s*\.\s*ready\s*\(|(?:jQuery|\$)\s*\(\s*(?:async\s+)?function\b|addEventListener\(\s*['"](?:DOMContentLoaded|load)['"]/;
 function ownerScriptKind($, el, captured = CAPTURED) {
-  if ($(el).attr('src') || !$(el).parents('body').length) return null;
+  if ($(el).attr('src')) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
   if (type && !/javascript|module|ecmascript/.test(type)) return null;
   const t = $(el).html() || '';
+  // Code in the page's head is the platform's start-up code, font loaders and trackers, with one exception: a site's
+  // "header code" box, where owners paste code that waits for the page to be read and then works on it (a headline
+  // whose last word changes every four seconds; dropped with the rest of the head, the copy stayed on one word,
+  // 2026-12-22). Head code is looked at only when it waits that way; everything below applies to it as to any other.
+  if (!$(el).parents('body').length && (ruleOff('headOwnerCode') || !$(el).parents('head').length || !WAITS_FOR_PAGE.test(t))) return null;
   if (!t.trim() || DROP_INLINE.some((r) => r.test(t))) return null;
   if (/XMLHttpRequest|sendBeacon|\$\.ajax|WebSocket|importScripts|document\.write|\.src\s*=\s*['"]https?:/.test(t)) return null;
   // Code that loads its own files (a library from a CDN, a 3D model: Fils de Graphiste's bird, 58-site run m6
@@ -2483,7 +2489,10 @@ const ownerWrap = (all) => {
   const own = (n) => new RegExp(`(var|let|const|function|class)\\s+${n}\\b|[,(]\\s*${n}\\s*[,)=]`).test(code);
   const loc = /(^|[^\w$.])location\.(pathname|search)/.test(code) && !own('location') ? ',location=window.__pvLoc||window.location' : '';
   const get = /(^|[^\w$.])fetch\(/.test(code) && !own('fetch') ? ',fetch=window.__pvFetch||window.fetch' : '';
-  return `${imports.join('')}{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
+  // Its timers, asked for by name so the page our stylesheet is measured in can leave the long ones unrun
+  // (own-css.mjs, __pvOwnerTimeout): everywhere else these are the browser's own.
+  const tm = ruleOff('holdOwnerTimers') ? '' : ['Timeout', 'Interval'].filter((n) => new RegExp(`(^|[^\\w$.])set${n}\\(`).test(code) && !own('set' + n)).map((n) => `,set${n}=window.__pvOwner${n}||window.set${n}.bind(window)`).join('');
+  return `${imports.join('')}{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get}${tm};try{${code}\n}catch(e){}}`;
 };
 // Owner code that has to wait for the page to be read (it uses jQuery, which comes in after) runs from our own
 // "page is read" listener. Code that itself waits for that same signal (document.addEventListener('DOMContentLoaded',
