@@ -238,6 +238,8 @@
   {"name": "Copies a reel makes in a wide window during the width tour are saved hidden", "file": "test-width-sizes-born.mjs", "secs": 40},
   {"name": "A class name a site script gives a part by window width follows the visitor's window", "file": "test-width-classes.mjs", "secs": 60},
   {"name": "What the pointer rests on is not taken for something that follows the window's width", "file": "test-width-pointer-parked.mjs", "secs": 20},
+  {"name": "A part redrawn at every window width still has its sizes tabled", "file": "test-width-redrawn.mjs", "secs": 30},
+  {"name": "Pictures still showing a loader's stand-in are loaded before the save", "file": "test-capture-waiting-pictures.mjs", "secs": 15},
   {"name": "The page is saved with the pointer off it, not over the header", "file": "test-pointer-off-page.mjs", "secs": 30},
   {"name": "A style variable that follows the window's width is saved as the window's own unit", "file": "test-width-vars.mjs", "secs": 30},
   {"name": "A link to a place on the same page is kept, whatever its name holds", "file": "test-scrub-same-page-link.mjs", "secs": 30},

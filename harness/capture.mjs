@@ -487,6 +487,27 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
   }, [max, waitMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Pictures still showing a loader's stand-in dot when the page is about to be saved, their real address waiting
+// under a "data-...src" name. An Instagram grid (Instafeed) draws itself again whenever the window changes size, the
+// capture changes the window's size to learn how parts follow it, and the freshly drawn pictures wait for a scroll
+// that never comes: every photo of Misfit Panda's grid was saved as the app's 1 px grey dot (Shopify held-back
+// stores, 2026-12-22). Each is given its address, as its loader would on reaching it, and waited for. Not on
+// Squarespace until a site check.
+export async function loadWaitingPictures(page, { max = 60, waitMs = 8000 } = {}) {
+  return page.evaluate(async ([max, waitMs]) => {
+    const addr = (i) => ([...i.attributes].find((a) => /^data-[\w-]*src$/.test(a.name) && /^\s*((https?:)?\/\/|\/)\S/.test(a.value)) || {}).value || '';
+    const todo = [...document.images].filter((i) => { if (!(i.complete && i.naturalWidth > 0 && i.naturalWidth <= 2 && i.naturalHeight <= 2) || i.getAttribute('srcset')) return false;
+      const u = addr(i); if (!u) return false; let same = false; try { same = new URL(u, location.href).href === i.currentSrc; } catch {} if (same) return false;
+      const r = i.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; }).slice(0, max);
+    for (const i of todo) i.src = addr(i);
+    await Promise.race([
+      Promise.all(todo.map((i) => new Promise((r) => { if (i.complete && i.naturalWidth > 2) return r(); i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))),
+      new Promise((r) => setTimeout(r, waitMs)),
+    ]);
+    return { asked: todo.length, loaded: todo.filter((i) => i.complete && i.naturalWidth > 2).length };
+  }, [max, waitMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
 export async function loadPlaceholders(page) {
   return page.evaluate(async (wide) => {
     // Every platform but Squarespace: the address may wait under any "data-...src" name, with its sizes under
@@ -4082,7 +4103,16 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = (ownsPad) => {
+const WS_SNAP = ([ownsPad, redrawn]) => {
+  // A part the site draws afresh whenever the window changes size (an Instagram grid whose app replaces its whole
+  // holder, the px sizes written on it worked out anew each time) is another element at every width, and no element
+  // was seen at more than one: the grid kept the 1270 px it had at the capture width in a window 1024 wide, where the
+  // live page gives it 994 (Misfit Panda, Shopify held-back stores, 2026-12-22). A new part standing exactly where a
+  // part that has left the page stood (the same tags in the same order from the body down) carries on under that
+  // part's number. Not on Squarespace until a site check.
+  const P = (window.__pvWsP ||= new Map());
+  const pathOf = (e) => { const a = []; for (let x = e; x && x !== document.body && a.length < 60; x = x.parentElement) { let i = 0; for (let q = x.previousElementSibling; q; q = q.previousElementSibling) if (q.tagName === x.tagName) i++; a.push(x.tagName + i); } return a.join('>'); };
+  const number = (e) => { if (!redrawn) return 'w' + (++window.__pvWsN); const k = pathOf(e), h = P.get(k); if (h && h.e !== e && !h.e.isConnected) { h.e = e; return h.id; } const id = 'w' + (++window.__pvWsN); if (!h || !h.e.isConnected) P.set(k, { id, e }); return id; };
   const out = {}, G = ['d', 'points', 'viewBox', 'x', 'y', 'width', 'height', 'transform', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'];
   window.__pvWsN = window.__pvWsN || 0;
   const first = !window.__pvWsSeen; window.__pvWsSeen = 1;
@@ -4115,7 +4145,7 @@ const WS_SNAP = (ownsPad) => {
       }
       if (e.__pvCx) cls = null;
     }
-    if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = 'w' + (++window.__pvWsN); out[e.__pvWs] = cls; continue; }
+    if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = number(e); out[e.__pvWs] = cls; continue; }
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
     // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
     // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
@@ -4127,7 +4157,7 @@ const WS_SNAP = (ownsPad) => {
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
-    if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
+    if (!e.__pvWs) e.__pvWs = number(e);
     out[e.__pvWs] = o;
   }
   return out;
@@ -4183,7 +4213,7 @@ export async function widthSizes(page, prof) {
   // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
   if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await parkPointer(page, 0, 0); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
-  const snap = () => page.evaluate(WS_SNAP, ownsPad);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn')]);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
@@ -5202,6 +5232,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
+    if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
