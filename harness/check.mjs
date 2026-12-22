@@ -452,8 +452,18 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part, once
         // it is laid out (not yet shown, it has no box to place it by).
         if (e.__pvPin === undefined && e.offsetParent) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        // A drawing (svg and what is in it) has no such chain to ask: its holders are walked instead. A badge of words
+        // in a circle, pinned to the window's corner and turning as the page scrolls, read as a part that "slides in"
+        // on six screens of Escale Designs' live phone page and held a copy that had lost nothing (2026-12-22).
+        if (e.__pvPin === undefined && !(e instanceof HTMLElement)) { e.__pvPin = false; for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
         if (e.__pvPin) continue;
-        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        // (Whether such a drawn edge can change gradually at all: with no transition and no animation of its own, a
+        // change of it happens in one instant. See "boot" below.)
+        let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+          // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
+          // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
+          // "drawn in": Kidznbaby's menu row, 2026-12-22.)
+          if (q.content && q.content !== 'none' && !(q.opacity === '0' || /^matrix\((0, [^)]*|[^,]+, [^,]+, [^,]+, 0, [^)]*)\)$/.test(q.transform) || parseFloat(q.width) === 0 || parseFloat(q.height) === 0)) { pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; if (q.animationName !== 'none' || q.transitionDuration.split(',').some((d) => parseFloat(d) > 0)) paStill = false; } }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
         // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
@@ -465,7 +475,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
         const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath, paStill,
+          // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
+          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -659,7 +671,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // held as "drawn in" on both layouts (Shopify round 4, 2026-12-22). Only where the second look came promptly,
       // so an animation of ordinary length would still be under way in it.
       const boot = (k, b) => early.length > 1 && earlyGap < 250 && early[1].has(k) && changed(early[0].get(k), b) && !early.slice(1).some((m) => changed(m.get(k), b));
-      if (!i) for (const [k, b] of B) { if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
+      // The same switch can come later than the second look: on the live page the theme's script ran 0.6 s after the
+      // content was ready, the copy has nothing to wait for, and the header was held as "drawn in" again (Kidznbaby,
+      // rerun on a busy machine, 2026-12-22). Where all that differs is an edge the part draws itself (::before /
+      // ::after) and that edge has no transition and no animation in either look, the change took one instant
+      // whenever it came: nothing was drawn in.
+      // The same for a part that is see-through and then not (a menu row the theme shows once its script has run):
+      // no transition, no animation, nothing written on it by a script, so it appeared in one instant.
+      const edgeOnly = (a, b) => !!a && !!b && !slid(a, b) && !(a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])) && (a[3] === b[3] || (a[7] === true && b[7] === true)) && (Math.abs(a[2] - b[2]) <= 0.3 || (a[8] === true && b[8] === true));
+      const snap = (k, b) => early.some((m) => changed(m.get(k), b)) && early.every((m) => !m.has(k) || !changed(m.get(k), b) || edgeOnly(m.get(k), b));
+      if (!i) for (const [k, b] of B) { if (!ruleOff('bootSnap') && snap(k, b)) { A.set(k, b); continue; }
+        if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
       const linked = new Set();
       if (cand.length) {
@@ -1068,17 +1090,19 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // Replica notice on a navigation link (copies only).
   if (isCopy) {
     // A page link a visitor can actually tap: on screen once scrolled to, not covered by anything, outside menus.
-    const marked = await page.evaluate(async () => {
+    const marked = await page.evaluate(async (skipOpeners) => {
       for (const a of document.querySelectorAll('a[href]')) {
         const h = a.getAttribute('href') || '';
-        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header')) continue;
+        // (Not a link that opens a recorded part of the page: a header's search link inside its own <modal-trigger>
+        // brings up the search bar in the copy as on the live page, with no note to show; Tenn Travel, 2026-12-22.)
+        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header') || (skipOpeners && a.closest('[data-pv-at]'))) continue;
         a.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 150));
         const r = a.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (hit && (hit === a || a.contains(hit))) { a.setAttribute('data-preserve-probe', ''); return h.slice(0, 80); }
       }
       return null;
-    });
+    }, !ruleOff('noteNotOnOpeners'));
     out.replicaProbe = marked;
     if (marked) {
       // Links inside moving rows (drifting testimonials, marquees) can slide out from under the pointer, so a miss is

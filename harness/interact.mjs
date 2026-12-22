@@ -443,7 +443,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const toks = m.map((x) => new Set(String(x.e.className.baseVal ?? x.e.className).split(/\s+/).filter(Boolean)));
         const common = [...toks[0]].filter((c) => toks.every((t) => t.has(c))); if (!common.length) continue;
         const extra = toks.map((t) => [...t].filter((c) => !common.includes(c)).length);
-        if (extra.filter((n) => n > 0).length !== 1) continue;
+        // The one that is "on" may say so in words for screen readers instead (aria-current, aria-selected or
+        // aria-pressed on one of them alone): Opro Mouthguards' slideshow dots, where the dot of the slide that shows
+        // changed nothing when pressed and stayed dead in the copy (2026-12-22).
+        const said = m.map((x) => ['aria-current', 'aria-selected', 'aria-pressed'].some((a) => { const v = x.e.getAttribute(a); return v != null && v !== 'false'; }));
+        if (extra.filter((n) => n > 0).length !== 1 && !(extra.every((n) => !n) && said.filter(Boolean).length === 1)) continue;
         for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
@@ -1036,6 +1040,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // (A box the pointer left scrolled along, and only one inside what is pointed at: a hover's own doing.)
         const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b]) : [];
         const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && p !== document.body).map(([n, p, x]) => [id(n), id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
+        // The parts just numbered join the marks the capture keeps (capture.mjs noteMarks), so that a part the site draws
+        // again later gets its number back: Pluto's phone menu button and the eight parts its press changes were drawn
+        // again by Framer after the press, their numbers went with them, and the copy's menu button did nothing
+        // (custom-built sites, round 1, 2026-12-22).
+        const N = window.__pvMarks;
+        if (N) { const had = new Set(N.map((m) => m.e)); for (const e of document.body.querySelectorAll('[data-pv-at]')) if (!had.has(e)) N.push(window.__pvNote(e)); }
         return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
       }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves')]);
       if (!st) { skip('trigger replaced'); keep = false; }

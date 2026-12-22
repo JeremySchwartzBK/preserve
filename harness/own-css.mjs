@@ -619,7 +619,7 @@ async function layoutCss(base, stage, layout, report) {
         const st = spy.map(([, c]) => at(c, y)), key = JSON.stringify(st);
         if (seen.has(key)) continue; seen.add(key);
         await startObs();
-        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = E != null && document.querySelector(`[data-pz="${E}"]`); if (e) for (const x of c.v) e.classList.toggle(x, st[j].includes(x)); }), [spy, st]);
+        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = E != null && document.querySelector(`[data-pz="${E}"]`); if (e) for (const on of [false, true]) for (const x of c.v) { if (st[j].includes(x) !== on) continue; const m = /^\[([\w-]+)=([\w-]*)\]$/.exec(x); if (!m) e.classList.toggle(x, on); else if (on) e.setAttribute(m[1], m[2]); else if (e.getAttribute(m[1]) === m[2]) e.removeAttribute(m[1]); } }), [spy, st]);
         await sleep(60);
         const ch = await endObs();
         if (Object.keys(ch).length) {
