@@ -979,6 +979,15 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const prev = prevs.find(shown) || prevs[0];
           // The same for a carousel stepped with the keys (a slick row that puts each slide's picture in as it comes
           // up: Little Howdy's phone rows went unrecorded, and swiping them did nothing in the copy; Shopify round 3).
+          // And for one on a timer (a slick hero that puts each slide's picture in as the slide comes up: Dear Grain's
+          // went unrecorded and stood still in the copy; Shopify held-back stores, 2026-12-22): it is left to play
+          // until a few turns pass with nothing new, then recorded again.
+          if (anyKeys && auto && !inst && !built.has(g)) {
+            built.add(g);
+            const t9 = performance.now();
+            for (let c = growIn.querySelectorAll('*').length, still = 0; still < 3 && performance.now() - t9 < 45000;) { await sleep(auto + 300); const n = growIn.querySelectorAll('*').length; still = n === c ? still + 1 : 0; c = n; }
+            queue.push([block, g]); res.skip = 'the gallery builds its slides as it plays: recorded again with them built'; break;
+          }
           if (anyKeys && ((next && prev) || keys) && !auto && !inst) {
             const count = () => growIn.querySelectorAll('*').length;
             const fwd = () => (next && prev ? next.click() : slickKey(39)), back = () => (next && prev ? prev.click() : slickKey(37));

@@ -120,6 +120,7 @@
   {"name": "A buy button outside any form shows the snapshot note", "file": "test-replica-buy-button.mjs", "secs": 10},
   {"name": "An icon drawn with a variable in its attribute keeps its line in the copy", "file": "test-own-css-attr-var.mjs", "secs": 30},
   {"name": "A dots-only carousel is recorded by stepping it with the arrow keys", "file": "test-carousel-keys.mjs", "secs": 30},
+  {"name": "A timed slideshow that puts its pictures in as it plays is recorded once they are in", "file": "test-gallery-timed-builds.mjs", "secs": 60},
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "A row that goes round keeps both arrows and goes round in the copy", "file": "test-scroller-loop.mjs", "secs": 24},
   {"name": "A swipe or arrow skips steps of the same slide that differ only in a counting style variable", "file": "test-gallery-alike-steps.mjs", "secs": 25},
