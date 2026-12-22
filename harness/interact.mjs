@@ -199,9 +199,12 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
     const all = document.body.getElementsByTagName('*').length; let h = L.deleg.h;
     for (const [e, r] of L.reg) if (r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length > all * 0.5) h++;
     if (!h) return false;
-    const S = window.__pvHS = { log: [], cur: -1, at: [], marks: 0 };
-    S.mo = new MutationObserver((rs) => { for (const r of rs) S.log.push([S.cur, r.target]); });
-    S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    const S = window.__pvHS = { log: [], cur: -1, at: [], marks: 0, was: new Map() };
+    S.mo = new MutationObserver((rs) => { for (const r of rs) { S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
+    S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
+    // What already answers the pointer by a listener of its own, or says it opens something, is tried anyway: the
+    // sweep stays off it (a menu opened in passing and left open would be the page the presses are then measured on).
+    S.known = [...L.reg].filter(([e, r]) => r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length <= all * 0.5).map(([e]) => e);
     return true;
   }).catch(() => false);
   if (!ok) return 0;
@@ -213,10 +216,10 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
       const S = window.__pvHS, y = k * Math.round(innerHeight * 0.9);
       if (k && y > document.documentElement.scrollHeight - innerHeight + 50) return null;
       scrollTo(0, y); await new Promise((r) => setTimeout(r, 450));
-      S.log.length = 0; S.cur = -1; S.at = [];
+      S.log.length = 0; S.cur = -1; S.at = []; S.was.clear();
       // What a visitor points at: links, buttons, anything drawn with a hand, parts a builder gave an id for its
       // effects, and a coarse grid for the rest. One point per small cell.
-      const pts = [], cells = new Set(), put = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4) return; const c = (x >> 6) + ':' + (y >> 6); if (cells.has(c)) return; const t = document.elementFromPoint(x, y); if (!t || t.closest(SKIP) || t.closest('iframe,video,[data-pv-gal],[data-preserve-busy]')) return; cells.add(c); pts.push([x, y]); };
+      const pts = [], cells = new Set(), put = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4) return; const c = (x >> 6) + ':' + (y >> 6); if (cells.has(c)) return; const t = document.elementFromPoint(x, y); if (!t || t.closest(SKIP) || t.closest('iframe,video,[data-pv-gal],[data-preserve-busy],[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]') || S.known.some((e) => e.contains(t))) return; cells.add(c); pts.push([x, y]); };
       let n = 0;
       for (const e of document.querySelectorAll('a,button,[role=button],[data-w-id],[class*="card" i],[class*="item" i],[class*="btn" i],[class*="button" i]')) { if (++n > 3000 || pts.length >= 36) break; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight || r.width * r.height > innerWidth * innerHeight * 0.4) continue; put(r.left + r.width / 2, Math.max(r.top, 0) / 2 + Math.min(r.bottom, innerHeight) / 2); }
       for (const fy of [0.2, 0.5, 0.8]) for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) put(innerWidth * fx, innerHeight * fy);
@@ -229,6 +232,18 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
       await page.mouse.move(pts[i][0], pts[i][1], { steps: 2 }); await sleep(110);
     }
     await page.mouse.move(2, 2); await sleep(250);
+    // What the pointer changed and the page has not put back once the pointer is gone (a panel that opens on hover
+    // and waits for a press elsewhere) is put back as it was: the sweep leaves the page as it found it.
+    for (let w = 0; w < 4; w++) {
+      const left = await page.evaluate((force) => {
+        const S = window.__pvHS, quiet = new Set(S.log.filter((l) => l[0] < 0).map((l) => l[1])); let n = 0;
+        for (const [t, o] of S.was) { if (quiet.has(t) || !t.isConnected) continue; for (const a in o) { if (t.getAttribute(a) === o[a] || (o[a] == null && t.getAttribute(a) === '')) continue; n++; if (force) { if (o[a] == null) t.removeAttribute(a); else t.setAttribute(a, o[a]); } } }
+        // (Our own putting back is not the page answering the pointer.)
+        if (force) S.mo.takeRecords();
+        return n;
+      }, w === 3).catch(() => 0);
+      if (process.env.PV_DEBUG_IA) console.log('sweep left', w, left); if (!left) break; await sleep(250);
+    }
     marks = await page.evaluate(([n, maxMarks]) => {
       const S = window.__pvHS, quiet = new Set(S.log.filter((l) => l[0] < 0).map((l) => l[1]));
       const first = new Map(), where = new Map();
@@ -236,7 +251,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
       for (const [t, i] of first) {
         if (S.marks >= maxMarks) break;
         // Restyled wherever the pointer went: it follows the pointer.
-        if (where.get(t).size > Math.max(3, n * 0.3)) continue;
+        if (where.get(t).size > Math.max(4, n * 0.5)) continue;
         const at = S.at[i]; if (!at || !at.isConnected) continue;
         let c = at; while (c && !c.contains(t)) c = c.parentElement;
         if (!c || c === document.body || c === document.documentElement) continue;
@@ -245,7 +260,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
         c.setAttribute('data-preserve-hs', ''); S.marks++;
       }
       return S.marks;
-    }, [pts.length, maxMarks]).catch(() => marks);
+    }, [pts.length, maxMarks]).catch((e) => { if (process.env.PV_DEBUG_IA) console.log('sweep marks failed', e.message.slice(0, 200)); return marks; });
   }
   await page.evaluate((y) => { const S = window.__pvHS; if (S) { S.mo.disconnect(); delete window.__pvHS; } scrollTo(0, y); }, y0).catch(() => 0);
   await sleep(600);

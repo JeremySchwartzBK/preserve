@@ -72,8 +72,9 @@ const FIND = (start) => {
     // An arrow drawn beside the words of a link to another page is the link's own mark, not a control ("Learn More ->"):
     // on the live page a press starts the link's hover move, in the copy it shows the note, and Zalcore's seven card
     // links read as arrows that do nothing (Webflow baseline, 2026-12-21).
+    // So is an arrow picture laid over a card that is one link, words or none (dgdm.fr's article cards), unless it is a button.
     const link = !buy && e.parentElement?.closest('a[href]');
-    if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && (link.textContent || '').trim().length > (e.textContent || '').trim().length) continue;
+    if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     const kind = BUYX.test(text) ? 'buy' : ARROW.test(w) || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
