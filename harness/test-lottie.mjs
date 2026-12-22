@@ -45,7 +45,7 @@ function zip(files) {
 
 const live = `<!doctype html><html><head><title>t</title><style>body{margin:0}.a{width:400px;height:200px}</style></head><body>
 <h1>Animated</h1>
-<div class="wrap"><div class="a" id="plays" data-src="/anim.json" data-loop="1"></div></div>
+<div class="wrap"><div class="a" id="plays" data-src="/anim.json" data-loop="1" data-duration="4"></div></div>
 <div style="height:1500px"></div>
 <div class="a" id="still" data-src="/anim.json?x=2" data-loop="0"></div>
 <div class="a" id="nofile"></div>
@@ -67,7 +67,7 @@ const srv = http.createServer((q, r) => {
   const u = q.url.split('?')[0]; asked.push(q.url);
   const send = (type, body) => { r.writeHead(200, { 'content-type': type }); r.end(body); };
   if (u === '/live') return send('text/html', live);
-  if (u === '/copy') return send('text/html', copy({ id: 'abc', f: 'a/abc.lottie.js', p: 'a/player.js', loop: 1, dir: 1 }));
+  if (u === '/copy') return send('text/html', copy({ id: 'abc', f: 'a/abc.lottie.js', p: 'a/player.js', loop: 1, dir: 1, dur: 4 }));
   if (u === '/anim.json') return send('application/json', JSON.stringify(anim()));
   if (u === '/player.js' || u === '/a/player.js') return send('text/javascript', playerSource());
   if (u === '/a/abc.lottie.js') return send('text/javascript', `__pvLottie("abc",${JSON.stringify(anim())});`);
@@ -86,6 +86,7 @@ try {
   const mark = JSON.parse(await p.getAttribute('#plays', 'data-pv-lottie'));
   assert.equal(mark.src, base + '/anim.json', 'with its file');
   assert.equal(mark.loop, 1, 'and that it goes round');
+  assert.equal(mark.dur, 4, 'and how long the page says one round takes');
   assert.equal(await p.getAttribute('#still', 'data-pv-lottie'), null, 'one that does not play by itself is left');
   assert.equal(await p.getAttribute('#nofile', 'data-pv-lottie'), null, 'so is one that names no file');
   assert.deepEqual(got.left.map((x) => x.why).sort(), ['does not move by itself', 'no file named'], JSON.stringify(got.left));
@@ -99,6 +100,8 @@ try {
   const a1 = await where(); await q.waitForTimeout(300); const a2 = await where();
   assert.ok(!a1.saved && a1.svgs === 1, 'the saved frame gave way to the player\'s drawing: ' + JSON.stringify(a1));
   assert.ok(a1.t && a2.t && a1.t !== a2.t, 'and it moves: ' + JSON.stringify([a1.t, a2.t]));
+  // The file's own round is 1 s; the page asked for 4 s, so it plays at a quarter of its pace.
+  assert.equal(await q.evaluate(() => document.getElementById('plays').__pvAnim.playSpeed), 0.25, 'at the pace the page asked for');
   assert.equal(await q.evaluate(() => !!document.querySelector('#far .saved')), true, 'the far one still shows its saved frame');
   assert.equal(asked.filter((u) => u === '/a/abc.lottie.js').length, 1, 'the file is asked for once');
   await q.evaluate(() => document.getElementById('far').scrollIntoView()); await q.waitForTimeout(700);
