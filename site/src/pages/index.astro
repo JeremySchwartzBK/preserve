@@ -7,6 +7,7 @@ import Faq from '../components/Faq.astro';
 import faq from '../data/faq.json';
 ---
 <Base>
+  <Fragment slot="head"><script is:inline src="/lightbox.js" defer></script></Fragment>
   <section class="hero">
     <div class="wrap">
       <h1>Keep the sites you design, exactly as they launched.</h1>
