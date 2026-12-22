@@ -2012,10 +2012,9 @@ async function waitingPage(token) {
   const askAdobe = pending && s.guest && !s.adobe && !later && (adobeStart[token] ??= store.startAdobe ? store.startAdobe(token) : Promise.resolve(null));
   const k = `${pending}|${failed}|${!!askAdobe}`;
   const read = failed ? '' : `<section class="whilewait" id="wprep" data-k="${k}"><h2>Prepare to review and finalize your Preserve</h2>
-      <p>${pending ? 'Here are a few things to do while we create your Preserve:' : 'Before you review, here are a few things to have ready:'}</p>
       <ul><li>(Optional) Collect context for an AI-generated Tour:<ul><li>A voice.md file or other document that summarizes your brand voice</li><li>Materials related to this project, such as a brief or case study</li></ul></li>
-      <li id="adli" hidden></li></ul>
-      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Preserve Tour</a></section>`;
+      <li><a href="${TOUR_GUIDE}" target="_blank" rel="noopener">Learn</a> how to make an effective Tour through your Preserve.</li>
+      <li id="adli" hidden></li></ul></section>`;
   if ($('#wprep') && $('#wprep').dataset.k === k) $('#wtop').innerHTML = `${top}${mail}`;
   else {
     $('#waitpg').innerHTML = `<div id="wtop">${top}${mail}</div>${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
