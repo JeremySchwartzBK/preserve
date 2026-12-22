@@ -1561,7 +1561,11 @@ export const INTRO_INIT = () => {
   const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
   const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
   document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
-    R.mo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1 && !tracks.has(m.target)) moved.add(m.target); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    // (observe() gives nothing back: the watcher is kept first and then set watching, so it can be stopped. Kept as
+    // what observe() returned, it never stopped, and every page logged an error once the opening had been followed:
+    // "Cannot read properties of undefined (reading 'disconnect')" on all of custom-site round 0, 2026-12-22.)
+    R.mo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1 && !tracks.has(m.target)) moved.add(m.target); });
+    R.mo.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
     requestAnimationFrame(tick); });
   addEventListener('load', () => { end = Math.min(performance.now() + 4000, (t0 || 0) + 15000); });
   const tick = () => {
