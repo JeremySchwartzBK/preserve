@@ -11,7 +11,7 @@ import { PROFILES, launch, sleep, parkPointer, watchPointerMarks, unstickPointer
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
-import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN } from './interact.mjs';
+import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
@@ -5291,8 +5291,10 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
-    if (info.interactions?.[prof]?.error === FROZEN && !noPress.has(prof)) {
-      info.errors.push(`${prof}: ${FROZEN}; captured again without presses`);
+    // (So too one where the presses ran far past their time: the page was left wherever a press that never ended put it.)
+    const gaveUp = [FROZEN, STALLED].find((x) => info.interactions?.[prof]?.error === x);
+    if (gaveUp && !noPress.has(prof)) {
+      info.errors.push(`${prof}: ${gaveUp}; captured again without presses`);
       noPress.add(prof); profs.push(prof); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); continue;
     }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
