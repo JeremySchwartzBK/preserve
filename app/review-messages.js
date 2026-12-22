@@ -20,6 +20,7 @@ export const SPOT_MESSAGES = {
   'entrance-missing': (n) => `The ${n} is already in place here, but comes in as you scroll on your site.`,
   'missing-on-scroll': (n) => `The ${n} doesn't show up here as you scroll, but does on your site.`,
   'scroll-effect-lost': (n) => `The ${n} doesn’t move or fade in as you scroll here, but does on your site.`,
+  'section-backdrop-differs': (n) => `The ${n} has a different background colour here than on your site.`,
   'hover-effect-lost': (n) => `The ${n} doesn’t change when you point at it here, but does on your site.`,
   'drag-lost': (n) => `The ${n} can’t be dragged or swiped here, but can on your site.`,
   'parts-overlap-differently': (n) => `The ${n} overlaps other parts differently here than on your site.`,

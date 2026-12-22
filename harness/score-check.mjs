@@ -34,7 +34,7 @@ export const KIND = {
   'widget-frozen': 'behavior', 'gallery-does-not-advance': 'behavior', 'gallery-dots-broken': 'behavior', 'gallery-drag-broken': 'behavior', 'pointer-missing': 'behavior', 'gallery-does-not-autoplay': 'behavior', 'phone-menu-broken': 'behavior',
   'dropdown-broken': 'behavior', 'page-takes-no-clicks': 'behavior', 'blocks-stay-invisible': 'behavior', 'replica-notice-missing': 'behavior',
   'motion-lost': 'behavior', 'video-hidden': 'behavior', 'video-not-playing': 'behavior', 'animation-flattened': 'behavior', 'hover-effect-lost': 'behavior', 'drag-lost': 'behavior', 'arrows-lost': 'behavior', 'scroll-effect-lost': 'behavior',
-  'broken-images': 'content', 'blank-images': 'content', 'gallery-blank-slide': 'content', 'page-length-differs': 'content',
+  'broken-images': 'content', 'blank-images': 'content', 'section-backdrop-differs': 'content', 'gallery-blank-slide': 'content', 'page-length-differs': 'content',
   'font-not-on-google-fonts': 'font',
   'part-size-differs': 'layout', 'part-moved': 'layout', 'picture-size-differs': 'layout', 'parts-overlap-differently': 'layout', 'part-cut-off': 'layout',
   'text-wraps-differently': ['font', 'layout'], 'frame-missing': 'frame', 'frame-size-differs': 'frame',

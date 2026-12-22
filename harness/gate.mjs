@@ -61,6 +61,7 @@ const BEHAVIOR_TEXT = {
   'arrows-lost': 'the arrows beside a row of items scroll it on the live page and do nothing here',
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
+  'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
   'control-missing': 'arrows or dots a part has on the live page are missing',
