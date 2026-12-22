@@ -453,6 +453,7 @@
   {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25},
   {"name": "A playing drawing at another frame is not the page differing at other widths", "file": "test-resize-drawn-animation.mjs", "secs": 90},
   {"name": "A menu saved as a picture is reported by the check", "file": "test-check-pictured-links.mjs", "secs": 60},
+  {"name": "Cards hidden both ways until a script brings them in are kept as entrances", "file": "test-reveal-hidden-both.mjs", "secs": 60},
   {"name": "An entrance that starts from a pose below the window's foot is kept", "file": "test-reveal-late-shifted.mjs", "secs": 60},
   {"name": "Only a part that really stays still is held as frozen, not one that moves a little less than live", "file": "test-gate-held-still.mjs", "secs": 5},
   {"name": "Words and pictures a site changes on a timer, round and round, go round in the copy", "file": "test-timed-parts.mjs", "secs": 30}

@@ -1640,7 +1640,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -1658,12 +1658,22 @@ export async function scrollReveals(page) {
       // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
       const pse = ['::before', '::after'].some((ps) => { const q = getComputedStyle(e, ps); return q.content && q.content !== 'none' && (hidden(q) || parseFloat(q.width) === 0); });
       const drawn = e instanceof SVGGeometryElement && cs.strokeDasharray !== 'none' && parseFloat(cs.strokeDashoffset) !== 0;
-      if (!(hidden(cs) || pse || drawn) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      // A part kept out of sight both ways (see-through AND visibility hidden) until a script brings it in as the page
+      // reaches it is looked at too, below the first screen and of some size: SoccerMaxx's product cards (a theme's
+      // <motion-list>, each card hidden until its row is in view, then faded up one after another) were simply there
+      // in the copy, thirteen entrances the check held as lost (Shopify working set, 2026-12-22). Whether it ever
+      // changes is for the watch below to say. Not Squarespace until a site check there. PRESERVE_OFF=revealHiddenToo
+      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) < 0.01 && r.width >= 40 && r.height >= 40 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
+      // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
+      // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
+      const g = e.closest('[data-pv-gal]'); let inRow = false;
+      if (g && hidToo && r.left >= -2 && r.right <= innerWidth + 2) { try { inRow = !(JSON.parse(g.getAttribute('data-pv-gal')).auto > 0) && !e.closest(own.replace(', [data-pv-gal]', '')); } catch {} }
+      if (!(hidden(cs) || pse || drawn) || vis0 || (e.closest(own) && !inRow)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
