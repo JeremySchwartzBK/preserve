@@ -459,7 +459,7 @@ function pagePicker(list, picked, limit, reset, bare = false) {
     }
     $('#pl').querySelectorAll('[data-pu]').forEach((b) => (b.onchange = () => { b.checked ? picked.add(b.dataset.pu) : picked.delete(b.dataset.pu); draw(); }));
     $('#pn').textContent = picked.size ? `${cap(count(picked.size, 'page'))} picked, plus the one you entered.` : '';
-    $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
+    if ($('#eta')) $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
   };
   $('#pq').oninput = draw;
   if ($('#paddr')) $('#paddr').onclick = reset;
@@ -1878,7 +1878,6 @@ function guestCards(from) {
       <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
       <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div></div>
     <p class="err" id="err" hidden></p><button class="btn wide" id="go" hidden>Next</button>
-    <p class="fine" id="eta" hidden></p>
     <p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back</button></p></form>
     <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
@@ -1888,7 +1887,7 @@ function guestCards(from) {
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
   const show = (n) => {
     step = n; $('#look').hidden = true; $('#addr').hidden = n !== 0; $('#step1').hidden = n !== 1; $('#step2').hidden = n !== 2;
-    $('#alt').hidden = n !== 2; $('#back2').hidden = !(n === 2 && hasPages); $('#eta').hidden = n !== 1;
+    $('#alt').hidden = n !== 2; $('#back2').hidden = !(n === 2 && hasPages);
     $('#err').hidden = true; $('#go').hidden = false; $('#go').disabled = false; $('#go').textContent = label();
     if (n === 2) { botCheck(); $('#email').focus(); }
   };
