@@ -1903,6 +1903,29 @@ export async function markIntros(page) {
   }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
 }
 
+// A row that moves on by itself is saved when it is back on its first slide. The copy's row always starts there, but
+// whatever else the site keeps in step with the row (the lit dot, a counter, a caption) is saved as it stood at
+// that moment: Opro Mouthguards' two-slide hero was saved with its second dot lit, so the copy opened on slide one
+// with dot two lit, and pressing dot one did nothing (Shopify working set, 2026-12-22). Scrolling the row back by
+// hand does not tell the site's code (its dots stayed put), so the page is simply given the time to come round:
+// up to one full round of the first such row on the page, 45 seconds at most. Not Squarespace until a site check.
+// PRESERVE_OFF=autoRowsHome -> ms waited, or 0
+export async function rowsHome(page, { maxMs = 45000 } = {}) {
+  const t0 = Date.now();
+  const at = () => page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-pv-scr]')) {
+      let c = {}; try { c = JSON.parse(e.getAttribute('data-pv-scr')); } catch {}
+      if (!(+c.auto > 0) || e.clientWidth < 50 || e.scrollWidth - e.clientWidth < 8) continue;
+      return { x: Math.abs(e.scrollLeft), round: c.auto * (Math.round(e.scrollWidth / e.clientWidth) + 1) };
+    }
+    return null;
+  }).catch(() => null);
+  const first = await at(); if (!first || first.x <= 2) return 0;
+  const until = t0 + Math.min(maxMs, first.round + 2000);
+  while (Date.now() < until) { await sleep(120); const a = await at(); if (!a) break; if (a.x <= 2) { await sleep(350); const b = await at(); if (b && b.x <= 2) break; } }
+  return Date.now() - t0;
+}
+
 export const JUMP_INIT = () => {
   for (const k of ['scrollTo', 'scroll']) {
     const f = window[k];
@@ -5280,6 +5303,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
+    if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
