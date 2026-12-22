@@ -17,7 +17,8 @@ import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, owne
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot } from './embed-still.mjs';
+import { providerStill, blankShot, overBox, stillPlace } from './embed-still.mjs';
+import { ruleOff } from './rules.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
@@ -255,6 +256,11 @@ async function embedStills(layout, pageUrl) {
     // Fixed headers and badges would otherwise land in the photo.
     await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
     const box = await f.boundingBox();
+    // A frame laid over a box that is given its height by padding (the usual way to keep a video's shape: padding-top
+    // 56.25% and the frame absolute at 100% of it): a picture put in the page's flow in its place stood under that
+    // padding and the box came out twice as tall (Diane Hill's film, 2026-12-22). The picture is laid over the box as
+    // the frame was.
+    const over = ruleOff('stillOverBox') ? null : await f.evaluate(overBox).catch(() => null);
     // A bot check instead of the widget (our capture browser was stopped) is not what visitors saw: keep the box empty.
     const text = await (await f.contentFrame().catch(() => null))?.evaluate(() => document.body?.innerText || '').catch(() => '') || '';
     // A frame whose own stylesheets didn't load in our copy of it shows bare browser defaults (colorizemusic's sign-up
@@ -279,13 +285,13 @@ async function embedStills(layout, pageUrl) {
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
-      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true }); continue;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, over }); continue;
     }
     if (!shot || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
-    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height) });
+    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), over });
   }
   await browser.close();
   return out;
@@ -413,7 +419,8 @@ for (const layout of ['desktop', 'mobile']) {
     stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
     if (!s.file && s.form && s.h) return $(el).replaceWith(formStandIn(s));
     if (!s.file) return $(el).replaceWith(s.h ? `<div class="preserve-embed-blank" style="width:100%;max-width:${s.w}px;height:${s.h}px"></div>` : '');
-    $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h};cursor:pointer" data-preserve-replica="1">`);
+    const place = stillPlace(s);
+    $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${place};cursor:pointer" data-preserve-replica="1">`);
   });
   // Squarespace native video (video blocks and section backgrounds). Its player needs Squarespace's scripts, so the
   // copy's <video> was left empty. Point it at the files video.mjs saved (WebM first, then MP4, poster = first frame)

@@ -34,3 +34,19 @@ export async function providerStill(request, embed, w, h) {
 // A frame shot that shows nothing: one flat colour, or near-black (a player that never drew its picture; Rightway's
 // black box had a few light pixels from a spinner, mean 0.6 of 255).
 export const blankShot = (st) => !st || st.max - st.min < 12 || st.mean < 12 || (st.mean < 24 && st.stdev < 16);
+
+// In the page, on a frame: is it laid over a box that gets its height from padding (the usual way to keep a video's
+// shape: padding-top 56.25% and the frame absolute at 100% of it)? Then where it lies in that box. A picture put in
+// the page's flow in the frame's place stood under the padding and the box came out twice as tall (Diane Hill's film,
+// 2026-12-22); the picture is laid over the box as the frame was (stillPlace).
+export function overBox(el) {
+  const c = getComputedStyle(el), p = el.offsetParent; if (c.position !== 'absolute' || !p || p === document.body) return null;
+  const pc = getComputedStyle(p), pad = parseFloat(pc.paddingTop) + parseFloat(pc.paddingBottom), pr = p.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (pad < 40 || pr.width < 2 || pr.height < 2 || r.width < pr.width * 0.9 || r.height < pr.height * 0.9 || r.height > pr.height * 1.1) return null;
+  const pct = (v) => (Math.abs(v - 100) < 0.5 ? 100 : +v.toFixed(2));  // (the box's own height is rounded to whole px)
+  return { t: Math.round(r.top - pr.top - p.clientTop), l: Math.round(r.left - pr.left - p.clientLeft), wp: pct(r.width / p.clientWidth * 100), hp: pct(r.height / p.clientHeight * 100) };
+}
+// The size and place of the still picture that stands in for a frame, as inline style.
+export const stillPlace = (s) => (s.over
+  ? `position:absolute;top:${s.over.t}px;left:${s.over.l}px;width:${s.over.wp}%;height:${s.over.hp}%;object-fit:cover`
+  : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`);
