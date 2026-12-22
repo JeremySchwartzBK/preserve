@@ -471,7 +471,9 @@ function pagePicker(list, picked, limit, reset, bare = false) {
 // a background refresh never reloads it or scrolls it back to the top; only the side panel is redrawn.
 // Desktop is shown at a real 1440px desktop width, scaled down to fit, so the copy lays out as it would on a monitor.
 const DESKTOP_W = 1440, PHONE_W = 390;
-let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
+// Review always opens on Desktop, on every device and every way in: the ready email, the dashboard, after a refinement
+// (Jeremy, 2026-12-22; phones used to open on Phone).
+let view = { id: null, layout: 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
 // A layout as the Desktop / Phone switch names it: an issue's line used to say "desktop" or "mobile" (product QA, 2026-12-09).
 const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
@@ -608,7 +610,11 @@ function fitFrame() {
     fr.style.width = DESKTOP_W + 'px'; fr.style.height = fw.clientHeight / s + 'px';
     fr.style.transform = `scale(${s})`; fr.style.transformOrigin = '0 0';
   } else {
-    fr.style.width = PHONE_W + 'px'; fr.style.height = '100%'; fr.style.transform = '';
+    // The phone layout is drawn PHONE_W wide. On a phone the window is narrower than that (about 357 on Jeremy's
+    // iPhone), and the right edge was cut off (2026-12-22): it shrinks to fit, as the desktop layout does.
+    const s = Math.min(1, fw.clientWidth / PHONE_W);
+    fr.style.width = PHONE_W + 'px'; fr.style.height = s < 1 ? fw.clientHeight / s + 'px' : '100%';
+    fr.style.transform = s < 1 ? `scale(${s})` : ''; fr.style.transformOrigin = '0 0';
   }
 }
 addEventListener('resize', fitFrame);
@@ -2109,7 +2115,7 @@ function route() {
   if (h !== '/') location.hash = '#/';
   dashboard();
 }
-addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; route(); });
+addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; if (location.hash.startsWith('#/copy/')) view.layout = 'desktop'; route(); });
 store.onChange(route);
 route();
 

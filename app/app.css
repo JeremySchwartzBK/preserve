@@ -364,3 +364,6 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 .whilewait h2+ul{margin-top:10px}
 
 .ctabox .ctalink{margin:6px 0 0}.ctabox .ctalink a{color:inherit}
+/* Below 861 the panel already sits under the Preserve, so hiding it gave nothing (Jeremy, 2026-12-22): no button, and a
+   panel hidden on a wider window shows again here. */
+@media (max-width:860px){#expand{display:none}.split.wide{grid-template-columns:1fr}.split.wide .side{display:block}}

@@ -107,6 +107,26 @@ await refresh(); await sleep(300);
 assert.ok(Math.abs((await page.locator('#tdsrc').boundingBox()).height - tall) < 3, 'and stays that size through a redraw');
 assert.equal(await page.inputValue('#tdsrc'), 'A case study', 'with its words');
 
+// On a phone narrower than the phone layout, the review window shrinks the page to fit instead of cutting off its
+// right edge (Jeremy's iPhone, 2026-12-22).
+await page.click('#expand'); await sleep(400);   // the panel hidden on a wide window...
+await page.setViewportSize({ width: 360, height: 780 }); await sleep(300);
+await page.evaluate(() => { location.hash = '#/'; }); await sleep(500);
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+assert.equal(await page.isVisible('#expand'), false, 'no Hide review panel button where the panel sits under the Preserve');
+assert.equal(await page.isVisible('#panel'), true, 'and the panel shows');
+// Review opens on Desktop even on a phone (Jeremy, 2026-12-22), and the desktop page fits the window too.
+const fitNow = () => page.evaluate(() => { const f = document.querySelector('#fw').getBoundingClientRect(), r = document.querySelector('#fr').getBoundingClientRect(); return { fw: Math.round(f.width), right: Math.round(r.right - f.right), w: Math.round(r.width), h: Math.round(r.bottom - f.bottom), cls: document.querySelector('#fw').className }; });
+const d0 = await fitNow();
+assert.match(d0.cls, /desktop/, 'review opens on Desktop on a phone');
+assert.ok(d0.right <= 1 && Math.abs(d0.h) <= 2, `and the desktop page fits (${JSON.stringify(d0)})`);
+if (await page.getByText('Phone', { exact: true }).count()) { await page.getByText('Phone', { exact: true }).first().click(); await sleep(600); }
+const fit = await page.evaluate(() => { const f = document.querySelector('#fw').getBoundingClientRect(), r = document.querySelector('#fr').getBoundingClientRect(); return { fw: Math.round(f.width), right: Math.round(r.right - f.right), w: Math.round(r.width), h: Math.round(r.bottom - f.bottom) }; });
+assert.ok(fit.fw < 390, `the window is narrower than the phone layout (${fit.fw})`);
+assert.ok(fit.right <= 1 && fit.w <= fit.fw, `and the page fits inside it (${JSON.stringify(fit)})`);
+assert.ok(Math.abs(fit.h) <= 2, `top to bottom too (${JSON.stringify(fit)})`);
+
 assert.deepEqual(errors, [], 'nothing threw');
 await browser.close(); srv.close();
 console.log('app small changes: ok');
