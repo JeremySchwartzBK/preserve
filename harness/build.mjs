@@ -602,6 +602,13 @@ if(!g.style.touchAction)g.style.touchAction='pan-y'}
 g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos=S.cur[0];shown=0;paint();return}if(S.cur[i]!=null)pos=S.cur[i];shown=i;put(i,skip);paint()};
 function lay(){measure();paint()}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(lay,60)});
+// A strip the player drifts is not also carried by the site's own stylesheet animation: one that never ends and moves
+// the strip, its slides or a box between them stayed in the copy and ran under the player, so the strip went by at
+// twice the speed with holes in it (saasholic.com's logo strip on a phone, 2026-12-22).
+if(S.drift&&!reduce){var own=sl.slice();for(var bx=par;bx;bx=bx.parentElement){own.push(bx);if(bx===g)break}
+own.forEach(function(e){(e.getAnimations?e.getAnimations():[]).forEach(function(a){try{var t=a.effect&&a.effect.getComputedTiming();
+if(!a.animationName||a.effect.target!==e||!t||t.iterations!==Infinity)return;
+if(a.effect.getKeyframes().some(function(k){return'transform'in k||'translate'in k||'left'in k||'marginLeft'in k}))e.style.setProperty('animation','none','important')}catch(x){}})})}
 addEventListener('load',lay);lay();auto();
 if(S.drift&&!reduce){var inView=true,lt=0;if(window.IntersectionObserver)new IntersectionObserver(function(en){inView=en[en.length-1].isIntersecting}).observe(g);
 (function tick(now){if(lt&&inView&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
