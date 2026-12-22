@@ -273,7 +273,15 @@ export function snapshotDom() {
     // row and never past a second row, and marked too. Unmarked, the script still found them but nothing knew how one
     // looks switched off: "Previous", off on the first slide with its presses passed through, stayed dead after the
     // row had moved on (2026-12-13).
-    { const near = (sel) => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = a.querySelector(sel); if (e) return e; } return null; };
+    // Not another slideshow's arrows: on a page whose boxes lie flat under one holder, "a few boxes up" reached the
+    // top of the page, and a reviews slideshow with dots and no arrows took the "next slide" and "previous slide"
+    // arrows of the hero slideshow four screens above it; in the copy those arrows then moved the reviews and the
+    // hero stood still (WePropel, a never-seen Webflow site, 2026-12-22). An arrow that says which part it controls
+    // and names another, or that lies further from the row than the row is tall, is not this row's.
+    { const mineToo = (e) => { const c = e.getAttribute('aria-controls'), t = c && document.getElementById(c); if (t && !t.contains(el) && !el.contains(t)) return false;
+        const r = e.getBoundingClientRect(), s = el.getBoundingClientRect(); if (!(r.width * r.height) || !(s.width * s.height)) return true;
+        return Math.max(0, r.top - s.bottom, s.top - r.bottom) <= Math.max(300, s.height); };
+      const near = (sel) => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = [...a.querySelectorAll(sel)].find(mineToo); if (e) return e; } return null; };
       const lab = (w2) => `[role="button"][aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev]),button[aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev])`;
       if (!document.querySelector(`[data-pv-swiper-next="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-next')) { const e = near(lab('next')); if (e) e.setAttribute('data-pv-swiper-next', sid); }
       if (!document.querySelector(`[data-pv-swiper-prev="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-prev')) { const e = near(lab('prev')); if (e) e.setAttribute('data-pv-swiper-prev', sid); } }
@@ -311,7 +319,12 @@ export function snapshotDom() {
       const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
       if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
     } catch {}
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
+    // A slideshow that moves up and down, one slide at a time (the same site's reviews: three slides, dots at the
+    // side, a new one every six seconds; our slider script left every vertical one alone, so it stood on one review
+    // with dead dots), and dots the site keeps outside the slideshow's own box, as Swiper holds them.
+    const vert = p.direction === 'vertical' && p.effect !== 'fade' && spvN === 1 && !flow;
+    try { const pg = w.pagination || {}; for (const b of Array.from(pg.bullets || [])) if (b instanceof Element && !el.contains(b)) b.setAttribute('data-pv-swiper-dot', sid); } catch {}
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(vert ? { vert: 1 } : {}), ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
     // One dot is on, the one for the slide on show. A page saved while its carousel was changing slides (or after one
     // of our own recorders put a dot's classes back as it had found them) carried two dots marked "on": the copy's
     // styles were then measured for the wrong one, and Eddie Rocket's hero showed four bright dots and a faint one for

@@ -32,6 +32,7 @@
   {"name": "Tiles a photo wall moves into place each come in as they reach the window", "file": "test-reveal-shifted-holder.mjs", "secs": 30},
   {"name": "A carousel its add-on shuts down before the page is saved keeps its setup", "file": "test-capture-swiper-shut.mjs", "secs": 5},
   {"name": "Arrows a site drives itself beside a row of slides work both ways in the copy", "file": "test-capture-swiper-own-arrows.mjs", "secs": 5},
+  {"name": "A slideshow that moves up and down works, with dots outside its box and no other slideshow's arrows", "file": "test-swiper-vertical-outside-dots.mjs", "secs": 30},
   {"name": "A section drawing the site hides off screen is still photographed", "file": "test-capture-canvas-asleep.mjs", "secs": 1},
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},
   {"name": "Animations the browser ties to the scroll play in the copy as on the live page", "file": "test-view-timeline.mjs", "secs": 22},
