@@ -332,11 +332,27 @@ export function markPromos() {
   // page's own landmarks, it is a pop-up. A pinned hero the page scrolls over, or a page built inside one pinned
   // box, is none of those.
   {
-    const roots = new Map(), sealed = new Set(), all = document.body.querySelectorAll('*').length;
+    const roots = new Map(), sealed = new Set(), inner = new Map(), all = document.body.querySelectorAll('*').length;
+    const sqs = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
     for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
       let root = null, top = null;
       const x = innerWidth * fx, y = innerHeight * fy;
       for (let a = document.elementFromPoint(x, y); a && a !== document.body && a !== document.documentElement; a = a.parentElement) { top = a; if (getComputedStyle(a).position === 'fixed') root = a; }
+      // A pop-up whose pinned layer is drawn inside a component we can look into, with the words and fields handed in
+      // from the page: no element of the page itself is pinned, so the walk above finds nothing. The tap is followed
+      // into the component and back out the way the browser lays it out (handed-in part, the place it is shown in,
+      // the component). A theme's own sign-up window, built this way, opened five seconds in: the live pictures had it
+      // over the first screen, and the copy, which keeps only the page's own elements, had its form as a band across
+      // the top of the page (Mackage, round 4, 2026-12-22). Not on Squarespace until a site check there.
+      if (!root && !sqs) {
+        let a = document.elementFromPoint(x, y);
+        for (let d; a && a.shadowRoot && (d = a.shadowRoot.elementFromPoint(x, y)) && d !== a && a.shadowRoot.contains(d); a = d);
+        for (; a && a !== document.body && a !== document.documentElement; a = a.assignedSlot || a.parentElement || a.getRootNode().host) {
+          if (!(a.getRootNode() instanceof ShadowRoot) || getComputedStyle(a).position !== 'fixed') continue;
+          let h = a.getRootNode().host; while (h && h.getRootNode() instanceof ShadowRoot) h = h.getRootNode().host;
+          if (h && h !== document.body) { root = h; inner.set(h, a); }
+        }
+      }
       // A pop-up built inside a sealed component: the tap lands on the component, which itself is an empty box
       // somewhere else in the page (its pinned layer is inside, out of our reach). Alias Mae's sign-up form sat in one,
       // 0 pixels tall, and covered the phone page all through the capture (first Shopify round, 2026-12-09).
@@ -350,7 +366,6 @@ export function markPromos() {
     // - a designer's own pop-up sits inside the page's <main> (Webflow designers wrap the whole page in one). Inside
     //   <main> it counts only when it has a way to close it, and never on Squarespace, whose pop-ups are known by name.
     const total = [...roots.values()].reduce((a, b) => a + b, 0);
-    const sqs = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
     const closer = (e) => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test((c.getAttribute('aria-label') || '') + ' ' + (c.getAttribute('alt') || '') + ' ' + (c.className?.toString?.() || '')));
     for (const [e, hits] of roots) {
       // The page's own landmarks, that is: a pop-up's dialog may be laid out with a header and a footer of its own
@@ -365,9 +380,13 @@ export function markPromos() {
       // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
       // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
       // Not on Squarespace until a site check there.
-      if ((!sealed.has(e) && !(+s.zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e))))) continue;
+      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e))))) continue;
       const inside = e.querySelectorAll('*').length;
-      if (inside > Math.max(80, all * 0.25)) continue;
+      // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
+      // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
+      // page's 3,677. A page built inside one pinned box does not call itself a dialog. Not on Squarespace until a site check.
+      const modal = !sqs && e.matches('dialog,[role="dialog"][aria-modal="true"]');
+      if (inside > Math.max(80, all * (modal ? 0.5 : 0.25))) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++;
     }
@@ -454,6 +473,24 @@ export function markPromos() {
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  // A cookie notice drawn wholly inside a component we can look into, by an element of the page that is not pinned
+  // itself (the pinned box is inside): the loop above, which goes by the page's own pinned elements, never meets it.
+  // Axeptio's "Cookies Notice" stayed in the live pictures of Mackage's first screen (round 4, 2026-12-22). Same test
+  // as for the others: pinned, under half the window, says "cookies", has a consent word and a button.
+  // Not on Squarespace until a site check there.
+  if (!SQS) for (const h of document.querySelectorAll('body *')) {
+    const root = h.shadowRoot; if (!root || h.children.length || h.closest('header,#header,[data-preserve-promo]') || getComputedStyle(h).position === 'fixed') continue;
+    const boxes = [...root.querySelectorAll('*')].filter((x) => { const xs = getComputedStyle(x); return xs.position === 'fixed' && xs.display !== 'none' && xs.visibility !== 'hidden'; });
+    // As big as what it shows: a holder with no size of its own, or a window-sized one that lets taps through, counts
+    // by the largest box inside it that takes taps.
+    const area = (x) => { const q = x.getBoundingClientRect(); return q.width * q.height; };
+    const size = (x) => (area(x) && (getComputedStyle(x).pointerEvents !== 'none' || !x.children.length)) ? area(x) : Math.max(0, ...[...x.querySelectorAll('*')].filter((c) => getComputedStyle(c).pointerEvents !== 'none' && getComputedStyle(c).visibility !== 'hidden').map(area));
+    const sizes = boxes.map(size).filter((v) => v > 0);
+    if (!sizes.length || Math.max(...sizes) > innerWidth * innerHeight * 0.5) continue;
+    let t = ''; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = w.nextNode(); x; x = w.nextNode()) if (!/^(STYLE|SCRIPT|OPTION)$/.test(x.parentElement?.tagName || '')) t += x.nodeValue + ' ';
+    t = t.replace(/\s+/g, ' ').trim();
+    if (t && t.length < 2000 && COOKIES.test(t) && CONSENT.test(t) && root.querySelector('button,[role="button"],a')) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
