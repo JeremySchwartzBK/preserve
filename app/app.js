@@ -1974,7 +1974,7 @@ async function waitingPage(token) {
   const e = pending ? eta(c) : null;
   const unsupported = ['not-supported', 'not-squarespace'].includes(s.job?.code), address = ['page-unreachable', 'password-protected'].includes(s.job?.code);
   const top = pending
-    ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}</p>
+    ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}${s.pages > 1 ? ` · ${num(s.pages)} pages` : ''}</p>
       <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${e.long ? 'We’re investigating why your Preserve is taking longer than usual.' : etaLine(e)}</p></div>`
     : failed ? `<h1>${unsupported ? 'We can’t preserve this site yet' : address ? 'We couldn’t open this page' : 'We couldn’t finish this Preserve'}</h1>
       <p class="sub">${unsupported ? 'We’ll let you know when we’ve expanded coverage to this site.' : address ? 'Check the address and that the site is public, then try again.' : 'We’ve been told and we’re on it.'}</p>`
@@ -1982,9 +1982,12 @@ async function waitingPage(token) {
   // Kept short (Jeremy, 2026-12-22: the spam advice and "Wrong address? Change it" were too much; bounces are to be
   // counted a few days after launch instead).
   const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> from ${SENDER} when it’s ready to review.</p><p class="fine">You can close this page.</p></div>` : '';
-  const read = failed ? '' : `<section class="whilewait"><h2>${pending ? 'While you wait' : 'Before you review'}</h2>
-      <p>A Tour turns your Preserve into a case study: short notes on the page that explain the thinking behind your choices. It’s what prospective clients remember.</p>
-      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Tour</a></section>`;
+  // Jeremy's words (2026-12-22 mockup): what to get ready while it's made. The Adobe step (connect Creative Cloud, only
+  // when the page uses Adobe fonts) joins this list once a guest can save a key from here.
+  const read = failed ? '' : `<section class="whilewait"><h2>Prepare to review and finalize your Preserve</h2>
+      <p>${pending ? 'Here are a few things to do while we create your Preserve:' : 'Before you review, here are a few things to have ready:'}</p>
+      <ul><li>(Optional) Collect context for an AI-generated Tour:<ul><li>A voice.md file or other document that summarizes your brand voice</li><li>Materials related to this project, such as a brief or case study</li></ul></li></ul>
+      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Preserve Tour</a></section>`;
   $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
   if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
   if (pending) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 30000);
