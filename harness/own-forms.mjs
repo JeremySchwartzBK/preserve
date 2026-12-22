@@ -235,8 +235,10 @@ export function sampleMotions({ names, sizes, steps, prefix }) {
         for (const k of kf.keyText.split(',')) {
           const t = k.trim(); const o = t === 'from' ? 0 : t === 'to' ? 1 : parseFloat(t) / 100;
           let s = stops.find((x) => Math.abs(x.o - o) < 1e-9);
-          if (!s) { s = { o, easing: null, props: [] }; stops.push(s); }
+          if (!s) { s = { o, easing: null, props: [], layers: {} }; stops.push(s); }
           for (const p of props) if (!s.props.includes(p)) s.props.push(p);
+          // How many comma-separated values the page wrote for each property here (one per background layer, say).
+          for (const p of props) s.layers[p] = layers(kf.style.getPropertyValue(p));
           // The browser takes a keyframe's easing from the last rule for that offset only, set or not.
           s.easing = easing;
         }
@@ -250,6 +252,7 @@ export function sampleMotions({ names, sizes, steps, prefix }) {
   } finally { probes.forEach((p) => p.remove()); }
   return out;
 
+  function layers(v) { let d = 0, n = 1; for (const c of String(v)) { if (c === '(') d++; else if (c === ')') d--; else if (c === ',' && !d) n++; } return n; }
   function measure(anim, props, times) {
     return times.map((t) => ({ t, at: probes.map((p) => {
       p.style.animation = 'none'; void p.offsetWidth;
@@ -298,6 +301,7 @@ const len = (pxv, pct) => {
 };
 
 // Write one animation in our own terms from its measurements. Returns { css, kind } or { error }.
+const listCount = (v) => { let d = 0, n = 1; for (const c of String(v)) { if (c === '(') d++; else if (c === ')') d--; else if (c === ',' && !d) n++; } return n; };
 function writeMotion(newName, m) {
   const [s0, s1] = SIZES;
   const at = (t) => m.samples.find((x) => Math.abs(x.t - t) < 1e-9).at;
@@ -333,6 +337,11 @@ function writeMotion(newName, m) {
     for (const s of m.stops) {
       if (!s.props.includes(p)) continue;
       const [a, b] = at(s.o).map((x) => x[p]);
+      // A value written once per layer (a link underline drawn as two background stripes, each with its own
+      // position) reads back from the test box with one value only, since the box has one background layer. Written
+      // from that, both stripes ended on the same side and the underline covered half the word; the test box agreed
+      // with it for the same reason. Such a motion keeps the page's own words (2026-12-22).
+      if (s.layers && s.layers[p] > 1 && listCount(a) < s.layers[p]) return { error: `${p} has a value per layer` };
       let v = a;
       if (a !== b) {
         // A turning point given as a share of the box (center, 50%): the numbers that grow with the box are %.
