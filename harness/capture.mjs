@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -4400,6 +4400,132 @@ export function wsTable(S) {
   // next to a jump is always kept (above).
   return out;
 }
+// Parts the site draws only at other window widths. A Framer site builds a part anew for each range of widths it is
+// designed for (its header with a menu button below 1200 px, its hero set smaller), keeps only the one for the width
+// it is opened at, and takes away the style rules that told them apart: the copy, saved at 1440, showed the wide
+// header and hero at 1024 too, a sixth of the first screen off (billow.so, amby.com, sully.ai; custom-built sites,
+// round 1, 2026-12-22). Nothing here knows the platform: a child that appears at other widths under a parent that
+// was there before, of a kind (tag and class names) that parent did not hold at this width, is saved beside this
+// width's children, as the site drew it, with the range of widths it shows at (data-pv-wband="from,to", "to" empty
+// for no end); a child of this width that is gone at other widths gets the range it stays at. Each edge of a range is
+// found to within a few pixels. build.mjs WBAND_CSS shows each where it belongs.
+const WV_PROBES = [1024, 1152, 1280, 1360, 1536, 1728, 1920];
+export async function widthVariants(page, prof, { beforePut = null } = {}) {
+  const vp = page.viewportSize(); if (!vp || prof === 'mobile') return 0;
+  const W = vp.width, H = vp.height;
+  // The kinds of children each parent holds, by tag and class names.
+  const look = (w) => page.evaluate(([w, first]) => {
+    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, gone: {} };
+    const sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
+    // A parent is found again by where it sits, not as the same element: the site may have drawn it again too.
+    const kind = (e) => e.tagName + '.' + (String(e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
+    // At each step down, the child of the same kind nearest its old place: parts of other widths come and go beside it.
+    const pathOf = (e) => { const o = []; for (let x = e; x && x !== document.body; x = x.parentElement) o.unshift([[...x.parentElement.children].indexOf(x), kind(x)]); return o; };
+    const find = (i) => {
+      if (V.els[i].isConnected) return V.els[i];
+      let x = document.body;
+      for (const [k, s] of V.paths[i]) { let best = null, d = 1e9; [...x.children].forEach((c, j) => { if (Math.abs(j - k) < d && kind(c) === s) { best = c; d = Math.abs(j - k); } }); if (!best) return null; x = best; }
+      return x;
+    };
+    window.__pvVfind = find;
+    const skip = (e) => /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|IFRAME|BR)$/.test(e.tagName) || !e.querySelector('*');
+    if (first) {
+      for (const e of document.body.getElementsByTagName('*')) {
+        const kids = [...e.children].filter((c) => !skip(c)); if (!kids.length) continue;
+        V.els.push(e); V.paths.push(pathOf(e)); V.psig.push(sig(e)); V.base.push(new Set(kids.map(sig)));
+      }
+      return 0;
+    }
+    let n = 0;
+    V.paths.forEach((_, i) => {
+      const p = find(i); if (!p) return;
+      // A wrapper drawn as only its children (display: contents, as Framer's per-width variants are) has no box of its own.
+      const tall = (c) => getComputedStyle(c).display === 'contents' ? [...c.children].some(tall) : c.getBoundingClientRect().height >= 2;
+      const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(sig(c), c);
+      for (const [s, c] of now) if (!V.base[i].has(s)) {
+        const k = i + ' ' + s, x = V.seen[k] ||= { i, s, w: [], c: null, after: null };
+        x.w.push(w); n++;
+        if (!x.c) {
+          x.c = c.cloneNode(true); x.after = c.previousElementSibling ? sig(c.previousElementSibling) : null;
+          // Pictures as the browser chose them at that width, so the copy keeps what was loaded.
+          const a = [c, ...c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG'), b = [x.c, ...x.c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG');
+          a.forEach((y, j) => { if (b[j] && y.currentSrc) { b[j].setAttribute('src', y.currentSrc); b[j].removeAttribute('srcset'); b[j].removeAttribute('loading'); } });
+        }
+      }
+      // (A child of this width that is gone at that width: only when something of a new kind took its parent's room.)
+      for (const s of V.base[i]) if (!now.has(s) && [...now.keys()].some((t) => !V.base[i].has(t))) ((V.gone[i + ' ' + s] ||= { i, s, w: [] }).w.push(w));
+    });
+    return n;
+  }, [w, w === W]);
+  const has = (w, k, gone) => page.evaluate(([w, k, gone]) => { const V = window.__pvV; const x = (gone ? V.gone : V.seen)[k]; return !!x && x.w.includes(w); }, [w, k, gone]);
+  await look(W);
+  const probes = WV_PROBES.filter((w) => w !== W);
+  for (const w of probes) { await page.setViewportSize({ width: w, height: H }); await sleep(1200); await look(w); }
+  // A new kind seen at this width too is the site's own part drawn again, not one of another width: dropped.
+  await page.setViewportSize({ width: W, height: H }); await sleep(1200);
+  const keys = await page.evaluate(([W]) => {
+    const V = window.__pvV, sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
+    const here = (i, s) => { const p = window.__pvVfind(i); return !!p && [...p.children].some((c) => sig(c) === s); };
+    for (const k of Object.keys(V.seen)) { const x = V.seen[k]; if (here(x.i, x.s) || x.w.length < 1) delete V.seen[k]; }
+    for (const k of Object.keys(V.gone)) { const x = V.gone[k]; if (!here(x.i, x.s)) delete V.gone[k]; }
+    return { seen: Object.keys(V.seen), gone: Object.keys(V.gone) };
+  }, [W]);
+  if (!keys.seen.length) { await page.evaluate(() => { delete window.__pvV; delete window.__pvVfind; }); return 0; }
+  // The range each shows at: from the probes it was seen at, each edge then narrowed between the last width it showed
+  // at and the first it didn't. Every edge is looked at once for all parts that share it.
+  const all = [...probes, W].sort((a, b) => a - b);
+  const ranges = {};
+  const edges = new Map();
+  for (const [list, gone] of [[keys.seen, false], [keys.gone, true]]) for (const k of list) {
+    const on = []; for (const w of all) on.push(gone ? !(await has(w, k, true)) && true : w !== W && await has(w, k, false));
+    if (!gone) on[all.indexOf(W)] = false;
+    let lo = on.indexOf(true), hi = on.lastIndexOf(true); if (lo < 0) continue;
+    // Only one run of widths: a part seen at 1024 and 1920 but not between is not a version for a range.
+    if (on.slice(lo, hi + 1).some((x) => !x)) continue;
+    ranges[k] = { gone, from: lo === 0 ? [0, 0] : [all[lo - 1], all[lo]], to: hi === all.length - 1 ? null : [all[hi], all[hi + 1]] };
+    for (const e of [ranges[k].from, ranges[k].to]) if (e && e[1]) edges.set(e.join('-'), e);
+  }
+  // Narrow each edge: at a width between, is the new kind of child there? The first range that uses the edge decides.
+  const exact = {};
+  for (const [name, [a0, b0]] of edges) {
+    const k = Object.keys(ranges).find((k) => [ranges[k].from, ranges[k].to].some((e) => e && e.join('-') === name)); const r = ranges[k];
+    let a = a0, b = b0; const showsAtA = r.from && r.from.join('-') === name ? false : true;
+    while (b - a > 4) {
+      const m = (a + b) >> 1; await page.setViewportSize({ width: m, height: H }); await sleep(900); await look(m);
+      const shows = r.gone ? !(await has(m, k, true)) : await has(m, k, false);
+      if (shows === showsAtA) a = m; else b = m;
+    }
+    exact[name] = b;
+  }
+  await page.setViewportSize({ width: W, height: H }); await sleep(1500);
+  if (beforePut) await beforePut();
+  const k = await page.evaluate(([ranges, exact]) => {
+    const V = window.__pvV, sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
+    let k = 0;
+    // Parts of other widths first; a part of this width is given a range only where its parent took one in (else it
+    // would leave a hole where nothing replaces it).
+    const took = new Set();
+    for (const [key, r] of Object.entries(ranges).sort((a, b) => a[1].gone - b[1].gone)) {
+      const from = r.from && r.from[1] ? exact[r.from.join('-')] : 0, to = r.to ? exact[r.to.join('-')] : '';
+      // A range a few pixels wide is the page settling while the window changed, not a version of its own (amby.com).
+      if (to !== '' && to - from < 40) continue;
+      const x = (r.gone ? V.gone : V.seen)[key], p = window.__pvVfind(x.i); if (!p) continue;
+      if (r.gone) { if (!took.has(x.i)) continue; const c = [...p.children].find((c) => sig(c) === x.s); if (c) { c.setAttribute('data-pv-wband', from + ',' + to); k++; } continue; }
+      const after = x.after && [...p.children].find((c) => sig(c) === x.after);
+      // Names the page's own parts carry are theirs: a link to "#pricing" goes to the part of this width.
+      for (const e of [x.c, ...x.c.querySelectorAll('[id]')]) if (e.id && document.getElementById(e.id)) e.removeAttribute('id');
+      if (after) after.after(x.c); else p.prepend(x.c);
+      x.c.setAttribute('data-pv-wband', from + ',' + to); k++; took.add(x.i);
+    }
+    delete window.__pvV; delete window.__pvVfind;
+    return k;
+  }, [ranges, exact]);
+  // The live tab is still looked at after this (the reference shots the check compares with): there too each part
+  // shows only at its widths, or the page at 1440 stacks every width's header and hero (Billow, twice as long).
+  const bands = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-pv-wband]')].map((e) => e.getAttribute('data-pv-wband')))]);
+  if (bands.length) await addStyle(page, wbandCss(bands)).catch(() => {});
+  return k;
+}
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
@@ -5466,6 +5592,12 @@ export async function capture(url, outDir) {
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // Last, as the tour of widths above redraws such a site's parts again: what it put in would be gone. Our marks are
+    // put back before the other widths' parts go in, as these change where the page's parts sit among their siblings.
+    if (!ruleOff('widthVariants') && prof !== 'mobile') {
+      if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
+      (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    }
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }

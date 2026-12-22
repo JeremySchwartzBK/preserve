@@ -8,7 +8,8 @@ import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
-import { OVERLAY_SELECTORS, PROFILES, otherPlatform } from './lib.mjs';
+import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss } from './lib.mjs';
+export { wbandCss };
 import { ruleOff } from './rules.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
@@ -1764,6 +1765,8 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 // Keen's header turns navy and shows its links past 100 px): each marked class is on from its depth down, off above.
 // A mark written "@name=value" is a data attribute that takes that value from its depth down and the value the page was
 // saved with above it (Horizon's data-sticky-state). A mark written "!name" is a class that goes off from its depth down.
+// Parts the site draws only for a range of window widths (capture.mjs widthVariants): each shows inside its range and
+// nowhere else. data-pv-wband="from,to", "to" empty for no end.
 const HEADER_SCROLL_SCRIPT = `<script id="preserve-header-scroll">(function(){
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-hscroll]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-hscroll'))])}catch(x){}});
 if(!E.length)return;
@@ -2726,6 +2729,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
+      { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
