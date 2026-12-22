@@ -19,6 +19,7 @@ import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
 import { providerStill, blankShot, playerRefuses, fillsItsBox, stillHtml } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
+import { animationData, playerSource } from './lottie.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
@@ -398,6 +399,25 @@ for (const r of (fs.existsSync(gf) ? JSON.parse(fs.readFileSync(gf, 'utf8')).rec
 }
 fs.writeFileSync(path.join(siteDir, 'fonts-review.json'), JSON.stringify(fontReview, null, 1));
 
+const lottieMemo = new Map();
+function lottieFile(c) {
+  if (!lottieMemo.has(c.src)) lottieMemo.set(c.src, (async () => {
+    // By now the address may already name the file's copy beside the page (a/…): every saved address in the page is
+    // rewritten on the way. Pictures an animation names beside itself can only be found from the saved address.
+    const get = async (u) => { const r = await fetch(u, { headers: { 'accept-encoding': 'identity' } }).catch(() => null); return r && r.ok ? Buffer.from(await r.arrayBuffer()) : null; };
+    const saved = c.src.startsWith(`/${VARIANT}/`), beside = /^a\/[\w.-]+$/.test(c.src) && fs.existsSync(path.join(assetDir, c.src.slice(2)));
+    const buf = saved ? await get(base + c.src) : beside ? fs.readFileSync(path.join(assetDir, c.src.slice(2))) : null; if (!buf) return null;
+    const data = await animationData(buf, async (rel) => (saved ? get(new URL(rel, base + c.src).href) : null));
+    if (!data) return null;
+    const text = JSON.stringify(data), id = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12);
+    const player = 'lottie-player-5.js';
+    if (!fs.existsSync(path.join(assetDir, player))) { const src = playerSource(); fs.writeFileSync(path.join(assetDir, player), src); bytes += src.length; }
+    if (!fs.existsSync(path.join(assetDir, id + '.lottie.js'))) { fs.writeFileSync(path.join(assetDir, id + '.lottie.js'), `__pvLottie(${JSON.stringify(id)},${text});`); bytes += text.length; }
+    return { id, f: `a/${id}.lottie.js`, p: `a/${player}` };
+  })());
+  return lottieMemo.get(c.src).then((k) => (k ? { ...k, loop: c.loop === 0 ? 0 : 1, dir: c.dir === -1 ? -1 : 1 } : null));
+}
+
 for (const layout of ['desktop', 'mobile']) {
   const pageUrl = `${base}/${VARIANT}/${layout}.html`;
   const $ = cheerio.load(fs.readFileSync(path.join(siteDir, 'variants', VARIANT, `${layout}.html`), 'utf8'));
@@ -547,6 +567,7 @@ for (const layout of ['desktop', 'mobile']) {
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
       else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');
     }
@@ -602,6 +623,14 @@ for (const layout of ['desktop', 'mobile']) {
   if (Object.keys(ownerFetched).length) $('#preserve-fetch').before(`<script id="preserve-files">window.__pvFiles=${JSON.stringify(ownerFetched)}</script>`);
   const pics = await ownerPictures($('script[data-pv-owner]').toArray().map((el) => $(el).html() || '').join('\n'));
   if (Object.keys(pics).length) $('head').prepend(IMG_MAP(pics));
+  // Drawings an animation player keeps redrawing (lottie.mjs): each one's data file becomes a script beside the page,
+  // with the player; a box whose file is not in the capture or is not an animation stays the still it was.
+  for (const el of $('[data-pv-lottie]').toArray()) {
+    let c = null; try { c = JSON.parse($(el).attr('data-pv-lottie')); } catch {}
+    const kept = c && typeof c.src === 'string' ? await lottieFile(c).catch(() => null) : null;
+    if (kept) $(el).attr('data-pv-lottie', JSON.stringify(kept)); else $(el).removeAttr('data-pv-lottie');
+  }
+  if (!$('[data-pv-lottie]').length) $('#preserve-lottie').remove();
   fs.writeFileSync(path.join(outRoot, site, `${layout}.html`), $.html());
 }
 
