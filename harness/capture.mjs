@@ -29,7 +29,10 @@ const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 1
 export function markPlayedVideos() {
   let n = 0;
   for (const v of document.querySelectorAll('video')) {
-    if (v.hasAttribute('autoplay') || !v.played || !v.played.length || !(v.muted || v.volume === 0)) continue;
+    // An "autoplay" the site's code wrote is not enough by itself: its "muted" is only a setting in the browser, not
+    // written in the page, and a browser won't start a film with sound by itself; and the code can take both away
+    // again (billow.so, a Framer site: the clouds film behind the last call to action stood still in the copy).
+    if (!v.played || !v.played.length || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played')) continue;
     v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
     v.setAttribute('data-pv-played', ''); n++;
@@ -237,6 +240,8 @@ export function restoreMarks() {
     let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n)) { x.setAttribute(n, v); any = true; }
     if (any) back++;
   }
+  // A silent film the site played (markPlayedVideos) keeps what starts it in the copy.
+  for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
 }
 export function snapshotDom() {
@@ -4975,7 +4980,12 @@ export async function capture(url, outDir) {
     // Back where a visitor arrives before the page is saved and photographed. A widget that puts the cursor in its own
     // box (Xanadu's signup form, in the footer) scrolls the page to itself, which left the reference pictures of the
     // live page showing the footer, so every comparison of the first screen failed.
+    // The tour of other window widths can make the site draw parts again too: a Framer site builds each part anew for
+    // the width it is shown at, so back at this width they are new elements without our marks (billow.so's clouds
+    // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
+    if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }

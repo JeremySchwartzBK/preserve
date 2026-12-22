@@ -38,6 +38,12 @@ try {
     foot: document.querySelector('footer').getAttribute('data-pv-spy'),
   }));
   assert.deepEqual(got, { h1: 'up', c0: 'fade0', c1: null, foot: '1' });
+  // A silent film the site played, drawn again without what starts it (a Framer site after the tour of widths).
+  await page.evaluate(() => { const v = document.createElement('video'); v.setAttribute('data-pv-played', ''); document.body.appendChild(v); });
+  await page.evaluate(noteMarks);
+  await page.evaluate(() => { const v = document.querySelector('video'), w = document.createElement('video'); v.replaceWith(w); });
+  await page.evaluate(restoreMarks);
+  assert.equal(await page.evaluate(() => { const v = document.querySelector('video'); return ['data-pv-played', 'autoplay', 'muted', 'playsinline'].every((a) => v.hasAttribute(a)); }), true, 'the film plays by itself again');
   console.log('capture keep marks: ok');
 } finally { await browser.close(); }
 process.exit(0);
