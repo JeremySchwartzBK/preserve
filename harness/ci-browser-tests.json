@@ -282,6 +282,7 @@
   {"name": "A header that sticks on scroll stays stuck in the copy", "file": "test-scroll-spy-stuck-header.mjs", "secs": 20},
   {"name": "A link with data-action never leaves the copy", "file": "test-replica-action-link.mjs", "secs": 15},
   {"name": "A link that only tells a plugin to open a window opens it in the copy, and it closes again", "file": "test-acts-script-link.mjs", "secs": 40},
+  {"name": "A button made of a link to nowhere that slides a panel in is pressed, kept and works in the copy", "file": "test-acts-bare-link.mjs", "secs": 40},
   {"name": "Tabs whose holder takes the clicks: each tab shows its panel in the copy and puts the others away", "file": "test-acts-set.mjs", "secs": 30},
   {"name": "Tabs in a holder that names what they control are pressed one by one", "file": "test-acts-set-holder.mjs", "secs": 30},
   {"name": "Tabs that sit apart in the page are one set, and a hover tint does not stop the press", "file": "test-acts-set-apart.mjs", "secs": 45},
