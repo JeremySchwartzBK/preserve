@@ -4108,7 +4108,11 @@ export async function widthSizes(page, prof) {
   // was written down as something that changes with the window's width, and the copy opened at 1024 or 1728 on a
   // different picture than the live page (Tenn Travel, a third of the first screen; Shopify round 4, 2026-12-22).
   // Parked in the corner for the width pass. Not on Squarespace until a site check there.
-  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(0, 0).catch(() => {}); await sleep(400); }
+  // Parked off the page, that is: the corner itself is over the site's header, and a header that is see-through over
+  // the hero until it is pointed at was saved in its pointed-at colours, cream across the top of the copy where
+  // the live page shows the hero through it (Lobie, Shopify held-back stores, 2026-12-22). A pointer moved past the
+  // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(...(ruleOff('pointerOffPage') ? [0, 0] : [-1, -1])).catch(() => {}); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
   const snap = () => page.evaluate(WS_SNAP, ownsPad);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
@@ -5132,6 +5136,8 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
+    // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
+    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await page.mouse.move(-1, -1).catch(() => {}); await sleep(400); }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
