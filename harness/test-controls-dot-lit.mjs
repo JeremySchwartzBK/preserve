@@ -1,0 +1,44 @@
+// The control check and a slideshow's dots (WePropel, a never-seen Webflow site, 2026-12-22). A slideshow that moves on
+// by itself stands on a later slide on the live page by the time the check reaches it; the copy, held still for the
+// check, stands on its first. Pressing the first dot then moved the live page and, rightly, nothing in the copy, and
+// the copy was held for a dot that works. The check now presses a dot that is not lit, on each page, and compares the
+// two under the part's first dot. Dead dots are still caught. Usage: node test-controls-dot-lit.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launch } from './lib.mjs';
+import { serve } from './gate.mjs';
+import { probeControls, compareControls } from './controls.mjs';
+
+let failed = 0;
+const ok = (name, cond) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); if (!cond) failed++; };
+// "at" is the slide on show when the check arrives; "dead" dots do nothing.
+const row = ({ at = 0, dead = false } = {}) => `<!doctype html><html><head><style>
+body{margin:0} section{padding:40px 0} .wrap{position:relative;width:900px;height:300px;margin:0 auto;overflow:hidden}
+.track{display:flex;transition:transform .3s} .slide{flex:0 0 900px;height:300px}
+.dots{position:absolute;right:10px;top:100px} .dot{display:block;width:14px;height:14px;margin:8px;border-radius:50%;background:#999} .dot.is-active{background:#000}
+</style></head><body><section data-section-id="s1"><div class="wrap" id="block-row"><div class="track">
+<div class="slide" style="background:#c33"></div><div class="slide" style="background:#3c3"></div><div class="slide" style="background:#33c"></div></div>
+<div class="dots">${[1, 2, 3].map((n) => `<span class="dot" role="button" aria-label="Go to slide ${n}"></span>`).join('')}</div></div></section>
+<script>var t=document.querySelector('.track'),d=[].slice.call(document.querySelectorAll('.dot'));function go(n){t.style.transform='translateX('+(-900*n)+'px)';d.forEach(function(b,i){b.classList.toggle('is-active',i===n)})}
+go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}</script></body></html>`;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
+const pages = { live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }) };
+for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
+const b = await launch();
+try {
+  // The live page has moved on to its third slide; the copy stands on its first.
+  const live = await probeControls(b, `${base}/later/desktop`, 'desktop');
+  const dot = Object.values(live.controls).filter((c) => c.kind === 'dot' && c.reacted != null);
+  ok('one dot is pressed on the live page, one that is not lit, and it moves the row', dot.length === 1 && dot[0].reacted >= 0.04);
+  const copy = await probeControls(b, `${base}/first/desktop`, 'desktop', { isCopy: true });
+  ok('the copy on its first slide is not held for its dots', !compareControls(live, copy, 'desktop')['control-does-nothing'].length);
+  const dead = await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true });
+  ok('dots that do nothing are still caught', compareControls(live, dead, 'desktop')['control-does-nothing'].length > 0);
+  process.env.PRESERVE_OFF = 'dotNotLit';
+  const liveOld = await probeControls(b, `${base}/later/desktop`, 'desktop'), copyOld = await probeControls(b, `${base}/first/desktop`, 'desktop', { isCopy: true });
+  ok('with the switch off the first dot is pressed whatever is lit, and the working copy is held as before', compareControls(liveOld, copyOld, 'desktop')['control-does-nothing'].length > 0);
+} finally { await b.close(); srv.close(); }
+if (failed) process.exit(1);
+console.log('controls, lit dot: ok');

@@ -98,7 +98,9 @@ const FIND = (start) => {
     const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
     // Grouped by section, which the copy keeps as the live page has it (a list section's items get new ids in the copy).
     const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
-    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style });
+    // A dot that is lit (the slide on show): pressing it moves nothing, on either page.
+    const on = kind === 'dot' && (e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className)));
+    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}) });
     n++;
   }
   // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
@@ -190,6 +192,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     // Links pressed while probing must not leave the page (the live site's arrows are sometimes links).
     const hold = async (f) => f.evaluate(() => { if (window.__pvHold) return; window.__pvHold = 1; addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && !/^#|^javascript/.test(a.getAttribute('href') || '')) e.preventDefault(); }, true); }).catch(() => {});
     const perPart = {}; let clicks = 0, presses = 0;
+    // One dot is pressed for each part: the first that is not lit. A slideshow that moves on by itself stands on a
+    // later slide on the live page by the time the check comes to it, while the copy, held still for the check, stands
+    // on its first: the first dot then moved the live page and, rightly, nothing in the copy, and the copy was held
+    // for a dot that works (WePropel, a never-seen Webflow site, 2026-12-22). The result is kept under the part's
+    // first dot on both pages, so the two are compared whichever dot each page had lit. PRESERVE_OFF=dotNotLit
+    const dotOf = {}, dotKey = {};
+    if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
       out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style };
       if (c.kind === 'buy') {
@@ -232,6 +241,8 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         continue;
       }
       const pk = `${c.fkey}|${c.part}|${c.kind === 'prev' ? 'next' : c.kind}`;
+      if (c.kind === 'dot' && dotOf[pk] && dotOf[pk] !== c) continue;
+      const rk = c.kind === 'dot' && dotKey[pk] ? dotKey[pk] : c.key;
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > 1) continue;
       const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`), p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
@@ -249,7 +260,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
-      Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap) });
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
