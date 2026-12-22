@@ -17,7 +17,8 @@ import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, owne
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, stillHtml } from './embed-still.mjs';
+import { ruleOff } from './rules.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
@@ -267,6 +268,15 @@ async function embedStills(layout, pageUrl) {
     const blocked = unstyled || /verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(text.slice(0, 2000));
     // A sign-up form we couldn't show as it looked: what it asks for, so the copy can draw a plain stand-in in the
     // page's own font and button colours at the same size (Jeremy's call for colorizemusic, 2026-11-13).
+    // A YouTube or Vimeo player that says it will not play here (its owner lets it play on the site's own address
+    // only; wepropel.org's film, 2026-12-22): the same words would greet every visitor of the copy.
+    // The words are the player's that the copy starts over the saved frame once it is in view (build.mjs EMBED_SCRIPT).
+    const played = await (await (await f.evaluateHandle((el) => el.closest('[data-pv-embed]')?.querySelector('iframe[data-pv-runtime]') || null).catch(() => null))?.asElement()?.contentFrame().catch(() => null))?.evaluate(() => document.body?.innerText || '').catch(() => '') || '';
+    const refused = !ruleOff('embedRefused') && playerRefuses(`${text.slice(0, 2000)} ${played.slice(0, 2000)}`);
+    // A frame laid over its box (the providers' own embed code: a box kept in shape by padding, the frame absolute
+    // inside it). What stands in for it lies over the box the same way; in the flow it made the box twice as tall.
+    const fill = box && !ruleOff('embedFill') ? await f.evaluate(fillsItsBox).catch(() => false) : false;
+    if (process.env.PV_DEBUG_EMB) console.log("emb frame", src.slice(0, 90), JSON.stringify(text.slice(0, 120)), JSON.stringify(played.slice(0, 120)), { refused, fill, blocked });
     const form = blocked && box ? await formOutline(f, page, src, text) : null;
     if (form) { out.push({ src, file: null, form, w: Math.round(box.width), h: Math.round(box.height) }); continue; }
     const shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
@@ -274,18 +284,18 @@ async function embedStills(layout, pageUrl) {
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
     // still with our play button (gap row 130).
-    const emb = (blocked || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
-    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height) : null;
+    const emb = (blocked || refused || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
+    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused, ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
-      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true }); continue;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
     }
-    if (!shot || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0) }); continue; }
+    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
-    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height) });
+    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}) });
   }
   await browser.close();
   return out;
@@ -412,8 +422,9 @@ for (const layout of ['desktop', 'mobile']) {
     const s = shots[i]; if (!s) return;
     stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
     if (!s.file && s.form && s.h) return $(el).replaceWith(formStandIn(s));
-    if (!s.file) return $(el).replaceWith(s.h ? `<div class="preserve-embed-blank" style="width:100%;max-width:${s.w}px;height:${s.h}px"></div>` : '');
-    $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h};cursor:pointer" data-preserve-replica="1">`);
+    // A player that refuses to play anywhere but on the site's own address is not started in the copy: its still stays.
+    if (s.refused) $(el).closest('[data-pv-embed]').removeAttr('data-pv-embed').removeAttr('data-pv-embed-auto');
+    $(el).replaceWith(stillHtml(s));
   });
   // Squarespace native video (video blocks and section backgrounds). Its player needs Squarespace's scripts, so the
   // copy's <video> was left empty. Point it at the files video.mjs saved (WebM first, then MP4, poster = first frame)
