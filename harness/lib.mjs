@@ -366,13 +366,24 @@ export function markPromos() {
     // - a designer's own pop-up sits inside the page's <main> (Webflow designers wrap the whole page in one). Inside
     //   <main> it counts only when it has a way to close it, and never on Squarespace, whose pop-ups are known by name.
     const total = [...roots.values()].reduce((a, b) => a + b, 0);
+    // A pop-up over a backdrop of its own: an empty pinned layer the size of the window takes most of the taps, and
+    // the pop-up, whose element may let taps through and take them in a box inside it, only the ones on that box. The
+    // page under them can't be reached at all, yet neither passed the test above: a theme's holiday notice kept
+    // Little Big Bikes' live page locked, and the check's live pictures at other widths carried a sign-up sheet the
+    // copy rightly lacks (Shopify held-back stores, 2026-12-22). With such a backdrop under it, every tap landing in a
+    // pinned layer, a pinned box above the backdrop that passes the rest of the test is its dialog, and the backdrop
+    // goes with it. Not on Squarespace until a site check there.
+    const zOf = (x) => +getComputedStyle(inner.get(x) || x).zIndex || 0;
+    const drop = sqs || total < 9 ? null : [...roots.keys()].find((x) => { const r = x.getBoundingClientRect(); return !x.children.length && !x.shadowRoot && !sealed.has(x) && r.width * r.height >= innerWidth * innerHeight * 0.8 && getComputedStyle(x).pointerEvents !== 'none'; });
+    const overDrop = (x) => !!drop && x !== drop && zOf(x) > zOf(drop);
+    let dialogs = 0;
     const closer = (e) => [...e.querySelectorAll('*')].some((c) => CLOSE.test(c.textContent || '') || /close|dismiss/i.test((c.getAttribute('aria-label') || '') + ' ' + (c.getAttribute('alt') || '') + ' ' + (c.className?.toString?.() || '')));
     for (const [e, hits] of roots) {
       // The page's own landmarks, that is: a pop-up's dialog may be laid out with a header and a footer of its own
       // (Trustoo's sign-up pop-up, which opens on the first scroll: it stayed in Eastern Coffee Roasters' copy on both
       // sizes and the phone menu under it never opened; measuring thread, 2026-12-11). Not on Squarespace until a site check.
       const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
-      if (hits < Math.max(4, 7 - (total - hits)) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
+      if ((!overDrop(e) && hits < Math.max(4, 7 - (total - hits))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       const s = getComputedStyle(e);
       // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
@@ -380,7 +391,7 @@ export function markPromos() {
       // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
       // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
       // Not on Squarespace until a site check there.
-      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e))))) continue;
+      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
       // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
@@ -388,8 +399,9 @@ export function markPromos() {
       const modal = !sqs && e.matches('dialog,[role="dialog"][aria-modal="true"]');
       if (inside > Math.max(80, all * (modal ? 0.5 : 0.25))) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
-      e.setAttribute('data-preserve-promo', ''); n++;
+      e.setAttribute('data-preserve-promo', ''); n++; if (overDrop(e)) dialogs++;
     }
+    if (dialogs && !drop.closest('[data-preserve-promo]')) { drop.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A notice bar across the very top of the page that visitors can close (Lantern's "It's official" bar with its "Close
   // Notification" button, 2026-12-09, gap 158: kept in the Preserve, page pushed down by its height). Squarespace's own
@@ -428,7 +440,10 @@ export function markPromos() {
     // rewards popup (Borrachito's, whose content is a frame from another host) or an age check (Dreamsake). It is
     // the site's way in, not its design.
     const bg = s.backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
-    const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : 0;
+    // The browser reports some colours in the newer notation (color(srgb 0 0 0 / 0.3), where the theme mixes colours):
+    // read too, or the backdrop of a theme's own pop-up was no dimmed layer to us. Not on Squarespace until a site check.
+    const bgNew = !bg && !SQS ? s.backgroundColor.match(/^color\(\s*[\w-]+\s+[^/)]+(?:\/\s*([\d.]+)(%?))?\s*\)$/) : null;
+    const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : bgNew ? (bgNew[1] === undefined ? 1 : +bgNew[1] * (bgNew[2] ? 0.01 : 1)) * +s.opacity : 0;
     if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
     // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was

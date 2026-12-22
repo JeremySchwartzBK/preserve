@@ -1,0 +1,29 @@
+// A theme's own pop-up that opens by itself over a dimming backdrop: the pop-up's element lets taps through and takes
+// them in a box inside it, the backdrop is a separate, empty, window-sized pinned layer whose colour the browser
+// reports in the newer notation (color(srgb 0 0 0 / 0.3)). Most taps across the window land on the backdrop, only the
+// ones on the box land in the pop-up, so neither was known for what it is: the live page stayed locked under them
+// and the check's live pictures carried a sign-up sheet the copy rightly lacks (Little Big Bikes, Shopify held-back
+// stores, 2026-12-22). When an empty pinned layer covers the window, a pinned box above it that holds a control is
+// its dialog, and both go. Not on Squarespace until a site check there.
+// Usage: node test-promos-backdrop.mjs
+import assert from 'node:assert/strict';
+const { launch, markPromos } = await import('./lib.mjs');
+const page = (bg, pop = true) => `<!doctype html><html><head><style>body{margin:0}popup-promo{position:fixed;inset:0;z-index:9999;display:flex;pointer-events:none}popup-promo .box{pointer-events:auto;width:300px;height:220px;margin:auto;background:#fff}.body-overlay{position:fixed;inset:0;z-index:8888;background:${bg}}.site-head{position:fixed;top:0;left:0;right:0;height:60px;z-index:200;background:#fff}</style></head><body>
+<div class="site-head"><a href="/"><img alt="Shop" width="100" height="30"></a><button aria-label="Menu">=</button></div>
+<main><h1>Bikes</h1><p style="height:2000px">Page</p></main>
+${pop ? '<popup-promo><div class="box"><p>Our elves are taking a break. Orders ship again in January.</p><button class="popup-close">×</button></div></popup-promo>' : ''}
+<div class="body-overlay"></div></body></html>`;
+const b = await launch();
+try {
+  const marks = async (html) => {
+    const p = await b.newPage({ viewport: { width: 360, height: 800 } });
+    await p.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+    await p.goto('http://shop.test/'); await p.evaluate(markPromos);
+    const got = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.tagName.toLowerCase() + (e.className ? '.' + e.className : '')).sort());
+    await p.close(); return got;
+  };
+  assert.deepEqual(await marks(page('color(srgb 0 0 0 / 0.3)')), ['div.body-overlay', 'popup-promo'], 'a dimming backdrop in the newer colour notation, and the pop-up above it');
+  assert.deepEqual(await marks(page('transparent')), ['div.body-overlay', 'popup-promo'], 'a see-through backdrop goes with its pop-up');
+  assert.deepEqual(await marks(page('transparent', false)), [], 'an empty see-through layer with no pop-up above it is left alone');
+  console.log('promos backdrop: ok');
+} finally { await b.close(); }
