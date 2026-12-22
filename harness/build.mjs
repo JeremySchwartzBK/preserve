@@ -2213,6 +2213,11 @@ function ownerScriptKind($, el, captured = CAPTURED) {
     if (ours) return null;
   }
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
+  // Code that begins by importing a module under a short name ("import { hydrate } from '@theme/section-hydration'")
+  // leans on the page's own table of where such names live, which goes with the page's scripts: kept, it only puts an
+  // error on every load of the copy and does nothing (a theme's start-up call for its header, kept as "owner code" on
+  // Vino Disco; Shopify round 4, 2026-12-22).
+  if (/(^|[;\n])\s*import\s*(?:[\w${}*,\s]+?\bfrom\s*)?['"](?![./]|https?:)[^'"]+['"]/.test(t)) return null;
   // An add-on's own code for a part we play ourselves is not the owner's, and we don't ship it: SquareKicker's section
   // slider was kept as "owner code" together with the carousel library it starts (Beachapalooza, gap row 165). Run
   // again on the saved page, where its sections already sit inside the carousel, it took the first of them for the
