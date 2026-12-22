@@ -385,5 +385,6 @@
   {"name": "Marks are put back on a part the site draws again while we press its buttons (Harvey)", "file": "test-capture-keep-marks.mjs", "secs": 10},
   {"name": "A rotating box worked by a framework is taken out as the framework left it, so the page is not drawn again (Harvey)", "file": "test-swaps-framework.mjs", "secs": 25},
   {"name": "Slides and cards sized from the window keep their size through slide changes at every width", "file": "test-width-gallery.mjs", "secs": 60},
-  {"name": "Owner code that waits for the page to be read runs in the copy", "file": "test-owner-late-ready.mjs", "secs": 10}
+  {"name": "Owner code that waits for the page to be read runs in the copy", "file": "test-owner-late-ready.mjs", "secs": 10},
+  {"name": "No transform is written where the live page had none, so pinned parts stay pinned", "file": "test-scroll-fx-none.mjs", "secs": 5}
 ]
