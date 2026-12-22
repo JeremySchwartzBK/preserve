@@ -23,5 +23,6 @@
  {"key": "no-stand-in:section-generative-isometric-background", "pr": 455, "what": "A section's generated background is filmed from the drawing that is on screen", "since": "2026-12-19T13:20:00Z", "covers": ["first:183f6c84-3985-4a30-9e60-d4b3df631661:1"]},
  {"key": "our-script:preserve-summary-pager", "pr": 439, "what": "A summary carousel saved part way along carries on from there", "since": "2026-12-18T17:50:00Z", "covers": ["first:91bab9f2-fac5-4638-acde-6c70b098fc69:2"]},
  {"key": "capture:custom-code-body-class-timer", "pr": 439, "what": "A page-wide class the site switches on a timer plays in the copy", "since": "2026-12-18T17:50:00Z", "covers": ["first:f34208db-7caf-46bc-ac0c-9f5b25f439ad:3"]},
- {"key": "capture:text-block-contact-details", "pr": 487, "what": "No AI fix can put real contact details back over the placeholders", "since": null, "covers": ["first:45788682-a8ea-43b6-b36b-9ec51ed315ee:3"]}
+ {"key": "capture:text-block-contact-details", "pr": 487, "what": "No AI fix can put real contact details back over the placeholders", "since": null, "covers": ["first:45788682-a8ea-43b6-b36b-9ec51ed315ee:3"]},
+ {"key": "our-script:preserve-summary-pager", "pr": 494, "what": "Owner code that waits for the page to be read runs, and a carousel it moves on opens on its first page", "since": null, "covers": ["first:91bab9f2-fac5-4638-acde-6c70b098fc69:0"]}
 ]

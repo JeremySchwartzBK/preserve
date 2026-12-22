@@ -137,6 +137,9 @@ var items=[].filter.call(list.children,function(e){return e.classList.contains('
 var step=100+Math.abs(parseFloat(list.style.marginLeft)||0),page=0;
 // Saved part way along (the live one had moved on by itself): the arrows carry on from there, not from the first page.
 var m0=/translateX\\((-?[\\d.]+)%\\)/.exec(list.style.transform||'');if(m0)page=Math.max(0,Math.round(-parseFloat(m0[1])/step));
+// Unless the owner's own code presses the arrow on a timer (marked at build): a visitor to the live page sees the first
+// page first, and that code, which runs in the copy too, takes it on from there.
+var f1=list.hasAttribute('data-pv-first');if(f1)page=0;
 function inView(){var w=items[0].getBoundingClientRect().width,W=c.getBoundingClientRect().width;return w&&W?Math.max(1,Math.round(W/w)):items.length}
 function pages(){return Math.max(1,Math.ceil(items.length/inView()))}
 function mark(b,off){b.classList.toggle(document.getElementById('pv-css')?'ps-disabled':'sqs-disabled',off);b.setAttribute('aria-disabled',off?'true':'false');b.style.opacity=off?'0.4':'1';b.style.cursor=off?'default':'pointer'}
@@ -145,6 +148,7 @@ list.style.transform='translateX('+(-page*step)+'%)';mark(prev,page<=0);mark(nex
 function go(d){return function(e){e.preventDefault();var p=Math.max(0,Math.min(pages()-1,page+d));if(p!==page){page=p;draw(true)}}}
 prev.addEventListener('click',go(-1));next.addEventListener('click',go(1));
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(page)draw(false)},60)});
+if(f1)draw(false);
 });
 })();</script>`;
 
@@ -2230,6 +2234,14 @@ function ownerScriptKind($, el, captured = CAPTURED) {
     let ours = false; try { $(m[1]).each((_, e) => { if ($(e).is('[data-pv-gal]') || $(e).find('[data-pv-gal]').length || $(e).closest('[data-pv-gal]').length) ours = true; }); } catch {}
     if (ours) return null;
   }
+  // The same for a class on the page's root that the code switches on a timer, when the capture recorded the round
+  // (classCycles, data-pv-tcyc): our player switches it again (TCYC_SCRIPT) and our stylesheet's rules hang on our
+  // player's mark. With the owner's code switching it too, the root carried two of the names at once, then none
+  // (a footer that changes colour every six seconds, 2026-12-22).
+  try {
+    const c = JSON.parse($('html[data-pv-tcyc], body[data-pv-tcyc]').first().attr('data-pv-tcyc') || 'null');
+    if (c && Array.isArray(c.v) && c.v.length > 1 && c.v.every((x) => t.includes(`'${x}'`) || t.includes(`"${x}"`))) return null;
+  } catch {}
   if (/fetch\(|import\(/.test(t) && !filesCaptured(t, captured)) return null;
   // An add-on's own code for a part we play ourselves is not the owner's, and we don't ship it: SquareKicker's section
   // slider was kept as "owner code" together with the carousel library it starts (Beachapalooza, gap row 165). Run
@@ -2361,6 +2373,13 @@ const ownerWrap = (all) => {
   const get = /(^|[^\w$.])fetch\(/.test(code) && !own('fetch') ? ',fetch=window.__pvFetch||window.fetch' : '';
   return `${imports.join('')}{const Date=window.__pvDate||window.Date,Math=window.__pvMath||window.Math${loc}${get};try{${code}\n}catch(e){}}`;
 };
+// Owner code that has to wait for the page to be read (it uses jQuery, which comes in after) runs from our own
+// "page is read" listener. Code that itself waits for that same signal (document.addEventListener('DOMContentLoaded',
+// ...), as most hand-written snippets do) would then wait for good: a listener added while the signal is being
+// given out is not called. A carousel's own "next slide every seven seconds" never started, and a page-wide colour
+// that changes on a timer stood still (first-copy fixes of 2026-12-17, two sites). So while the code runs, such
+// listeners are collected, and called once it has run, in the order they were added.
+const ownerLate = (code) => `document.addEventListener('DOMContentLoaded',function(){var A=document.addEventListener,Q=[];document.addEventListener=function(t,f){if(t==='DOMContentLoaded'&&f){Q.push(f);return}return A.apply(this,arguments)};try{${ownerWrap(code)}}finally{document.addEventListener=A}Q.forEach(function(f){try{var e=new Event('DOMContentLoaded',{bubbles:true});if(typeof f==='function')f.call(document,e);else f.handleEvent(e)}catch(x){}})});`;
 // The page's address as owner code sees it: the copy's own, with the path and query it had at capture.
 const OWNER_LOC = (url) => { let p = '/', q = ''; try { const u = new URL(url); p = u.pathname; q = u.search; } catch {} return `<script id="preserve-loc">(function(){var L=location,P=${JSON.stringify(p)},Q=${JSON.stringify(q)};
 window.__pvLoc=new Proxy(L,{get:function(t,k){if(k==='pathname')return P;if(k==='search')return Q;var v=L[k];return typeof v==='function'?v.bind(L):v}})})();</script>`; };
@@ -2377,7 +2396,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, OWNER_LOC, OWNER_FETCH };
+export { loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2417,10 +2436,13 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (c.kind === 'site owner code (self-contained)') { $(el).html(ownerWrap($(el).html())).attr('data-pv-owner', String(owners++)); }
       // jQuery comes in after the page is read (deferred, so it never holds up the first screen), so code written for it
       // waits for that moment; by then the page is all there, as it was when the owner's code ran on the live site.
-      if (c.kind === 'site owner code (uses jQuery)') { $(el).html(`document.addEventListener('DOMContentLoaded',function(){${ownerWrap($(el).html())}});`).attr('data-pv-owner', String(owners++)).attr('data-pv-lib', 'jquery'); jq++; }
+      if (c.kind === 'site owner code (uses jQuery)') { $(el).html(ownerLate($(el).html())).attr('data-pv-owner', String(owners++)).attr('data-pv-lib', 'jquery'); jq++; }
       if (outName !== 'mobile.html') report.scripts.push({ keep: c.keep, kind: c.kind, what: (c.what || '').slice(0, 140) });
       if (!c.keep) $(el).remove();
     });
+    // A summary carousel the owner's kept code moves on by pressing its arrow on a timer opens on its first page
+    // (SUMMARY_PAGER_SCRIPT), not where the capture happened to leave it.
+    if (owners && $('script[data-pv-owner]').toArray().some((el) => /summary-carousel-pager-next/.test($(el).html() || ''))) $('.summary-block-setting-design-carousel .summary-item-list').attr('data-pv-first', '');
     // The steady clock and randomness come first, so owner code anywhere on the page finds them.
     if (owners) {
       const t0 = Math.round(fs.statSync(path.join(siteDir, src)).mtimeMs);
