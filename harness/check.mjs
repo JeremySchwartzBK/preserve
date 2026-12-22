@@ -1077,17 +1077,19 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // Replica notice on a navigation link (copies only).
   if (isCopy) {
     // A page link a visitor can actually tap: on screen once scrolled to, not covered by anything, outside menus.
-    const marked = await page.evaluate(async () => {
+    const marked = await page.evaluate(async (skipOpeners) => {
       for (const a of document.querySelectorAll('a[href]')) {
         const h = a.getAttribute('href') || '';
-        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header')) continue;
+        // (Not a link that opens a recorded part of the page: a header's search link inside its own <modal-trigger>
+        // brings up the search bar in the copy as on the live page, with no note to show; Tenn Travel, 2026-12-22.)
+        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header') || (skipOpeners && a.closest('[data-pv-at]'))) continue;
         a.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 150));
         const r = a.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (hit && (hit === a || a.contains(hit))) { a.setAttribute('data-preserve-probe', ''); return h.slice(0, 80); }
       }
       return null;
-    });
+    }, !ruleOff('noteNotOnOpeners'));
     out.replicaProbe = marked;
     if (marked) {
       // Links inside moving rows (drifting testimonials, marquees) can slide out from under the pointer, so a miss is
