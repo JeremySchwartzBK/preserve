@@ -658,6 +658,29 @@ async function layoutCss(base, stage, layout, report) {
       report.states.classCycle = { stops: tcyc.seq.length, shown, rules };
     }
 
+    // The same round on parts inside the page (timed-parts.mjs, data-pv-tp; its player names the stop on the root,
+    // data-pv-tps): the page at each stop other than the saved one, with that stop's class names and words on every
+    // marked part, its look written as rules keyed on that stop.
+    const tparts = ruleOff('timedParts') ? null : await page.evaluate(() => { try { return JSON.parse(document.documentElement.getAttribute('data-pv-tparts')); } catch { return null; } });
+    if (tparts && tparts.n > 1) {
+      let rules = 0, shown = 0; const cur = ((tparts.cur | 0) % tparts.n + tparts.n) % tparts.n;
+      const put = (k) => page.evaluate((k) => { for (const e of document.querySelectorAll('[data-pv-tp]')) { try { const p = JSON.parse(e.getAttribute('data-pv-tp')); if (!p.s || !p.s[k]) continue;
+        for (const x of p.v || []) e.classList.toggle(x, p.s[k].includes(x)); if (p.t && typeof p.t[k] === 'string' && !e.children.length && e.textContent !== p.t[k]) e.textContent = p.t[k]; } catch {} } }, k);
+      const drift = diffAll(rest, await capture());
+      const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
+      for (let k = 0; k < tparts.n; k++) {
+        if (k === cur) continue;
+        await startObs(); await put(k); await sleep(60);
+        const ch = await endObs();
+        const d = diffAll(rest, await capture()); let any = false;
+        for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tps="${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; any = true; } }
+        if (any) shown++;
+        await revert(ch);
+      }
+      await put(cur);
+      report.states.timedParts = { stops: tparts.n, shown, rules };
+    }
+
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
     const targets = await page.evaluate(() => window.__oc.hoverTargets(400));
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
@@ -917,6 +940,7 @@ async function layoutCss(base, stage, layout, report) {
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-tcyc]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tcyc')); c.v = c.v.map(rename); c.seq = c.seq.map((s) => s.map(rename)); $(el).attr('data-pv-tcyc', JSON.stringify(c)); } catch {} });
+    $('[data-pv-tp]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tp')); c.v = (c.v || []).map(rename); c.s = c.s.map((s) => s.map(rename)); $(el).attr('data-pv-tp', JSON.stringify(c)); } catch {} });
     // And the class names a part carries at some window widths only (build.mjs WIDTH_SIZES_SCRIPT, listed with a dot).
     $('[data-pv-ws]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-ws')), o = {}; let any = false; for (const k in c) { const r = k[0] === '.' ? '.' + rename(k.slice(1)) : k; if (r !== k) any = true; o[r] = c[k]; } if (any) $(el).attr('data-pv-ws', JSON.stringify(o)); } catch {} });
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
