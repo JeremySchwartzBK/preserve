@@ -140,14 +140,14 @@ function parse(toks) {
   return v;
 }
 
-// Six places for what is not in px: a size that scales with the window is multiplied by the window's width and then by every length given
-// in rem, so the fourth place already moved things (cim.io, Webflow, 2026-12-22: 0.5208vw for 0.5208333vw made the
-// root size 15.4995px for 15.5px, a few boxes rounded a pixel shorter, the page came out 4px shorter over 14,000 and
-// 2.8% of it "looked different").
-// (Lengths in px keep four: nothing multiplies them.)
-const fmt = (c, u) => String(+c.toFixed(u && u !== 'px' ? 6 : 4)).replace(/^(-?)0\./, '$10.');
+// Ten places for what is not in px: a size that scales with the window is multiplied by the window's width and then
+// by every length in rem, and the browser keeps a font size to about seven digits. At four places cim.io (Webflow,
+// 2026-12-22) got 0.5208vw for 0.5208333vw, a root size of 15.4995px for 15.5px, a few boxes a pixel shorter, a page
+// 4px shorter over 14,000, and 2.8% of it "looked different"; at six the 1920-wide window, where the size is a whole
+// 18px, still came out a hair under and 3px shorter. Lengths in px keep four: nothing multiplies them.
+const fmt = (c, u) => String(+c.toFixed(u && u !== 'px' ? 10 : 4)).replace(/^(-?)0\./, '$10.');
 function terms(a) {
-  const ts = [...a.lin].filter(([u, c]) => Math.abs(c) > (u === 'px' ? 5e-5 : 5e-7));
+  const ts = [...a.lin].filter(([u, c]) => Math.abs(c) > (u === 'px' ? 5e-5 : 5e-11));
   ts.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0]));
   return ts;
 }
