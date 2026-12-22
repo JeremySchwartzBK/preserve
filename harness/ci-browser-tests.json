@@ -449,5 +449,6 @@
   {"name": "Only a part that really stays still is held as frozen, not one that moves a little less than live", "file": "test-gate-held-still.mjs", "secs": 5},
   {"name": "Words and pictures a site changes on a timer, round and round, go round in the copy", "file": "test-timed-parts.mjs", "secs": 30},
   {"name": "A hero that fades between photos by changing two pictures' files shows every photo in the copy", "file": "test-timed-parts-photos.mjs", "secs": 60},
-  {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60}
+  {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60},
+  {"name": "A sideways row that passes through a box sized by the site's own rules fits any window in the copy", "file": "test-htrack-rule-box.mjs", "secs": 60}
 ]

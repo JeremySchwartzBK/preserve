@@ -2315,6 +2315,7 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -2570,10 +2571,16 @@ export async function scrollLinked(page) {
       // Or at another pace: the whole row passes while the page scrolls through the box around the sticky section,
       // however tall the page's code made that box (Eddie Rocket's: two panels pass in one window height of scrolling,
       // the box two windows tall at every window size). Kept as that rule ("p"), with the box's height in windows.
+      // Where the box's height is the site's own rule rather than a height its code wrote on it (AEO Conf's sessions
+      // row: a box of 300vh in the stylesheet), the copy has that rule too and no height is kept ("bh" 0): the row
+      // then passes through whatever room the box has at each window size, as live (kept as distances it was 28px
+      // out at a 1024-wide window and stopped short or ran past its end at any size but the saved one).
       const box = s.parentElement, room = box ? box.offsetHeight - s.offsetHeight : 0;
-      if (!box || room < 50 || between.length < 2 || !/^[\d.]+px$/.test(box.style.height)) return null;
+      if (!box || room < 50 || between.length < 2) return null;
+      const written = /^[\d.]+px$/.test(box.style.height);
+      if (!written && (box.style.height || window.__pvNoRuleBox || between.length < 3)) return null;
       if (between.some((t) => Math.abs(t[1] + max * Math.min(1, Math.max(0, t[0] / room))) > Math.max(6, max * 0.01))) return null;
-      return { p: 1, bh: Math.round(box.offsetHeight / innerHeight * 1000) / 1000 };
+      return { p: 1, bh: written ? Math.round(box.offsetHeight / innerHeight * 1000) / 1000 : 0 };
     };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;

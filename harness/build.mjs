@@ -1231,12 +1231,13 @@ var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(fu
 // A row recorded at another pace ("p": the whole row passes while the page scrolls through the box, which the page's
 // code made a set number of windows tall, "bh") keeps that pace and that box height at any window size, and lets go
 // where the site's own rules stop the section sticking (a narrow window: the panels then stack as they do live).
+// With no height kept ("bh" 0) the box's height is the site's own rule, which the copy has: it is left alone.
 const HTRACK_SCRIPT = `<script id="preserve-htrack">(function(){
 var items=[];[].forEach.call(document.querySelectorAll('[data-pv-htrack]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-htrack'))}catch(x){return}
 var st=null;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement)if(getComputedStyle(x).position==='sticky')st=x;if(!st)return;items.push({e:e,s:st,b:st.parentElement||st,o:+c.o||0,p:c.p?1:0,bh:+c.bh||0})});
 if(!items.length)return;
 function size(){items.forEach(function(it){it.on=getComputedStyle(it.s).position==='sticky';
-if(it.p){if(!it.on){it.max=0;it.b.style.removeProperty('height');it.e.style.removeProperty('transform');return}it.b.style.setProperty('height',Math.round(it.bh*innerHeight)+'px','important');it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);return}
+if(it.p){if(!it.on){it.max=0;if(it.bh)it.b.style.removeProperty('height');it.e.style.removeProperty('transform');return}if(it.bh)it.b.style.setProperty('height',Math.round(it.bh*innerHeight)+'px','important');it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);return}
 it.max=Math.max(0,it.e.scrollWidth-it.s.clientWidth);it.b.style.setProperty('height',(it.max?it.max+innerHeight:it.s.offsetHeight)+'px','important')});paint()}
 function paint(){raf=0;items.forEach(function(it){var s=scrollY-(it.b.getBoundingClientRect().top+scrollY),x;
 if(it.p){if(!it.on)return;var room=it.b.offsetHeight-it.s.offsetHeight;x=room>0?-it.max*Math.max(0,Math.min(1,s/room)):0}else x=Math.max(-it.max,Math.min(0,it.o-s));
