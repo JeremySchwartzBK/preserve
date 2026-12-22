@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
@@ -18,7 +18,7 @@ import { probeControls, compareControls } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
-import { rulesRecord } from './rules.mjs';
+import { rulesRecord, ruleOff } from './rules.mjs';
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
 export const LIMITS = {
@@ -397,7 +397,15 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         else if (c.spots) delete c.spots['blocks-stay-invisible'];
       }
       if (c.overlaysVisible?.length) fail('overlay-left', L(c.overlaysVisible.join(', ')));
-      if (c.mobileMenu === 'fail') fail('phone-menu-broken', L('burger menu does not open'));
+      if (c.mobileMenu === 'fail') {
+        // Only when the same tap opens a menu on the live page: a button named for a menu that shows nothing there
+        // either is the page as it stands (check.mjs probePhoneMenu). Anything but a plain "does not open" from the
+        // live page (an error, no button found) leaves the hold standing. PRESERVE_OFF=menuLiveToo
+        const live = ruleOff('menuLiveToo') ? null : await withBrowser((b) => probePhoneMenu(b, url));
+        info.phoneMenu = { copy: 'fail', live };
+        if (live === 'fail') { if (c.spots) delete c.spots['phone-menu-broken']; }
+        else fail('phone-menu-broken', L('burger menu does not open'));
+      }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
       // Each gallery against the same one on the live page (by block): an arrow that moves it there must move it here,
