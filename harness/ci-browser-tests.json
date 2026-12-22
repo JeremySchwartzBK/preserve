@@ -302,6 +302,7 @@
   {"name": "A rule added by script keeps a shorthand that uses named values", "file": "test-capture-added-rule-shorthand.mjs", "secs": 6},
   {"name": "An endless ticker of two wide halves never shows a blank stretch", "file": "test-strip-wide-halves.mjs", "secs": 10},
   {"name": "An animation with a value per background layer keeps the page's keyframes", "file": "test-own-motion-layers.mjs", "secs": 30},
+  {"name": "Pieces the owner's code rebuilds take the look for the names they carry now", "file": "test-own-css-adopted-live-names.mjs", "secs": 30},
   {"name": "A slide the site hides until it is shown is shown when the copy's arrow brings it in", "file": "test-gallery-hidden-slides.mjs", "secs": 12},
   {"name": "A still that replaces a film laid over its box keeps the box's size, and a player that refuses to play is known", "file": "test-embed-still-over-box.mjs", "secs": 4},
   {"name": "A slick carousel with no arrows that is dragged is recorded with its arrow keys", "file": "test-slick-keys.mjs", "secs": 24},

@@ -220,7 +220,17 @@ async function layoutCss(base, stage, layout, report) {
       if (adopted.length) report.adopted = adopted.length;
     }
     report.collected = await page.evaluate(() => window.__oc.collect());
-    const rest = await page.evaluate(() => window.__oc.capture());
+    // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
+    // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the
+    // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
+    // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
+    // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
+    const [rest, liveCls] = await page.evaluate((ids) => {
+      const r = window.__oc.capture(), c = {};
+      for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
+      return [r, c];
+    }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
+    for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
     // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
     const present = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
@@ -704,13 +714,22 @@ async function layoutCss(base, stage, layout, report) {
     // and each restyle of the page took seconds where the live site takes a hundredth. The copy scrolled in jerks
     // and its check ran out its hour (mark01.design, Webflow round f3, 2026-12-22). Of like rules the last is the
     // one kept, so which rule wins where two apply stays as it was.
-    const adoptedRules = [];
+    const adoptedRules = [], adoptedAt = adopted.length ? new Map(els.map((el, i) => [el, i])) : new Map();
     for (const g of adopted) {
       const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
       const root = `.u${g.p}>${name(g.tag, g.cls)}`;
       unique.add(g.p);
       for (const [ps, d] of Object.entries(rest[g.i] || {})) adoptedRules.push(`${root}${ps}{${ser(d)}}\n`);
-      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`);
+      // Each part inside is named by the way down to it, with the names it carries now. (Until 2026-12-22 only a part
+      // with a class name of its own got a rule, written as "anywhere inside": the quote's words in a plain
+      // blockquote and the name in a plain <b> came out in the browser's default look.) Every step is named, so
+      // a part that carries one name more than its twin (the photo that is "on") outranks the twin's rule.
+      for (const s of g.sub) {
+        if (ruleOff('adoptedLiveNames')) { if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`); continue; }
+        const way = []; let top = false;
+        for (let x = els[s.j]; x; x = x.parent) { if (x === els[g.i]) { top = true; break; } const sx = g.sub.find((y) => y.j === adoptedAt.get(x)); way.unshift(name(x.tagName, sx ? sx.cls : [])); }
+        if (top && way.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root}>${way.join('>')}${ps}{${ser(d)}}\n`);
+      }
     }
     {
       const last = new Map(adoptedRules.map((r, k) => [r, k]));
