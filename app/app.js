@@ -1963,6 +1963,28 @@ async function startAsGuest(url, pages, fail) {
 // The waiting page, for someone who started with just an email: what to do while it's made (a guide to writing a
 // great Tour, Jeremy 2026-12-22), with the time to finish kept small, and the address we'll email.
 let waitTimer = null;
+// The Adobe step on the waiting page (Jeremy, 2026-12-22): his words, with "Do it later".
+const adobeStart = {};
+const adobeStartLater = (token, set) => { const key = `preserve-adobe-later:${token.slice(0, 16)}`; try { if (set) localStorage.setItem(key, '1'); return localStorage.getItem(key) === '1'; } catch { return !!set; } };
+function adobeStartStep(token) {
+  const li = $('#adli');
+  if (!li) return;
+  li.hidden = false;
+  li.innerHTML = `<b>Connect Adobe Creative Cloud</b>
+    <p>The website you’re preserving uses fonts that require an Adobe Creative Cloud subscription. To connect your account, log in to your Adobe Creative Cloud account and create an API key, then paste it here. If you don’t have Adobe Creative Cloud, we’ll use close substitutes.</p>
+    <p><a href="${ADOBE_TOKENS}" target="_blank" rel="noopener">How to create your Adobe Fonts API key</a></p>
+    <input id="adkey" autocomplete="off" spellcheck="false" placeholder="Paste your key" aria-label="Adobe Fonts API key">
+    <p class="fine bad" id="aderr" aria-live="polite"></p>
+    <div class="row"><button class="btn" type="button" id="adgo">Save key</button><button class="btn secondary" type="button" id="adlater">Do it later</button></div>`;
+  $('#adlater').onclick = () => { adobeStartLater(token, true); li.innerHTML = '<b>Connect Adobe Creative Cloud</b><p>You can connect it when you review your Preserve.</p>'; };
+  $('#adgo').onclick = async () => {
+    const b = $('#adgo'); b.disabled = true; b.textContent = 'Saving…';
+    const err = await store.connectAdobeForStart(token, $('#adkey').value);
+    if (err) { $('#aderr').textContent = err; b.disabled = false; b.textContent = 'Save key'; return; }
+    li.innerHTML = '<b>Adobe Creative Cloud connected</b><p>Your Adobe fonts will show in your Preserve.</p>';
+  };
+}
+
 async function waitingPage(token) {
   clearTimeout(waitTimer);
   if (!$('#waitpg')) app.innerHTML = '<div class="signin"><div class="card narrow" id="waitpg"><div class="spin big"></div></div></div>';
@@ -1982,13 +2004,23 @@ async function waitingPage(token) {
   // Kept short (Jeremy, 2026-12-22: the spam advice and "Wrong address? Change it" were too much; bounces are to be
   // counted a few days after launch instead).
   const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> from ${SENDER} when it’s ready to review.</p><p class="fine">You can close this page.</p></div>` : '';
-  // Jeremy's words (2026-12-22 mockup): what to get ready while it's made. The Adobe step (connect Creative Cloud, only
-  // when the page uses Adobe fonts) joins this list once a guest can save a key from here.
-  const read = failed ? '' : `<section class="whilewait"><h2>Prepare to review and finalize your Preserve</h2>
+  // Jeremy's words (2026-12-22 mockup): what to get ready while it's made. The Adobe step shows only while it's made,
+  // when the page uses Adobe fonts, for a studio nobody has signed in to yet, before a key is saved, and until "Do it
+  // later" (remembered on this device for this Preserve). The list is drawn once, so a half-typed key survives the
+  // 30-second refresh, which only redraws the top.
+  const later = adobeStartLater(token);
+  const askAdobe = pending && s.guest && !s.adobe && !later && (adobeStart[token] ??= store.startAdobe ? store.startAdobe(token) : Promise.resolve(null));
+  const k = `${pending}|${failed}|${!!askAdobe}`;
+  const read = failed ? '' : `<section class="whilewait" id="wprep" data-k="${k}"><h2>Prepare to review and finalize your Preserve</h2>
       <p>${pending ? 'Here are a few things to do while we create your Preserve:' : 'Before you review, here are a few things to have ready:'}</p>
-      <ul><li>(Optional) Collect context for an AI-generated Tour:<ul><li>A voice.md file or other document that summarizes your brand voice</li><li>Materials related to this project, such as a brief or case study</li></ul></li></ul>
+      <ul><li>(Optional) Collect context for an AI-generated Tour:<ul><li>A voice.md file or other document that summarizes your brand voice</li><li>Materials related to this project, such as a brief or case study</li></ul></li>
+      <li id="adli" hidden></li></ul>
       <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to make a great Preserve Tour</a></section>`;
-  $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
+  if ($('#wprep') && $('#wprep').dataset.k === k) $('#wtop').innerHTML = `${top}${mail}`;
+  else {
+    $('#waitpg').innerHTML = `<div id="wtop">${top}${mail}</div>${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
+    if (askAdobe) askAdobe.then((yes) => yes && location.hash === `#/started/${token}` && adobeStartStep(token));
+  }
   if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
   if (pending) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 30000);
   else if (!s.emailed && !failed) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 60000);

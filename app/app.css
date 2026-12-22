@@ -359,3 +359,5 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 .signin #newpf{width:100%;max-width:520px}
 #newpf .picker.bare{margin-top:4px}
 .whilewait ul{margin:0 0 16px;padding-left:20px}.whilewait li{margin:4px 0}.whilewait ul ul{margin:4px 0 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}

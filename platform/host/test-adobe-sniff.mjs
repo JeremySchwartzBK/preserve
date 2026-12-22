@@ -32,5 +32,12 @@ ok('malformed id: 400, nothing fetched', (await adobeCheck(req('../x'), { lookup
   ok('a slow page gives "don\'t know", not an error', (await r.json()).adobe === null);
 }
 ok('a blocked page gives "don\'t know"', (await (await adobeCheck(req('k7f2qx9m'), { lookup, fetch: page('denied', 403) })).json()).adobe === null);
+{
+  const T = 'a'.repeat(64), seen = [];
+  const r = await adobeCheck(new Request(`https://host/adobe-check?start=${T}`, { headers: { origin: 'https://app.preserve.studio' } }),
+    { lookup: async (id, start) => { seen.push(start); return start === T ? 'https://www.example.com/' : null; }, fetch: page('<script src="//use.typekit.net/ik/abc.js"></script>') });
+  ok('the waiting page asks by its start link', (await r.json()).adobe === true && seen[0] === T);
+  ok('a malformed start link: 400', (await adobeCheck(new Request('https://host/adobe-check?start=x%27y'), { lookup: async () => { throw new Error('looked up'); }, fetch: page('') })).status === 400);
+}
 console.log(fails ? `${fails} failed` : 'adobe check at submit: all pass');
 process.exit(fails ? 1 : 0);
