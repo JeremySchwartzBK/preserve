@@ -779,7 +779,22 @@ export function isBotWall() {
   const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required|not available in your (?:country|region|location)/i;
   const text = (document.body ? document.body.innerText || '' : '').trim();
   const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#blockify---container');
-  return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
+  if (text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400))) return true;
+  // The same refusal laid over a page that did load: a blocking app's solid, window-filling pinned layer with a few
+  // words saying we may not come in (Segafredo's store, Mida's "Access Denied ... restrictions that prevent you from
+  // accessing the site", saved as the whole desktop copy while the phone copy got the store; 2026-12-22).
+  const AWAY = /access (?:is |has been )?denied|prevent you from accessing|not available in your (?:country|region|location)|(?:site|store|page) is (?:blocked|restricted|not available) (?:in|for) your/i;
+  const W = innerWidth, H = innerHeight;
+  for (const e of document.elementsFromPoint(W / 2, H / 2)) {
+    if (e === document.body || e === document.documentElement) break;
+    const c = getComputedStyle(e); if (c.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < W * 0.95 || r.height < H * 0.95) continue;
+    const m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor), p = m ? m[1].split(/[ ,/]+/).map(Number) : [];
+    const solid = m && (p.length < 4 || p[3] >= 0.95) && +c.opacity >= 0.95;
+    const t = (e.innerText || '').trim();
+    if (solid && t.length < 400 && AWAY.test(t)) return true;
+  }
+  return false;
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
 // when the wall is still there: the caller must not save or compare what is on the page.

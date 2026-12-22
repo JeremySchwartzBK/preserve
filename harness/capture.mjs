@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -5365,6 +5365,12 @@ export async function capture(url, outDir) {
       // Never an empty page saved as the copy.
       if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
+    }
+    // A refusal that arrived after the page did (a blocking app's "Access Denied" layer laid over the loaded store,
+    // seconds in) is never saved as the copy either: one fresh try, then the capture stops with the reason.
+    if (!ruleOff('lateWall') && (await page.evaluate(isBotWall).catch(() => false))) {
+      if (again.has(prof)) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+      info.errors.push(`${prof}: the site laid a refusal over its page during capture; captured again`); again.add(prof); profs.push(prof); await ctx.close(); continue;
     }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
       const st = document.createElement('style'); st.textContent = sels.join(',') + '{display:none!important}'; document.head.appendChild(st);
