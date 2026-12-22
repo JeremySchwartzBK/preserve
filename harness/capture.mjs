@@ -1433,7 +1433,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1456,6 +1456,10 @@ export async function scrollReveals(page) {
         const tm = x.effect.getTiming();
         const k = x.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; });
         const kk = k.filter((f) => P.some((p) => f[p] != null)); if (!kk.length) continue;
+        // One that holds a single look from its first frame to its last moves nothing (a script that switches a holder
+        // on with an "animation" to the look it ends at, while the parts inside come in): how the part changes is
+        // then read frame by frame instead.
+        if (other && !P.some((p) => new Set(kk.map((f) => String(f[p]))).size > 1)) continue;
         a.push({ k: kk, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(x.effect.pseudoElement ? { pe: x.effect.pseudoElement } : {}) });
       }
       if (!a.length) return e.__pvLate ? undefined : track(e);
@@ -1493,8 +1497,10 @@ export async function scrollReveals(page) {
     // marked it beforehand; Penny Skateboards, 2026-12-12): an animation of the browser's that starts on a part
     // inside the window while we scroll makes that part a candidate from then on.
     let late = 0;
-    const join = (e) => {
-      if (late >= 200 || e.closest(own) || e.closest('[data-preserve-rv]')) return false;
+    // (inside: a part within a candidate that was hidden as a whole, so nothing inside it could be seen to be hidden;
+    // its own animation starting as the holder switches on is its entrance. Lindsay Letters, 2026-12-22.)
+    const join = (e, inside) => {
+      if (late >= 200 || e.closest(own) || (!inside && e.closest('[data-preserve-rv]'))) return false;
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.top + scrollY < innerHeight * first) return false;
       if (getComputedStyle(e).visibility === 'hidden') return false;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
@@ -1509,7 +1515,8 @@ export async function scrollReveals(page) {
     // starts in that same frame would look as if it had started before we began.
     await frame();
     for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
-    const all = () => { index(); active = 0; for (const e of els) take(e); };
+    const nested = () => { for (const [t, l] of byT) { if (!(t instanceof Element) || t.hasAttribute('data-preserve-rv')) continue; const h = t.parentElement && t.parentElement.closest('[data-preserve-rv]'); if (!h || h.__pvLate || !l.some((a) => a.startTime == null || a.startTime > t0)) continue; join(t, true); } };
+    const all = () => { index(); if (other) nested(); active = 0; for (const e of els) take(e); };
     for (let y = step; y <= H + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
@@ -1524,7 +1531,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2597,14 +2604,18 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
   for (let j = 1; j < down.length; j++) await refine(ys[j - 1], ys[j], down[j - 1], down[j]);
   if (!pts.length) return { kept: 0 };
   await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
-  return page.evaluate(([keep, cls0, pts, vh]) => {
+  return page.evaluate(([keep, cls0, pts, vh, other]) => {
     const tok = (c) => new Set(String(c).split(/\s+/).filter(Boolean));
     // Parts a switch could be tied to: in the page's flow (not held by the window), big enough to be a part.
     const held = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+    // (Nor a part inside an element that switches: a header that is pinned to the window once its class says "stuck"
+    // carries what is inside it along, the switch tied to such a part came undone the moment it happened, and the
+    // header flipped between stuck and not at every other step of the scroll. Spence, phone, 2026-12-22.)
+    const sws = other ? keep.map((i) => document.querySelector(`[data-preserve-spy="${i}"]`)).filter((x) => x && x !== document.body && x.getBoundingClientRect().height < innerHeight * 0.5) : [];
     const A = [];
     for (const e of document.querySelectorAll('body *')) {
       if (A.length >= 1500) break;
-      const r = e.getBoundingClientRect(); if (r.height < 24 || r.width < 60 || held(e)) continue;
+      const r = e.getBoundingClientRect(); if (r.height < 24 || r.width < 60 || held(e) || sws.some((x) => x.contains(e))) continue;
       A.push({ e, top: r.top + scrollY, kind: e.tagName + '.' + (e.getAttribute('class') || '').trim().split(/\s+/).filter((c) => !/^(active|current|is-|w--)/.test(c)).join('.') });
     }
     if (!A.length) return { kept: 0 };
@@ -2656,7 +2667,7 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
     // The stand-in reads the tied parts in order of their number.
     for (const [e, k] of used) e.setAttribute('data-pv-spyt', String(k));
     return { kept, anchors: used.size, tied: kept };
-  }, [keep, down[0].cls, pts, vh]);
+  }, [keep, down[0].cls, pts, vh, otherPlatform() && !ruleOff('spyAnchorOutside')]);
 }
 
 // Things that move on their own, on a timer (2026-11-17, Chelsey Arce's logo strip: a plugin turns a list into a strip
