@@ -9,7 +9,7 @@ order: 1
 
 A Tour is a set of short notes pinned to parts of your Preserve. Use them to explain the thinking behind a choice: why the menu works the way it does, or what a section was built to do. Visitors open the Tour from a small panel and can always click through to the page underneath.
 
-Add one with **+ Tour Stop**, or let us draft a Tour for you from a case study or a few notes.
+Add one with **+ Tour Stop**, or let us draft a Tour for you from a case study or a few notes. For what makes a Tour persuasive, see [How to make a great Tour](/help/make-a-great-tour/).
 
 ## Team and Tools
 

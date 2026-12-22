@@ -63,6 +63,9 @@ jobs:
       - name: Alerts
         working-directory: platform/host
         run: node test-alerts.mjs
+      - name: Starting with just an email, and the ready email
+        working-directory: platform/host
+        run: node test-email-start.mjs
       - name: Adobe Fonts check at submit
         working-directory: platform/host
         run: node test-adobe-sniff.mjs

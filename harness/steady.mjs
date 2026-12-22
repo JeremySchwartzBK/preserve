@@ -140,10 +140,16 @@ export async function steady(stage, siteDir = null) {
       const r = report.layouts[layout] = { ownerScripts: owners.length, steady: true, frozen: [] };
       if (!owners.length || await agree(layout, [])) continue;
       r.steady = false;
-      // One at a time, then all at once if no single script explains it.
-      let off = null;
-      for (const i of owners) if (await agree(layout, [i])) { off = [i]; break; }
-      if (!off) off = owners;
+      // The fewest scripts whose removal makes the loads agree: halves first, down to one where one explains it, else
+      // the smallest part that did, else all. One at a time took two loads a script: Lucid Motors' phone copy keeps
+      // 36 owner scripts, and the step ran past its ten minutes (custom-built sites, round 1, 2026-12-22).
+      const fewest = async (set) => {
+        if (set.length === 1) return set;
+        const h = Math.ceil(set.length / 2);
+        for (const part of [set.slice(0, h), set.slice(h)]) if (await agree(layout, part)) return fewest(part);
+        return set;
+      };
+      const off = owners.length === 1 || !(await agree(layout, owners)) ? owners : await fewest(owners);
       for (const i of off) {
         const m = new RegExp(`<script\\b[^>]*data-pv-owner="${i}"[^>]*>([\\s\\S]*?)</script>`).exec(htmlOf[file]);
         r.frozen.push({ script: i, what: (m?.[1] || '').replace(/^\{const Date=[^;]*;try\{/, '').trim().slice(0, 140) });
@@ -166,8 +172,15 @@ export async function steady(stage, siteDir = null) {
       const r = report.layouts[layout];
       const as = await load(layout, [], false);
       if (as === await load(layout, left, false)) continue;
+      // The ones that each change the page's parts when taken out, found by halves: a part none of whose scripts changes
+      // anything when they are all taken out together holds none of them.
       const redo = [];
-      for (const i of left) if (as !== await load(layout, [i], false)) redo.push(i);
+      const changes = async (set) => {
+        if (as === await load(layout, set, false)) return;
+        if (set.length === 1) { redo.push(set[0]); return; }
+        const h = Math.ceil(set.length / 2); await changes(set.slice(0, h)); await changes(set.slice(h));
+      };
+      await changes(left);
       // Better than freezing: start the code from the page as it first arrived. What it builds (Breathpod's swipe hints,
       // added to each phone picture) is taken out of the copy, so it builds it once, and the carousel it also drives
       // keeps working. Kept only when the page it then leaves has exactly the parts and words of the copy as captured: code

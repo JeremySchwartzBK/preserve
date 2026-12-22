@@ -410,7 +410,7 @@ on the copy, and asks whether each block still reacts.
   `animation-flattened` (a GIF/WebP/AVIF with several frames on the live page has one in the copy, read from the files),
   `video-hidden` (a copy video plays but nothing changes on screen where it is: a still sits over it),
   `hover-effect-lost` (desktop: the mouse sweeps a grid over the first three screens), `drag-lost` (strips and carousels
-  dragged, or swiped on phones), `scroll-effect-lost` (each section pictured at two scroll positions, lined up on itself).
+  dragged, or swiped on phones), `scroll-effect-lost` (each section pictured at two scroll positions, lined up on itself), `section-backdrop-differs` (each section's plain backdrop colour while it is in view, read from the picture's side edges; pictures, gradients, colours that change on a timer and sections that share a name are left out).
   Thresholds are set from the cases below: a parallax that moved 14% of a section and a strip that moved 5% when dragged
   were not things Jeremy noticed, so drag needs 10% and scroll 20%.
 - `check-cases.json`: his verdicts as test cases (copy id, ok or problem, what he saw and its kind, what the check said

@@ -15,6 +15,7 @@ import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN } from './intera
 import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
+import { drawnAnimations } from './lottie.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -2267,6 +2268,12 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
+  // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
+  // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
+  // page (first-copy fix, 2026-12-22). Past the window's bottom right corner no part is pointed at, and the page is
+  // not told the pointer left through the top, which some pages take as "about to leave".
+  if (!ruleOff('scrollPointerOff')) { const vp = page.viewportSize(); if (vp) { await page.mouse.move(vp.width + 50, vp.height + 50).catch(() => {}); await sleep(300); } }
   await page.evaluate(() => {
     window.__pvSL = new Set();
     window.__pvSLo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1) window.__pvSL.add(m.target); });
@@ -2649,7 +2656,7 @@ export async function scrollDirection(page) {
 // shows its links). Squarespace's own fixed header is HEADER_SCRIPT's; this is any other. Watch, never the code:
 // scroll down in steps and note each class name that comes on in the header at one depth, stays on below it and goes
 // at the top. The depth is narrowed to a pixel. Marked for our stand-in (build.mjs HEADER_SCROLL_SCRIPT) as
-// data-pv-hscroll: [[class, depth], ...] (on from that depth down). When a box called "header" sits inside the page's
+// data-pv-hscroll: [[class, depth], ...] (on from that depth down; "!class": off from that depth down). When a box called "header" sits inside the page's
 // <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
 // inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
@@ -2680,6 +2687,15 @@ export async function headerScroll(page) {
       if (k < 0 || !steps.slice(k).every(([, s]) => (s[i] || []).includes(c))) continue;
       found.push([i, c, k ? steps[k - 1][0] : 0, steps[k][0]]);
     }
+    // And each class the scroll takes off at one depth, off from there down, back at the top, noted "!name": Guardian's
+    // header (a React site) swaps "theme--dark" for "theme--light" past 41 px, and with only the new class put on, the
+    // copy kept both and its header stayed dark over the white page (custom-built sites, round 1, 2026-12-22).
+    if (!ruleOff('headerScrollOff')) for (const c of c0) {
+      if (c[0] === '@' || own(c)) continue;
+      const k = steps.findIndex(([, s]) => !(s[i] || []).includes(c));
+      if (k < 0 || !steps.slice(k).every(([, s]) => !(s[i] || []).includes(c))) continue;
+      found.push([i, '!' + c, k ? steps[k - 1][0] : 0, steps[k][0]]);
+    }
   });
   // Every class the scroll put on the header and took off again back at the top, ours to switch or not (Squarespace's
   // "shrink" on a fixed header is our header script's): putRest takes any still on at the end off again, so the copy is
@@ -2691,7 +2707,8 @@ export async function headerScroll(page) {
   const marks = [];
   for (const [i, c, lo0, hi0] of found.slice(0, 12)) {
     let lo = lo0, hi = hi0;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; const s = await at(m); if ((s[i] || []).includes(c)) hi = m; else lo = m; }
+    const on = (s) => (c[0] === '!' ? !(s[i] || []).includes(c.slice(1)) : (s[i] || []).includes(c));
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; const s = await at(m); if (on(s)) hi = m; else lo = m; }
     marks.push([i, c, hi]);
   }
   await at(0);
@@ -5247,6 +5264,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('drawnAnimations')) (info.drawnAnimations ||= {})[prof] = await drawnAnimations(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
     if (prof === 'desktop') info.samePage = await samePageAliases(page, ctx.request).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('videoPlayers')) (info.videoPlayers ||= {})[prof] = await finishVideoPlayers(page, ctx.request, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] }));

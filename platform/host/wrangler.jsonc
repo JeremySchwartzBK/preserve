@@ -29,5 +29,7 @@
   "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "Runner" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Runner"] }],
   // The safety net: once a minute, start the runner if there's work it hasn't picked up.
-  "triggers": { "crons": ["* * * * *"] }
+  "triggers": { "crons": ["* * * * *"] },
+  // Address checks from people not signed in yet (starting with just an email): 20 a minute per network address.
+  "ratelimits": [{ "name": "ANON_CHECKS", "namespace_id": "2201", "simple": { "limit": 20, "period": 60 } }]
 }
