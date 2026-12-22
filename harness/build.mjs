@@ -1244,6 +1244,9 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 // shrinking through the middle. Still for visitors who ask for less motion.
 // A piece the live page eases into place after the scroll stops (a smoothed effect: "scrub" in GSAP's terms) carries the
 // pace it eased at (data-pv-scroll-s, the time constant in ms): the copy lets it trail the scroll the same way.
+// A move that was written as a share of the part's own size (data-pv-scroll-pc: the shares across and down, and the
+// size they were read at) is shifted by that share of however much the part's size differs now, so it sits right
+// in a window narrower or wider than the one it was recorded in.
 // Inside a box the window holds (position: fixed) the measure is the section it keeps step with (data-pv-scroll-a -> data-pv-sa),
 // else the scroll itself, from the top of the page, as capture took it.
 // A box cut down to a rectangle that opens or closes down the page carries the four edges at each place
@@ -1262,7 +1265,7 @@ var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev
 var st=null,fx=false;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement){var ps=getComputedStyle(x).position;if(ps==='sticky')st=x;if(ps==='fixed')fx=true}
 var sa=e.getAttribute('data-pv-scroll-a'),sb=sa!=null&&document.querySelector('[data-pv-sa="'+sa+'"]');if(sb)fx=false;
 var cl=null;try{cl=JSON.parse(e.getAttribute('data-pv-scroll-clip')||'null')}catch(x){}if(cl)cl=cl.map(function(c){return{y:c[0],v:String(c[1]).split(' ').map(Number)}}).filter(function(c){return c.v.length===4&&!c.v.some(isNaN)});
-items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
+items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),pc:(function(v){v=(v||'').split(',').map(Number);return v.length===4&&v[2]>0&&v[3]>0?v:null})(e.getAttribute('data-pv-scroll-pc')),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r);return[t.sx*c,t.sx*n,0,0,-t.sy*n,t.sy*c,0,0,0,0,1,0,t.x,t.y,0,1]}
@@ -1275,7 +1278,7 @@ var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);if(A.t.raw!=null||B.t.raw!=null)ret
 if(A.t.m3||B.t.m3){var ma=m3(A.t),mb=m3(B.t);return{t:{m3:ma.map(function(v,j){return lerp(v,mb[j],k)})},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
 return{t:{x:lerp(A.t.x,B.t.x,k),y:lerp(A.t.y,B.t.y,k),r:lerp(A.t.r,B.t.r,k),sx:lerp(A.t.sx,B.t.sx,k),sy:lerp(A.t.sy,B.t.sy,k),none:A.t.none&&B.t.none},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
 function css(t){return t.none?'none':t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){return+v.toFixed(5)}).join(',')+')':'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
-var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important');if(it.cl)it.e.style.setProperty('clip-path',clipAt(it),'important');if(it.vz)it.e.style.setProperty('visibility',l.o>0.02?'visible':'hidden','important')});if(more)q();else tp=0}
+var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);if(it.pc&&!l.t.none&&l.t.raw==null&&!l.t.m3){var T={};for(var k in l.t)T[k]=l.t[k];T.x+=it.pc[0]/100*(it.e.offsetWidth-it.pc[2]);T.y+=it.pc[1]/100*(it.e.offsetHeight-it.pc[3]);l.t=T}it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important');if(it.cl)it.e.style.setProperty('clip-path',clipAt(it),'important');if(it.vz)it.e.style.setProperty('visibility',l.o>0.02?'visible':'hidden','important')});if(more)q();else tp=0}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
 })();</script>`;

@@ -2459,7 +2459,7 @@ export async function scrollLinked(page) {
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples]) => {
+  await page.evaluate(([keep, ys, samples, pctBase]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -2551,11 +2551,23 @@ export async function scrollLinked(page) {
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
       if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
+      // A move written as a share of the part's own size (translate(-50%, -50%) plus a few pixels of drift that
+      // follow the scroll) is read here as pixels at this window's size. Played back as pixels in a narrower window,
+      // where the part is smaller, it sat 77 px past the window's edge (Vino Disco's bottle picture at 1024 px,
+      // Shopify working set, 2026-12-22). The shares and the size they were read at go with the record, and the
+      // player moves the part by the difference. Only where the whole transform is such moves. Not Squarespace
+      // until a site check there. PRESERVE_OFF=scrollShareOfSize
+      if (pctBase) try {
+        const tv = e.computedStyleMap().get('transform'), pc = (v) => (v && v.unit === 'percent' ? v.value : v && v.values ? [...v.values].reduce((t, x) => t + pc(x), 0) : 0);
+        let px = 0, py = 0, ok = tv && tv.length > 0;
+        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else ok = false; }
+        if (ok && (px || py) && e.offsetWidth > 0 && e.offsetHeight > 0) e.setAttribute('data-pv-scroll-pc', [px, py, e.offsetWidth, e.offsetHeight].join(','));
+      } catch {}
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize')]);
   await sleep(600);
   return keep.length;
 }
