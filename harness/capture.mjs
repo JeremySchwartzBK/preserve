@@ -5089,6 +5089,12 @@ export async function capture(url, outDir) {
     // document is not committed yet: the whole copy was then built around no address and the build stopped with
     // "Invalid URL"; thestonefly.com, 2026-12-22. A short wait, and failing that the address the answer came from.)
     for (let t = 0; t < 25 && !/^https?:/.test(page.url()); t++) await sleep(200);
+    // Still at no address after that wait: the page emptied its own window as it opened (see "emptied itself" below).
+    // Opened once more; if it does so again the capture stops with the reason, before anything is read from it.
+    if (!/^https?:/.test(page.url())) {
+      if (again.has(prof)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
+      info.errors.push(`${prof}: the page emptied itself as it opened; captured again`); again.add(prof); profs.push(prof); await ctx.close(); continue;
+    }
     info.finalUrl = /^https?:/.test(page.url()) ? page.url() : resp.url();
     info.status = resp.status();
     const home = new URL(info.finalUrl), title0 = await page.title().catch(() => ''); let left = null;
@@ -5197,11 +5203,16 @@ export async function capture(url, outDir) {
     // hidden, and never anything with an email box or popup wording, so a signup popup is still caught.
     // A page whose own router moved it to another page in place (no new document) left it too.
     // Its title changed with it: a picture viewer left showing its own address (a gallery's lightbox) keeps the page's.
+    // A page that is at no address at all has emptied itself, whatever its title reads: a store's "no inspecting"
+    // script took our browser for a developer's tools and blanked the window a moment after the page loaded, before
+    // the title was first read, so "the title changed" never held, an empty page was saved, the check compared blank
+    // with blank, and the copy came out "ready" (thestonefly.com, Shopify held-back stores, 2026-12-22).
+    if (!left && !/^https?:/.test(page.url())) left = 'blank';
     if (!left) { try { const u = new URL(page.url()); if ((u.pathname !== home.pathname || u.host !== home.host) && (await page.title()) !== title0) left = u.pathname; } catch {} }
     if (left) {
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
       // Never an empty page saved as the copy.
-      if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself during capture (${prof})`); }
+      if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
     }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {

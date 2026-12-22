@@ -784,6 +784,17 @@ export async function countBrokenImages() {
 // Pictures with room on the page and no file to draw. A picture that names its files only in "srcset" and loads
 // lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
 // is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
+// Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
+export function emptyPage() {
+  const b = document.body; if (!b) return true;
+  if ((b.innerText || '').trim()) return false;
+  const big = (e) => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; };
+  for (const e of b.querySelectorAll('img,video,canvas,svg,iframe,object,embed,input,textarea,select,button')) if (big(e)) return false;
+  let n = 0;
+  for (const e of b.querySelectorAll('*')) { if (++n > 3000) return false; const s = getComputedStyle(e); if ((s.backgroundImage !== 'none' || !/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor)) && big(e)) return false; }
+  return true;
+}
+
 export function blankImages() {
   return [...document.images].filter((i) => {
     const r = i.getBoundingClientRect();
@@ -905,6 +916,13 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   if (isCopy && !out.loadError) {
     const hidden = await page.evaluate(() => [document.documentElement, document.body].some((e) => { const s = e && getComputedStyle(e); return s && (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05); })).catch(() => false);
     if (hidden) out.loadError = 'the page stays hidden: nothing on it shows';
+  }
+  // Nor a copy with nothing on its page: a store's script emptied our browser's window during capture, an empty page
+  // was saved, the live page's reference pictures were taken empty too, blank matched blank, and the copy came out
+  // "ready" (thestonefly.com, Shopify held-back stores, 2026-12-22). No words and nothing drawn is not a copy.
+  if (isCopy && !out.loadError) {
+    const empty = await page.evaluate(emptyPage).catch(() => false);
+    if (empty) out.loadError = 'the copy shows an empty page: no words and no pictures';
   }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
