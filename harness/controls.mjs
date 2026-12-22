@@ -81,7 +81,11 @@ const FIND = (start) => {
     // snapshot note or open their window as recorded, was held for an arrow that does nothing (Landmark Project,
     // Lindsay Letters, 2026-12-21).
     const named = ARROW.test(w) && !/preview|review|rating|badge|\bstars?\b/i.test(w);
-    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // A dot can be named only by what it says to a screen reader ("Load slide 1 of 2", "Go to slide 3"): Opro
+    // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
+    // copy was held for the dot of the slide already on show (2026-12-22).
+    const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
