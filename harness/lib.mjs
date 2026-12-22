@@ -32,30 +32,46 @@ export async function watchPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return;
   await page.evaluate(() => {
     if (window.__pvPm) return;
-    const pm = window.__pvPm = { first: new Map(), last: new Map(), on: 0, gen: 0 };
+    // orig: each part's classes before the first change of any kind; tok: the class names the page wrote on it while
+    // answering the pointer; np: the names it wrote on it at any other time.
+    const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), on: 0, gen: 0 };
     // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
     // before that turn does, and what it changes is not the pointer's doing).
     const arm = () => { const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0); };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'touchstart']) window.addEventListener(t, () => { pm.gen++; pm.on = 0; }, true);
+    const set = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const seen = new Map();
     new MutationObserver((recs) => {
       for (const r of recs) {
-        const e = r.target, now = e.getAttribute('class');
-        if (pm.on > 0) { if (!pm.first.has(e)) pm.first.set(e, r.oldValue); pm.last.set(e, now); }
+        const e = r.target, was = set(seen.has(e) ? seen.get(e) : r.oldValue), now = set(e.getAttribute('class'));
+        if (!pm.orig.has(e)) pm.orig.set(e, r.oldValue);
+        seen.set(e, e.getAttribute('class'));
+        const into = pm.on > 0 ? pm.tok : pm.np; let m = into.get(e);
+        for (const t of new Set([...was, ...now])) if (was.has(t) !== now.has(t)) { if (!m) into.set(e, m = new Set()); m.add(t); }
       }
     }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
   }).catch(() => {});
 }
+// Each class name the pointer's arrival wrote on a part goes back to how the part had it before anything changed. A
+// name it wrote that the page also wrote a moment later by a timer is the same switch finishing (Tenn Travel takes
+// the old column's "active" off a beat after the pointer has moved on, so "as it was before the pointer's first
+// write" had no column lit at all and the hero was saved white, 2026-12-22). A part on which the page has changed
+// any other name since (a press of ours, a slideshow's own class) is the page's own state and is left alone.
 export async function unstickPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return 0;
   return page.evaluate(() => {
     const pm = window.__pvPm; if (!pm) return 0;
     let n = 0;
-    for (const [e, was] of pm.first) {
-      const now = e.getAttribute('class');
-      if (e.isConnected && now !== was && now === pm.last.get(e)) { if (was == null) e.removeAttribute('class'); else e.setAttribute('class', was); n++; }
+    for (const [e, toks] of pm.tok) {
+      if (!e.isConnected) continue;
+      const np = pm.np.get(e); if (np && [...np].some((t) => !toks.has(t))) continue;
+      const orig = new Set((pm.orig.get(e) || '').split(/\s+/).filter(Boolean)); let ch = 0;
+      for (const t of toks) if (e.classList.contains(t) !== orig.has(t)) { e.classList.toggle(t, orig.has(t)); ch = 1; }
+      if (ch && !e.getAttribute('class') && pm.orig.get(e) == null) e.removeAttribute('class');
+      n += ch;
     }
-    pm.first.clear(); pm.last.clear();
+    pm.tok.clear(); pm.np.clear(); pm.orig.clear();
     return n;
   }).catch(() => 0);
 }
