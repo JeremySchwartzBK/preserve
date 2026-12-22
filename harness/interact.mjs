@@ -172,6 +172,19 @@ function changedPixels(a, b, c, skip = [], over = []) {
   return n / ((c.width / 2) * (c.height / 2));
 }
 
+// The same count inside one box of the window, every pixel, as a share of the box.
+function changedIn(a, b, c, box) {
+  const x0 = Math.max(0, Math.floor(box.x)), y0 = Math.max(0, Math.floor(box.y)), x1 = Math.min(c.width, Math.ceil(box.x + box.w)), y1 = Math.min(c.height, Math.ceil(box.y + box.h));
+  if (x1 - x0 < 4 || y1 - y0 < 4) return 0;
+  let n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * c.width + x) * 4;
+    const d = (p, q) => Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]);
+    if (d(b, c) > PX && d(a, b) <= PX) n++;
+  }
+  return n / ((x1 - x0) * (y1 - y0));
+}
+
 // Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
@@ -303,6 +316,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
   const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
+  // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
+  if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
@@ -686,8 +701,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
     const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
     const net0 = c.why === 'script-link' ? await page.evaluate(() => (window.__pvNet ? window.__pvNet.seq : 0)).catch(() => 0) : 0;
-    if (c.k === 'h') await page.mouse.move(p.x, p.y, { steps: 4 }); else await press(p);
-    await sleep(450); await settle();
+    // A hover whose doing is a short show that ends looking as it began (a link's arrow slides out as its twin slides
+    // in; zalcore.com's "Learn More" links, Fondation Rilke's arrows) shows nothing once it has settled: one look
+    // part way through, too, so it is not left out as "nothing visible changed" (hoverPassing).
+    let eshot = null;
+    if (c.k === 'h') { await page.mouse.move(p.x, p.y, { steps: 4 }); if (!ruleOff('hoverPassing')) { await sleep(150); eshot = await shot().catch(() => null); await sleep(300); } else await sleep(450); } else { await press(p); await sleep(450); }
+    await settle();
     // A script-only link's window may be filled from another address: measured once that has arrived and been drawn
     // (Capstones' third window was measured empty, read as "does not close", and its content landed in the next one).
     if (c.why === 'script-link') { for (let k = 0; k < 12 && (await page.evaluate((n) => !!window.__pvNet && [...window.__pvNet.open].some((id) => id > n), net0).catch(() => false)); k++) await sleep(400); await sleep(600); await settle(); }
@@ -751,7 +770,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
-    const seen = changedPixels(a, b, cshot, selfMoved, shownOver);
+    let seen = changedPixels(a, b, cshot, selfMoved, shownOver);
+    // ... and a small part's hover is measured against the part itself, not the window: an arrow sliding a few pixels
+    // inside a link is a sliver of the window and a few parts in a thousand of the link (script restyled it, and it shows).
+    if (seen < 0.0015 && c.k === 'h' && (s.n || s.added) && !s.removed && !ruleOff('hoverPassing')) {
+      const box = await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, c.i).catch(() => null);
+      if (process.env.PV_DEBUG_IA) console.log('  small hover', JSON.stringify(box), box && changedIn(a, b, cshot, box), box && eshot && changedIn(a, b, eshot, box));
+      if (box && box.w * box.h < vw * vh * 0.1 && Math.max(changedIn(a, b, cshot, box), eshot ? changedIn(a, b, eshot, box) : 0) >= 0.003) seen = 0.0015;
+    }
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
     // with the page back where it was, what it opened still shows.
