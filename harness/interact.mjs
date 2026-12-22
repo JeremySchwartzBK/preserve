@@ -132,6 +132,21 @@ export async function pressScroll([i, y0]) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A look into the page that waits on the page's own clock (its timers, its frames) is bounded by ours as well: after a
+// press that switched insitro.com to another page in place, the page's timers stopped firing, the wait for its
+// animations to end never returned, and the capture stood still until it was stopped at 30 minutes (custom-built
+// sites, round 1, 2026-12-22). A wait that runs out counts as settled; a hover's frames, as none recorded.
+const within = (p, ms, dflt) => Promise.race([p, sleep(ms).then(() => dflt)]);
+export const FROZEN = 'the page stopped answering while we pressed';
+// Asked every few seconds whether the page still answers; two missed answers in a row (15 s each) and it has not.
+// A look that fails because the page has just moved on to another document is an answer.
+async function watchFrozen(page, stop, { every = 5000, wait = 15000 } = {}) {
+  for (let miss = 0; !stop.done;) {
+    await sleep(every); if (stop.done) return;
+    miss = (await within(page.evaluate(() => 1).catch(() => 1), wait, 0)) ? 0 : miss + 1;
+    if (miss >= 2 && !stop.done) throw new Error(FROZEN);
+  }
+}
 const PX = 48;
 // Attributes a picture's loader sets when it comes into view.
 const LAZY_ATTR = /^(src|srcset|sizes|loading|data-src|data-srcset|data-loader|data-load|data-loaded|data-image-.*|data-image)$/; // a pixel counts as changed past this sum of channel differences (behavior.mjs)
@@ -197,7 +212,13 @@ export async function recordInteractions(page, prof, opts = {}) {
   // control tried, the phone menu button, was skipped for it on Fjallraven Australia and the copy's phone menu never
   // opened (Shopify measuring batch e, 2026-12-10). The pop-up is dropped from the copy either way.
   if (otherPlatform()) await page.evaluate((sel) => { window.__pvOvSel = sel; }, OVERLAY_SELECTORS.join(',')).catch(() => {});
-  try { return await recordPresses(page, prof, opts); } finally { await page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}); }
+  // A tab that stops answering altogether (a site's own script running without end: insitro.com's, after its menu
+  // links had switched pages in place a few times; custom-built sites, round 1, 2026-12-22) is given up on: every
+  // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture
+  // takes that layout again without presses (capture.mjs).
+  const stop = {};
+  try { return await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop)]); }
+  finally { stop.done = true; await within(page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}), 5000); }
 }
 // Parts that answer the pointer through code that listens on the whole page (a site builder's "interactions": a card
 // that changes colour, a button whose arrow slides, set by script, not by a :hover rule). Nothing on the part itself
@@ -631,10 +652,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     for (const n of L.added) if (n.isConnected) { if ((selfClosed && !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) || owned(n)) n.__pvKept = 1; else n.remove(); }
     back(L.removed || []);
   }, selfClosed);
-  const settle = () => page.evaluate(async () => {
+  const settle = () => within(page.evaluate(async () => {
     const t = performance.now();
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
-  });
+  }), 4000);
   const whereNow = (i) => page.evaluate((i) => {
     const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null;
     e.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -680,7 +701,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       };
       read(); return true;
     }, [trig, phase]);
-    const done = () => page.evaluate(async () => {
+    const done = () => within(page.evaluate(async () => {
       const R = window.__pvHm, s = performance.now();
       while (performance.now() - Math.max(R.last, s) < 300 && performance.now() - s < 3000) await new Promise((r) => requestAnimationFrame(r));
       R.on = false; const o = {};
@@ -693,7 +714,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         o[e.getAttribute('data-pv-at')] = { d, k, f: pick };
       }
       return o;
-    });
+    }), 5000, {});
     if (!(await watch(1))) return null;
     await page.mouse.move(p.x, p.y, { steps: 4 }); const inn = await done();
     await watch(0);
@@ -819,7 +840,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
-    const left = c.k === 'c' && navs + (await page.evaluate(() => window.__pvNavs)) > nav0;
+    // A press the site's own router has already taken to another page in place counts as one that leaves at once:
+    // none of the presses below that would close it are tried, and the router is sent back before our own undo (see
+    // there).
+    const left = c.k === 'c' && (navs + (await page.evaluate(() => window.__pvNavs)) > nav0 || await routedAway());
     let seen = changedPixels(a, b, cshot, selfMoved, shownOver);
     // ... and a small part's hover is measured against the part itself, not the window: an arrow sliding a few pixels
     // inside a link is a sliver of the window and a few parts in a thousand of the link (script restyled it, and it shows).
@@ -1049,6 +1073,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (await open()) out.leftOpen = (out.leftOpen || 0) + 1;
       }
     }
+    // Sent back before our own undo, when the press already counts as leaving (above): putting the first page's parts
+    // back into the page the router had drawn, and only then sending the router back, set insitro.com's script
+    // running without end and froze the tab (custom-built sites, round 1, 2026-12-22). The router then draws the
+    // first page itself, and our undo only puts back what is still ours to put back.
+    if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
     // A press the site's own router took over (a Next.js link or button: the address and the whole page change in
     // place, no new document, seconds later once the other page's data has come). Left like that, the page was saved
