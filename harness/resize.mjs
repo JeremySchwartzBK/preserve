@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, addStyle } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, addStyle, ENDLESS_MOTION_RECTS } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
 // 1728: a window wider than the capture's. Sizes a site's script writes from the window stood at the capture width in
@@ -171,6 +172,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             // alone held the copy, 25% of the phone's first screen (Shopify held-back stores, 2026-12-22).
             .concat([...document.querySelectorAll('[data-pv-scr]')].filter((g) => { try { return JSON.parse(g.getAttribute('data-pv-scr')).auto > 0; } catch { return false; } }))
             .map((g) => { const r = g.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0)).catch(() => []);
+          // So is a drawing an animation player keeps redrawing (lottie.mjs): the styles' own loops are held at their
+          // start above, but the player's code moves these, so each picture catches another frame. Advalo's first screen
+          // is half such a drawing: two pictures of the live page were 12 to 17% apart, the copy, which plays the same
+          // file, 25% from live, and that alone held it (Webflow, 2026-12-22). Left out of the copy-against-itself
+          // comparison below as well.
+          const drawn = ruleOff('widthsDrawn') ? [] : await fresh.page.evaluate(ENDLESS_MOTION_RECTS, 'drawn').catch(() => []);
+          if (drawn.length) { timed.push(...drawn); r.drawnLeftOut = drawn.length; }
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
           // keeps the real form. The block's place and size still count.
@@ -183,9 +191,10 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); lap(`widths ${prof} ${w}: copy resized`);
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
-          if (timed.length) r.slideshowsLeftOut = timed.length;
-          r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png'), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png') };
-          r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, [], 1, null, { shift: 40 });
+          if (timed.length - drawn.length) r.slideshowsLeftOut = timed.length - drawn.length;
+          // (What is left out as a drawing is left out here too: its frames are not the page differing from itself.)
+          r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png', null, drawn, dpr), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png', null, drawn, dpr) };
+          r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, drawn, drawn.length ? dpr : 1, null, { shift: 40 });
           // How much the live page moves between its own two openings, read the same way (slideshows left out): a page
           // whose parts settle a few lines apart from one load to the next (Minaa B.'s section under the portrait, 7 lines
           // between the two live pictures) settles the same way in the copy, opened fresh or resized.
