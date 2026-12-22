@@ -12,6 +12,7 @@
 //   hover     { block: frac }   largest share of the block that changed while the mouse swept over the screen (desktop)
 //   drag      { block: { idle, dragged } }  carousels/strips: change from a drag vs. change from waiting as long
 //   followers n                small things that follow the mouse (desktop), left out of the hover pictures
+//   back      { key: [r, g, b, height] }    sections: the plain backdrop colour while the section is in view, and how tall the section is
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
@@ -23,7 +24,7 @@ import { ANCHOR } from './check.mjs';
 export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
 export const SCREENS = 3;             // screens hovered (desktop), as probeMotion watches
 const HOVER_GRID = [4, 6];            // rows x columns the mouse visits on each screen
-const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14;
+const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14, MAX_BACKS = 16;
 const PX = 48;                        // a pixel counts as changed past this sum of channel differences (probeMotion's)
 
 // Share of a rectangle (in a screenshot's pixels) that changed between two screenshots; b may be offset by (dx, dy).
@@ -44,6 +45,21 @@ function changed(a, b, r, dx = 0, dy = 0) {
 // scroll moved the picture three times further than the box allowed for (Colorize, 2026-11-28: a still sign-up section
 // read as 56% changed by the scroll).
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
+// The plain colour behind a rectangle of a screenshot, read down its two side edges where a section shows its backdrop
+// and little else: [r, g, b] when nearly every point there is one colour, null when the edges show a picture, a
+// gradient or anything else that is not one colour. Exported for its test.
+export function flatColour(png, r) {
+  const pts = [];
+  for (const x of [r.x + 4, r.x + r.w - 5]) for (let y = r.y + 4; y < r.y + r.h - 4; y += 6) {
+    if (x < 0 || x >= png.width || y < 0 || y >= png.height) continue;
+    const i = (y * png.width + x) * 4; pts.push([png.data[i], png.data[i + 1], png.data[i + 2]]);
+  }
+  if (pts.length < 12) return null;
+  const mid = [0, 1, 2].map((c) => pts.map((p) => p[c]).sort((m, n) => m - n)[pts.length >> 1]);
+  const near = pts.filter((p) => Math.abs(p[0] - mid[0]) + Math.abs(p[1] - mid[1]) + Math.abs(p[2] - mid[2]) <= 24).length;
+  return near >= pts.length * 0.92 ? mid : null;
+}
+const colourGap = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 const r3 = (v) => +v.toFixed(3);
 
 // Leaf blocks on screen (as probeMotion picks them), in viewport pixels.
@@ -69,7 +85,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
   if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
-  const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, at: {} };
+  const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, back: {}, at: {} };
   const remember = (at) => { if (at?.blockId && !out.at[at.blockId]) out.at[at.blockId] = at; };
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -311,6 +327,44 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       }
       return list;
     }, MAX_SECTIONS);
+    // Each section's backdrop while it is in view, before anything is hidden (a site can draw every section's backdrop
+    // on one layer pinned to the window, and choose which by the section in view): one plain colour, the same in two
+    // pictures taken a moment apart, so a backdrop that is still fading in is left out. One section per place down
+    // the page (slides and panels that share a place count once), none inside a pinned layer. compareBehavior holds
+    // the copy's to the live page's.
+    const backs = await page.evaluate((max) => {
+      const list = [], tops = [], seen = {};
+      for (const s of document.querySelectorAll('section[data-section-id],.shopify-section[id],main > section,[data-pv-part]')) {
+        const r = s.getBoundingClientRect();
+        let pinned = false; for (let a = s; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { pinned = true; break; }
+        const top = Math.round(r.top + scrollY); if (pinned) continue;
+        const k = s.getAttribute('data-section-id') ? 'section:' + s.getAttribute('data-section-id') : s.id || s.getAttribute('data-pv-part'); if (!k) continue;
+        // A name the page uses for two sections says nothing about which is which: neither is read.
+        seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) { const i = list.indexOf(k); if (i >= 0) list.splice(i, 1); continue; }
+        if (list.length >= max || r.height < 120 || r.width < innerWidth * 0.6 || tops.some((t) => Math.abs(t - top) < 60)) continue;
+        tops.push(top); s.dataset.pvBackUnit = k; list.push(k);
+      }
+      return list;
+    }, MAX_BACKS).catch(() => []);
+    const tBack = Date.now();
+    const box = (k) => page.evaluate((k) => { const r = document.querySelector(`[data-pv-back-unit="${k}"]`).getBoundingClientRect(); const y = Math.max(0, Math.round(r.top)); return { x: Math.max(0, Math.round(r.left)), y, w: Math.min(innerWidth, Math.round(r.width)), h: Math.min(innerHeight, Math.round(r.bottom)) - y, top: Math.round(r.top + scrollY), full: Math.round(r.height) }; }, k);
+    for (const k of backs) {
+      const q0 = await box(k);
+      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.max(0, q0.top - Math.round(vh * 0.1))); await sleep(700);
+      const q1 = await box(k), p1 = await shot(page); await sleep(300); const q2 = await box(k), p2 = await shot(page);
+      if (q1.h < 120 || q1.w < 60 || q1.y !== q2.y || q1.h !== q2.h) continue;
+      const c1 = flatColour(p1, q1), c2 = flatColour(p2, q2);
+      if (c1 && c2 && colourGap(c1, c2) <= 12) out.back[k] = [...c2, q1.full];
+    }
+    // A second visit to each, some seconds on: a backdrop that changes colour on a timer (a set of colour themes taking
+    // turns) is at a different point of its round on the live page and in the copy, and is left out.
+    const wait2 = 5000 - (Date.now() - tBack); if (Object.keys(out.back).length && wait2 > 0) await sleep(wait2);
+    for (const k of Object.keys(out.back)) {
+      const q0 = await box(k);
+      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.max(0, q0.top - Math.round(vh * 0.1))); await sleep(500);
+      const c3 = flatColour(await shot(page), await box(k));
+      if (!c3 || colourGap(c3, out.back[k]) > 12) delete out.back[k];
+    }
     const d = Math.round(vh * 0.25);
     // Parts pinned to the window or sticking to its top (found once, a little way down the page, where they show).
     await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(400);
@@ -393,8 +447,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 // Drag and scroll need more: a scroll moves a whole section's worth of pixels, and Jeremy didn't notice a parallax
 // background that moved 14% of a section (Breathpod) or a strip that moved 5% when dragged (La Playa), 2026-11-11.
 export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
+// Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
+export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -417,6 +473,16 @@ export function compareBehavior(live, copy, layout) {
   for (const [k, s] of Object.entries(live.scroll || {})) {
     const c = copy.scroll?.[k];
     if (s.idle < 0.01 && s.scrolled >= SCROLL_REACT && c && c.idle < 0.01 && c.scrolled < s.scrolled / 3) lost['scroll-effect-lost'].push({ at: at(k), detail: `${k} changes as the page scrolls on the live page (${Math.round(s.scrolled * 100)}%), not in the copy (${Math.round(c.scrolled * 100)}%)` });
+  }
+  // A section whose backdrop is one plain colour on both sides, and a clearly different one in the copy: a site that
+  // gives each section its backdrop while it is in view, where the copy chose the wrong section, showed a navy section
+  // white with its white logos gone, and every other check passed it (2026-12-22). Pictures, films and gradients are
+  // not plain and are left to the picture comparisons.
+  for (const [k, l] of Object.entries(live.back || {})) {
+    const c = copy.back?.[k];
+    // Only where the two sections are about as tall: one far taller or shorter is not the same section, or is one whose
+    // length the page-length check already speaks for.
+    if (c && colourGap(l, c) > BACK_GAP && Math.min(l[3], c[3]) >= Math.max(l[3], c[3]) * 0.7) lost['section-backdrop-differs'].push({ at: at(k), detail: `${k} has a rgb(${l.slice(0, 3).join(', ')}) backdrop while it is in view on the live page, rgb(${c.slice(0, 3).join(', ')}) in the copy` });
   }
   return lost;
 }
