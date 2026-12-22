@@ -2008,7 +2008,11 @@ each();addEventListener('DOMContentLoaded',each);
 // from the window's height (data-pv-mh "height:share:less", capture.mjs MEASURE_HEIGHTS). A part the copy dropped (an announcement
 // bar) or hides counts for nothing, as on the live site once the bar is closed. Worked out when the page opens, when
 // a marked part changes size (a header whose font arrives late was measured 17 px too tall and never again, and our
-// stylesheet was written with that number for one of its states) and when the window's width changes, not when only
+// stylesheet was written with that number for one of its states) and when the window's width changes. A part that
+// changes size while the page is scrolled waits until the page is back at its top: the sites measure when they open,
+// and a header that folds to nothing once its menu is pinned would otherwise write 0, pull the page up by its own
+// height and leave the scroll switch that folded it on for good, the page 116 px too high back at the top (Diane
+// Hill, 2026-12-22). Not when only
 // the window's height changes: a
 // phone's address bar sliding away would make a hero jump, and a full-page photo resizes the window for a moment, which
 // put our stylesheet's before and after pictures 7% apart on Lachenaie's phone page.
@@ -2019,8 +2023,9 @@ function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t)retur
 var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')});
 H.forEach(function(e){e.getAttribute('data-pv-mh').split(';').forEach(function(x){var a=x.split(':'),v=innerHeight*a[1]-a[2];if(v>0)e.style.setProperty(a[0],(Math.round(v*100)/100)+'px')})})}
 var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
-if(window.ResizeObserver){var ro=new ResizeObserver(function(){fit()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
-if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);addEventListener('load',fit);fit();
+var late=0;function top(){if((window.scrollY||0)>2){late=1;return}late=0;fit()}addEventListener('scroll',function(){if(late&&(window.scrollY||0)<=2)top()},{passive:true});
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){top()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(top);addEventListener('load',top);fit();
 })();</script>`;
 
 // Text a site's own code sized in pixels to fill its box, on any platform (capture.mjs markFitText, data-pv-fittext

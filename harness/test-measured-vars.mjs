@@ -61,4 +61,17 @@ addEventListener('resize',function(){if(innerWidth!==w){w=innerWidth;all()}else 
   assert.ok(g3 && ((g3.t === 's' && g3.v === '66px') || (g3.t === 'e' && g3.ids.length === 1)), 'the group is what a real resize leaves, the header: ' + JSON.stringify(g3));
   assert.deepEqual(await p3.evaluate(() => [innerWidth, document.body.style.getPropertyValue('--header-group-height')]), [1200, '110px'], 'the page and the window are left as they were');
   console.log('measured vars: ok');
+  // A header that folds to nothing once the page is scrolled (its menu pinned instead) keeps its reading: the site
+  // measured when it opened. A change of size waits for the page's top (Diane Hill, 2026-12-22).
+  const p4 = await (await b.newContext({ viewport: { width: 900, height: 600 } })).newPage();
+  await p4.setContent(`<!doctype html><html style="--header-height: 80px" data-pv-mvars='[{"n":"--header-height","o":"r","t":"e","ids":[1]}]'><body style="margin:0"><header data-pv-mv="1" style="height:80px">logo</header><main style="height:3000px">page</main></body></html>`);
+  await p4.evaluate((s) => { const x = document.createElement('script'); x.textContent = /<script[^>]*>([\s\S]*)<\/script>/.exec(s)[1]; document.body.appendChild(x); }, MEASURED_VARS_SCRIPT);
+  const hh = () => p4.evaluate(() => document.documentElement.style.getPropertyValue('--header-height'));
+  assert.equal(await hh(), '80px');
+  await p4.evaluate(() => { scrollTo(0, 400); document.querySelector('header').style.height = '0px'; }); await p4.waitForTimeout(250);
+  assert.equal(await hh(), '80px', 'folded while scrolled: the reading from the top stays');
+  await p4.evaluate(() => { document.querySelector('header').style.height = '90px'; }); await p4.waitForTimeout(250);
+  assert.equal(await hh(), '80px', 'still scrolled: nothing is written');
+  await p4.evaluate(() => scrollTo(0, 0)); await p4.waitForTimeout(250);
+  assert.equal(await hh(), '90px', 'back at the top the waiting change is read');
 } finally { await b.close(); }
