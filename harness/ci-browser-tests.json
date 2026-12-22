@@ -2,6 +2,7 @@
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 60},
   {"name": "The press recorder gives up on a tab that stops answering, and the layout is taken again without presses", "file": "test-interact-frozen.mjs", "secs": 120},
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 60},
+  {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 90},
