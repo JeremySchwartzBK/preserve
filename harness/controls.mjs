@@ -25,7 +25,7 @@ export const PRESS_REACT = 0.05;     // share of the window that must change aft
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
-const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve)\b/i;
+const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
@@ -81,8 +81,17 @@ const FIND = (start) => {
     // snapshot note or open their window as recorded, was held for an arrow that does nothing (Landmark Project,
     // Lindsay Letters, 2026-12-21).
     const named = ARROW.test(w) && !/preview|review|rating|badge|\bstars?\b/i.test(w);
-    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // A dot can be named only by what it says to a screen reader ("Load slide 1 of 2", "Go to slide 3"): Opro
+    // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
+    // copy was held for the dot of the slide already on show (2026-12-22).
+    const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
+    // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
+    // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
+    // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
+    // by pictures. A film's play button still is.
+    if (kind === 'play' && /pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;
     // The part the control moves: the nearest box around it big enough to hold a row of pictures.
     let part = e.parentElement;
     while (part && part !== document.body) { const q = part.getBoundingClientRect(); if (q.width >= 200 && q.height >= 100 && q.width * q.height >= 4 * r.width * r.height) break; part = part.parentElement; }
@@ -129,6 +138,7 @@ const FIND = (start) => {
       if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
       const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
       if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
+      if (/pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;   // a slideshow's pause button: see above
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
       const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;

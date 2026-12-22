@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, parkPointer, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -283,10 +283,42 @@ export function fillEmptiedVideos() {
   }
   return out;
 }
+// A rule a script adds to the page (insertRule; how styled-components and other CSS-in-JS tools write theirs) can
+// only be read back as the browser words it, and the browser words nothing for a shorthand that uses a named value
+// when a longhand of it follows: "animation: scroll var(--d) linear infinite; animation-play-state: var(--p)" reads
+// back as "animation-name: ; animation-duration: ; …", so the saved rule had no animation at all and a logo row that
+// scrolls on the live site stood still in the copy (the same for "background: var(--bg); background-size: cover" and
+// "margin: var(--m); margin-top: 0"). The rule's own words are noted as it is added, before the page's scripts run,
+// for snapshotDom to use where the read-back has such holes.
+export const RULE_INIT = () => {
+  const src = new WeakMap();
+  try { Object.defineProperty(window, '__pvRuleSrc', { value: src }); } catch { return; }
+  for (const proto of [window.CSSStyleSheet && CSSStyleSheet.prototype, window.CSSGroupingRule && CSSGroupingRule.prototype]) {
+    if (!proto || !proto.insertRule) continue;
+    const ins = proto.insertRule;
+    proto.insertRule = function (text) {
+      const at = ins.apply(this, arguments);
+      try { if (typeof text === 'string' && text.includes('var(')) { const r = this.cssRules[at]; if (r) src.set(r, text); } } catch {}
+      return at;
+    };
+  }
+};
 export function snapshotDom() {
+  // The words a rule was added with, where the read-back lost a value and the rule has not been changed since (the
+  // noted words read back the same as the rule does now).
+  const ruleText = (r) => {
+    const t = r.cssText;
+    try {
+      if (!window.__pvRuleSrc || !/:\s*;/.test(t)) return t;
+      const o = window.__pvRuleSrc.get(r); if (!o) return t;
+      const s = new CSSStyleSheet(); s.replaceSync(o);
+      if (s.cssRules.length === 1 && s.cssRules[0].cssText === t) return o;
+    } catch {}
+    return t;
+  };
   for (const st of document.querySelectorAll('style')) {
     try {
-      const rules = [...st.sheet.cssRules].map((r) => r.cssText).join('\n');
+      const rules = [...st.sheet.cssRules].map(ruleText).join('\n');
       if (rules.length > (st.textContent || '').length) st.textContent = rules;
     } catch {}
   }
@@ -331,7 +363,17 @@ export function snapshotDom() {
       const near = (sel) => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = [...a.querySelectorAll(sel)].find(mineToo); if (e) return e; } return null; };
       const lab = (w2) => `[role="button"][aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev]),button[aria-label*="${w2}" i]:not([data-pv-swiper-next]):not([data-pv-swiper-prev])`;
       if (!document.querySelector(`[data-pv-swiper-next="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-next')) { const e = near(lab('next')); if (e) e.setAttribute('data-pv-swiper-next', sid); }
-      if (!document.querySelector(`[data-pv-swiper-prev="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-prev')) { const e = near(lab('prev')); if (e) e.setAttribute('data-pv-swiper-prev', sid); } }
+      if (!document.querySelector(`[data-pv-swiper-prev="${sid}"]`) && !(el.parentElement || el).querySelector('.swiper-button-prev')) { const e = near(lab('prev')); if (e) e.setAttribute('data-pv-swiper-prev', sid); }
+      // An arrow handed to Swiper that has no box at all cannot be pressed by anyone: the ones visitors press sit
+      // elsewhere and pass the press on (a recommendations add-on: a hidden pair inside the row, the shown pair in
+      // the heading above it). With the mark on the hidden one, the shown arrow was only a recorded press, which
+      // put the row where the capture's one press had left it and took it back on the next: "next does nothing"
+      // after a swipe (Alias Mae's "Recommended for you" on a phone, 2026-12-22). The mark moves to the shown arrow
+      // of the same name. Not on Squarespace until a site check.
+      if (window.__pvSeenArrow) for (const [name, word] of [['data-pv-swiper-next', 'next'], ['data-pv-swiper-prev', 'prev']]) {
+        const b = document.querySelector(`[${name}="${sid}"]`); if (!b || b.getClientRects().length) continue;
+        const twin = (() => { for (let a = el.parentElement, k = 0; a && k < 4 && a !== document.body; a = a.parentElement, k++) { if (a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length > 1) return null; const e = [...a.querySelectorAll(lab(word))].find((x) => x.getClientRects().length && mineToo(x) && x.tagName === b.tagName && (x.classList[0] || '') === (b.classList[0] || '')); if (e) return e; } return null; })();
+        if (twin) { b.removeAttribute(name); twin.setAttribute(name, sid); } } }
     // How an arrow looks switched off at the row's end (Swiper marks it swiper-button-disabled; the look is the
     // site's): read off the pair as they stand, one off and one on, so the copy can switch them as the row moves.
     let offLook = null;
@@ -1723,6 +1765,15 @@ export async function scrollReveals(page) {
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
   await sleep(1500);
+  // One that takes longer than that wait (a picture that eases out of a slight zoom over 8.5 seconds as its section
+  // comes in) was read part way, read again further on once the page was back at the top, and so dropped as "not
+  // shown for good": the copy's picture stood still where the live one moves (Tenn Travel, Shopify working set,
+  // 2026-12-22). What is still running on a part seen coming in, and ends, is taken to its end before the first
+  // look; one that the page undoes at the top still reads differently there. Not Squarespace until a site check.
+  // PRESERVE_OFF=longReveals
+  if (otherPlatform() && !ruleOff('longReveals')) await page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; for (const a of e.getAnimations()) { try { const t = a.effect.getComputedTiming(); if (a.playState === 'running' && isFinite(t.endTime)) a.finish(); } catch {} } }
+  }).catch(() => {});
   const look = () => page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; const cs = getComputedStyle(e); e.__pvRvLook = [cs.opacity, cs.transform, cs.translate, cs.scale, cs.rotate, cs.clipPath].join('|'); } });
   await look();
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
@@ -1884,6 +1935,29 @@ export async function markIntros(page) {
     }
     return n;
   }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
+}
+
+// A row that moves on by itself is saved when it is back on its first slide. The copy's row always starts there, but
+// whatever else the site keeps in step with the row (the lit dot, a counter, a caption) is saved as it stood at
+// that moment: Opro Mouthguards' two-slide hero was saved with its second dot lit, so the copy opened on slide one
+// with dot two lit, and pressing dot one did nothing (Shopify working set, 2026-12-22). Scrolling the row back by
+// hand does not tell the site's code (its dots stayed put), so the page is simply given the time to come round:
+// up to one full round of the first such row on the page, 45 seconds at most. Not Squarespace until a site check.
+// PRESERVE_OFF=autoRowsHome -> ms waited, or 0
+export async function rowsHome(page, { maxMs = 45000 } = {}) {
+  const t0 = Date.now();
+  const at = () => page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-pv-scr]')) {
+      let c = {}; try { c = JSON.parse(e.getAttribute('data-pv-scr')); } catch {}
+      if (!(+c.auto > 0) || e.clientWidth < 50 || e.scrollWidth - e.clientWidth < 8) continue;
+      return { x: Math.abs(e.scrollLeft), round: c.auto * (Math.round(e.scrollWidth / e.clientWidth) + 1) };
+    }
+    return null;
+  }).catch(() => null);
+  const first = await at(); if (!first || first.x <= 2) return 0;
+  const until = t0 + Math.min(maxMs, first.round + 2000);
+  while (Date.now() < until) { await sleep(120); const a = await at(); if (!a) break; if (a.x <= 2) { await sleep(350); const b = await at(); if (b && b.x <= 2) break; } }
+  return Date.now() - t0;
 }
 
 export const JUMP_INIT = () => {
@@ -2425,7 +2499,7 @@ export async function scrollLinked(page) {
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples]) => {
+  await page.evaluate(([keep, ys, samples, pctBase]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -2517,11 +2591,23 @@ export async function scrollLinked(page) {
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
       if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
+      // A move written as a share of the part's own size (translate(-50%, -50%) plus a few pixels of drift that
+      // follow the scroll) is read here as pixels at this window's size. Played back as pixels in a narrower window,
+      // where the part is smaller, it sat 77 px past the window's edge (Vino Disco's bottle picture at 1024 px,
+      // Shopify working set, 2026-12-22). The shares and the size they were read at go with the record, and the
+      // player moves the part by the difference. Only where the whole transform is such moves. Not Squarespace
+      // until a site check there. PRESERVE_OFF=scrollShareOfSize
+      if (pctBase) try {
+        const tv = e.computedStyleMap().get('transform'), pc = (v) => (v && v.unit === 'percent' ? v.value : v && v.values ? [...v.values].reduce((t, x) => t + pc(x), 0) : 0);
+        let px = 0, py = 0, ok = tv && tv.length > 0;
+        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else ok = false; }
+        if (ok && (px || py) && e.offsetWidth > 0 && e.offsetHeight > 0) e.setAttribute('data-pv-scroll-pc', [px, py, e.offsetWidth, e.offsetHeight].join(','));
+      } catch {}
     }
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize')]);
   await sleep(600);
   return keep.length;
 }
@@ -2737,11 +2823,17 @@ export async function scrollSpy(page) {
     }
     return k;
   });
-  const read = () => page.evaluate(() => {
+  // Along with its class names a part can switch a word-valued attribute its styles hang on: Alias Mae's header
+  // wrapper goes from data-header-transparent="true" to "false" as it sticks, and the copy, which only switched the
+  // classes, kept the header's words white over its now white bar (Shopify working set, 2026-12-22). Such
+  // attributes (data-* and aria-*, a short word for a value) are read as further names, written "[name=value]",
+  // and switched by the stand-in with the rest. Not Squarespace until a site check there. PRESERVE_OFF=spyAttributes
+  const read = () => page.evaluate((attrs) => {
     const top = (e) => e.getBoundingClientRect().top + scrollY;
-    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => e.getAttribute('class') || ''),
+    const names = (e) => (e.getAttribute('class') || '') + (attrs ? [...e.attributes].filter((a) => /^(data|aria)-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && /^[a-z][a-z-]{0,23}$/i.test(a.value)).map((a) => ` [${a.name}=${a.value}]`).join('') : '');
+    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map(names),
       tops: [...document.querySelectorAll('[data-preserve-spyt]')].sort((a, b) => a.getAttribute('data-preserve-spyt') - b.getAttribute('data-preserve-spyt')).map(top) };
-  });
+  }, otherPlatform() && !ruleOff('spyAttributes'));
   const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
   const down = [], unsettled = new Set();
   if (!n) down.push(await read());
@@ -5059,6 +5151,7 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
+    if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
@@ -5115,6 +5208,7 @@ export async function capture(url, outDir) {
     }
     info.finalUrl = /^https?:/.test(page.url()) ? page.url() : resp.url();
     info.status = resp.status();
+    if (prof !== 'mobile') await watchPointerMarks(page);
     const home = new URL(info.finalUrl), title0 = await page.title().catch(() => ''); let left = null;
     // A new document only (a gallery or quick view that rewrites the address in place stays on the page).
     page.on('domcontentloaded', () => { if (left) return; const u = new URL(page.url()); if (u.pathname !== home.pathname || u.host !== home.host) left = u.pathname; });
@@ -5164,8 +5258,9 @@ export async function capture(url, outDir) {
     if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
     // On every platform: a hand-built strip on a Squarespace page followed a mouse pull on the live site and not in
     // the copy (spot check 2, 2026-12-16, gap row 240). Nothing in it knows a platform.
-    if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile' });
+    if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile', cur: otherPlatform() && !ruleOff('rowHere') });
     if (!ruleOff('classCycles')) (info.classCycles ||= {})[prof] = await classCycles(page);
+    if (prof !== 'mobile') await watchPointerMarks(page);
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
@@ -5277,12 +5372,13 @@ export async function capture(url, outDir) {
     // on, or have a slide out of the page, in the moment between the two.
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
-    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); }
+    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
+    if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
