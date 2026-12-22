@@ -451,6 +451,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part, once
         // it is laid out (not yet shown, it has no box to place it by).
         if (e.__pvPin === undefined && e.offsetParent) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        // A drawing (svg and what is in it) has no such chain to ask: its holders are walked instead. A badge of words
+        // in a circle, pinned to the window's corner and turning as the page scrolls, read as a part that "slides in"
+        // on six screens of Escale Designs' live phone page and held a copy that had lost nothing (2026-12-22).
+        if (e.__pvPin === undefined && !(e instanceof HTMLElement)) { e.__pvPin = false; for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
         if (e.__pvPin) continue;
         // (Whether such a drawn edge can change gradually at all: with no transition and no animation of its own, a
         // change of it happens in one instant. See "boot" below.)
