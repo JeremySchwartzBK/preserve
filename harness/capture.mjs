@@ -282,10 +282,42 @@ export function fillEmptiedVideos() {
   }
   return out;
 }
+// A rule a script adds to the page (insertRule; how styled-components and other CSS-in-JS tools write theirs) can
+// only be read back as the browser words it, and the browser words nothing for a shorthand that uses a named value
+// when a longhand of it follows: "animation: scroll var(--d) linear infinite; animation-play-state: var(--p)" reads
+// back as "animation-name: ; animation-duration: ; …", so the saved rule had no animation at all and a logo row that
+// scrolls on the live site stood still in the copy (the same for "background: var(--bg); background-size: cover" and
+// "margin: var(--m); margin-top: 0"). The rule's own words are noted as it is added, before the page's scripts run,
+// for snapshotDom to use where the read-back has such holes.
+export const RULE_INIT = () => {
+  const src = new WeakMap();
+  try { Object.defineProperty(window, '__pvRuleSrc', { value: src }); } catch { return; }
+  for (const proto of [window.CSSStyleSheet && CSSStyleSheet.prototype, window.CSSGroupingRule && CSSGroupingRule.prototype]) {
+    if (!proto || !proto.insertRule) continue;
+    const ins = proto.insertRule;
+    proto.insertRule = function (text) {
+      const at = ins.apply(this, arguments);
+      try { if (typeof text === 'string' && text.includes('var(')) { const r = this.cssRules[at]; if (r) src.set(r, text); } } catch {}
+      return at;
+    };
+  }
+};
 export function snapshotDom() {
+  // The words a rule was added with, where the read-back lost a value and the rule has not been changed since (the
+  // noted words read back the same as the rule does now).
+  const ruleText = (r) => {
+    const t = r.cssText;
+    try {
+      if (!window.__pvRuleSrc || !/:\s*;/.test(t)) return t;
+      const o = window.__pvRuleSrc.get(r); if (!o) return t;
+      const s = new CSSStyleSheet(); s.replaceSync(o);
+      if (s.cssRules.length === 1 && s.cssRules[0].cssText === t) return o;
+    } catch {}
+    return t;
+  };
   for (const st of document.querySelectorAll('style')) {
     try {
-      const rules = [...st.sheet.cssRules].map((r) => r.cssText).join('\n');
+      const rules = [...st.sheet.cssRules].map(ruleText).join('\n');
       if (rules.length > (st.textContent || '').length) st.textContent = rules;
     } catch {}
   }
@@ -5058,6 +5090,7 @@ export async function capture(url, outDir) {
     if (process.env.PRESERVE_INTERACT !== '0') await ctx.addInitScript(LISTEN_INIT);
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
+    if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
