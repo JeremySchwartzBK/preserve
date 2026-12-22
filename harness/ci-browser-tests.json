@@ -2,6 +2,7 @@
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 60},
   {"name": "The press recorder gives up on a tab that stops answering, and the layout is taken again without presses", "file": "test-interact-frozen.mjs", "secs": 120},
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 60},
+  {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 90},
   {"name": "Our own stylesheet's cascade", "file": "test-own-css-cascade.mjs", "secs": 57},
@@ -284,6 +285,7 @@
   {"name": "A long gliding strip parks its waiting photos out of the window", "file": "test-strip-long-row-parked.mjs", "secs": 6},
   {"name": "A copied section marker does not push the scroll switches a section late", "file": "test-scroll-spy-copied-mark.mjs", "secs": 10},
   {"name": "The check holds each section's plain backdrop colour to the live page's", "file": "test-section-backdrop.mjs", "secs": 60},
+  {"name": "The scroll record is made with the pointer on nothing", "file": "test-scroll-linked-pointer-off.mjs", "secs": 10},
   {"name": "A slide the site hides until it is shown is shown when the copy's arrow brings it in", "file": "test-gallery-hidden-slides.mjs", "secs": 12},
   {"name": "A still that replaces a film laid over its box keeps the box's size, and a player that refuses to play is known", "file": "test-embed-still-over-box.mjs", "secs": 4},
   {"name": "A slick carousel with no arrows that is dragged is recorded with its arrow keys", "file": "test-slick-keys.mjs", "secs": 24},
@@ -419,5 +421,6 @@
   {"name": "Our styles still apply on a site whose security policy refuses written styles (Boom Supersonic)", "file": "test-add-style-csp.mjs", "secs": 10},
   {"name": "Owner code kept in a page sees the page's whole look before it runs (a row measured at 0 wide looped for good)", "file": "test-atf-owner-code.mjs", "secs": 40},
   {"name": "Like pieces the owner's code makes share one rule each, not one per piece", "file": "test-own-css-adopted-once.mjs", "secs": 60},
-  {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25}
+  {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25},
+  {"name": "A playing drawing at another frame is not the page differing at other widths", "file": "test-resize-drawn-animation.mjs", "secs": 90}
 ]

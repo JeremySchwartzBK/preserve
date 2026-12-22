@@ -221,11 +221,12 @@ export { LATE_STARTS, lateStarts };
 // they can be put back on a part the site has drawn again in the same place (see keepMarks where the presses run).
 export function noteMarks() {
   const L = window.__pvMarks = [];
-  for (const e of document.body.querySelectorAll('*')) {
-    const at = [...e.attributes].filter((a) => a.name.startsWith('data-pv-')); if (!at.length) continue;
+  // (Also used by the press recorder for the parts it numbers while it runs: interact.mjs.)
+  const note = window.__pvNote = (e) => {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
-    L.push({ e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: at.map((a) => [a.name, a.value]) });
-  }
+    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
+  };
+  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
   return L.length;
 }
 export function restoreMarks() {
@@ -2226,6 +2227,12 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
+  // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
+  // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
+  // page (first-copy fix, 2026-12-22). Past the window's bottom right corner no part is pointed at, and the page is
+  // not told the pointer left through the top, which some pages take as "about to leave".
+  if (!ruleOff('scrollPointerOff')) { const vp = page.viewportSize(); if (vp) { await page.mouse.move(vp.width + 50, vp.height + 50).catch(() => {}); await sleep(300); } }
   await page.evaluate(() => {
     window.__pvSL = new Set();
     window.__pvSLo = new MutationObserver((ms) => { for (const m of ms) if (m.target.nodeType === 1) window.__pvSL.add(m.target); });

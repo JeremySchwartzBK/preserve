@@ -105,6 +105,9 @@ export const OVERLAY_SELECTORS = [
   // 2026-12-08: over the live phone page in the check's reference picture, the copy rightly without it, so the copy
   // was held for a first screen that differed by 18%).
   '#usercentrics-root', '#usercentrics-cmp-ui', '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#iubenda-cs-banner',
+  // Ketch, whose root is "lanyard_root" with a code after it: Betterment's phone copy opened under its full-window
+  // "Your Privacy" sheet, with the page and its menu button beneath it (custom-built sites, round 1, 2026-12-22).
+  '[id^="lanyard_root"]',
   // Consent services' own helper frames, which their code keeps out of sight: saved without that code they stood at
   // the foot of the page as two empty boxes, and the copy ran a few hundred taller than the live page (Karriere PVS
   // and Curia with Cookiebot, Webflow round 2, 2026-12-10). The named ones are the consent standards' locator frames.
@@ -784,9 +787,11 @@ export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-vide
 // of the live page were 28% apart, the copy, which looks and moves the same, 47% from the reference, and it was held
 // (Jubilee Housing, Dec 15, gap row 226). Only an animation that never ends and changes where the part is drawn or
 // how much of it shows counts; the box is everywhere the part gets to in one round, inside whatever clips it.
-export const ENDLESS_MOTION_RECTS = () => {
+export const ENDLESS_MOTION_RECTS = (only) => {
   const out = [], MOVES = /^(transform|translate|rotate|scale|left|right|top|bottom|margin|opacity|clip-path|background-position|offset-distance)/;
-  for (const a of document.getAnimations ? document.getAnimations() : []) {
+  // only 'drawn': just the drawings below, for a reader that holds the styles' own loops at their start itself
+  // (resize.mjs).
+  for (const a of only !== 'drawn' && document.getAnimations ? document.getAnimations() : []) {
     try {
       const fx = a.effect, e = fx && fx.target; if (!e || !e.isConnected || !/running|paused/.test(a.playState)) continue;
       const t = fx.getComputedTiming(); if (t.iterations !== Infinity || !(t.duration > 0)) continue;
