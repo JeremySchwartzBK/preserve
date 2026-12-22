@@ -432,10 +432,14 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // Confirm before holding: a second look at both pages. Small changes that come and go (a block caught mid
         // entrance, a blinking caret, a picture still loading) made this flaky: in the Nov 16 showcase re-run the same
         // seven sites flagged different blocks, or none, when looked at again (2026-11-18).
+        // One second look at both pages serves every confirmation below (parts held still, entrances, parts left blank):
+        // each used to take its own, up to six more looks, and on long pages (Joby, Zipline: custom-site round 0,
+        // 2026-12-21) a look takes minutes, so the check ran past its hour and the copy failed.
+        let second = null;
+        const secondLook = () => (second ||= (async () => ({ live: await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() })), copy: await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() })) }))());
         let copy2 = {};
         if (frozen.length) {
-          const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-          copy2 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+          const { live: live2, copy } = await secondLook(); copy2 = copy;
           frozen = frozen.filter(([k]) => live2[k]?.moving && copy2[k] && !copy2[k].moving);
         }
         frozen = frozen.map(([, m]) => m.at);
@@ -448,8 +452,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
           let lost = lostEntrances(liveE, copyE);
           if (lost.length) {
-            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            const { live: live2, copy: copy3 } = await secondLook();
             const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
             lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
             // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
@@ -461,8 +464,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const blank = (S, k) => S && S[k] === false;
           let empty = Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && blank(copyM.__shown, k));
           if (empty.length) {
-            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            const { live: live2, copy: copy3 } = await secondLook();
             empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
           }
           info.motion[prof].blankOnScroll = empty.length;
