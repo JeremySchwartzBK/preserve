@@ -8,6 +8,16 @@ import { ruleOff } from './rules.mjs';
 // phone menus, videos a script starts): on for every platform but Squarespace, where each waits for a site check.
 // make-copy.mjs sets PRESERVE_PLATFORM for a page that isn't Squarespace's.
 export function otherPlatform() { const p = process.env.PRESERVE_PLATFORM; return !!p && p !== 'squarespace'; }
+// Where the pointer rests between steps of a capture. The window's corner is over the site's header, and a header
+// that changes while pointed at (see-through over the hero until then) was recorded and saved in its pointed-at
+// state: cream across the top of Lobie's copy, and on Yellowbox Shoes the record of what the header does on scroll
+// said "solid at the top of the page", so the copy's header was white over the hero from the first moment (Shopify
+// held-back stores, 2026-12-22). Past the window's edge the pointer is on nothing: the page is told it left, and no
+// part counts as pointed at. Every platform but Squarespace until a site check there, where it rests as before.
+export async function parkPointer(page, x = 1, y = 1) {
+  const off = otherPlatform() && !ruleOff('pointerOffPage');
+  await page.mouse.move(off ? -1 : x, off ? -1 : y).catch(() => {});
+}
 
 export const PROFILES = {
   // DevTools "Slow 4G": 150ms RTT, 1.6 Mbps down, 750 kbps up, plus 4x CPU slowdown (mid-range phone).

@@ -4,7 +4,7 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
-import { firstScreenImages } from './first-screen.mjs';
+import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
 import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
 import fs from 'node:fs';
@@ -240,6 +240,8 @@ async function embedStills(layout, pageUrl) {
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
   const firstScreen = await page.evaluate(firstScreenImages);
+  // The ones sized by the picture itself keep the note that sizes them (first-screen.mjs ownSizedPictures).
+  if (!ruleOff('ownSizedPictures')) { const own = new Set(await page.evaluate(ownSizedPictures, firstScreen).catch(() => [])); for (const f of firstScreen) if (own.has(f.i)) f.own = true; }
   const out = [];
   out.firstScreen = firstScreen;
   // Frames our own scripts add while the page runs (the background video player, build.mjs BGVIDEO_SCRIPT) aren't in
@@ -323,6 +325,9 @@ async function firstScreenBudget($, layout) {
       // Animated pictures stay WebP: AVIF here keeps no motion and writes every frame one under another as one tall
       // picture, which showed as all of the frames stacked (potted plant's animated letters, 2026-11-10).
       if (((await sharp(webp).metadata()).pages || 1) > 1) throw new Error('animated');
+      // A picture that keeps its note and its one listed file (sized by itself, see below) is shown from that list,
+      // not from src: it stays as it is, and its preload line still names the file it shows.
+      if ($(el).attr('srcset')) throw new Error('listed');
       const out = await sharp(webp).avif({ quality: 60, effort: 3 }).toBuffer();
       if (out.length < webp.length * 0.9) {
         const name = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12) + '.avif';
@@ -411,7 +416,10 @@ for (const layout of ['desktop', 'mobile']) {
   const hero = fs0.slice().sort((a, b) => b.area - a.area)[0];
   for (const f of fs0) {
     const el = $(imgs[f.i]);
-    el.attr('src', `${base}${f.current}`).removeAttr('srcset').removeAttr('sizes').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
+    el.attr('src', `${base}${f.current}`).removeAttr('srcset').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
+    // A picture sized by itself keeps its note, with the one file listed at the width the page gave for it: the
+    // browser then counts it as wide as the note says, as on the live page, at any window width.
+    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else el.removeAttr('sizes');
     if (f === hero) el.attr('fetchpriority', 'high');
   }
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);

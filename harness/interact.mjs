@@ -430,6 +430,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const nameless = (e) => { if (!e.matches('a[href^="#"]')) return false; const h = e.getAttribute('href').slice(1); if (!h) return true; try { return !(document.getElementById(decodeURIComponent(h)) || document.getElementsByName(decodeURIComponent(h))[0]); } catch { return true; } };
     if (sets) { let g = 100; const by = new Map(); for (const x of list) { if (x.k !== 'c' || x.e.hasAttribute('data-preserve-grp') || !(x.why === 'script-link' || x.e.getAttribute('role') === 'tab' || nameless(x.e))) continue; const cn = String(x.e.className || '').trim(); if (!cn) continue; const key = x.e.tagName + ' ' + cn; if (!by.has(key)) by.set(key, []); by.get(key).push(x); }
       for (const m of by.values()) if (m.length >= 2 && m.length <= 8) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
+    // Buttons of one kind in one list, one of them carrying a class name the others lack (the one that is "on"): tabs
+    // too, whatever they are called. Workgroup Store's brand tabs (ul > li > button, the first "…__button--active")
+    // were tried one by one on a phone, the first changed nothing, and each of the others changed a quarter of the
+    // window with nothing found to put it back: "opens over the page and does not close", and no tab worked in the
+    // copy (Shopify held-back stores, 2026-12-22). As a set a press on the resting one undoes the others. Not on
+    // Squarespace until a site check.
+    if (sets && shop) { let g = 200; const by = new Map();
+      for (const x of list) { const e = x.e; if (x.k !== 'c' || e.hasAttribute('data-preserve-grp') || !(e.tagName === 'BUTTON' || e.getAttribute('role') === 'button') || !e.parentElement) continue;
+        const key = e.parentElement.matches('li') && e.parentElement.parentElement ? e.parentElement.parentElement : e.parentElement; if (!by.has(key)) by.set(key, []); by.get(key).push(x); }
+      for (const m of by.values()) { if (m.length < 2 || m.length > 8 || new Set(m.map((x) => x.e.tagName)).size > 1) continue;
+        const toks = m.map((x) => new Set(String(x.e.className.baseVal ?? x.e.className).split(/\s+/).filter(Boolean)));
+        const common = [...toks[0]].filter((c) => toks.every((t) => t.has(c))); if (!common.length) continue;
+        const extra = toks.map((t) => [...t].filter((c) => !common.includes(c)).length);
+        if (extra.filter((n) => n > 0).length !== 1) continue;
+        for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify

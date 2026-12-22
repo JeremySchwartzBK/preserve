@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, parkPointer, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -484,6 +484,27 @@ export async function loadLazyImages(page, { max = 200, waitMs = 12000 } = {}) {
     ]);
     for (const i of todo) i.setAttribute('loading', 'lazy');
     return { asked: todo.length, loaded: todo.filter((i) => i.complete && i.naturalWidth).length };
+  }, [max, waitMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+}
+
+// Pictures still showing a loader's stand-in dot when the page is about to be saved, their real address waiting
+// under a "data-...src" name. An Instagram grid (Instafeed) draws itself again whenever the window changes size, the
+// capture changes the window's size to learn how parts follow it, and the freshly drawn pictures wait for a scroll
+// that never comes: every photo of Misfit Panda's grid was saved as the app's 1 px grey dot (Shopify held-back
+// stores, 2026-12-22). Each is given its address, as its loader would on reaching it, and waited for. Not on
+// Squarespace until a site check.
+export async function loadWaitingPictures(page, { max = 60, waitMs = 8000 } = {}) {
+  return page.evaluate(async ([max, waitMs]) => {
+    const addr = (i) => ([...i.attributes].find((a) => /^data-[\w-]*src$/.test(a.name) && /^\s*((https?:)?\/\/|\/)\S/.test(a.value)) || {}).value || '';
+    const todo = [...document.images].filter((i) => { if (!(i.complete && i.naturalWidth > 0 && i.naturalWidth <= 2 && i.naturalHeight <= 2) || i.getAttribute('srcset')) return false;
+      const u = addr(i); if (!u) return false; let same = false; try { same = new URL(u, location.href).href === i.currentSrc; } catch {} if (same) return false;
+      const r = i.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; }).slice(0, max);
+    for (const i of todo) i.src = addr(i);
+    await Promise.race([
+      Promise.all(todo.map((i) => new Promise((r) => { if (i.complete && i.naturalWidth > 2) return r(); i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))),
+      new Promise((r) => setTimeout(r, waitMs)),
+    ]);
+    return { asked: todo.length, loaded: todo.filter((i) => i.complete && i.naturalWidth > 2).length };
   }, [max, waitMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
@@ -2640,7 +2661,9 @@ export async function headerScroll(page) {
 // per element the class names that change, those it has at the top, and each switch (data-pv-spy). The page's links
 // within the page are clicked once to see whether they glide (data-pv-glide on the root). Touches nothing else.
 export async function scrollSpy(page) {
-  const out = await page.evaluate(() => {
+  // What the page does on scroll is read with the pointer on nothing (lib.mjs parkPointer).
+  if (otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(300); }
+  const out = await page.evaluate(async (inFlow) => {
     const T = [], seen = new Set();
     for (const a of document.querySelectorAll('a[href^="#"]')) {
       const id = a.getAttribute('href').slice(1); if (!id || seen.has(id)) continue; seen.add(id);
@@ -2649,10 +2672,24 @@ export async function scrollSpy(page) {
       const r = t.getBoundingClientRect(); if (r.height < 40) continue;
       T.push(t);
     }
+    // A section stays where it is on the page as the page scrolls. A part the window carries along does not, and is no
+    // section: Babywinkel's skip links name its search box and its menu drawer, both inside the header, the header's
+    // switch to "fixed" was tied to the drawer (held by the window, so always "reached"), and the copy opened with the
+    // header in its scrolled look and the message strip above it gone (2026-12-22). Not on Squarespace until a site check.
+    if (inFlow && T.length) {
+      const top = (t) => t.getBoundingClientRect().top + scrollY, shown = (t) => { const c = getComputedStyle(t); return c.visibility !== 'hidden' && c.display !== 'none'; };
+      const was = T.map(top), H = document.documentElement.scrollHeight - innerHeight, y = Math.min(H, Math.round(innerHeight * 1.5));
+      if (y > 60) {
+        scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350));
+        const now = T.map(top);
+        scrollTo({ top: 0, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350));
+        for (let i = T.length - 1; i >= 0; i--) if (Math.abs(now[i] - was[i]) > Math.max(8, y * 0.5) || !shown(T[i])) T.splice(i, 1);
+      }
+    }
     T.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
     T.forEach((t, i) => t.setAttribute('data-preserve-spyt', String(i)));
     return { targets: T.length, H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight };
-  });
+  }, otherPlatform() && !ruleOff('spyTargetsInFlow'));
   const clean = () => page.evaluate(() => { document.querySelectorAll('[data-preserve-spyt],[data-preserve-spy]').forEach((e) => { e.removeAttribute('data-preserve-spyt'); e.removeAttribute('data-preserve-spy'); }); scrollTo(0, 0); });
   // No sections named by links within the page (BetterPet Pro's "how it works" panel: the text beside the wavy line is
   // switched by a class name as each card passes; no links): the switches are found the same way and tied to whichever
@@ -2997,7 +3034,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         const a = await read(); await sleep(400); const b = await read();
         hp = a.m.every((v, j) => Math.abs(v - b.m[j]) < 0.5) ? 1 : 0;
         if (process.env.PV_DEBUG_TM) console.log("timedMotion hover", { box, a: a.m, b: b.m });
-        await page.mouse.move(1, 1); await sleep(200);
+        await parkPointer(page); await sleep(200);
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
@@ -3536,7 +3573,7 @@ export async function pointerFollowers(page) {
     document.querySelectorAll('[data-preserve-pb]').forEach((e) => e.removeAttribute('data-preserve-pb'));
     scrollTo(0, 0);
   }, found);
-  await page.mouse.move(1, 1); await sleep(300);
+  await parkPointer(page); await sleep(300);
   await sleep(500);
   return found.map((f) => ({ t: f.t, dx: f.dx, dy: f.dy, cur: f.cur, link: !!f.link }));
 }
@@ -4009,7 +4046,7 @@ export async function shadowStills(page, outDir, prof, info) {
     await el.scrollIntoViewIfNeeded().catch(() => {});
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
-    if (otherPlatform()) await page.mouse.move(0, 0).catch(() => {});
+    if (otherPlatform()) await parkPointer(page, 0, 0);
     await sleep(600);
     // Fixed headers and badges that don't contain the widget would otherwise land in the photo, and so would marketing
     // pop-ups (the copy drops them). Faded out rather than made invisible: a pop-up's inner box that sets its own
@@ -4066,7 +4103,16 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = (ownsPad) => {
+const WS_SNAP = ([ownsPad, redrawn]) => {
+  // A part the site draws afresh whenever the window changes size (an Instagram grid whose app replaces its whole
+  // holder, the px sizes written on it worked out anew each time) is another element at every width, and no element
+  // was seen at more than one: the grid kept the 1270 px it had at the capture width in a window 1024 wide, where the
+  // live page gives it 994 (Misfit Panda, Shopify held-back stores, 2026-12-22). A new part standing exactly where a
+  // part that has left the page stood (the same tags in the same order from the body down) carries on under that
+  // part's number. Not on Squarespace until a site check.
+  const P = (window.__pvWsP ||= new Map());
+  const pathOf = (e) => { const a = []; for (let x = e; x && x !== document.body && a.length < 60; x = x.parentElement) { let i = 0; for (let q = x.previousElementSibling; q; q = q.previousElementSibling) if (q.tagName === x.tagName) i++; a.push(x.tagName + i); } return a.join('>'); };
+  const number = (e) => { if (!redrawn) return 'w' + (++window.__pvWsN); const k = pathOf(e), h = P.get(k); if (h && h.e !== e && !h.e.isConnected) { h.e = e; return h.id; } const id = 'w' + (++window.__pvWsN); if (!h || !h.e.isConnected) P.set(k, { id, e }); return id; };
   const out = {}, G = ['d', 'points', 'viewBox', 'x', 'y', 'width', 'height', 'transform', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'];
   window.__pvWsN = window.__pvWsN || 0;
   const first = !window.__pvWsSeen; window.__pvWsSeen = 1;
@@ -4099,7 +4145,7 @@ const WS_SNAP = (ownsPad) => {
       }
       if (e.__pvCx) cls = null;
     }
-    if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = 'w' + (++window.__pvWsN); out[e.__pvWs] = cls; continue; }
+    if (cls && !svg && !(e.style && e.style.length) && !e.__pvWs) { e.__pvWs = number(e); out[e.__pvWs] = cls; continue; }
     if (!svg && !(e.style && e.style.length) && !e.__pvWs) continue;
     // A shape block's drawing is ours to keep right too (fitShapes gives it the box it was drawn for, and the copy's
     // shape script redraws a rounded box for its size). With a table on its path as well, a copy opened at another
@@ -4111,7 +4157,7 @@ const WS_SNAP = (ownsPad) => {
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
-    if (!e.__pvWs) e.__pvWs = 'w' + (++window.__pvWsN);
+    if (!e.__pvWs) e.__pvWs = number(e);
     out[e.__pvWs] = o;
   }
   return out;
@@ -4165,9 +4211,9 @@ export async function widthSizes(page, prof) {
   // the hero until it is pointed at was saved in its pointed-at colours, cream across the top of the copy where
   // the live page shows the hero through it (Lobie, Shopify held-back stores, 2026-12-22). A pointer moved past the
   // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
-  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(...(ruleOff('pointerOffPage') ? [0, 0] : [-1, -1])).catch(() => {}); await sleep(400); }
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await parkPointer(page, 0, 0); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
-  const snap = () => page.evaluate(WS_SNAP, ownsPad);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn')]);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
@@ -5043,6 +5089,12 @@ export async function capture(url, outDir) {
     // document is not committed yet: the whole copy was then built around no address and the build stopped with
     // "Invalid URL"; thestonefly.com, 2026-12-22. A short wait, and failing that the address the answer came from.)
     for (let t = 0; t < 25 && !/^https?:/.test(page.url()); t++) await sleep(200);
+    // Still at no address after that wait: the page emptied its own window as it opened (see "emptied itself" below).
+    // Opened once more; if it does so again the capture stops with the reason, before anything is read from it.
+    if (!/^https?:/.test(page.url())) {
+      if (again.has(prof)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
+      info.errors.push(`${prof}: the page emptied itself as it opened; captured again`); again.add(prof); profs.push(prof); await ctx.close(); continue;
+    }
     info.finalUrl = /^https?:/.test(page.url()) ? page.url() : resp.url();
     info.status = resp.status();
     const home = new URL(info.finalUrl), title0 = await page.title().catch(() => ''); let left = null;
@@ -5157,11 +5209,16 @@ export async function capture(url, outDir) {
     // hidden, and never anything with an email box or popup wording, so a signup popup is still caught.
     // A page whose own router moved it to another page in place (no new document) left it too.
     // Its title changed with it: a picture viewer left showing its own address (a gallery's lightbox) keeps the page's.
+    // A page that is at no address at all has emptied itself, whatever its title reads: a store's "no inspecting"
+    // script took our browser for a developer's tools and blanked the window a moment after the page loaded, before
+    // the title was first read, so "the title changed" never held, an empty page was saved, the check compared blank
+    // with blank, and the copy came out "ready" (thestonefly.com, Shopify held-back stores, 2026-12-22).
+    if (!left && !/^https?:/.test(page.url())) left = 'blank';
     if (!left) { try { const u = new URL(page.url()); if ((u.pathname !== home.pathname || u.host !== home.host) && (await page.title()) !== title0) left = u.pathname; } catch {} }
     if (left) {
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
       // Never an empty page saved as the copy.
-      if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself during capture (${prof})`); }
+      if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
     }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
@@ -5192,6 +5249,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
+    if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
@@ -5200,7 +5258,7 @@ export async function capture(url, outDir) {
     // on, or have a slide out of the page, in the moment between the two.
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
-    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await page.mouse.move(-1, -1).catch(() => {}); await sleep(400); }
+    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
