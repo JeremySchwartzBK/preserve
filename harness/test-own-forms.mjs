@@ -18,6 +18,10 @@ const cases = [
   ['margin-top', 'calc(5px - 10px)', '-5px'],
   ['height', 'clamp(10px, 5vw, 40px)', 'max(10px, min(5vw, 40px))'],
   ['stroke-width', 'max(1px,0.1em)', 'max(1px, 0.1em)'],
+  // A size that scales with the window keeps six places: it is multiplied by the window's width and then by every
+  // length in rem, and at four the page came out 4px shorter over 14,000 (cim.io, 2026-12-22). px keeps four.
+  ['font-size', 'calc(0.5000000000000001rem + 0.5208333333333333vw)', 'calc(0.520833vw + 0.5rem)'],
+  ['font-size', 'calc(0.7346188865764828rem + 0.2601456815816858vw + 1.23456789px)', 'calc(0.260146vw + 0.734619rem + 1.2346px)'],
   // Not something we read: left as it is.
   ['width', 'calc(100% - env(safe-area-inset-left))', 'calc(100% - env(safe-area-inset-left))'],
   // A leftover from a variable the page never set: invalid in the browser too, so the declaration goes.
