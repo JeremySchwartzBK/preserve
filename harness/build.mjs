@@ -584,8 +584,12 @@ function role(e,r){var a=(S.roles||{})[r]||{};for(var k in rn){if(a[k]==null)e.r
 // A slide that is out of view is parked far to the left of the strip, counted from the strip's own edge: counted from
 // the slide's place in a long row, the slides past 9999 px landed back in view and lay still over the moving ones
 // (a 29-photo strip that glides by itself looked frozen, 2026-12-22).
+// In an endless row a slide wider than the room the row leaves beside the window (two 2,700 px halves of a logo
+// ticker in a 1,440 px window) was sent round to the far end while its tail was still on screen, and the row showed
+// a blank stretch for seconds of every turn. A slide that would wait out of view past the right edge while a turn
+// earlier it still shows at the left stays at the left; every other slide sits where it did (2026-12-22).
 function paint(){if(!L)return;var o=off(pos),lo=vl-(L-(vr-vl))/2,c=((Math.round(pos)%N)+N)%N;
-sl.forEach(function(e,j){var x=st[j]-o;if(S.inf)x=((x-lo)%L+L)%L+lo;var on=x<vr&&x+W[j]>vl;
+sl.forEach(function(e,j){var x=st[j]-o;if(S.inf){x=((x-lo)%L+L)%L+lo;if(x>=vr&&x-L+W[j]>vl)x-=L}var on=x<vr&&x+W[j]>vl;
 tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999-Math.max(0,Math.round(nat[j])))+'px, 0px, 0px)');role(e,j===c?'c':on?'v':'o');if(vh&&(e.style.visibility==='hidden')===on)e.style.visibility=on?'':'hidden';seen(j,on)})}
 // Squarespace's reel marks a picture data-visible while any of it is on screen, so the site's own fade from the section
 // colour plays as it slides in; the capture only saw pictures at rest (Borrachito, Jeremy's review 2026-11-30).
