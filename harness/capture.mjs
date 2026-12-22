@@ -2773,11 +2773,17 @@ export async function scrollSpy(page) {
     }
     return k;
   });
-  const read = () => page.evaluate(() => {
+  // Along with its class names a part can switch a word-valued attribute its styles hang on: Alias Mae's header
+  // wrapper goes from data-header-transparent="true" to "false" as it sticks, and the copy, which only switched the
+  // classes, kept the header's words white over its now white bar (Shopify working set, 2026-12-22). Such
+  // attributes (data-* and aria-*, a short word for a value) are read as further names, written "[name=value]",
+  // and switched by the stand-in with the rest. Not Squarespace until a site check there. PRESERVE_OFF=spyAttributes
+  const read = () => page.evaluate((attrs) => {
     const top = (e) => e.getBoundingClientRect().top + scrollY;
-    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map((e) => e.getAttribute('class') || ''),
+    const names = (e) => (e.getAttribute('class') || '') + (attrs ? [...e.attributes].filter((a) => /^(data|aria)-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && /^[a-z][a-z-]{0,23}$/i.test(a.value)).map((a) => ` [${a.name}=${a.value}]`).join('') : '');
+    return { y: scrollY, cls: [...document.querySelectorAll('[data-preserve-spy]')].sort((a, b) => a.getAttribute('data-preserve-spy') - b.getAttribute('data-preserve-spy')).map(names),
       tops: [...document.querySelectorAll('[data-preserve-spyt]')].sort((a, b) => a.getAttribute('data-preserve-spyt') - b.getAttribute('data-preserve-spyt')).map(top) };
-  });
+  }, otherPlatform() && !ruleOff('spyAttributes'));
   const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
   const down = [], unsettled = new Set();
   if (!n) down.push(await read());

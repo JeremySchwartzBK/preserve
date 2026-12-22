@@ -130,6 +130,7 @@
   {"name": "An entrance longer than the recorder waits is still kept", "file": "test-reveal-long.mjs", "secs": 30},
   {"name": "A scroll entrance waits even where the part carries its own opening animation", "file": "test-reveal-own-entrance.mjs", "secs": 12},
   {"name": "A row that moves by itself is saved back on its first slide", "file": "test-capture-rows-home.mjs", "secs": 12},
+  {"name": "An attribute a part switches with its classes on scroll is switched in the copy too", "file": "test-scroll-spy-attribute.mjs", "secs": 60},
   {"name": "A scroll-tied move written as a share of the part's size follows the size", "file": "test-scroll-fx-share-of-size.mjs", "secs": 40},
   {"name": "The preview note is not tested on a link that opens a part of the page", "file": "test-check-note-not-opener.mjs", "secs": 60},
   {"name": "A drawer parked beside the window is not an overlay left behind", "file": "test-check-parked-drawer.mjs", "secs": 30},

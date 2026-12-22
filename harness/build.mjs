@@ -1764,6 +1764,8 @@ addEventListener('scroll',f,{passive:true});f()})();</script>`;
 // switches are tied to the page's sections (data-pv-spyt, in order): each one so many window heights after a section
 // starts, measured in this window, so they stay with their sections at any window size. The root names the whole
 // set (data-pv-spys), which our own stylesheet's rules for each point of the scroll are keyed on (own-css.mjs).
+// A name written "[attribute=value]" is an attribute the page switched along with its classes (a header that also
+// flips data-header-transparent when it sticks): set when on, taken off when off unless another value has taken over.
 // A section is found by its own number, not by its place among the marked ones: a carousel that copies a slide to loop
 // copies the mark with it, and counting places then put every later switch one section late (a dark section lost its
 // backdrop, 2026-12-22). Of two with one number the one not hidden from readers is the page's own.
@@ -1774,7 +1776,7 @@ var E=[];[].forEach.call(document.querySelectorAll('[data-pv-spy]'),function(e){
 if(!E.length)return;
 function set(){var y=scrollY,top=[],key=[];T.forEach(function(t,k){top[k]=t.getBoundingClientRect().top+y});
 E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});key.push(s.join(' '));
-c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(e.classList.contains(x)!==on)e.classList.toggle(x,on)})});
+[0,1].forEach(function(w){c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(on!=w)return;var m=/^\\[([\\w-]+)=([\\w-]*)\\]$/.exec(x);if(!m){if(e.classList.contains(x)!==on)e.classList.toggle(x,on)}else if(on){if(e.getAttribute(m[1])!==m[2])e.setAttribute(m[1],m[2])}else if(e.getAttribute(m[1])===m[2])e.removeAttribute(m[1])})})});
 document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
 var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
