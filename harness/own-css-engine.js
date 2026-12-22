@@ -370,7 +370,24 @@
     return out;
   }
 
-  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars, inlineVarDecls,
+  // Presentation attributes that use var() (an icon drawn with stroke-width="var(--icon-stroke-width)", Shopify's
+  // Horizon): the variable is declared in a stylesheet of the site's, which the copy does not keep, so the attribute
+  // is written with the value it has on that element. Arrow icons came out with a thinner line in the copy (Cranks and
+  // Coffee, Vanna, Shopify round 4, 2026-12-22).
+  function attrVars() {
+    const out = {};
+    for (const e of document.querySelectorAll('svg [data-pz], svg[data-pz]')) {
+      let o = null, cs = null;
+      for (const a of e.attributes) {
+        if (!a.value.includes('var(') || /^(style|class|id|d|href|xlink:href|points|transform)$|^data-|^aria-/.test(a.name)) continue;
+        cs = cs || getComputedStyle(e); const v = cs.getPropertyValue(a.name).trim(); if (v) (o = o || {})[a.name] = v;
+      }
+      if (o) out[e.getAttribute('data-pz')] = o;
+    }
+    return out;
+  }
+
+  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars, inlineVarDecls, attrVars,
     // Breakpoints (px) any width media condition in the page's stylesheets uses.
     // Which @container rules hold on which elements: changes as the window widens even where no @media rule does.
     hasContainerRules: () => { if (!RULES) collect(); return RULES.some((r) => r.conds.some((c) => c[0] === 'container')); },

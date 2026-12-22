@@ -76,7 +76,12 @@ const FIND = (start) => {
     const link = !buy && e.parentElement?.closest('a[href]');
     if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-    const kind = BUYX.test(text) ? 'buy' : ARROW.test(w) || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
+    // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
+    // snapshot note or open their window as recorded, was held for an arrow that does nothing (Landmark Project,
+    // Lindsay Letters, 2026-12-21).
+    const named = ARROW.test(w) && !/preview|review|rating|badge|\bstars?\b/i.test(w);
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
     // The part the control moves: the nearest box around it big enough to hold a row of pictures.
     let part = e.parentElement;
