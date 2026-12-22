@@ -1662,7 +1662,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, laid }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1730,7 +1730,10 @@ export async function scrollReveals(page) {
     // its own animation starting as the holder switches on is its entrance. Lindsay Letters, 2026-12-22.)
     const join = (e, inside) => {
       if (late >= 200 || e.closest(own) || (!inside && e.closest('[data-preserve-rv]'))) return false;
-      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.top + scrollY < innerHeight * first) return false;
+      // (Where it stands as laid out: the start pose of the entrance now starting may hold it below the window's
+      // foot. A footer that slides up from a fifth of its height lower read as still out of sight; Escale Designs,
+      // 2026-12-22. Not Squarespace until a site check. PRESERVE_OFF=revealLaidTop)
+      const r = e.getBoundingClientRect(), rt = laid ? Math.min(r.top, lt(e)) : r.top; if (r.width < 8 || r.height < 8 || r.bottom <= 0 || rt >= innerHeight || r.top + scrollY < innerHeight * first) return false;
       if (getComputedStyle(e).visibility === 'hidden') return false;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
       // Only an animation that runs once and changes how the part shows from its first frame to its last.
@@ -1760,7 +1763,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), laid: otherPlatform() && !ruleOff('revealLaidTop') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
