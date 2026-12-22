@@ -138,6 +138,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // sites, round 1, 2026-12-22). A wait that runs out counts as settled; a hover's frames, as none recorded.
 const within = (p, ms, dflt) => Promise.race([p, sleep(ms).then(() => dflt)]);
 export const FROZEN = 'the page stopped answering while we pressed';
+// The recorder as a whole ran far past its time without the tab freezing: one step waited on something that never came
+// (Sendwave's capture stood still between listing what to press and the first press, until the capture was stopped at
+// 30 minutes; Ro's the same way; custom-built sites, round 2, 2026-12-22). The capture takes that layout again without
+// presses, as for FROZEN.
+export const STALLED = 'the presses ran far past their time';
 // Asked every few seconds whether the page still answers; two missed answers in a row (15 s each) and it has not.
 // A look that fails because the page has just moved on to another document is an answer.
 async function watchFrozen(page, stop, { every = 5000, wait = 15000 } = {}) {
@@ -217,7 +222,10 @@ export async function recordInteractions(page, prof, opts = {}) {
   // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture
   // takes that layout again without presses (capture.mjs).
   const stop = {};
-  try { return await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop)]); }
+  // Ten times the time it is given to press (two minutes on a desktop, one on a phone), and never under five minutes.
+  const capMs = opts.capMs ?? Math.max(300000, 10 * (opts.budgetMs ?? (prof === 'desktop' ? 120000 : 60000)));
+  const cap = (async () => { for (const t = Date.now(); !stop.done && Date.now() - t < capMs;) await sleep(Math.min(1000, capMs)); if (!stop.done) throw new Error(STALLED); })();
+  try { return await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]); }
   finally { stop.done = true; await within(page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}), 5000); }
 }
 // Parts that answer the pointer through code that listens on the whole page (a site builder's "interactions": a card
