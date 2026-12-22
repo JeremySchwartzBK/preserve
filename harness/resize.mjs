@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
+import { ruleOff } from './rules.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, addStyle } from './lib.mjs';
 
 // One extra width per layout in the quality check (each costs two live loads and three copy loads); tests can pass more.
@@ -92,7 +93,14 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
   const out = {};
   // The full page at the window's width: a few pixels sticking out sideways would otherwise widen the picture and
   // shift every row of the comparison.
-  const shot = async (page, name) => {
+  // On the live page the pop-ups are looked for once more just before the photo: one that opens some seconds in (a
+  // theme's sign-up window, five seconds after the page) opened after the first look and before the photo, and both
+  // live photos at 360 wide carried it over the first screen while the copy rightly lacks it: 52% "differs at other
+  // widths" (Mackage's phone copy, 2026-12-22). Its pinned layer is drawn inside a component, so the pass that leaves
+  // late pinned parts out of both pictures (in open, below) does not see it. Other platforms only until a Squarespace
+  // site check.
+  const shot = async (page, name, live = false) => {
+    if (live && otherPlatform() && !ruleOff('promosBeforePhoto')) { const n = await page.evaluate(markPromos).catch(() => 0); if (n) { await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); await sleep(300); } }
     const f = path.join(outDir, name); await page.screenshot({ path: f + '.png' });
     await stitchedShot(page, f + '-full.png'); return f;
   };
@@ -151,8 +159,8 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         const r = { width: w };
         try {
           // The live page twice: how much it differs from itself (slideshows, animations) is allowed on top.
-          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); lap(`widths ${prof} ${w}: live`);
-          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`); await live2.ctx.close(); lap(`widths ${prof} ${w}: live again`);
+          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`, true); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); lap(`widths ${prof} ${w}: live`);
+          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`, true); await live2.ctx.close(); lap(`widths ${prof} ${w}: live again`);
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
           const atW = await fresh.page.evaluate(sizedElements);
           // Slideshows that play on their own timer are left out of the live-against-copy comparison: the copy holds its
