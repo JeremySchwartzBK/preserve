@@ -25,5 +25,6 @@
  {"key": "capture:custom-code-body-class-timer", "pr": 439, "what": "A page-wide class the site switches on a timer plays in the copy", "since": "2026-12-18T17:50:00Z", "covers": ["first:f34208db-7caf-46bc-ac0c-9f5b25f439ad:3"]},
  {"key": "capture:text-block-contact-details", "pr": 487, "what": "No AI fix can put real contact details back over the placeholders", "since": null, "covers": ["first:45788682-a8ea-43b6-b36b-9ec51ed315ee:3"]},
  {"key": "our-script:preserve-summary-pager", "pr": 494, "what": "Owner code that waits for the page to be read runs, and a carousel it moves on opens on its first page", "since": null, "covers": ["first:91bab9f2-fac5-4638-acde-6c70b098fc69:0"]},
- {"key": "our-script:preserve-scroll-fx", "pr": 497, "what": "No transform is written where the live page had none, so pinned parts inside stay pinned", "since": null, "covers": ["first:aefa808d-792a-4e19-9418-87883c1d3294:0"]}
+ {"key": "our-script:preserve-scroll-fx", "pr": 497, "what": "No transform is written where the live page had none, so pinned parts inside stay pinned", "since": null, "covers": ["first:aefa808d-792a-4e19-9418-87883c1d3294:0"]},
+ {"key": "capture:hover-triggered-illustration-crossfade", "pr": 514, "what": "The scroll record is made with the pointer on nothing, so fades under the mouse are not saved as scroll effects", "since": null, "covers": ["first:6c6ff955-ee0d-4a1b-8240-d64430dd8195:0"]}
 ]
