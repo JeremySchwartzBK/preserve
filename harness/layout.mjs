@@ -107,7 +107,7 @@ const measure = () => {
         }
       }
       b.lines = tops.size;
-      const pics = [], full = [];
+      const pics = [], full = [], glide = [], glides = new Map();
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
         // A text highlight (Squarespace's marker or underline drawn behind words) belongs to the words, not a picture:
@@ -137,6 +137,15 @@ const measure = () => {
           const l = q0.left + (q0.width - w) / 2, t = q0.top + (q0.height - h) / 2;
           q0 = { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
         }
+        // A picture inside a strip that glides by itself within the part (a row of brand logos running across a
+        // section) is on the page at one moment and past its edge the next: the largest logo showing was Brother's
+        // on the live page and Lenovo's in the copy, and the same strip read as "142×80 px, 213×80 on the live page"
+        // (Workgroup Store, Shopify held-back stores, 2026-12-22). Such pictures are noted whole, showing or not.
+        if (q0.width >= 24 && q0.height >= 24 && !p.classList.contains('preserve-embed-still')) {
+          let mv = false;
+          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
+          if (mv) glide.push([Math.round(q0.width), Math.round(q0.height)]);
+        }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
         // The still the Preserve keeps for an embedded widget is compared as a frame, below. Where the live widget
         // draws inside a custom element instead (Shopify's "Follow on Shop" button), the live page shows no picture
@@ -156,6 +165,7 @@ const measure = () => {
       // Each picture's whole size too, before the window's or a holder's edge cuts it: a strip that glides shows a
       // different slice of its pictures at every moment (see compareLayout).
       if (full.length) b.picsFull = full.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
+      if (glide.length) b.picsGlide = glide.sort((a, c) => c[0] * c[1] - a[0] * a[1] || c[0] - a[0]).slice(0, 4);
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
@@ -343,7 +353,11 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     // from moment to moment: Beachapalooza's gliding photo strip read as "249 px wide, 176 on the live page" for
     // pictures that are 347 px on both (2026-12-15). There the pictures' whole sizes are compared.
     const gl = (lb.moves || cb.moves) && lb.picsFull && cb.picsFull;
-    const lp = gl ? lb.picsFull[0] : lb.pics?.[0], cp = gl ? cb.picsFull[0] : cb.pics?.[0];
+    // Pictures in a strip gliding inside the part: where none of the part's other pictures is larger, the largest of
+    // the strip's pictures is compared, whichever of them is showing now.
+    const ar = (x) => (x ? x[0] * x[1] : 0), inner = (b) => b.picsGlide && ar(b.picsGlide[0]) >= ar(b.picsFull?.[0]);
+    const gi = !gl && inner(lb) && inner(cb);
+    const lp = gi ? lb.picsGlide[0] : gl ? lb.picsFull[0] : lb.pics?.[0], cp = gi ? cb.picsGlide[0] : gl ? cb.picsFull[0] : cb.pics?.[0];
     if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
