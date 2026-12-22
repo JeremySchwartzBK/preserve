@@ -839,13 +839,17 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // of what changed on screen too, on every platform: ramp.com's hero fan stepped while a header menu was hovered,
     // and the menu was judged "does not close" (2026-12-12).
     selfMoved.push(...await page.evaluate(() => [...document.querySelectorAll('[data-pv-cycle],[data-pv-tick]')].map((g) => { const r = (g.closest('[data-pv-cycle]') ? g : g.parentElement || g).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })).catch(() => []));
+    // So are the parts of a round the capture recorded (timed-parts.mjs): what the site's own timer does to them is not
+    // the press's doing. AEO Conf's hero took its next photo while a control was being tried, and the press was kept
+    // as "gives this picture that alt text and hides it", which then held in the copy for good.
+    if (!ruleOff('timedParts')) selfMoved.push(...await page.evaluate(() => [...document.querySelectorAll('html[data-pv-tparts] [data-pv-tp]')].map((g) => { g.setAttribute('data-preserve-noise', ''); const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }).filter((m) => m.w > 2 && m.h > 2)).catch(() => []));
     // What the press itself changed and now shows over such a part still counts: TAILG's hero is a slideshow that
     // plays by itself and fills the first screen, its header menu and its phone menu open over it, and both presses
     // read as "nothing visible changed", so neither menu opened in the copy (Webflow baseline, 2026-12-21). Not the
     // self-moving part's own pieces, nor a box that holds it.
     const shownOver = !selfMoved.length ? [] : await page.evaluate(() => {
       const M = window.__pvM; if (!M) return [];
-      const SELF = '[data-pv-gal],[data-pv-cycle],[data-pv-tick]', out = [];
+      const SELF = '[data-pv-gal],[data-pv-cycle],[data-pv-tick],[data-pv-tp]', out = [];
       for (const e of [...M.at.keys(), ...M.added]) {
         if (!e.isConnected || e.nodeType !== 1 || e.hasAttribute('data-preserve-noise') || e.closest(SELF) || e.querySelector(SELF)) continue;
         const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
