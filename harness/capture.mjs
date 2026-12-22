@@ -1620,6 +1620,7 @@ export const INTRO_INIT = () => {
   const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
   const R = window.__pvIntro = { done: false, by: new Map() };
   let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
+  let scrolled = -1e9; addEventListener('scroll', () => { scrolled = document.timeline.currentTime; }, { passive: true, capture: true });
   const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
   const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
   document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
@@ -1647,7 +1648,11 @@ export const INTRO_INIT = () => {
     for (const e of moved) {
       moved.delete(e);
       // Restyled again after it had settled: something that steps on its own (a slideshow), not an entrance.
-      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e).again = 1; continue; }
+      // Not while the page is being scrolled or has just been (the capture scrolls through the page within moments of
+      // its load): a part that follows the scroll is restyled by that, and its opening is still an opening (The
+      // Creator Accountant's cards, 2026-12-22).
+      // Noted apart, and forgiven only for a part that turns out to follow the scroll itself.
+      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e)[now - scrolled > 1500 ? 'again' : 'againS'] = 1; continue; }
       if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
       tracks.set(e, { t0: now - 16, f: [[now - 16, e.__pvIn0 || lookOf(e)], [now, lookOf(e)]], last: now, k: '' });
     }
@@ -1673,14 +1678,29 @@ export const INTRO_INIT = () => {
 // same delay. Each must end on the part's look as saved.
 export async function markIntros(page) {
   for (let i = 0; i < 40 && !(await page.evaluate(() => !window.__pvIntro || window.__pvIntro.done).catch(() => true)); i++) await sleep(250);
-  return page.evaluate(() => {
+  // A site that eases its scroll effects is still on its way back to the top's look for a moment after the steps
+  // before this one scrolled the page (The Creator Accountant's cards were a third of the way off): wait until the
+  // scroll-tied parts that have an opening stand still.
+  await page.evaluate(async () => {
+    const R = window.__pvIntro; if (!R || scrollY > 0) return;
+    const es = [...R.by.keys()].filter((e) => e.isConnected && e.hasAttribute('data-pv-scroll')); if (!es.length) return;
+    const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
+    for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
+  }).catch(() => {});
+  return page.evaluate((tiedToo) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0;
+    window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
-      if (l.again || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view]')) continue;
+      if (l.again || (l.againS && !(tiedToo && e.hasAttribute('data-pv-scroll'))) || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-view]')) continue;
+      // A part that also follows the scroll (cards that fly to their places as the page opens and then drift apart
+      // as it is scrolled: The Creator Accountant, 2026-12-22; the copy had them simply there). Its own opening plays
+      // where it ends on the look the scroll record holds at the top of the page (checked below against the part as
+      // it stands); a part inside something that follows the scroll stays that thing's.
+      const tied = e.closest('[data-pv-scroll]'); if (tied && (tied !== e || !tiedToo || scrollY > 0)) continue;
       // Inside a slideshow our player runs, its parts are the player's. All but one case: the whole set of slides
       // fading in once as the page opens (a carousel shown when its script is ready: Canberra Children's Physio, gap
       // row 222; the copy had it simply there and the entrance check held it). A plain fade on a part that holds the
@@ -1689,11 +1709,19 @@ export async function markIntros(page) {
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
       const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
-      if (!l.a[0].pe && Object.keys(last).some((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]))) continue;
+      // The scroll record's look at the top is read after the page has been scrolled through and back, and a site that
+      // eases its scroll effects is then a hair off the opening's end (under a pixel on The Creator Accountant; one of
+      // its cards also comes back turned the other way, as on live after the first scroll). So a scroll-tied part
+      // need only end in the same place and as plainly seen; its last frame is set to the look the scroll player
+      // will hold, so the hand-over does not shift it.
+      const near = (p) => { if (p === 'opacity') return Math.abs(parseFloat(c[p]) - parseFloat(last[p])) < 0.03; if (p !== 'transform') return false; try { const A = new DOMMatrix(c[p] === 'none' ? '' : c[p]), B = new DOMMatrix(last[p] === 'none' ? '' : last[p]); return Math.hypot(A.e - B.e, A.f - B.f) < 6; } catch { return false; } };
+      const off = l.a[0].pe ? [] : Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]));
+      if (off.length && !(tied && l.a.length === 1 && off.every(near))) continue;
+      for (const p of off) last[p] = c[p];
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
     }
     return n;
-  }).catch(() => 0);
+  }, !ruleOff('introScrollTied')).catch(() => 0);
 }
 
 export const JUMP_INIT = () => {
@@ -4929,6 +4957,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scenes')) (info.scenes ||= {})[prof] = await scenes(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);
+    if (process.env.PV_DEBUG_IN) console.log('intros dbg ' + JSON.stringify(await page.evaluate(() => window.__pvIntroDbg).catch(() => null)));
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop' && !ruleOff('pointerFields')) (info.pointerFields ||= {})[prof] = await pointerFields(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
