@@ -26,7 +26,13 @@ try {
   const shop = await probeGalleries(b, u, 'mobile');
   assert.equal(shop.length, 1, JSON.stringify(shop));
   assert.equal(shop[0].drag, 'pass', 'a finger moves the row: ' + JSON.stringify(shop[0]));
+  // Such a page is now held to the phone's own width before it is looked at (lib.mjs phoneRootClip, as every copy's
+  // phone page is), so it no longer slides and the grid is seen for what it is: nothing a finger moves.
+  const held = await probeGalleries(b, u + 'wide', 'mobile');
+  assert.equal(held[0]?.drag, 'fail', 'held to the phone\'s width, the grid does not move: ' + JSON.stringify(held[0]));
+  process.env.PRESERVE_OFF = 'phoneRootClip';
   const wide = await probeGalleries(b, u + 'wide', 'mobile');
+  delete process.env.PRESERVE_OFF;
   assert.equal(wide[0]?.drag, 'unknown', 'a page that slides sideways says nothing about its grid: ' + JSON.stringify(wide[0]));
   delete process.env.PRESERVE_PLATFORM;
   const other = await probeGalleries(b, u, 'mobile');
