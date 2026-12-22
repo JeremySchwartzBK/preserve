@@ -266,6 +266,8 @@
   {"name": "A YouTube or Vimeo block that did not draw gets the provider's still with a play button", "file": "test-embed-still.mjs", "secs": 2},
   {"name": "A real button inside a part tied to the scroll is still a press, unless it restyles that part", "file": "test-acts-in-scroll-tied.mjs", "secs": 40},
   {"name": "A strip the player drifts is not also carried by the site's own endless animation", "file": "test-ticker-drift-own-animation.mjs", "secs": 8},
+  {"name": "A long gliding strip parks its waiting photos out of the window", "file": "test-strip-long-row-parked.mjs", "secs": 6},
+  {"name": "A copied section marker does not push the scroll switches a section late", "file": "test-scroll-spy-copied-mark.mjs", "secs": 10},
   {"name": "A slide the site hides until it is shown is shown when the copy's arrow brings it in", "file": "test-gallery-hidden-slides.mjs", "secs": 12},
   {"name": "A still that replaces a film laid over its box keeps the box's size, and a player that refuses to play is known", "file": "test-embed-still-over-box.mjs", "secs": 4},
   {"name": "A slick carousel with no arrows that is dragged is recorded with its arrow keys", "file": "test-slick-keys.mjs", "secs": 24},
