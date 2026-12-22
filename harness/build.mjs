@@ -580,9 +580,12 @@ function off(p){var c=Math.floor(p),f=p-c;return at(c)+(f?(at(c+1)-at(c))*f:0)}
 function inv(o,p){for(var i=0;i<5;i++){var c=Math.floor(p),m=at(c+1)-at(c);if(!m)break;p+=(o-off(p))/m}return p}
 function lim(p){return S.inf?p:Math.max(S.cur[0],Math.min(S.max,p))}
 function role(e,r){var a=(S.roles||{})[r]||{};for(var k in rn){if(a[k]==null)e.removeAttribute(k);else if(e.getAttribute(k)!==a[k])e.setAttribute(k,a[k])}}
+// A slide that is out of view is parked far to the left of the strip, counted from the strip's own edge: counted from
+// the slide's place in a long row, the slides past 9999 px landed back in view and lay still over the moving ones
+// (a 29-photo strip that glides by itself looked frozen, 2026-12-22).
 function paint(){if(!L)return;var o=off(pos),lo=vl-(L-(vr-vl))/2,c=((Math.round(pos)%N)+N)%N;
 sl.forEach(function(e,j){var x=st[j]-o;if(S.inf)x=((x-lo)%L+L)%L+lo;var on=x<vr&&x+W[j]>vl;
-tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999)+'px, 0px, 0px)');role(e,j===c?'c':on?'v':'o');if(vh&&(e.style.visibility==='hidden')===on)e.style.visibility=on?'':'hidden';seen(j,on)})}
+tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999-Math.max(0,Math.round(nat[j])))+'px, 0px, 0px)');role(e,j===c?'c':on?'v':'o');if(vh&&(e.style.visibility==='hidden')===on)e.style.visibility=on?'':'hidden';seen(j,on)})}
 // Squarespace's reel marks a picture data-visible while any of it is on screen, so the site's own fade from the section
 // colour plays as it slides in; the capture only saw pictures at rest (Borrachito, Jeremy's review 2026-11-30).
 var dv;function seen(j,on){dv=dv||sl.map(function(e){var a=[].slice.call(e.querySelectorAll('[data-visible]'));if(e.hasAttribute('data-visible'))a.push(e);return a});
@@ -1745,11 +1748,15 @@ addEventListener('scroll',f,{passive:true});f()})();</script>`;
 // switches are tied to the page's sections (data-pv-spyt, in order): each one so many window heights after a section
 // starts, measured in this window, so they stay with their sections at any window size. The root names the whole
 // set (data-pv-spys), which our own stylesheet's rules for each point of the scroll are keyed on (own-css.mjs).
+// A section is found by its own number, not by its place among the marked ones: a carousel that copies a slide to loop
+// copies the mark with it, and counting places then put every later switch one section late (a dark section lost its
+// backdrop, 2026-12-22). Of two with one number the one not hidden from readers is the page's own.
 const SPY_SCRIPT = `<script id="preserve-spy">(function(){
-var T=[].slice.call(document.querySelectorAll('[data-pv-spyt]')).sort(function(a,b){return a.getAttribute('data-pv-spyt')-b.getAttribute('data-pv-spyt')});
+var T=[];[].forEach.call(document.querySelectorAll('[data-pv-spyt]'),function(t){var k=+t.getAttribute('data-pv-spyt');if(!(k>=0))return;
+if(!T[k]||(T[k].closest('[aria-hidden="true"]')&&!t.closest('[aria-hidden="true"]')))T[k]=t});
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-spy]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-spy'))])}catch(x){}});
 if(!E.length)return;
-function set(){var y=scrollY,top=T.map(function(t){return t.getBoundingClientRect().top+y}),key=[];
+function set(){var y=scrollY,top=[],key=[];T.forEach(function(t,k){top[k]=t.getBoundingClientRect().top+y});
 E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});key.push(s.join(' '));
 c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(e.classList.contains(x)!==on)e.classList.toggle(x,on)})});
 document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
