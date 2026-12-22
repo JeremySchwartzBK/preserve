@@ -1602,6 +1602,9 @@ function glide(e,m){if(e.__pvHa){try{e.__pvHa.cancel()}catch(x){}e.__pvHa=null}i
 var kf=m.f.map(function(f){var o={offset:Math.min(1,f[0]/m.d),easing:'linear'};m.k.forEach(function(k,j){var w=(f[1][j]||'').replace(/!\\s*important\\s*$/i,'').trim();if(w)o[camel(k)]=w});return o});
 try{e.__pvHa=e.animate(kf,{duration:m.d})}catch(x){}}
 function put(i,v,fade,first){var d=D[i];
+if(d.re)d.re.forEach(function(m){var e=at(m[0]),p=at(m[1]);if(!e||!p)return;
+if(v){if(e.parentNode!==p&&!e.contains(p)){e.__pvHome=[e.parentNode,e.nextSibling];var x=m[2]!=null?at(m[2]):null;p.insertBefore(e,x&&x.parentNode===p?x:null)}}
+else if(e.__pvHome){var h=e.__pvHome;e.__pvHome=null;if(h[0]&&h[0].isConnected)h[0].insertBefore(e,h[1]&&h[1].parentNode===h[0]?h[1]:null)}});
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
 else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}

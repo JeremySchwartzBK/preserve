@@ -531,7 +531,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const ctl = (t) => (t && t.closest ? t.closest('button,a,[role=button],[aria-expanded],[aria-controls]') : null);
     const small = (c) => { const r = c.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.05; };
     const swapped = removed.filter(([n, t]) => { const c = ctl(t); return !!c && small(c) && fresh.some((x) => x.isConnected && x.parentElement === t && x.tagName === n.tagName); });
-    window.__pvLast = { ch, added, fresh, removed, swap: swapped.map(([n, t]) => [n.tagName, t]) };
+    // A part the press moved to another place in the page and left showing there: Webflow's phone menu is lifted out
+    // of the header bar into a layer under it while open, and put back on closing. Played back where it was, it came
+    // out narrow and half off the top of the window (Sofia Larios, Webflow, 2026-12-22). Up to three such parts are
+    // kept with where they went; a part that was only shuffled inside the same parent is not one.
+    const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const r = n.getBoundingClientRect(); return r.width * r.height > 0; })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
+    window.__pvLast = { ch, added, fresh, removed, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
     const lost = removed.filter((r) => big(r) && !swapped.includes(r)).length;
     // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
     // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
@@ -962,7 +967,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind, why, sib]) => {
+      st = await page.evaluate(([trig, kind, why, sib, moves]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -978,8 +983,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // Whether all that changed is the control's own look (its colour under the pointer), nothing beside it.
         // (and how much of the window the control itself takes, to tell a tint from something that opens out of it).
         const tr = t.getBoundingClientRect(), own = !added.length && window.__pvLast.ch.every(([e]) => e === t || t.contains(e)) ? (tr.width * tr.height) / (innerWidth * innerHeight) : -1;
-        return { t: id(t), k: kind, ch, added, tags, close, also, own, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
-      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib]);
+        const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && p !== document.body).map(([n, p, x]) => [id(n), id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
+        return { t: id(t), k: kind, ch, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
@@ -1086,7 +1092,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
     const same = data.find((x) => x.sig === sig && !s.added.length);
     if (same) { same.t.push(s.t); continue; }
-    data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen });
+    data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
   const kept = await page.evaluate(([data, permanent]) => {
     const S = window.__pvActs; if (!S) return [];
@@ -1117,7 +1123,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         n.style.setProperty('display', 'none', 'important');
         add.push(n.getAttribute('data-pv-at'));
       }
-      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u });
+      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(d.re ? { re: d.re } : {}) });
     }
     // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
     // same kind as one a state adds (same tag and class names) is a copy the page drew earlier and kept: it is hidden
