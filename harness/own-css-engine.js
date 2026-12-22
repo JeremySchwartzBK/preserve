@@ -328,11 +328,16 @@
       const all = RULES.filter((r) => active(r.conds)).map((r) => (r.hover ? { ...r, sel: hovered(r.raw) } : r));
       // Elements a hover can change: those a :hover rule now matches, or matched at rest (":not(:hover)").
       const affected = new Set();
-      for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz')) affected.add(e); } catch {} }
+      // (A rule inside @container counts for an element only where that element's own container is the size asked
+      // for, as at rest: a theme hides its "add to cart" button when a card's picture is pointed at in cards under
+      // 70 px wide, the rule was taken to hold for every card, and the button, which the live store shows on the
+      // card being pointed at, vanished there in the copy; Vino Disco, Shopify round 4, 2026-12-22.)
+      const cqOk = (r, e) => !r.conds.some((c) => c[0] === 'container') || containerOk(e, r.conds);
+      for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); } catch {} }
       const out = {};
       for (const e of affected) {
         const o = {};
-        for (const r of all) { let ok = false; try { ok = e.matches(r.sel); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
+        for (const r of all) { let ok = false; try { ok = e.matches(r.sel) && cqOk(r, e); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
         const res = {};
         for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v, k) : v, i]); }
         out[e.getAttribute('data-pz')] = res;

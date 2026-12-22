@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
+import { ruleOff } from './rules.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
 
 
@@ -479,10 +480,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
+    // How long after the first look the second was taken (the page's own timer, late on a busy machine).
+    const earlyGap = own.length > 1 ? await page.evaluate(() => (window.__pvA0t || [])[1] - (window.__pvA0t || [])[0]).catch(() => Infinity) : Infinity;
     // The earliest look a part is in.
     const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
@@ -628,7 +631,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
       // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
       // seems to have come in, so most screens are not scrolled twice.
-      if (!i) for (const [k, b] of B) { const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
+      // A part that differs only in the very first look, and stands as it settles a moment later, was not brought in:
+      // the page was still putting itself together (a theme's script switching a class on as it starts, and with it
+      // the header's backdrop and the lines under its links, all at once and before anything could be seen). That is
+      // not an opening animation, and a copy that opens as the page settles has lost nothing: Kidznbaby's header was
+      // held as "drawn in" on both layouts (Shopify round 4, 2026-12-22). Only where the second look came promptly,
+      // so an animation of ordinary length would still be under way in it.
+      const boot = (k, b) => early.length > 1 && earlyGap < 250 && early[1].has(k) && changed(early[0].get(k), b) && !early.slice(1).some((m) => changed(m.get(k), b));
+      if (!i) for (const [k, b] of B) { if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
       const linked = new Set();
       if (cand.length) {

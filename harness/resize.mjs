@@ -166,6 +166,10 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           // the same point of the loop (Green Mat Workshop's course cards at 1024: 12.6% of the first screen, 2026-12-11).
           const timed = await fresh.page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].filter((g) => { try { const j = JSON.parse(g.getAttribute('data-pv-gal')); return j.auto > 0 || !!(j.strip && j.strip.drift); } catch { return false; } })
             .concat([...document.querySelectorAll('[data-pv-swiper]')].filter((g) => { try { return !!JSON.parse(g.getAttribute('data-pv-swiper')).autoplay; } catch { return false; } }))
+            // And a row that steps along by itself on a timer (data-pv-scr auto: a theme's hero built as a row that
+            // scrolls a slide every few seconds): Tilezone's hero showed another slide in the live picture and that
+            // alone held the copy, 25% of the phone's first screen (Shopify held-back stores, 2026-12-22).
+            .concat([...document.querySelectorAll('[data-pv-scr]')].filter((g) => { try { return JSON.parse(g.getAttribute('data-pv-scr')).auto > 0; } catch { return false; } }))
             .map((g) => { const r = g.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0)).catch(() => []);
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy

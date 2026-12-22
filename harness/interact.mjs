@@ -462,8 +462,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
   // Attribute changes and added elements under the whole page, from start() to stop().
-  const start = () => page.evaluate(() => {
+  const start = () => page.evaluate((scr) => {
     window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
+    // Where every box that can be scrolled inside itself stands (found once, read at each start): pointing at a part
+    // can move such a box along, which no attribute records (see "sc" in stop). Not on Squarespace until a site check.
+    if (scr) {
+      if (!window.__pvScrBoxes) window.__pvScrBoxes = [...document.body.querySelectorAll('*')].filter((e) => { if (e.scrollWidth - e.clientWidth < 8 && e.scrollHeight - e.clientHeight < 8) return false; const c = getComputedStyle(e); return /auto|scroll|hidden/.test(c.overflowX + ' ' + c.overflowY); }).slice(0, 500);
+      window.__pvM.sc = window.__pvScrBoxes.filter((e) => e.isConnected).map((e) => [e, e.scrollLeft, e.scrollTop]);
+    }
     // An empty part the page takes out and makes anew in the same place is the page's own upkeep, not the press's doing:
     // Squarespace's moving background art makes its drawing surface again whenever the page's width changes, which a
     // window that locks the page's scrolling does. Read as "the press replaces part of the page", all seven of
@@ -496,7 +502,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-  });
+  }, SHOP && !ruleOff('hoverScrolls'));
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
   const stop = (noise) => page.evaluate(([noise, other]) => {
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
@@ -531,12 +537,17 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const ctl = (t) => (t && t.closest ? t.closest('button,a,[role=button],[aria-expanded],[aria-controls]') : null);
     const small = (c) => { const r = c.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.05; };
     const swapped = removed.filter(([n, t]) => { const c = ctl(t); return !!c && small(c) && fresh.some((x) => x.isConnected && x.parentElement === t && x.tagName === n.tagName); });
+    // Boxes the press left scrolled somewhere else inside themselves: [box, [left, top] before, [left, top] now].
+    // A theme's product card slides its row of pictures along to the second one while it is pointed at, by scrolling
+    // the row, and back when the pointer leaves; the copy's card stayed on its first picture (Vino Disco, Shopify
+    // round 4, 2026-12-22). Kept for hovers only (see where the state is numbered).
+    const sc = (window.__pvM.sc || []).filter(([e, x, y]) => e.isConnected && (Math.abs(e.scrollLeft - x) > 4 || Math.abs(e.scrollTop - y) > 4)).map(([e, x, y]) => [e, [Math.round(x), Math.round(y)], [Math.round(e.scrollLeft), Math.round(e.scrollTop)]]);
     // A part the press moved to another place in the page and left showing there: Webflow's phone menu is lifted out
     // of the header bar into a layer under it while open, and put back on closing. Played back where it was, it came
     // out narrow and half off the top of the window (Sofia Larios, Webflow, 2026-12-22). Up to three such parts are
     // kept with where they went; a part that was only shuffled inside the same parent is not one.
     const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const r = n.getBoundingClientRect(); return r.width * r.height > 0; })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
-    window.__pvLast = { ch, added, fresh, removed, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
+    window.__pvLast = { ch, added, fresh, removed, sc, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
     const lost = removed.filter((r) => big(r) && !swapped.includes(r)).length;
     // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
     // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
@@ -983,8 +994,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // Whether all that changed is the control's own look (its colour under the pointer), nothing beside it.
         // (and how much of the window the control itself takes, to tell a tint from something that opens out of it).
         const tr = t.getBoundingClientRect(), own = !added.length && window.__pvLast.ch.every(([e]) => e === t || t.contains(e)) ? (tr.width * tr.height) / (innerWidth * innerHeight) : -1;
+        // (A box the pointer left scrolled along, and only one inside what is pointed at: a hover's own doing.)
+        const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b]) : [];
         const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && p !== document.body).map(([n, p, x]) => [id(n), id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
-        return { t: id(t), k: kind, ch, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+        return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
       }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
@@ -1087,6 +1100,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       const o = (ch[id] ||= {});
       if (x.c) o.c = x.c; if (x.s) o.s = { ...(o.s || {}), ...x.s }; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
+    // Where a hover left a box scrolled inside itself: x = [left, top] at rest, [left, top] while pointed at.
+    for (const [id, a, b] of s.sc || []) (ch[id] ||= {}).x = [a[0], a[1], b[0], b[1]];
     if (!Object.keys(ch).length && !s.added.length) continue;
     const sig = s.k + JSON.stringify(ch) + s.added.length;
     if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];

@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
-import { captureVideos, startVideos, wholeFiles } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
@@ -261,6 +261,25 @@ export function restoreMarks() {
   // A silent film the site played (markPlayedVideos) keeps what starts it in the copy.
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
+}
+// A film a loader empties while it is out of the window: the loader takes the film's address off the element when it
+// leaves the window and puts it back when it returns, keeping it in "data-src" meanwhile (an Instagram feed app's row
+// of twenty short films). The page is saved with most of them out of the window, so each was an empty box in the
+// copy: no address, no picture, nothing playing, and the row read as "stays empty as you scroll" (Little Cup Coffee,
+// Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
+// the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
+// others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
+export function fillEmptiedVideos() {
+  const out = [];
+  for (const v of document.querySelectorAll('video[data-src]')) {
+    if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
+    let u; try { u = new URL(v.getAttribute('data-src'), location.href); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    v.setAttribute('src', u.href); v.setAttribute('data-pv-vsrc', '');
+    if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  return out;
 }
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
@@ -978,6 +997,15 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const prev = prevs.find(shown) || prevs[0];
           // The same for a carousel stepped with the keys (a slick row that puts each slide's picture in as it comes
           // up: Little Howdy's phone rows went unrecorded, and swiping them did nothing in the copy; Shopify round 3).
+          // And for one on a timer (a slick hero that puts each slide's picture in as the slide comes up: Dear Grain's
+          // went unrecorded and stood still in the copy; Shopify held-back stores, 2026-12-22): it is left to play
+          // until a few turns pass with nothing new, then recorded again.
+          if (anyKeys && auto && !inst && !built.has(g)) {
+            built.add(g);
+            const t9 = performance.now();
+            for (let c = growIn.querySelectorAll('*').length, still = 0; still < 3 && performance.now() - t9 < 45000;) { await sleep(auto + 300); const n = growIn.querySelectorAll('*').length; still = n === c ? still + 1 : 0; c = n; }
+            queue.push([block, g]); res.skip = 'the gallery builds its slides as it plays: recorded again with them built'; break;
+          }
           if (anyKeys && ((next && prev) || keys) && !auto && !inst) {
             const count = () => growIn.querySelectorAll('*').length;
             const fwd = () => (next && prev ? next.click() : slickKey(39)), back = () => (next && prev ? prev.click() : slickKey(37));
@@ -1351,6 +1379,41 @@ const MEASURE_HEIGHTS = () => {
   }
   return out;
 };
+// The same for the window's width: a theme's code writes it on the root as a style variable (--grid-perfect-width:
+// 1440px, from which every wrapper and picture is sized) and writes it again whenever the window changes. The copy
+// kept the capture window's number, so at any other width its page stayed 1440 wide: pictures half again as large as
+// the live page's at 1024, the footer running off the window's edge (Dash, Shopify held-back stores, 2026-12-22).
+// Found with nothing known of the theme: a variable written on the root or body in pixels whose number is the
+// window's width (or a hundredth of it) now and again with the window 60 px wider. Listed on the root as
+// data-pv-wvars; putWidthVars, just before the page is saved, writes each as the same share in the browser's own
+// unit for the window's width, which every later sum made from it then follows. Every platform but Squarespace.
+const WIDTH_VARS = () => {
+  const out = {};
+  for (const [o, t] of [['r', document.documentElement], ['b', document.body]]) { if (!t) continue; for (const n of t.style) { if (!n.startsWith('--')) continue; const m = t.style.getPropertyValue(n).trim().match(/^(-?[\d.]+)px$/); if (m) out[o + n] = +m[1]; } }
+  return { out, W: innerWidth, C: document.documentElement.clientWidth };
+};
+export async function markWidthVars(page) {
+  try {
+    const vp = page.viewportSize(); if (!vp) return 0;
+    const fits = (v, r, f) => [r.W, r.C].some((w) => Math.abs(v - w * f) < (f === 1 ? 0.6 : 0.012));
+    const a = await page.evaluate(WIDTH_VARS);
+    const cand = Object.entries(a.out).map(([k, v]) => [k, [1, 0.01].find((f) => fits(v, a, f))]).filter((x) => x[1]);
+    if (!cand.length) return 0;
+    await page.setViewportSize({ width: vp.width + 60, height: vp.height }).catch(() => {}); await sleep(600);
+    const b = await page.evaluate(WIDTH_VARS);
+    await page.setViewportSize(vp).catch(() => {}); await sleep(600);
+    const ok = cand.filter(([k, f]) => b.out[k] !== undefined && fits(b.out[k], b, f)).map(([k, f]) => [k[0], k.slice(1), f]);
+    if (ok.length) await page.evaluate((ok) => document.documentElement.setAttribute('data-pv-wvars', JSON.stringify(ok)), ok);
+    return ok.length;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+export function putWidthVars() {
+  let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-wvars')); } catch {}
+  let n = 0;
+  for (const [o, name, f] of L || []) { const t = o === 'b' ? document.body : document.documentElement; if (!t) continue; t.style.setProperty(name, f === 1 ? '100vw' : '1vw'); n++; }
+  return n;
+}
+
 export async function markMeasuredVars(page) {
   try {
     const a = await page.evaluate(MEASURE_VARS);
@@ -1506,8 +1569,11 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate((first) => {
-    const vh = innerHeight, own = 'header, [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
+  const c = await page.evaluate(([first, siteHeader]) => {
+    // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
+    // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
+    // Squarespace until a site check.)
+    const vh = innerHeight, own = (siteHeader ? 'header:not(main header):not(article header):not(section header)' : 'header') + ', [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
@@ -1526,7 +1592,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, otherPlatform() ? 0.6 : 1);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
@@ -4095,7 +4161,11 @@ export async function widthSizes(page, prof) {
   // was written down as something that changes with the window's width, and the copy opened at 1024 or 1728 on a
   // different picture than the live page (Tenn Travel, a third of the first screen; Shopify round 4, 2026-12-22).
   // Parked in the corner for the width pass. Not on Squarespace until a site check there.
-  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(0, 0).catch(() => {}); await sleep(400); }
+  // Parked off the page, that is: the corner itself is over the site's header, and a header that is see-through over
+  // the hero until it is pointed at was saved in its pointed-at colours, cream across the top of the copy where
+  // the live page shows the hero through it (Lobie, Shopify held-back stores, 2026-12-22). A pointer moved past the
+  // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(...(ruleOff('pointerOffPage') ? [0, 0] : [-1, -1])).catch(() => {}); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
   const snap = () => page.evaluate(WS_SNAP, ownsPad);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
@@ -4882,7 +4952,7 @@ export async function capture(url, outDir) {
 
   // Answers of "busy, try later" (429, 502, 503, 504) to what a page's own scripts ask their own site for, per page:
   // see "loaded again" below.
-  const busy = new Map(), stayedBusy = new Set();
+  const busy = new Map(), stayedBusy = new Set(), emptied = new Set();
   const record = (page) => page.on('response', async (r) => {
     const u = r.url();
     try { const st = r.status(), q = r.request(); if ((st === 429 || (st >= 502 && st <= 504)) && /^(xhr|fetch)$/.test(q.resourceType()) && q.method() === 'GET' && new URL(u).host === new URL(page.url()).host) { if (!busy.has(page)) busy.set(page, new Set()); busy.get(page).add(u); } } catch { /* a page mid-navigation */ }
@@ -5012,6 +5082,7 @@ export async function capture(url, outDir) {
     if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
+    if (otherPlatform() && !ruleOff('widthVars')) { const wv = await markWidthVars(page); if (wv) (info.widthVars ||= {})[prof] = wv; }
     if (otherPlatform() && !ruleOff('shownInView')) (info.shownInView ||= {})[prof] = await markShownInView(page);
     if (otherPlatform() && !ruleOff('inViewStates')) (info.inViewStates ||= {})[prof] = await markInViewStates(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
@@ -5121,6 +5192,10 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
+    if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
+    // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
+    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await page.mouse.move(-1, -1).catch(() => {}); await sleep(400); }
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
@@ -5166,6 +5241,20 @@ export async function capture(url, outDir) {
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
   info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
+  // Films whose address was put back (fillEmptiedVideos) and that the page never asked for while it was captured:
+  // fetched now, so the copy has them. At most twelve, and none over the size a whole file may have; the rest keep
+  // their address and stay empty boxes of the same size.
+  { let n = 0;
+    for (const u of emptied) {
+      if (manifest[u] || n >= 12) continue; n++;
+      try {
+        const r = await ctx.request.get(u, { timeout: 120000 }); if (r.status() !== 200) continue;
+        const body = await r.body(); if (!body.length || body.length > WHOLE_MAX_BYTES) continue;
+        const file = hash(u); fs.writeFileSync(path.join(outDir, 'raw', file), body);
+        manifest[u] = { status: 200, ct: r.headers()['content-type'] || 'video/mp4', file, size: body.length, type: 'media' };
+      } catch { /* left as it is */ }
+    }
+    if (emptied.size) info.emptiedVideosFetched = n; }
   info.wholeFiles = await wholeFiles(outDir, manifest, ctx.request);
   await browser.close();
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
