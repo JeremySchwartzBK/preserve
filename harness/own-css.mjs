@@ -684,6 +684,7 @@ async function layoutCss(base, stage, layout, report) {
     report.hover = { targets: targets.list.length, of: targets.total, rules: hoverRules };
 
     const inline = await page.evaluate(() => window.__oc.inlineVars());
+    const attrVars = ruleOff('attrVars') ? {} : await page.evaluate(() => window.__oc.attrVars()).catch(() => ({}));
     const fontFaces = await page.evaluate(() => window.__oc.fontFaces());
 
     // Assemble. Elements styled alike share a class.
@@ -894,6 +895,7 @@ async function layoutCss(base, stage, layout, report) {
       if (unique.has(j)) cls.push('u' + j);
       if (cls.length) e.attr('class', cls.join(' ')); else e.removeAttr('class');
       if (inline[i] !== undefined) e.attr('style', inline[i]);
+      if (attrVars[i]) for (const [k, v] of Object.entries(attrVars[i])) e.attr(k, v);
       if (OWN_FORMS && /(calc|min|max|clamp)\(/i.test(e.attr('style') || '')) e.attr('style', serStyle(e.attr('style')));
       for (const a of Object.keys(el.attribs)) {
         if (DROP_ATTR.test(a) && !scriptText.includes(a)) e.removeAttr(a);
