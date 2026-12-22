@@ -252,11 +252,11 @@ const adobeLater = (set) => { try { if (set) localStorage.setItem('preserve-adob
 const confirmDelete = () => confirmCard({ title: 'Confirm Deletion', body: 'Once a Preserve is deleted it can’t be recovered and its links and embed codes will stop working.', ok: 'Delete', danger: true });
 
 // 1. Sign in ---------------------------------------------------------------------------------------------------
-function signIn() {
+function signIn({ email = '', note = '' } = {}) {
   app.innerHTML = `<div class="signin"><div class="card narrow">
-    <h1>Preserve</h1><p class="lede">Preserve the sites you’ve designed as live, interactive pages for your portfolio. Fast, private, and they never break.</p>
+    <h1>Preserve</h1>${note ? `<p class="note">${esc(note)}</p>` : '<p class="lede">Preserve the sites you’ve designed as live, interactive pages for your portfolio. Fast, private, and they never break.</p>'}
     ${!store.real || GOOGLE ? '<button class="btn wide google" id="g"><span>G</span> Continue with Google</button><div class="or">or</div>' : ''}
-    <form id="f"><label>Email<input type="email" id="email" required placeholder="you@studio.com"></label>
+    <form id="f"><label>Email<input type="email" id="email" required placeholder="you@studio.com" value="${esc(email)}"></label>
     <button class="btn wide secondary">Email me a sign-in link</button></form>
     <p class="fine">No password. New here? The same buttons create your account.</p></div></div>
     <p class="err" id="err" hidden></p>
@@ -392,12 +392,20 @@ function newCopy() {
   // drawn again from scratch, wiping the address being typed (every 5 seconds while another Preserve was being made,
   // and on coming back to the tab; product QA, 2026-12-09).
   if ($('#newpf')) return;
-  const from = newFrom;
-  shell(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
+  const from = newFrom, guest = !store.me();
+  const etaWords = guest ? `It usually takes 30 to 90 minutes, depending on the site. We’ll email you from ${SENDER} when it’s ready to review.` : 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.';
+  (guest ? (b) => { app.innerHTML = `<div class="signin">${b}</div>`; } : (b) => shell(b, { back: '#/' }))(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
+    <label class="check"><input type="checkbox" id="perm" required><span>${PERMISSION}</span></label>
+    ${guest ? `<h2 class="sendto">Where should we send your Preserve?</h2>
+    <label>Email<input type="email" id="email" required placeholder="you@studio.com" autocomplete="email"></label>
+    <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div>` : ''}
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Create Preserve</button></form>
-    <p class="fine" id="eta">It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
+    <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p>
+    ${guest ? `<div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
+    <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p>` : ''}</div>`);
+  if (guest) wireGuest();
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Create Preserve'; };
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
@@ -414,12 +422,13 @@ function newCopy() {
         const list = await store.sitePages(url);
         if (list.length) {
           picked = new Set();
-          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = 'It usually takes 30 to 90 minutes, depending on the site. We’ll email you when it’s ready to review.'; });
+          pagePicker(list, picked, store.pageLimit(), () => { picked = null; $('#pick').hidden = true; $('#u').readOnly = false; $('#eta').textContent = etaWords; });
           $('#u').readOnly = true; $('#go').disabled = false; $('#go').textContent = 'Create Preserve';
           return;
         }
       }
     }
+    if (guest) return startAsGuest(url, [...(picked || [])], fail);
     const r = await store.create(url, [...(picked || [])]);
     if (r.error) return fail(r.error);
     if (from?.replace && from.replace !== r.id && store.copy(from.replace)?.status === 'failed') store.remove(from.replace);
@@ -1835,6 +1844,132 @@ function drawSettings() {
   $('#portal').onclick = () => alert('In the real app this opens Stripe’s billing page for your card, invoices and cancelling.');
 }
 
+// Starting with just an email (Jeremy, 2026-12-22) -------------------------------------------------------------
+// Someone who arrives from the website with an address and isn't signed in gets New Preserve itself, with "Where
+// should we send your Preserve?" in place of an account step. The build starts at once (platform/host/src/email-start.js);
+// the "Preserve is ready" email's link signs them in, and the account appears then. Google signs in first instead.
+const SENDER = 'hello@mail.preserve.studio';
+// The permission line Jeremy approved (sign-up plan, 2026-10-26), on every new Preserve.
+const PERMISSION = 'I have permission to include this website page in my portfolio or other marketing materials.';
+const TOUR_GUIDE = `${HOME}/help/great-tours/`;
+// Common address slips: a near miss of a big mail service, or of .com.
+const MAIL_HOSTS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'me.com', 'live.com', 'proton.me', 'protonmail.com', 'msn.com', 'mac.com', 'googlemail.com'];
+const near = (a, b) => {   // edit distance of at most two, with a swap counting as one
+  if (Math.abs(a.length - b.length) > 2) return false;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length] <= 2;
+};
+function emailSlip(email) {
+  const m = /^([^@\s]+)@([^@\s]+)$/.exec(String(email).trim().toLowerCase());
+  if (!m) return null;
+  const host = m[2];
+  if (MAIL_HOSTS.includes(host)) return null;
+  const fix = MAIL_HOSTS.find((h) => near(host, h)) || (/\.(con|cmo|cm|om|comm|co\.m)$/.test(host) ? host.replace(/\.[^.]+$/, '.com') : null);
+  return fix && fix !== host ? `${m[1]}@${fix}` : null;
+}
+
+let tsWidget = null, tsToken = null;
+function wireGuest() {
+  const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), t: Date.now() })); } catch {} };
+  $('#g').onclick = async () => { keep(); const err = await store.signInGoogle(); if (err) { $('#err').textContent = err; $('#err').hidden = false; } };
+  $('#signin').onclick = (e) => { e.preventDefault(); keep(); guestLeft = true; signIn(); };
+  const em = $('#email'), hint = $('#typo');
+  em.oninput = () => { hint.hidden = true; };
+  em.onblur = () => {
+    const fix = emailSlip(em.value);
+    hint.hidden = !fix;
+    if (fix) { hint.innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; hint.hidden = true; }; }
+  };
+  // The bot check (Cloudflare Turnstile): its script once, its box here.
+  tsToken = null;
+  const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
+  if (window.turnstile) draw();
+  else if (!document.getElementById('tsjs')) {
+    const sc = document.createElement('script'); sc.id = 'tsjs'; sc.async = true;
+    sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    sc.onload = () => $('#ts') && draw();
+    document.head.append(sc);
+  }
+}
+
+async function startAsGuest(url, pages, fail) {
+  const email = $('#email').value.trim();
+  if (!tsToken) return fail('Confirm you’re not a bot first: tick the box above the button.');
+  $('#go').textContent = 'Starting your Preserve…';
+  const r = await store.startByEmail(email, url, pages, tsToken);
+  tsToken = null; try { window.turnstile?.reset(tsWidget); } catch {}
+  if (r.error) return fail(r.error);
+  try { localStorage.removeItem('preserve.start'); } catch {}
+  newFrom = null;
+  location.hash = `#/started/${r.token}`;
+}
+
+// The waiting page, for someone who started with just an email: what to do while it's made (a guide to writing a
+// great Tour, Jeremy 2026-12-22), with the time to finish kept small, and the address we'll email.
+let waitTimer = null;
+async function waitingPage(token) {
+  clearTimeout(waitTimer);
+  if (!$('#waitpg')) app.innerHTML = '<div class="signin"><div class="card narrow" id="waitpg"><div class="spin big"></div></div></div>';
+  if ($('#chem')) return;   // the address is being changed: leave it alone
+  const s = await store.startStatus(token);
+  if (location.hash !== `#/started/${token}`) return;
+  if (!s || s.error) return signIn({ note: 'We couldn’t find that Preserve. Sign in to see your Preserves.' });
+  const pending = s.status === 'processing', failed = s.status === 'failed';
+  const c = { id: s.id, job: s.job || {}, pages: Array.from({ length: s.pages || 1 }), queue: s.queue || undefined };
+  const e = pending ? eta(c) : null;
+  const unsupported = ['not-supported', 'not-squarespace'].includes(s.job?.code), address = ['page-unreachable', 'password-protected'].includes(s.job?.code);
+  const top = pending
+    ? `<h1>Your Preserve is underway</h1><p class="sub">${esc(hostOf({ url: s.url }))}</p>
+      <div class="eta"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(e.pct)}"><i style="width:${e.pct.toFixed(1)}%"></i></div><p class="sub">${etaLine(e)}</p></div>`
+    : failed ? `<h1>${unsupported ? 'We can’t preserve this site yet' : address ? 'We couldn’t open this page' : 'We couldn’t finish this Preserve'}</h1>
+      <p class="sub">${unsupported ? 'We’ll let you know when we’ve expanded coverage to this site.' : address ? 'Check the address and that the site is public, then try again.' : 'We’ve been told and we’re on it.'}</p>`
+    : `<h1>Your Preserve is ready</h1><p class="sub">${s.emailed ? `We’ve emailed <b>${esc(s.email)}</b> a link to review it.` : `We’re emailing <b>${esc(s.email)}</b> a link to review it now.`}</p>`;
+  const mail = pending ? `<div class="mailto" id="mailto"><p>We’ll email <b>${esc(s.email)}</b> when it’s ready to review. It comes from ${SENDER}, so if you don’t see it, check your spam folder. Adding that address to your contacts helps.</p>
+      ${s.changeable ? '<button class="link" id="chg">Wrong address? Change it</button>' : ''}<p class="fine">You can close this page.</p></div>` : '';
+  const read = failed ? '' : `<section class="whilewait"><h2>${pending ? 'While you wait' : 'Before you review'}</h2>
+      <p>A Tour turns your Preserve into a case study: short notes on the page that explain the thinking behind your choices. It’s what prospective clients remember.</p>
+      <a class="btn" href="${TOUR_GUIDE}" target="_blank" rel="noopener">How to write a great Tour</a></section>`;
+  $('#waitpg').innerHTML = `${top}${mail}${read}${failed ? `<div class="row end"><a class="btn" href="#/" id="again">Try another page</a></div>` : ''}`;
+  if ($('#again')) $('#again').onclick = (ev) => { ev.preventDefault(); history.replaceState(null, '', location.pathname + '#/'); guestLeft = false; newFrom = { url: '' }; try { localStorage.setItem('preserve.start', JSON.stringify({ url: s.url, t: Date.now() })); } catch {} route(); };
+  if ($('#chg')) $('#chg').onclick = () => {
+    $('#mailto').innerHTML = `<form id="chem"><label>Email<input type="email" id="newem" required value="${esc(s.email)}" autocomplete="email"></label><p class="fine typo" id="typo" hidden></p>
+      <p class="err" id="err" hidden></p><div class="row end"><button type="button" class="btn secondary" id="nochg">Cancel</button><button class="btn">Save</button></div></form>`;
+    const em = $('#newem'); em.focus();
+    em.onblur = () => { const fix = emailSlip(em.value); $('#typo').hidden = !fix; if (fix) { $('#typo').innerHTML = `Did you mean <button type="button" class="link" id="fixem">${esc(fix)}</button>?`; $('#fixem').onclick = () => { em.value = fix; $('#typo').hidden = true; }; } };
+    $('#nochg').onclick = () => { $('#chem').remove(); waitingPage(token); };
+    $('#chem').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const err = await store.changeStartEmail(token, em.value.trim());
+      if (err) { $('#err').textContent = err; $('#err').hidden = false; return; }
+      $('#chem').remove(); toast('Address changed.'); waitingPage(token);
+    };
+  };
+  if (pending) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 30000);
+  else if (!s.emailed && !failed) waitTimer = setTimeout(() => location.hash === `#/started/${token}` && waitingPage(token), 60000);
+}
+
+// The ready email's link (?ready=<token>): signed in at the moment it's opened, then straight to the Preserve.
+let readyToken = null, guestLeft = false;
+(() => {
+  const q = new URLSearchParams(location.search), t = q.get('ready');
+  if (!t) return;
+  readyToken = t.slice(0, 200);
+  q.delete('ready');
+  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+})();
+async function readyArrival(t) {
+  app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const r = await store.readyLink(t);
+  if (r.copy) { location.hash = `#/copy/${r.copy}`; route(); return; }
+  if (r.expired) return signIn({ email: r.email, note: 'That link has expired. We’ll email you a new one: it signs you in and takes you to your Preserve.' });
+  signIn({ note: 'That link didn’t work. Sign in with your email to see your Preserve.' });
+}
+
 // Website handoff (preserve.studio, 2026-12-19): the website's address field sends people here with ?start=<address>.
 // The address is kept through sign-in for a day (in localStorage, since the sign-in email link can open in a new tab),
 // then New Preserve opens with it filled in.
@@ -1860,7 +1995,16 @@ let routeWaiting = false;
 function route() {
   if ($('#cdlg')?.open) { routeWaiting = true; return; }   // redrawn when the confirmation card closes
   if (store.ready && !store.ready()) { app.innerHTML = '<div class="signin"><div class="spin big"></div></div>'; return; }
-  if (!store.me()) return signIn();
+  if (readyToken) {
+    const t = readyToken; readyToken = null;
+    if (!store.me()) return readyArrival(t);
+    location.hash = `#/copy/${t.split('.')[0]}`;   // already signed in: straight to it
+  }
+  if (!store.me()) {
+    if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
+    if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }
+    return signIn();
+  }
   const started = startWaiting();
   if (started) {
     if (location.hash !== '#/new') { location.hash = '#/new'; return; }
