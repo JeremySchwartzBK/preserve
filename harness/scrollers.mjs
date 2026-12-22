@@ -175,7 +175,7 @@ export async function recordScrollers(page, opts = {}) {
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-scroll-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
   try { return await recordScrollersIn(page, opts); } finally { await page.evaluate(() => document.getElementById('pv-scroll-pass')?.remove()).catch(() => {}); }
 }
-async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true } = {}) {
+async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, cur = false } = {}) {
   const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   try {
@@ -183,23 +183,35 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true }
     res.boxes = n.boxes; if (!n.boxes) return res;
     // Moving by themselves: every box watched at once from the top of the page (a hero slideshow), untouched.
     await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
-    const auto = await page.evaluate(async (ms) => {
+    const auto = await page.evaluate(async ([ms, watchHere]) => {
       const boxes = [...document.querySelectorAll('[data-pv-scq]')], t0 = performance.now(), seen = boxes.map(() => []);
       let last = boxes.map((e) => e.scrollLeft), moving = boxes.map(() => false);
+      // How each row's items are named while it rests, for the name of the item it stands on (see "here" below): a
+      // site that moves the row on its own timer gives the name by its own count, not by where the row has scrolled.
+      // Read once, shortly after the row has come to rest: a name given to the slide about to leave, a moment before
+      // the next move, is not the name of the slide that shows.
+      const items = boxes.map((e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); return k.length >= 2 && k.length <= 40 ? k : null; });
+      const look = (i) => { const e = boxes[i], K = items[i], l = e.getBoundingClientRect().left; let b = 0, bd = Infinity; K.forEach((c, j) => { const d = Math.abs(c.getBoundingClientRect().left - l); if (d < bd) { bd = d; b = j; } }); return { at: b, cls: K.map((c) => String(c.getAttribute('class') || '')) }; };
+      const rests = boxes.map(() => []), still = boxes.map(() => 0), now = boxes.map(() => null);
       while (performance.now() - t0 < ms) {
         await new Promise((r) => setTimeout(r, 100));
-        boxes.forEach((e, i) => { const x = e.scrollLeft, m = Math.abs(x - last[i]) > 0.5; if (m && !moving[i]) seen[i].push([performance.now() - t0, last[i]]); if (!m && moving[i]) seen[i][seen[i].length - 1].push(x); moving[i] = m; last[i] = x; });
+        boxes.forEach((e, i) => { const x = e.scrollLeft, m = Math.abs(x - last[i]) > 0.5; if (m && !moving[i]) seen[i].push([performance.now() - t0, last[i]]); if (!m && moving[i]) seen[i][seen[i].length - 1].push(x); moving[i] = m; last[i] = x;
+          if (!watchHere || !items[i]) return;
+          if (m) { if (now[i]) { rests[i].push(now[i]); now[i] = null; } still[i] = 0; } else if (++still[i] === 4) now[i] = look(i); });
         if (performance.now() - t0 > 3500 && seen.every((s) => !s.length)) break;
       }
+      const hereOf = (i) => { const R = now[i] ? [...rests[i], now[i]] : rests[i]; for (let k = 1; k < R.length; k++) { const a = R[k - 1], b = R[k]; if (a.at === b.at) continue;
+          const T = (c) => new Set(c.split(/\s+/).filter(Boolean)), a0 = T(a.cls[a.at]), a1 = T(b.cls[a.at]), b0 = T(a.cls[b.at]), b1 = T(b.cls[b.at]);
+          const t = [...a0].filter((c) => !a1.has(c) && b1.has(c) && !b0.has(c)); if (t.length && t.length <= 4) return t; } return null; };
       const step = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
-      return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e) }));
-    }, watchMs).catch(() => []);
+      return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e), here: watchHere && items[i] ? hereOf(i) : null }));
+    }, [watchMs, cur]).catch(() => []);
     const autos = new Map();
     auto.forEach((a, i) => {
       const fw = a.moves.filter(([, d]) => d > 8); if (!fw.length) return;
       // Its rhythm: the time between two moves, else how long the first one took to come (never under two seconds).
       const ms = fw.length >= 2 ? fw[1][0] - fw[0][0] : fw[0][0];
-      autos.set(i, { auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }) });
+      autos.set(i, { auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }), ...(a.here ? { cur: a.here } : {}) });
     });
     const found = await pressArrows(page, [...autos.keys()]);
     if (found.error) { res.error = found.error; }
@@ -229,15 +241,41 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true }
     await page.mouse.move(0, 0);
     const arrows = Array.isArray(found) ? found : [];
     res.arrows = arrows.length; res.drag = drags.size; res.auto = autos.size;
+    // The class name the site gives the item its row stands on (a slideshow whose slides sit side by side in a
+    // scrolling box, each one's picture see-through until its slide is "is-active": our player scrolled Opro
+    // Mouthguards' hero from slide to slide and the picture stayed the one saved, the other slide an empty band;
+    // Shopify held-back stores, 2026-12-22). Each row that gets a player is moved on by one item and read again: a name
+    // the item left has lost and the item reached has gained is the row's "here" name. Not on Squarespace until a
+    // site check.
+    const marked = [...new Set([...arrows.map((f) => f.box), ...drags, ...autos.keys()])];
+    const curs = !cur ? [] : await page.evaluate(async (ids) => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
+      const put = (e, x) => { const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; };
+      for (const i of ids) {
+        const e = document.querySelector(`[data-pv-scq="${i}"]`); if (!e) continue;
+        let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
+        const K = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (K.length < 2 || K.length > 40) continue;
+        const at = () => { const l = e.getBoundingClientRect().left; let b = 0, bd = Infinity; K.forEach((c, j) => { const d = Math.abs(c.getBoundingClientRect().left - l); if (d < bd) { bd = d; b = j; } }); return b; };
+        const cls = () => K.map((c) => new Set(String(c.getAttribute('class') || '').split(/\s+/).filter(Boolean)));
+        const home = e.scrollLeft, i0 = at(), C0 = cls(), j = i0 + 1 < K.length ? i0 + 1 : i0 - 1;
+        put(e, home + K[j].getBoundingClientRect().left - K[i0].getBoundingClientRect().left); await wait(700);
+        const i1 = at(), C1 = cls();
+        put(e, home); await wait(450);
+        if (i1 === i0) continue;
+        const t = [...C0[i0]].filter((c) => !C1[i0].has(c) && C1[i1].has(c) && !C0[i1].has(c));
+        if (t.length && t.length <= 4) out.push([i, t]);
+      }
+      return out;
+    }, marked).catch(() => []);
     const marks = arrows.map((f) => ({ ...f, by: pressSize(f) }));
-    res.list = await page.evaluate(([marks, drags, autos]) => {
+    res.list = await page.evaluate(([marks, drags, autos, curs]) => {
       const out = []; let id = 0;
       const boxes = [...document.querySelectorAll('[data-pv-scq]')];
       boxes.forEach((e) => {
         const i = +e.getAttribute('data-pv-scq'), mine = marks.filter((m) => m.box === i), a = autos.find(([k]) => k === i);
         if (!mine.length && !drags.includes(i) && !a) return;
         // A box that hides what overflows (the theme moved it itself): in the copy a finger scrolls it as a scrolling box.
-        const cfg = { id }; if (getComputedStyle(e).overflowX === 'hidden') cfg.clip = 1; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]);
+        const cfg = { id }; if (getComputedStyle(e).overflowX === 'hidden') cfg.clip = 1; if (drags.includes(i)) cfg.drag = 1; if (mine.some((m) => m.loop)) cfg.loop = 1; if (a) Object.assign(cfg, a[1]); { const c = curs.find(([k]) => k === i); if (c && !cfg.cur) cfg.cur = c[1]; }
         e.setAttribute('data-pv-scr', JSON.stringify(cfg));
         let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
         if (p !== e) p.setAttribute('data-pv-scr-items', id);
@@ -246,7 +284,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true }
         id++;
       });
       return out;
-    }, [marks, [...drags], [...autos]]).catch(() => []);
+    }, [marks, [...drags], [...autos], curs]).catch(() => []);
   } finally {
     await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } scrollTo(0, y); }, y0).catch(() => {});
   }
@@ -286,8 +324,10 @@ var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-s
 function ends(){var x=tgt!==null?tgt:s.scrollLeft,m=max(),w=m<=1||x<=1?'s':x>=m-1?'e':'a';btns.forEach(function(b,i){var o=sts[i]&&sts[i][w];if(!o)return;
 for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k],'important')}})}
 btns.forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(byOf(b));ends();auto()},true)});
-var st;s.addEventListener('scroll',function(){clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
-addEventListener('load',ends);addEventListener('resize',ends);ends();
+function here(){if(!c.cur)return;var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return;var l=s.getBoundingClientRect().left,b=0,bd=Infinity;
+k.forEach(function(e,i){var d=Math.abs(e.getBoundingClientRect().left-l);if(d<bd){bd=d;b=i}});k.forEach(function(e,i){c.cur.forEach(function(n){if(e.classList.contains(n)!==(i===b))e.classList.toggle(n,i===b)})})}
+var st;s.addEventListener('scroll',function(){here();clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
+addEventListener('load',ends);addEventListener('resize',ends);ends();here();
 var timer=null;function auto(){clearTimeout(timer);if(!c.auto||reduce||window.__pvStill)return;
 timer=setTimeout(function tick(){if(!document.hidden&&!held&&!window.__pvStill){if(s.scrollLeft>=max()-2)to(0);else go(c.autoBy||'f:1')}timer=setTimeout(tick,c.auto)},c.auto)}
 auto();
