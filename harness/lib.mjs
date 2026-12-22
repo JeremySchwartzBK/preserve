@@ -472,6 +472,11 @@ export function markPromos() {
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
+    // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
+    // site's header, whatever its message strip says: one built from plain boxes, with "Free shipping on orders
+    // $120+" in the strip and a close button in its shut menu drawer, was dropped whole from Primitive Skate's phone
+    // copy (Shopify held-back stores, 2026-12-22). Not on Squarespace until a site check there.
+    if (!SQS && (e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
   // A cookie notice drawn wholly inside a component we can look into, by an element of the page that is not pinned
