@@ -4529,16 +4529,36 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       // A range a few pixels wide is the page settling while the window changed, not a version of its own (amby.com).
       if (to !== '' && to - from < 40) continue;
       const x = r.gone ? { i: key.split(' ')[0], s: key.split(' ').slice(1).join(' ') } : V.seen[key], p = window.__pvVfind(+x.i); if (!p) continue;
-      if (r.gone) { if (!took.has(+x.i)) continue; const c = [...p.children].find((c) => sig(c) === x.s); if (c) { c.setAttribute('data-pv-wband', from + ',' + to); k++; } continue; }
+      if (r.gone) { if (!took.has(+x.i)) continue; (window.__pvVband ||= {})[key] = from + ',' + to; const c = [...p.children].find((c) => sig(c) === x.s); if (c) { c.setAttribute('data-pv-wband', from + ',' + to); k++; } continue; }
       const after = x.after && [...p.children].find((c) => sig(c) === x.after);
       // Names the page's own parts carry are theirs: a link to "#pricing" goes to the part of this width.
       for (const e of [x.c, ...x.c.querySelectorAll('[id]')]) if (e.id && document.getElementById(e.id)) e.removeAttribute('id');
       if (after) after.after(x.c); else p.prepend(x.c);
       x.c.setAttribute('data-pv-wband', from + ',' + to); k++; took.add(+x.i);
     }
-    delete window.__pvV; delete window.__pvVfind;
+    window.__pvVgone = Object.entries(ranges).filter(([, r]) => r.gone).map(([key]) => key);
     return k;
   }, [ranges, exact]);
+  // The site can draw a part of this width again at once, once others are put in beside it (Framer, its server wrapper
+  // drawn anew with other class names): Billow's 1440 picture label lost its mark that way and showed beside the 1024
+  // one. A moment later, a parent that took parts of other widths and holds exactly one unmarked part of a kind that is
+  // not there at every width gets the range its lost part of this width had.
+  await sleep(1500);
+  await page.evaluate(() => {
+    const V = window.__pvV, sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
+    const byParent = {}; for (const key of window.__pvVgone || []) (byParent[key.split(' ')[0]] ||= []).push(key);
+    for (const [i, keys] of Object.entries(byParent)) {
+      const p = window.__pvVfind(+i); if (!p) continue;
+      const always = new Set(Object.values(V.at).map((A) => A[i] || []).reduce((a, b) => a.filter((x) => b.includes(x))));
+      const marked = [...p.children].filter((c) => c.hasAttribute('data-pv-wband'));
+      const gone = marked.filter((c) => keys.some((k) => k.endsWith(' ' + sig(c))));
+      if (gone.length >= keys.length) continue;
+      const loose = [...p.children].filter((c) => !c.hasAttribute('data-pv-wband') && !always.has(sig(c)) && !/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE)$/.test(c.tagName));
+      const band = window.__pvVband && window.__pvVband[keys[0]];
+      if (keys.length === 1 && loose.length === 1 && band) loose[0].setAttribute('data-pv-wband', band);
+    }
+    delete window.__pvV; delete window.__pvVfind; delete window.__pvVgone; delete window.__pvVband;
+  }).catch(() => {});
   // The live tab is still looked at after this (the reference shots the check compares with): there too each part
   // shows only at its widths, or the page at 1440 stacks every width's header and hero (Billow, twice as long).
   const bands = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-pv-wband]')].map((e) => e.getAttribute('data-pv-wband')))]);
