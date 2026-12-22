@@ -2266,8 +2266,8 @@ function drivesTimedParts($, t) {
   });
   return hit;
 }
-// The recorded round made ready for our player: a part inside something another player of ours moves is left to
-// that player, and every part is put on the stop the round's record names as the saved one (the page went on changing
+// The recorded round made ready for our player: a round that reaches inside something another player of ours moves
+// is left to that player, and every part is put on the stop the round's record names as the saved one (the page went on changing
 // between the record and the saving, so parts could be caught on different stops: BetterPet's copy showed the word
 // of one stop over the picture of another).
 function settleTimedParts($) {
@@ -2275,9 +2275,16 @@ function settleTimedParts($) {
   const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').removeAttr('data-pv-tp'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
   const cur = ((c.cur | 0) % c.n + c.n) % c.n; let n = 0;
+  // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
+  // would be moved by two timers. The whole round is left to it.)
+  if ($('[data-pv-tp]').filter((_, e) => $(e).closest('[data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack]').length > 0).length) return drop();
   $('[data-pv-tp]').each((_, e) => {
     let p = null; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch {}
-    if (!p || !Array.isArray(p.s) || p.s.length !== c.n || $(e).closest('[data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack]').length) { $(e).removeAttr('data-pv-tp'); return; }
+    if (!p || !Array.isArray(p.s) || p.s.length !== c.n) { $(e).removeAttr('data-pv-tp'); return; }
+    // One driver for one part: a picture the round fades in every few seconds was also recorded as coming in when
+    // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
+    // (three of BetterPet's five pictures on phone).
+    $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
     n++;

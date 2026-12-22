@@ -7,6 +7,7 @@ import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
 
@@ -971,6 +972,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
   // And parts an endless animation keeps moving (lib.mjs ENDLESS_MOTION_RECTS).
   out.videoMask.push(...await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => []));
+  // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
+  out.videoMask.push(...await page.evaluate(TIMED_PART_RECTS).catch(() => []));
   const stuck = stuckList.length;
   out.stuckInvisible = stuck; out.stuckSamples = stuckList.slice(0, 4);
   // Faces the page actually drew with, once scrolled through (a browser loads a face only when text needs it), so the

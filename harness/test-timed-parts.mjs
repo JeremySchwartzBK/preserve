@@ -64,7 +64,8 @@ try {
   assert.equal(settleTimedParts($), 4);
   assert.equal($('.word').text(), w.t[cur]); assert.ok($('.word').hasClass('is-' + w.t[cur].toLowerCase()) && $('.word').attr('class').split(/\s+/).filter((c) => /^is-/.test(c)).length === 1);
   assert.equal($('.pic.is-on').length, 1); assert.ok(JSON.parse($('.pic.is-on').attr('data-pv-tp')).s[cur].includes('is-on'), 'the picture of the saved stop is on');
-  const $2 = cheerio.load(html); $2('.word').wrap('<div data-pv-gal="{}"></div>'); assert.equal(settleTimedParts($2), 3, 'a part inside a slideshow of ours is left to its player');
+  const $2 = cheerio.load(html); $2('.word').wrap('<div data-pv-gal="{}"></div>'); assert.equal(settleTimedParts($2), 0, 'a round that reaches inside a slideshow of ours is left to its player');
+  assert.ok(!$2('[data-pv-tp]').length && !$2('html').attr('data-pv-tparts'), 'with no mark left');
 
   // 3. The copy goes round from the saved stop.
   const q = await b.newPage({ viewport: { width: 900, height: 600 } });

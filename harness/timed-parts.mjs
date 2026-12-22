@@ -92,6 +92,12 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
   }, [quietMs, maxMs, TP_SKIP]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
+// Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has
+// got to when it is photographed, so picture comparisons leave them out (check.mjs videoMask, resize.mjs), as they do
+// a slideshow that plays by itself. Whether the copy goes round is for the motion check.
+export const TIMED_PART_RECTS = () => document.documentElement.hasAttribute('data-pv-tparts') ? [...document.querySelectorAll('[data-pv-tp]')].map((e) => { const r = e.getBoundingClientRect(), w = document.documentElement.clientWidth;
+  const x0 = Math.max(0, r.left), x1 = Math.min(w, r.right); return { x: x0 + scrollX, y: r.top + scrollY, w: x1 - x0, h: r.height }; }).filter((m) => m.w > 2 && m.h > 2) : [];
+
 // Goes round as the site did: at each stop every marked part gets that stop's class names and words, and the root
 // names the stop (data-pv-tps; none on the stop the page was saved on, whose look is the page's own). Starts from the
 // saved stop. Stays put with reduced motion and while our own tools read the copy.
