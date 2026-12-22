@@ -1103,6 +1103,9 @@ if(document.readyState==='complete')setTimeout(go,300);else addEventListener('lo
 // with everything already there; Ryan Matthew Cohn, 2026-12-12), a browser animation cannot move it. Such a property
 // is found by running the animation to its end and seeing nothing change; it is then written on the part itself each
 // frame, read from the same animation playing on a hidden stand-in of the part's size, and taken off again at the end.
+// A part the scroll player also moves (SCROLL_FX_SCRIPT writes its look on the part itself, which no browser animation
+// can move) is driven the same way; at the end the scroll player is asked to paint again, so a visitor who scrolled
+// while the opening played finds the part where the scroll puts it.
 // Where a part stands is read as the capture read it: its place as laid out plus the shift of whatever holds it (a
 // photo wall that moves each tile to its place with a transform; The Babe, 2026-12-15).
 const REVEAL_SCRIPT = `<script id="preserve-reveal">(function(){
@@ -1122,7 +1125,7 @@ function drive(o,H){var el=o.el,pr=document.createElement('i'),was={};pr.style.c
 document.body.appendChild(pr);var pa=[];o.sp.forEach(function(s){if(s)try{pa.push(pr.animate(s[0],s[1]))}catch(e){}});var cp=getComputedStyle(pr);
 H.forEach(function(p){was[p]=[el.style.getPropertyValue(kb(p)),el.style.getPropertyPriority(kb(p))]});
 (function f(){H.forEach(function(p){el.style.setProperty(kb(p),cp[p],'important')});
-if(pa.every(function(a){return a.playState==='finished'})){H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();return}
+if(pa.every(function(a){return a.playState==='finished'})){H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();if(el.hasAttribute('data-pv-scroll'))try{dispatchEvent(new Event('scroll'))}catch(e){}return}
 requestAnimationFrame(f)})()}
 function go(o){o.done=true;var H=[];try{H=held(o)}catch(e){}if(H.length)drive(o,H);
 var n=o.as.length;o.as.forEach(function(a){a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};a.play()})}
