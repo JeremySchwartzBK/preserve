@@ -1731,6 +1731,15 @@ export async function scrollReveals(page) {
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
   await sleep(1500);
+  // One that takes longer than that wait (a picture that eases out of a slight zoom over 8.5 seconds as its section
+  // comes in) was read part way, read again further on once the page was back at the top, and so dropped as "not
+  // shown for good": the copy's picture stood still where the live one moves (Tenn Travel, Shopify working set,
+  // 2026-12-22). What is still running on a part seen coming in, and ends, is taken to its end before the first
+  // look; one that the page undoes at the top still reads differently there. Not Squarespace until a site check.
+  // PRESERVE_OFF=longReveals
+  if (otherPlatform() && !ruleOff('longReveals')) await page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; for (const a of e.getAnimations()) { try { const t = a.effect.getComputedTiming(); if (a.playState === 'running' && isFinite(t.endTime)) a.finish(); } catch {} } }
+  }).catch(() => {});
   const look = () => page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) { if (!e.__pvRv) continue; const cs = getComputedStyle(e); e.__pvRvLook = [cs.opacity, cs.transform, cs.translate, cs.scale, cs.rotate, cs.clipPath].join('|'); } });
   await look();
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });

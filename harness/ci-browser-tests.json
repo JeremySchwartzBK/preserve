@@ -127,6 +127,7 @@
   {"name": "A reviews badge and a preview link are not read as previous arrows", "file": "test-controls-not-arrows.mjs", "secs": 10},
   {"name": "A slideshow pause button is not judged by pictures", "file": "test-controls-slideshow-pause.mjs", "secs": 8},
   {"name": "A part our own pointer moves left changed is put back before the page is saved", "file": "test-pointer-marks.mjs", "secs": 8},
+  {"name": "An entrance longer than the recorder waits is still kept", "file": "test-reveal-long.mjs", "secs": 30},
   {"name": "A drawer parked beside the window is not an overlay left behind", "file": "test-check-parked-drawer.mjs", "secs": 30},
   {"name": "A buy button outside any form shows the snapshot note", "file": "test-replica-buy-button.mjs", "secs": 10},
   {"name": "An icon drawn with a variable in its attribute keeps its line in the copy", "file": "test-own-css-attr-var.mjs", "secs": 30},
