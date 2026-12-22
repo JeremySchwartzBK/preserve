@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -147,7 +147,7 @@ async function open(browser, url, prof, isCopy) {
   await page.goto(url, { waitUntil: 'load', timeout: 90000 });
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
-  await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important}' }).catch(() => {});
+  await addStyle(page, 'html,body{scroll-behavior:auto!important}');
   const vh = await page.evaluate(() => innerHeight), H = await page.evaluate(() => document.documentElement.scrollHeight);
   // Through the page once, slowly enough for widgets that load when scrolled near (Elfsight reviews, Tortacos), then
   // a moment for them to draw.
