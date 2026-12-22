@@ -213,6 +213,32 @@ export function noteSplitText(html) {
 
 export { LATE_STARTS, lateStarts };
 
+// Our marks (data-pv-*) on the page, each with where its element sits (child numbers from the body down), so that
+// they can be put back on a part the site has drawn again in the same place (see keepMarks where the presses run).
+export function noteMarks() {
+  const L = window.__pvMarks = [];
+  for (const e of document.body.querySelectorAll('*')) {
+    const at = [...e.attributes].filter((a) => a.name.startsWith('data-pv-')); if (!at.length) continue;
+    const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
+    L.push({ e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: at.map((a) => [a.name, a.value]) });
+  }
+  return L.length;
+}
+export function restoreMarks() {
+  const L = window.__pvMarks || []; delete window.__pvMarks;
+  let gone = 0, back = 0;
+  const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
+  for (const m of L) {
+    if (m.e.isConnected) continue; gone++;
+    let x = document.body; for (const i of m.path) { x = x && x.children[i]; if (!x) break; }
+    // The same kind of element in the same place (its first class name the same: the rest can be state the page
+    // changes as it is scrolled or pointed at).
+    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) continue;
+    let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n)) { x.setAttribute(n, v); any = true; }
+    if (any) back++;
+  }
+  return { marks: L.length, gone, back };
+}
 export function snapshotDom() {
   for (const st of document.querySelectorAll('style')) {
     try {
@@ -4265,6 +4291,13 @@ export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 11
       const probe = document.createElement('i');
       const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k); return o; };
       const at = (L, t) => { let v = L[0][1]; for (const x of L) { if (x[0] <= t) v = x[1]; else break; } return v; };
+      // The box as the site's code last left it, so that it can be put back so once our copy of it is made: a
+      // framework that keeps its own record of what it put in the box (React) breaks when it next changes the box and
+      // finds it changed under it, and then draws the whole page again from nothing, taking every mark the capture had
+      // put on it so far (Harvey's logo wall, 2026-12-22: all 22 scroll entrances lost). Taken out of the page whole,
+      // as the site's code left it, the box can go on being worked by that code unseen.
+      const was = new Map(), attrs = new Map();
+      for (const e of [g, ...g.querySelectorAll('*')]) { was.set(e, [...e.childNodes]); attrs.set(e, ['style', 'data-pv-at', 'data-pv-hide'].map((a) => [a, e.getAttribute(a)])); }
       // Each kept element back in the page where it was, with the written styles it had while its set stood.
       const first = new Map(); for (const x of sets) for (const o of x.nodes) if (!first.has(o)) first.set(o, x.s);
       for (const o of all) {
@@ -4298,7 +4331,10 @@ export async function swaps(page, { watchMs = 46000, maxBoxes = 2, budgetMs = 11
       for (const o of all) { const e = o.n; e.setAttribute('data-pv-hide', e.style.getPropertyValue('display') + (e.style.getPropertyPriority('display') ? '!' : '')); e.style.setProperty('display', 'none', 'important'); }
       if (window.__pvActs) window.__pvActs.n = N;
       // The box as it now stands takes the box's place; the site's code goes on working the one taken out.
-      g.removeAttribute('data-preserve-swapbox'); const c = g.cloneNode(true); g.replaceWith(c);
+      g.removeAttribute('data-preserve-swapbox'); const c = g.cloneNode(true);
+      for (const [e, kids] of was) if (kids.length !== e.childNodes.length || kids.some((k, j) => k !== e.childNodes[j])) e.replaceChildren(...kids);
+      for (const [e, L] of attrs) for (const [a, v] of L) { if (v === null) e.removeAttribute(a); else if (e.getAttribute(a) !== v) e.setAttribute(a, v); }
+      g.replaceWith(c);
       let el = document.getElementById('preserve-acts-data');
       if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
       let D = []; try { D = JSON.parse(el.textContent || '[]'); } catch {}
@@ -4880,7 +4916,13 @@ export async function capture(url, outDir) {
     if (prof === 'desktop' && !ruleOff('pointers')) (info.pointers ||= {})[prof] = await pointerFollowers(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (prof === 'desktop' && !ruleOff('pointerFields')) (info.pointerFields ||= {})[prof] = await pointerFields(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Clicks and hovers that plugins drive, recorded for our stand-in (interact.mjs, build.mjs ACT_SCRIPT).
+    // A press can make the site's own framework draw a whole part of the page again from nothing (Harvey's header
+    // button: React took out the part holding all of the page's content and put a new one in), and every mark the
+    // capture had put on it so far went with it: all of Harvey's scroll entrances were lost (custom-site round 0,
+    // 2026-12-22). Our marks are noted before the presses and put back on the part drawn in the same place after.
+    if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await shadowStills(page, outDir, prof, info);
