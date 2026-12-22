@@ -4415,7 +4415,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
   const W = vp.width, H = vp.height;
   // The kinds of children each parent holds, by tag and class names.
   const look = (w) => page.evaluate(([w, first]) => {
-    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, gone: {} };
+    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, at: {} };
     const sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
     // A parent is found again by where it sits, not as the same element: the site may have drawn it again too.
     const kind = (e) => e.tagName + '.' + (String(e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
@@ -4436,40 +4436,50 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       }
       return 0;
     }
-    let n = 0;
+    // What each parent holds at this width. A kind of child not there when the step began is kept (cloned) the first
+    // time it is seen; which of them belong to other widths is decided at the end, against what the parent holds once
+    // the window is back at this width (Framer draws its parts again after the first change of width, with other
+    // class names: compared with the page as it arrived, Billow's own parts at 1440 were taken for parts of 1536 up
+    // and its hero showed twice at 1024).
+    let n = 0; const at = (V.at[w] ||= {});
     V.paths.forEach((_, i) => {
       const p = find(i); if (!p) return;
       // A wrapper drawn as only its children (display: contents, as Framer's per-width variants are) has no box of its own.
       const tall = (c) => getComputedStyle(c).display === 'contents' ? [...c.children].some(tall) : c.getBoundingClientRect().height >= 2;
       const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(sig(c), c);
+      at[i] = [...now.keys()];
       for (const [s, c] of now) if (!V.base[i].has(s)) {
-        const k = i + ' ' + s, x = V.seen[k] ||= { i, s, w: [], c: null, after: null };
-        x.w.push(w); n++;
+        const k = i + ' ' + s, x = V.seen[k] ||= { i, s, c: null, after: null };
         if (!x.c) {
-          x.c = c.cloneNode(true); x.after = c.previousElementSibling ? sig(c.previousElementSibling) : null;
+          n++; x.c = c.cloneNode(true); x.after = c.previousElementSibling ? sig(c.previousElementSibling) : null;
           // Pictures as the browser chose them at that width, so the copy keeps what was loaded.
           const a = [c, ...c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG'), b = [x.c, ...x.c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG');
           a.forEach((y, j) => { if (b[j] && y.currentSrc) { b[j].setAttribute('src', y.currentSrc); b[j].removeAttribute('srcset'); b[j].removeAttribute('loading'); } });
         }
       }
-      // (A child of this width that is gone at that width: only when something of a new kind took its parent's room.)
-      for (const s of V.base[i]) if (!now.has(s) && [...now.keys()].some((t) => !V.base[i].has(t))) ((V.gone[i + ' ' + s] ||= { i, s, w: [] }).w.push(w));
     });
     return n;
   }, [w, w === W]);
-  const has = (w, k, gone) => page.evaluate(([w, k, gone]) => { const V = window.__pvV; const x = (gone ? V.gone : V.seen)[k]; return !!x && x.w.includes(w); }, [w, k, gone]);
+  // At width w, is the kept part of key k there (gone: is this width's part of key k missing, with another width's
+  // part in its parent's room)? Against what each parent holds back at this width ("end").
+  const has = (w, k, gone) => page.evaluate(([w, k, gone]) => {
+    const V = window.__pvV, [i, ...r] = k.split(' '), s = r.join(' '), L = V.at[w] && V.at[w][i], E = V.at.end && V.at.end[i];
+    if (!L || !E) return false;
+    if (!gone) return L.includes(s);
+    return !L.includes(s) && L.some((t) => !E.includes(t));
+  }, [w === W ? 'end' : w, k, gone]);
   await look(W);
   const probes = WV_PROBES.filter((w) => w !== W);
   for (const w of probes) { await page.setViewportSize({ width: w, height: H }); await sleep(1200); await look(w); }
-  // A new kind seen at this width too is the site's own part drawn again, not one of another width: dropped.
-  await page.setViewportSize({ width: W, height: H }); await sleep(1200);
-  const keys = await page.evaluate(([W]) => {
-    const V = window.__pvV, sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
-    const here = (i, s) => { const p = window.__pvVfind(i); return !!p && [...p.children].some((c) => sig(c) === s); };
-    for (const k of Object.keys(V.seen)) { const x = V.seen[k]; if (here(x.i, x.s) || x.w.length < 1) delete V.seen[k]; }
-    for (const k of Object.keys(V.gone)) { const x = V.gone[k]; if (!here(x.i, x.s)) delete V.gone[k]; }
-    return { seen: Object.keys(V.seen), gone: Object.keys(V.gone) };
-  }, [W]);
+  await page.setViewportSize({ width: W, height: H }); await sleep(1200); await look('end');
+  // Parts of other widths: kinds a parent does not hold back at this width. Parts of this width that may make room
+  // for them: what it does hold, where at some width it does not and holds another kind instead.
+  const keys = await page.evaluate(() => {
+    const V = window.__pvV, E = V.at.end, seen = [], gone = new Set();
+    for (const k of Object.keys(V.seen)) { const x = V.seen[k]; if (!E[x.i] || E[x.i].includes(x.s)) { delete V.seen[k]; continue; } seen.push(k); }
+    for (const w of Object.keys(V.at)) { if (w === 'end') continue; for (const i of Object.keys(V.at[w])) { const L = V.at[w][i]; if (!E[i] || !L.some((t) => !E[i].includes(t))) continue; for (const s of E[i]) if (!L.includes(s)) gone.add(i + ' ' + s); } }
+    return { seen, gone: [...gone] };
+  });
   if (!keys.seen.length) { await page.evaluate(() => { delete window.__pvV; delete window.__pvVfind; }); return 0; }
   // The range each shows at: from the probes it was seen at, each edge then narrowed between the last width it showed
   // at and the first it didn't. Every edge is looked at once for all parts that share it.
@@ -4509,13 +4519,13 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       const from = r.from && r.from[1] ? exact[r.from.join('-')] : 0, to = r.to ? exact[r.to.join('-')] : '';
       // A range a few pixels wide is the page settling while the window changed, not a version of its own (amby.com).
       if (to !== '' && to - from < 40) continue;
-      const x = (r.gone ? V.gone : V.seen)[key], p = window.__pvVfind(x.i); if (!p) continue;
-      if (r.gone) { if (!took.has(x.i)) continue; const c = [...p.children].find((c) => sig(c) === x.s); if (c) { c.setAttribute('data-pv-wband', from + ',' + to); k++; } continue; }
+      const x = r.gone ? { i: key.split(' ')[0], s: key.split(' ').slice(1).join(' ') } : V.seen[key], p = window.__pvVfind(+x.i); if (!p) continue;
+      if (r.gone) { if (!took.has(+x.i)) continue; const c = [...p.children].find((c) => sig(c) === x.s); if (c) { c.setAttribute('data-pv-wband', from + ',' + to); k++; } continue; }
       const after = x.after && [...p.children].find((c) => sig(c) === x.after);
       // Names the page's own parts carry are theirs: a link to "#pricing" goes to the part of this width.
       for (const e of [x.c, ...x.c.querySelectorAll('[id]')]) if (e.id && document.getElementById(e.id)) e.removeAttribute('id');
       if (after) after.after(x.c); else p.prepend(x.c);
-      x.c.setAttribute('data-pv-wband', from + ',' + to); k++; took.add(x.i);
+      x.c.setAttribute('data-pv-wband', from + ',' + to); k++; took.add(+x.i);
     }
     delete window.__pvV; delete window.__pvVfind;
     return k;
