@@ -30,14 +30,22 @@ export async function parkPointer(page, x = 1, y = 1) {
 // PRESERVE_OFF=pointerMarks
 export async function watchPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return;
-  await page.evaluate(() => {
+  await page.evaluate((moved) => {
     if (window.__pvPm) return;
     // orig: each part's classes before the first change of any kind; tok: the class names the page wrote on it while
     // answering the pointer; np: the names it wrote on it at any other time.
     const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), on: 0, gen: 0 };
     // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
     // before that turn does, and what it changes is not the pointer's doing).
-    const arm = () => { const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0); };
+    // Only a pointer that has itself moved counts. When the page scrolls beneath a resting pointer the browser also
+    // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
+    // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
+    // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
+    let lx = null, ly = null;
+    const arm = (ev) => {
+      if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY; if (same) return; }
+      const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
+    };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'touchstart']) window.addEventListener(t, () => { pm.gen++; pm.on = 0; }, true);
     const set = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
@@ -51,7 +59,7 @@ export async function watchPointerMarks(page) {
         for (const t of new Set([...was, ...now])) if (was.has(t) !== now.has(t)) { if (!m) into.set(e, m = new Set()); m.add(t); }
       }
     }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-  }).catch(() => {});
+  }, !ruleOff('pointerMoved')).catch(() => {});
 }
 // Each class name the pointer's arrival wrote on a part goes back to how the part had it before anything changed. A
 // name it wrote that the page also wrote a moment later by a timer is the same switch finishing (Tenn Travel takes

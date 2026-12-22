@@ -129,6 +129,7 @@
   {"name": "A reviews badge and a preview link are not read as previous arrows", "file": "test-controls-not-arrows.mjs", "secs": 10},
   {"name": "A slideshow pause button is not judged by pictures", "file": "test-controls-slideshow-pause.mjs", "secs": 8},
   {"name": "A part our own pointer moves left changed is put back before the page is saved", "file": "test-pointer-marks.mjs", "secs": 8},
+  {"name": "A class the page writes on scroll under a resting pointer is not put back", "file": "test-pointer-marks-scroll.mjs", "secs": 8},
   {"name": "An entrance longer than the recorder waits is still kept", "file": "test-reveal-long.mjs", "secs": 30},
   {"name": "A scroll entrance waits even where the part carries its own opening animation", "file": "test-reveal-own-entrance.mjs", "secs": 12},
   {"name": "A row that moves by itself is saved back on its first slide", "file": "test-capture-rows-home.mjs", "secs": 12},
