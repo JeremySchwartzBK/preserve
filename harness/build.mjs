@@ -532,6 +532,9 @@ function strip(){var S=cfg.strip,sl=S.sl.map(function(j){return els[j]});if(sl.s
 var N=sl.length,par=sl[0].parentElement,skip={};S.sl.forEach(function(j){skip[j]=1});
 var W=[],nat=[],st=[],L=0,pw=0,vl=0,vr=0,pos=S.cur[0],raf=0,shown=0,tgt=null,rn={};
 ['c','v','o'].forEach(function(r){for(var k in (S.roles||{})[r]||{})rn[k]=1});
+// A site that writes "hidden" on every slide but the one shown (Webflow's slider) had its next slide brought in still
+// hidden: the arrow emptied the slideshow (wepropel.org, 2026-12-22). A slide in view is shown, one out of view hidden again.
+var c0=((Math.round(pos)%N)+N)%N,vh=sl[c0].style.visibility!=='hidden'&&sl.some(function(e){return e.style.visibility==='hidden'});
 function tf(e,v){if(v)e.style.setProperty('transform',v,'important');else e.style.removeProperty('transform')}
 var fit=null;function fitH(){if(!S.vh)return;if(!fit){fit=[];for(var a=par;a;a=a.parentElement){if(/px$/.test(a.style.height)&&Math.abs(parseFloat(a.style.height)-S.vh)<2)fit.push(a);if(a===g)break}}
 var mh=0;sl.forEach(function(e){mh=Math.max(mh,e.getBoundingClientRect().height)});if(mh)fit.forEach(function(a){a.style.height=mh+'px'})}
@@ -552,7 +555,7 @@ function lim(p){return S.inf?p:Math.max(S.cur[0],Math.min(S.max,p))}
 function role(e,r){var a=(S.roles||{})[r]||{};for(var k in rn){if(a[k]==null)e.removeAttribute(k);else if(e.getAttribute(k)!==a[k])e.setAttribute(k,a[k])}}
 function paint(){if(!L)return;var o=off(pos),lo=vl-(L-(vr-vl))/2,c=((Math.round(pos)%N)+N)%N;
 sl.forEach(function(e,j){var x=st[j]-o;if(S.inf)x=((x-lo)%L+L)%L+lo;var on=x<vr&&x+W[j]>vl;
-tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999)+'px, 0px, 0px)');role(e,j===c?'c':on?'v':'o');seen(j,on)})}
+tf(e,'translate3d('+(on?(x-nat[j]).toFixed(2):-9999)+'px, 0px, 0px)');role(e,j===c?'c':on?'v':'o');if(vh&&(e.style.visibility==='hidden')===on)e.style.visibility=on?'':'hidden';seen(j,on)})}
 // Squarespace's reel marks a picture data-visible while any of it is on screen, so the site's own fade from the section
 // colour plays as it slides in; the capture only saw pictures at rest (Borrachito, Jeremy's review 2026-11-30).
 var dv;function seen(j,on){dv=dv||sl.map(function(e){var a=[].slice.call(e.querySelectorAll('[data-visible]'));if(e.hasAttribute('data-visible'))a.push(e);return a});
@@ -599,6 +602,13 @@ if(!g.style.touchAction)g.style.touchAction='pan-y'}
 g.__pvShow=function(i){cancelAnimationFrame(raf);tgt=null;if(i<0){back(skip);pos=S.cur[0];shown=0;paint();return}if(S.cur[i]!=null)pos=S.cur[i];shown=i;put(i,skip);paint()};
 function lay(){measure();paint()}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(lay,60)});
+// A strip the player drifts is not also carried by the site's own stylesheet animation: one that never ends and moves
+// the strip, its slides or a box between them stayed in the copy and ran under the player, so the strip went by at
+// twice the speed with holes in it (saasholic.com's logo strip on a phone, 2026-12-22).
+if(S.drift&&!reduce){var own=sl.slice();for(var bx=par;bx;bx=bx.parentElement){own.push(bx);if(bx===g)break}
+own.forEach(function(e){(e.getAnimations?e.getAnimations():[]).forEach(function(a){try{var t=a.effect&&a.effect.getComputedTiming();
+if(!a.animationName||a.effect.target!==e||!t||t.iterations!==Infinity)return;
+if(a.effect.getKeyframes().some(function(k){return'transform'in k||'translate'in k||'left'in k||'marginLeft'in k}))e.style.setProperty('animation','none','important')}catch(x){}})})}
 addEventListener('load',lay);lay();auto();
 if(S.drift&&!reduce){var inView=true,lt=0;if(window.IntersectionObserver)new IntersectionObserver(function(en){inView=en[en.length-1].isIntersecting}).observe(g);
 (function tick(now){if(lt&&inView&&L&&!window.__pvStill&&!document.hidden){pos=inv(off(pos)+S.drift*Math.min(100,now-lt)/1000,pos);pos=((pos%N)+N)%N;paint()}lt=now;requestAnimationFrame(tick)})(0)}
