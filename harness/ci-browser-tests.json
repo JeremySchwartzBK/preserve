@@ -417,5 +417,6 @@
   {"name": "No transform is written where the live page had none, so pinned parts stay pinned", "file": "test-scroll-fx-none.mjs", "secs": 5},
   {"name": "Our styles still apply on a site whose security policy refuses written styles (Boom Supersonic)", "file": "test-add-style-csp.mjs", "secs": 10},
   {"name": "Owner code kept in a page sees the page's whole look before it runs (a row measured at 0 wide looped for good)", "file": "test-atf-owner-code.mjs", "secs": 40},
-  {"name": "Like pieces the owner's code makes share one rule each, not one per piece", "file": "test-own-css-adopted-once.mjs", "secs": 60}
+  {"name": "Like pieces the owner's code makes share one rule each, not one per piece", "file": "test-own-css-adopted-once.mjs", "secs": 60},
+  {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25}
 ]

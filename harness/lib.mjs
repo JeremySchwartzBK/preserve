@@ -804,6 +804,14 @@ export const ENDLESS_MOTION_RECTS = () => {
       if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
     } catch {}
   }
+  // And a drawing an animation player keeps redrawing (lottie.mjs): the page's code moves it, so no animation of
+  // the page's styles shows it, and a photo catches whatever frame it is at.
+  for (const s of document.querySelectorAll('svg')) {
+    try {
+      if (!s.querySelector('[id^="__lottie_element_"]') || s.closest('svg svg')) continue;
+      const r = s.getBoundingClientRect(); if (r.width > 20 && r.height > 20) out.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+    } catch {}
+  }
   return out;
 };
 

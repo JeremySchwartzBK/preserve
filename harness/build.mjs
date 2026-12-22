@@ -10,6 +10,7 @@ import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
 import { OVERLAY_SELECTORS, PROFILES } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+import { LOTTIE_SCRIPT } from './lottie.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -2657,6 +2658,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
+      if (!ruleOff('drawnAnimations') && $('[data-pv-lottie]').length) $('body').append(LOTTIE_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
