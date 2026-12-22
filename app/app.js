@@ -1877,8 +1877,8 @@ function guestCards(from) {
     <div id="step2" hidden><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
       <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
       <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div></div>
-    <p class="err" id="err" hidden></p><button class="btn wide" id="go" hidden>Next</button>
-    <p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back</button></p></form>
+    <p class="err" id="err" hidden></p><p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back to page selector</button></p>
+    <button class="btn wide" id="go" hidden>Next</button></form>
     <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
   wireGuest();
