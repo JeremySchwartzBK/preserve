@@ -236,6 +236,7 @@
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
   {"name": "A picture not fetched yet still has its slide-in recorded", "file": "test-reveal-lazy-picture.mjs", "secs": 20},
   {"name": "The first screen's opening animations play as the copy opens", "file": "test-intros.mjs", "secs": 40},
+  {"name": "A slideshow's strip is not kept as an opening animation", "file": "test-intro-not-slider-strip.mjs", "secs": 10},
   {"name": "A part that follows the scroll keeps its own opening animation", "file": "test-intro-scroll-tied.mjs", "secs": 30},
   {"name": "Scroll effects in a hero built as a header: smoothed, tilted in 3D, and a width that closes", "file": "test-scroll-linked-hero.mjs", "secs": 90},
   {"name": "A newsletter form switches to its tighter look at the same width as live", "file": "test-newsletter-fit.mjs", "secs": 40},
