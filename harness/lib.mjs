@@ -19,6 +19,47 @@ export async function parkPointer(page, x = 1, y = 1) {
   await page.mouse.move(off ? -1 : x, off ? -1 : y).catch(() => {});
 }
 
+// A part that changes when the pointer comes over it and stays so once the pointer has gone (a hero whose columns
+// each bring up their own picture, the last one pointed at kept) is left in whichever state our own pointer moves
+// happened to end on: Tenn Travel's hero was saved showing its second picture, because one of our recorders had
+// carried the pointer across the middle column, and a third of the copy's first screen differed from the live page
+// (Shopify working set, 2026-12-22). watchPointerMarks notes, from then on, every class the page's own code writes
+// while it is answering the pointer arriving somewhere; unstickPointerMarks, called with the pointer parked, puts
+// back each one that still stands exactly as the pointer left it. One the page has changed again since (a slideshow's
+// timer, a press of ours) is the page's own state and is left alone. Not Squarespace until a site check there.
+// PRESERVE_OFF=pointerMarks
+export async function watchPointerMarks(page) {
+  if (!otherPlatform() || ruleOff('pointerMarks')) return;
+  await page.evaluate(() => {
+    if (window.__pvPm) return;
+    const pm = window.__pvPm = { first: new Map(), last: new Map(), on: 0, gen: 0 };
+    // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
+    // before that turn does, and what it changes is not the pointer's doing).
+    const arm = () => { const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0); };
+    for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'touchstart']) window.addEventListener(t, () => { pm.gen++; pm.on = 0; }, true);
+    new MutationObserver((recs) => {
+      for (const r of recs) {
+        const e = r.target, now = e.getAttribute('class');
+        if (pm.on > 0) { if (!pm.first.has(e)) pm.first.set(e, r.oldValue); pm.last.set(e, now); }
+      }
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  }).catch(() => {});
+}
+export async function unstickPointerMarks(page) {
+  if (!otherPlatform() || ruleOff('pointerMarks')) return 0;
+  return page.evaluate(() => {
+    const pm = window.__pvPm; if (!pm) return 0;
+    let n = 0;
+    for (const [e, was] of pm.first) {
+      const now = e.getAttribute('class');
+      if (e.isConnected && now !== was && now === pm.last.get(e)) { if (was == null) e.removeAttribute('class'); else e.setAttribute('class', was); n++; }
+    }
+    pm.first.clear(); pm.last.clear();
+    return n;
+  }).catch(() => 0);
+}
+
 export const PROFILES = {
   // DevTools "Slow 4G": 150ms RTT, 1.6 Mbps down, 750 kbps up, plus 4x CPU slowdown (mid-range phone).
   mobile: {
