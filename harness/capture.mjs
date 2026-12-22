@@ -1390,7 +1390,10 @@ export async function scrollReveals(page) {
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
       if (k >= 300) break;
-      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || r.width < 8 || r.height < 8) continue;
+      // (A picture the browser has not fetched yet, far down the page, has no size until it is near the window: it is
+      // still looked at. Branchspace's cubes slide in beside a heading and were simply there in the copy, 2026-12-22.)
+      const unloaded = e.tagName === 'IMG' && !e.complete && e.loading === 'lazy';
+      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !unloaded)) continue;
       const cs = getComputedStyle(e);
       // Also a line or shape drawn in by its own pseudo-element (an underline that grows under a heading) or an SVG
       // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
@@ -1443,7 +1446,11 @@ export async function scrollReveals(page) {
     // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
-      if (e.__pvRv) return; const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
+      if (e.__pvRv) return;
+      // A picture not fetched when we began has no size, and a shift written as a share of its size comes to nothing:
+      // its arriving is not its entrance. How it looks once it has arrived is where it starts from.
+      if (e.__pvUnl) { if (!e.complete) return; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
+      const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
       if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
       const T = e.__pvTr;
       if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
@@ -1477,7 +1484,7 @@ export async function scrollReveals(page) {
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
     // starts in that same frame would look as if it had started before we began.
     await frame();
-    for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); }
+    for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
     const all = () => { index(); active = 0; for (const e of els) take(e); };
     for (let y = step; y <= H + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
