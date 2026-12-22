@@ -309,6 +309,7 @@
   {"name": "Tabs whose holder takes the clicks: each tab shows its panel in the copy and puts the others away", "file": "test-acts-set.mjs", "secs": 30},
   {"name": "Tabs in a holder that names what they control are pressed one by one", "file": "test-acts-set-holder.mjs", "secs": 30},
   {"name": "Buttons of one kind with one that is on are recorded as tabs", "file": "test-acts-set-on-member.mjs", "secs": 20},
+  {"name": "Buttons with one said to be on are a set", "file": "test-acts-set-said.mjs", "secs": 30},
   {"name": "Tabs that sit apart in the page are one set, and a hover tint does not stop the press", "file": "test-acts-set-apart.mjs", "secs": 45},
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 60},
   {"name": "A passing server error is never saved as the copy: the page is asked for again, and a site that stays down stops the capture", "file": "test-capture-error-page.mjs", "secs": 120},
