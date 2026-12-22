@@ -488,17 +488,17 @@ if(trk)[].forEach.call(trk.children,function(c){var s=c.getAttribute('style')||'
 // The size is measured once for a whole change (sk) and each part gets its fade as its new look is written (tr):
 // measuring between parts made the browser settle the look half way, so the photo coming in showed at once with no
 // fade and one from earlier flashed back before fading again (four sites in spot check 3, 2026-12-17).
-var sk=null,tr=null;function scale(css){var k=sk!==null?sk:trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
-return css.replace(trk?/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right|width)\\s*:[^;]*/g:/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
+var sk=null,tr=null,WS=window.__pvWs;function wfit(e){if(WS&&e.hasAttribute('data-pv-ws'))WS.fit(e)}function scale(css,e){var k=sk!==null?sk:trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);if(!k||Math.abs(k-1)<0.01)return css;
+return css.replace(trk?/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right|width)\\s*:[^;]*/g:/(^|;)\\s*(left|right|transform|translate|margin-left|margin-right)\\s*:[^;]*/g,function(d){if(e&&WS){var m=/^;?\\s*([\\w-]+)\\s*:\\s*([^;]*?)(\\s*!important)?\\s*$/.exec(d);if(m&&WS.has(e,m[1],m[2]))return d}return d.replace(/(-?\\d*\\.?\\d+)px/g,function(_,v){return(+v*k).toFixed(2)+'px'})})}
 var cur=0;(function(){for(var i=0;i<n;i++){var ok=true,any=false;for(var j=0;j<els.length&&ok;j++){if(!els[j])continue;var o=kv(steps[i][j][2]);for(var k in o){any=true;if(els[j].getAttribute(k)!==o[k]){ok=false;break}}}if(ok&&any){cur=i;return}}})();var cur0=cur;
 function decl(css){var o={};(css||'').split(';').forEach(function(d){var k=d.indexOf(':');if(k>0)o[d.slice(0,k).trim().toLowerCase()]=d.slice(k+1).trim()});return o}
 var first=steps[0].map(function(s){return decl(s[1])});
 function put(i,skip){sk=null;sk=trk?trk.parentElement.getBoundingClientRect().width/cfg.sw:g.getBoundingClientRect().width/(cfg.w||1);steps[i].forEach(function(s,j){var e=els[j];if(!e||(skip&&skip[j]))return;cls(e,j,s[0]);
-e.setAttribute('style',trk?scale(base[j]):base[j]);if(!base[j])e.removeAttribute('style');
-if(i){var to=decl(scale(s[1]||''));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
+e.setAttribute('style',trk?scale(base[j],e):base[j]);if(!base[j])e.removeAttribute('style');
+if(i){var to=decl(scale(s[1]||'',e));for(var k in first[j])if(!(k in to))e.style.removeProperty(k);
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
-var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);if(tr)tr(e,j);
-});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1]))});sk=null;order(i);fitH();lab(i)}
+var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);wfit(e);if(tr)tr(e,j);
+});clone.forEach(function(x){x[0].setAttribute('style',scale(x[1],x[0]));wfit(x[0])});sk=null;order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
@@ -1446,6 +1446,13 @@ function fixSharedAdds($) {
 // look for the window width where the name switches and write the look on either side of it (own-css.mjs).
 // A value is ours only while it reads as we left it: one that no longer stands as saved when the copy opens, or that
 // something else has written since our last turn (a carousel player moving its slides), is left to whoever wrote it.
+// A written size is still ours, though, when what stands there is a value we have had on that part before: the value
+// as saved, or one we set at an earlier width. Another of our scripts has put it back (the gallery player writes a
+// slide's recorded style on every slide change), and the part would otherwise keep the capture's size at every other
+// width. Such a write is seen at once (a watch on the part's style) and set right before the page is drawn. The gallery
+// player asks here (window.__pvWs) which values are ours, leaves those unscaled and hands the part back.
+// Class names and attributes keep the stricter rule: once switched by someone else they are theirs for good, since a
+// press may switch the same name the window does.
 export const WIDTH_SIZES_SCRIPT = `<script id="preserve-width-sizes">(function(){
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-ws]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-ws')),null])}catch(x){}});if(!L.length)return;
 var N=/-?\\d*\\.?\\d+(?:e-?\\d+)?/g;
@@ -1455,11 +1462,21 @@ if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return
 var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
 function get(e,p){var c=p.charAt(0);return (c==='.'?(e.classList.contains(p.slice(1))?'1':''):c==='?'?(e.hasAttribute(p.slice(1))?'1'+e.getAttribute(p.slice(1)):''):c==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
 function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
-function fit(){var w=document.documentElement.clientWidth;if(!w)return;L.forEach(function(o){var e=o[0],T=o[1],own=o[2];
-if(!own){own=o[2]={};for(var q in T)if(q!=='~'){own[q]=near(get(e,q),val(T[q],T['~']||1440))?1:0;if((q.charAt(0)==='.'||q.charAt(0)==='?')&&own[q])e.setAttribute('data-pv-wfit','')}}
-for(var p in own){var c=get(e,p);if(!own[p]||(own[p]!==1&&c!==own[p][0])){own[p]=0;continue}var v=val(T[p],w);
-if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='?'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v.slice(1))}else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}own[p]=[get(e,p)]}})}
-fit();var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
+var W=0,busy=0;
+function one(o){var e=o[0],T=o[1],own=o[2],w=W;
+if(!own){own=o[2]={};for(var q in T)if(q!=='~'){var c0=get(e,q),s0=val(T[q],T['~']||1440),st=q.charAt(0)!=='.'&&q.charAt(0)!=='?'&&q.charAt(0)!=='@';
+if(!near(c0,s0)){own[q]=0;continue}if(st){own[q]={h:{}};own[q].h[c0]=1;own[q].h[s0]=1}else{own[q]=1;if(q.charAt(0)!=='@')e.setAttribute('data-pv-wfit','')}}}
+for(var p in own){var c=get(e,p),k=own[p];if(!k)continue;
+if(k.h){if(!k.h.hasOwnProperty(c))continue}else if(k!==1&&c!==k[0]){own[p]=0;continue}
+var v=val(T[p],w);
+if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='?'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v.slice(1))}else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}
+if(k.h)k.h[get(e,p)]=1;else own[p]=[get(e,p)]}}
+function fit(){var w=document.documentElement.clientWidth;if(!w)return;W=w;busy=1;L.forEach(one);if(mo)mo.takeRecords();busy=0}
+function find(e){for(var i=0;i<L.length;i++)if(L[i][0]===e)return L[i];return null}
+var mo=window.MutationObserver?new MutationObserver(function(R){if(busy||!W)return;busy=1;var seen=[];R.forEach(function(r){if(seen.indexOf(r.target)<0){seen.push(r.target);var o=find(r.target);if(o)one(o)}});mo.takeRecords();busy=0}):null;
+window.__pvWs={has:function(e,p,v){var o=find(e);return !!(o&&o[2]&&o[2][p]&&o[2][p].h&&o[2][p].h.hasOwnProperty(v))},fit:function(e){var o=find(e);if(o&&W){busy=1;one(o);if(mo)mo.takeRecords();busy=0}}};
+fit();if(mo)L.forEach(function(o){var st=0;for(var p in o[2])if(o[2][p]&&o[2][p].h)st=1;if(st)mo.observe(o[0],{attributes:true,attributeFilter:['style']})});
+var q=0;addEventListener('resize',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;fit()})}});
 })();</script>`;
 // A dropped overlay that the page's own styles wait for: a rule written for "while this part is not here yet"
 // (":not(:has(.the-bar))", the band Squarespace 7.0 draws to hold an announcement bar's room until the bar loads)
