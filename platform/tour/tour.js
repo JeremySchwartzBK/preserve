@@ -109,6 +109,20 @@
     '.pt-pill-glow::after{animation:pt-glow 1.8s ease-out .8s 3}',
     '@keyframes pt-glow{0%{opacity:1;box-shadow:0 0 0 0 rgba(255,255,255,.75),0 0 0 0 rgba(29,26,36,.35)}100%{opacity:1;box-shadow:0 0 0 14px rgba(255,255,255,0),0 0 0 22px rgba(29,26,36,0)}}',
     '@media (prefers-reduced-motion:reduce){.pt-pill-glow::after{animation:none}}',
+    // While a stop is open on a computer, the pill becomes the Tour's controls (Jeremy, 2026-12-22): Back, the stop's
+    // title and place, Next, and an end button. A visitor's eyes stay on the pill after starting there.
+    '.pt-ctl{cursor:default;padding:5px 6px;gap:4px}',
+    '.pt-ctl .pt-cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font:500 17px/1 "Preserve Inter",system-ui,sans-serif;color:inherit}',
+    '.pt-ctl .pt-cb:hover,.pt-ctl .pt-cb:focus-visible{background:rgba(255,255,255,.14)}',
+    '.pt-ctl .pt-cb[disabled]{opacity:.35;cursor:default;background:none}',
+    '.pt-ctl .pt-ct{padding:0 6px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.pt-ctl .pt-cx{font-size:14px}',
+    '.pt-ctl .pt-csep{width:1px;align-self:stretch;margin:4px 2px;background:rgba(255,255,255,.22)}',
+    // A note opened from the pill, the stop list or a pin pulses briefly so it is seen (Jeremy, 2026-12-22); one opened
+    // from the note's own Back or Next doesn't, since the visitor is already looking at it.
+    '.pt-card.pt-ping::after{content:"";position:absolute;inset:-1px;border:2px solid currentColor;border-radius:inherit;pointer-events:none;opacity:0;animation:pt-ping .9s cubic-bezier(.2,.6,.3,1) .15s 2}',
+    '@keyframes pt-ping{0%{opacity:.9;inset:-1px;border-width:3px}100%{opacity:0;inset:-18px;border-width:1px}}',
+    '@media (prefers-reduced-motion:reduce){.pt-card.pt-ping::after{animation:none}}',
     '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
@@ -513,6 +527,7 @@
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
     openIdx = -1; atEnd = false;
     if (wireSvg) wireSvg.innerHTML = '';
+    if (pill) pill.update();
   }
   function showCard(i, build) {
     close(); openIdx = i; if (pill) pill.update();
@@ -606,13 +621,13 @@
     });
     atEnd = true;
   }
-  function open(i, tapped) {
+  function open(i, tapped, quiet) {
     if (!onHere(tour.spots[i])) return goTo(pageOf(tour.spots[i]), 'pt-stop=' + encodeURIComponent(tour.spots[i].id));
     layer.classList.add('pt-quiet'); // stop pulsing once someone has found the notes
     bringIntoView(i, function () {
       var s = tour.spots[i], n = tour.spots.length;
       showCard(i, function (c) {
-        c.classList.add('pt-stop');
+        c.classList.add('pt-stop'); if (!quiet) c.classList.add('pt-ping');
         c.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ' of ' + n);
         c.appendChild(el('p', 'pt-title', s.title));
         var body = s.body ? c.appendChild(el('p', 'pt-body', s.body)) : null;
@@ -633,12 +648,12 @@
         var nav = el('span', 'pt-nav');
         nav.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
         function link(text, fn, cls) { var b = btn(text, '', fn); b.className = 'pt-link' + (cls ? ' ' + cls : ''); return b; }
-        if (i > 0) nav.appendChild(link('\u2190 Back', function () { open(i - 1); }));
+        if (i > 0) nav.appendChild(link('\u2190 Back', function () { open(i - 1, false, true); }));
         // The last stop leads on to the Team when there is any; otherwise it closes. Across pages: Next names the page
         // it goes to, and the last stop away from home leads back home.
         var away = multi && i < n - 1 && !onHere(tour.spots[i + 1]), last = multi && i === n - 1 && base.here !== homeId;
         if (last) nav.appendChild(link('Back to home \u2192', function () { goTo(homeId, 'pt-end'); }, 'pt-next'));
-        else if (i < n - 1) nav.appendChild(link((away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : 'Next') + ' \u2192', function () { open(i + 1); }, 'pt-next'));
+        else if (i < n - 1) nav.appendChild(link((away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : 'Next') + ' \u2192', function () { open(i + 1, false, true); }, 'pt-next'));
         else if ((tour.credits || []).length) nav.appendChild(link('Team \u2192', toTalent, 'pt-next'));
         else nav.appendChild(link('Done', close, 'pt-next'));
         foot.appendChild(nav);
@@ -649,8 +664,8 @@
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
-    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1); else if ((tour.credits || []).length) toTalent(); }
-    else if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1);
+    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1, false, true); else if ((tour.credits || []).length) toTalent(); }
+    else if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1, false, true);
     else if (!editing && card && atEnd && e.key === 'ArrowLeft' && tour.spots.length) open(tour.spots.length - 1);
   });
 
@@ -658,9 +673,14 @@
   var pill = null;
   if (!editing) {
     pill = el('button', 'pt-pill pt-pill-glow'); pill.type = 'button';
+    var ctl = el('div', 'pt-pill pt-ctl'); ctl.setAttribute('role', 'group'); ctl.setAttribute('aria-label', 'Tour controls'); ctl.style.display = 'none';
+    ctl.onclick = function (e) { e.stopPropagation(); };
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
-      pill.style.display = n || c ? '' : 'none';
+      var on = openIdx >= 0 && !hidden && !phone() && !panel && n;
+      ctl.style.display = on ? '' : 'none';
+      if (on) controls(openIdx, n);
+      pill.style.display = !on && (n || c) ? '' : 'none';
       pill.innerHTML = '';
       pill.appendChild(el('i'));
       // One label, so it reads as one button that opens the panel (user testing, 2026-11-12).
@@ -682,7 +702,18 @@
       openPanel(tour.spots.length ? 'tour' : 'credits');
     };
     pill.oncontextmenu = function (e) { e.preventDefault(); hidden = true; close(); layer.classList.add('pt-hidden'); pill.update(); };
-    layer.appendChild(pill);
+    layer.appendChild(pill); layer.appendChild(ctl);
+    var controls = function (i, n) {
+      ctl.innerHTML = '';
+      function cb(text, label, fn, off) { var b = el('button', 'pt-cb', text); b.type = 'button'; b.setAttribute('aria-label', label); if (off) b.disabled = true; else b.onclick = function (e) { e.stopPropagation(); fn(); }; return b; }
+      var last = i === n - 1, team = (tour.credits || []).length;
+      ctl.appendChild(cb('\u2190', 'Back', function () { open(i - 1); }, i === 0));
+      var t = el('span', 'pt-ct'), b = el('b', '', tour.spots[i].title || ''); b.style.fontWeight = '600';
+      t.appendChild(b); t.appendChild(el('span', 'pt-meta', (b.textContent ? ' \u00b7 ' : '') + (i + 1) + ' of ' + n)); ctl.appendChild(t);
+      ctl.appendChild(cb('\u2192', last ? (team ? 'Team' : 'Next') : 'Next', function () { if (!last) open(i + 1); else toTalent(); }, last && !team));
+      ctl.appendChild(el('span', 'pt-csep'));
+      ctl.appendChild(cb('\u2715', 'End tour', function () { close(); }, false)).classList.add('pt-cx');
+    };
 
     // One pill, two tabs: the tour's stop list, and the people who made the site.
     var openPanel = function (tab) {
