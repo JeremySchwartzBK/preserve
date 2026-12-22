@@ -2625,7 +2625,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async () => {
+  const r = await page.evaluate(async (inner) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2638,6 +2638,21 @@ export async function scrollDirection(page) {
       els.push(e);
     }
     if (!els.length) return { held: 0, kept: 0 };
+    // And the part a held part is there to carry: some themes hold an outer box at the window's top and slide the
+    // header inside it away and back (SoccerMaxx: a sticky section, the <header> in it moved up by its own height
+    // while the page goes down; the copy's header never left, Shopify working set 2026-12-22). Up to three levels
+    // in, wherever one part fills most of the held one. Not Squarespace until a site check there.
+    // PRESERVE_OFF=dirInner
+    const nHeld = els.length;
+    if (inner) for (const h of els.slice()) {
+      const hb = h.getBoundingClientRect(); let lvl = [h];
+      for (let d = 0; d < 3 && els.length < 40; d++) {
+        const nx = [];
+        for (const p of lvl) for (const c of p.children) { const b = c.getBoundingClientRect(); if (b.width >= hb.width * 0.8 && b.height >= hb.height * 0.5 && getComputedStyle(c).display !== 'none') nx.push(c); }
+        if (!nx.length || nx.length > 2) break;
+        els.push(...nx); lvl = nx;
+      }
+    }
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     // Do something to the page, and read every part's look each frame until all have held still for 300 ms.
     const during = async (act) => {
@@ -2655,12 +2670,20 @@ export async function scrollDirection(page) {
     const L0 = els.map((e) => lookOf(e).join('|'));
     const D = Math.min(H - 200, 1200);
     await during(() => go(0, D));
-    const Ld = els.map((e) => lookOf(e).join('|'));
-    const up = await during(() => go(D, D - 100));
-    const dn = await during(() => go(D - 100, D));
+    let Ld = els.map((e) => lookOf(e).join('|'));
+    let up = await during(() => go(D, D - 100));
+    let dn = await during(() => go(D - 100, D));
+    // A part still as it was after the long way down that changed on the step down just made: the site did not take
+    // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
+    // next slow one). What it looks like now is its going-down look: one more step up and down against that.
+    if (inner && els.some((e, i) => key(up[i]) === Ld[i] && key(dn[i]) !== Ld[i] && dn[i].length > 1)) {
+      Ld = els.map((e) => lookOf(e).join('|'));
+      up = await during(() => go(D, D - 100));
+      dn = await during(() => go(D - 100, D));
+    }
     let kept = 0; const picked = [];
-    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1) picked.push(i); });
-    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: els.length, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
+    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
+    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
     // How far down the page must be before going down counts: from the top, a little at a time.
     scrollTo(0, 0); await wait(700);
     const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
@@ -2678,12 +2701,21 @@ export async function scrollDirection(page) {
     };
     picked.forEach((i, j) => {
       // At the top it must look as it does after a step up (the look the copy is saved with).
-      if (top[i] !== key(up[i])) return;
+      // Held against the look at the top in what the two movements change, no more (SoccerMaxx's header is also 16 px
+      // shorter once the page has left the top: another recorder's matter). And a transform that moves nothing is
+      // "none": a theme that slides its header back writes translateY(0) where the untouched page has none.
+      const same = (a, b) => {
+        if (a === b) return true; if (!inner) return false;
+        const A = a.split('|'), B = b.split('|'), nn = (v) => v.replace(/matrix\(1, 0, 0, 1, 0, 0\)/g, 'none');
+        const vary = P.map((_, k) => new Set([...dn[i], ...up[i]].map((x) => x[1][k])).size > 1);
+        return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
+      };
+      if (!same(top[i], key(up[i]))) return;
       els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
     });
     scrollTo(0, 0); await wait(700);
-    return { held: els.length, kept };
-  });
+    return { held: nHeld, kept };
+  }, otherPlatform() && !ruleOff('dirInner'));
   return r;
 }
 
