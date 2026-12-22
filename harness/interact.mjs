@@ -280,7 +280,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   return marks;
 }
 
-async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36 } = {}) {
+async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null } = {}) {
   // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
   // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
   budgetMs *= Math.min(6, Math.max(1, +process.env.PRESERVE_INTERACT_TIME || 1));
@@ -696,11 +696,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await sleep(800); await settle();
     return !(await routedAway());
   };
+  const kindOf = (c) => c.k + ' ' + c.tag + '.' + c.cls, triedKinds = new Set();
   for (const c of order) {
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
-    if (Date.now() - t0 > budgetMs) { skip('out of time'); continue; }
+    // Past the time allowed, the first control of each kind is still pressed (for half as long again), so a long run of
+    // one kind (a product's fourteen thumbnails) does not cost the page its one "scroll down" arrow.
+    if (Date.now() - t0 > budgetMs && !(SHOP && !ruleOff('firstOfKind') && !triedKinds.has(kindOf(c)) && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
+    triedKinds.add(kindOf(c));
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
     // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
