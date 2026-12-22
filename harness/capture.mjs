@@ -221,11 +221,12 @@ export { LATE_STARTS, lateStarts };
 // they can be put back on a part the site has drawn again in the same place (see keepMarks where the presses run).
 export function noteMarks() {
   const L = window.__pvMarks = [];
-  for (const e of document.body.querySelectorAll('*')) {
-    const at = [...e.attributes].filter((a) => a.name.startsWith('data-pv-')); if (!at.length) continue;
+  // (Also used by the press recorder for the parts it numbers while it runs: interact.mjs.)
+  const note = window.__pvNote = (e) => {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
-    L.push({ e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: at.map((a) => [a.name, a.value]) });
-  }
+    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
+  };
+  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
   return L.length;
 }
 export function restoreMarks() {
