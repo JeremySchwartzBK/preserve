@@ -8,11 +8,13 @@ import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { scrollReveals } from './capture.mjs';
 
-const live = `<!doctype html><style>body{margin:0}.gap{height:3200px}</style>
+const live = `<!doctype html><style>body{margin:0}.gap{height:9000px}</style>
 <div class="gap"></div><div style="height:300px"><img id="cube" loading="lazy" src="/cube.svg" style="transform:translate3d(200%,0,0)"></div><div class="gap"></div>
 <script>var f=document.getElementById('cube'),go=0;
 new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting||go)return;go=1;var t0=performance.now();(function s(){var p=Math.min(1,(performance.now()-t0)/600),e=1-Math.pow(1-p,3);f.style.transform='translate3d('+(200*(1-e))+'%,0,0)';if(p<1)requestAnimationFrame(s)})()})}).observe(f.parentElement);</script>`;
-const srv = http.createServer((q, r) => { if (q.url === '/cube.svg') { r.writeHead(200, { 'content-type': 'image/svg+xml' }); return r.end('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#0bc"/></svg>'); } r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
+const srv = http.createServer((q, r) => { // (Slow to arrive, and far down: a browser that fetches it early still has not got it when the watch begins.)
+  if (q.url === '/cube.svg') return setTimeout(() => { r.writeHead(200, { 'content-type': 'image/svg+xml' }); r.end('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#0bc"/></svg>'); }, 1500);
+  r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const browser = await launch();
 try {
