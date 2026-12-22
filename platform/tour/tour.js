@@ -396,14 +396,41 @@
       var e = all[i]; if (layer.contains(e)) continue;
       var r = tight(e);
       if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-      if (r.width * r.height > big) continue;
       var media = /^(IMG|VIDEO|IFRAME|PICTURE|CANVAS|FIGURE|svg)$/i.test(e.tagName) || e.getAttribute('role') === 'img';
+      // A picture as big as most of the window may still take a note, but only once no blank page is near.
+      if (r.width * r.height > big && !(media && e.tagName !== 'IFRAME')) continue;
       // A saved widget is a sealed frame: we can't see its text, so it counts as text (2026-12-10).
       if (e.tagName === 'IFRAME') media = false;
       if (getComputedStyle(e).visibility === 'hidden') continue;
       out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, media: media });
     }
+    // The page's own panels too: boxes with a fill, a picture behind them, a border or a shadow (a card, a logo
+    // grid's cells, a dark band). A note on blank page reads as a note; on a panel it reads as part of the site
+    // (Jeremy, 2026-12-22). They count like pictures: avoided while open space is near, never worse than text.
+    var bg = pageFill(), boxes = document.querySelectorAll('div,section,article,aside,form,ul,ol,nav,header,footer');
+    for (var j = 0, seen = 0; j < boxes.length && seen < 2500; j++) {
+      var b = boxes[j]; if (layer.contains(b)) continue;
+      var q = b.getBoundingClientRect();
+      if (q.width < 24 || q.height < 24 || q.bottom < 0 || q.top > innerHeight || q.right < 0 || q.left > innerWidth) continue;
+      seen++;
+      var cs = getComputedStyle(b);
+      // A large photo band counts as a picture; a backdrop behind the whole window (or a colour wash) does not.
+      if (q.width * q.height > big) {
+        if (/url\(/.test(cs.backgroundImage) && cs.visibility !== 'hidden' && q.width * q.height < innerWidth * innerHeight * 0.8) out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
+        continue;
+      }
+      if (cs.visibility === 'hidden' || +cs.opacity < 0.2) continue;
+      var fill = solid(cs.backgroundColor) && cs.backgroundColor !== bg, shot = cs.backgroundImage !== 'none';
+      var line = ['Top', 'Right', 'Bottom', 'Left'].some(function (sd) { return parseFloat(cs['border' + sd + 'Width']) >= 1 && solid(cs['border' + sd + 'Color']); });
+      if (fill || shot || line || cs.boxShadow !== 'none') out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
+    }
     return out;
+  }
+  function solid(c) { var m = c && c.match(/[\d.]+/g); return !!m && (m.length < 4 || +m[3] > 0.5); }
+  // The colour of the page behind everything: the body's, else the root's, else white.
+  function pageFill() {
+    var a = getComputedStyle(document.body).backgroundColor, b = getComputedStyle(document.documentElement).backgroundColor;
+    return solid(a) ? a : solid(b) ? b : 'rgb(255, 255, 255)';
   }
   function hits(a, b, g) { return a.l < b.r + g && a.r + g > b.l && a.t < b.b + g && a.b + g > b.t; }
   // Beside the stop first, in open space nearest to it; then on a picture next to it (never on text); then the
@@ -415,9 +442,10 @@
     var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 16 * k, t: pin.y - 16 * k, r: pin.x + 16 * k, b: pin.y + 16 * k };
     // Spots all round the stop, a little further out each ring, so the nearest open one wins.
     var cand = [], step = 24 * k;
-    [g, g + 32 * k, g + 80 * k, g + 160 * k].forEach(function (gap, ring) {
-      for (var yy = A.t - h + 16 * k; yy <= A.b - 16 * k; yy += step) { cand.push([A.r + gap, yy, ring]); cand.push([A.l - gap - w, yy, ring + 0.5]); }
-      for (var xx = A.l - w + 24 * k; xx <= A.r - 24 * k; xx += step * 2) { cand.push([xx, A.t - gap - h, ring + 0.2]); cand.push([xx, A.b + gap, ring + 0.3]); }
+    // Each ring goes right round the stop, corners included, so open space off to one side of a pin is found too.
+    [g, g + 32 * k, g + 80 * k, g + 160 * k, g + 260 * k, g + 380 * k, g + 520 * k].forEach(function (gap, ring) {
+      for (var yy = A.t - h - gap / 2; yy <= A.b + gap / 2; yy += step) { cand.push([A.r + gap, yy, ring]); cand.push([A.l - gap - w, yy, ring + 0.5]); }
+      for (var xx = A.l - w - gap; xx <= A.r + gap; xx += step * 2) { cand.push([xx, A.t - gap - h, ring + 0.2]); cand.push([xx, A.b + gap, ring + 0.3]); }
     });
     var area = { l: A.l, t: A.t, r: A.r, b: A.b };
     function inside(n) {
@@ -566,17 +594,39 @@
   // box lands a comfortable gap below the top (or below the site's own fixed header); on a phone, where the text sits
   // at the bottom of the screen, the pin does. A stop already there stays put; near the end of the page the browser
   // stops the scroll where it can. A pin the visitor taps where they can already see it leaves the page where it is.
+  // What a stop is about, as a box on screen: the owner's selection (its first part when the whole selection is taller
+  // than most of the window), or for a stop that only has a pin, the page block the pin sits on.
+  function subjectBox(s) {
+    var A = areaOf(s); if (!A) return null;
+    if (A.sel) return A.h <= innerHeight * 0.8 || !A.anchor ? A : A.anchor;
+    var e = target(s); if (!e) return null;
+    var r = inView(e, e.getBoundingClientRect());
+    return r && r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null;
+  }
+  // Scrolls so the whole of what the stop is about shows below the site's header, with room left for the note. When it
+  // is taller than the window, the pin goes about a third of the way down instead, so what sits above the pin isn't
+  // cut off (Jeremy, 2026-12-22: pins sat so near the top that their subject was lost above the window; 2026-12-04:
+  // keep room to see what's below the pin).
   function bringIntoView(i, then, tapped) {
-    var p = point(tour.spots[i]);
+    var s = tour.spots[i], p = point(s);
     if (!p) return then();
-    if (tapped && p.y > 80 && p.y < innerHeight - (phone() ? 260 : 120)) return then();
-    var k = scaleK();
-    var gap = Math.max(innerHeight * 0.12, headerBottom() + 20 * k);
-    var want = gap + 20 * k; // the pin sits 20 below the top of its card (see placeCard)
+    var k = scaleK(), top = Math.max(innerHeight * 0.05, headerBottom() + 16 * k);
+    var bot = innerHeight - (phone() ? (card ? card.offsetHeight * k : 170 * k) + 24 * k : 24 * k);
+    var S = subjectBox(s), avail = bot - top, want;
+    if (S && S.b - S.t <= avail - 24 * k) {
+      if (tapped && S.t >= top && S.b <= bot) return then();
+      // Its top a little under the header: half the room it leaves, between 32 and 140 px, so what leads into it shows too.
+      want = top + Math.min(Math.max(32 * k, (avail - (S.b - S.t)) / 2), 140 * k) + (p.y - S.t);
+    } else {
+      if (tapped && p.y > top + 24 * k && p.y < bot - 40 * k) return then();
+      var above = S ? Math.max(0, p.y - S.t) : 0;
+      want = Math.max(top + 24 * k, Math.min(top + 24 * k + above, Math.max(innerHeight * 0.33, top + 40 * k)));
+    }
     if (Math.abs(p.y - want) < 24 * k) return then();
     scrollTo({ top: scrollY + p.y - want, behavior: reduce ? 'auto' : 'smooth' });
     setTimeout(then, reduce ? 50 : 550);
   }
+
   // Group headings in capitals, roles with initial capitals (Jeremy, 2026-12-01).
   // Talent in two groups (2026-11-18): people (individuals, agencies) and tools (type 'tool'). Older entries are people.
   // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
