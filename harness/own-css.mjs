@@ -980,6 +980,12 @@ export async function shots(base, layout, name) {
     const h = await page.evaluate(() => document.documentElement.scrollHeight);
     for (let y = 0; y < h; y += 600) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(60); }
     await page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('video').forEach((v) => { try { v.pause(); v.currentTime = 0; } catch {} }); });
+    // Films are left out of both photos, keeping their space: stopped and wound back as above, one still shows its
+    // first frame in one photo and nothing in the other, depending on how much of the file had arrived (a film that
+    // starts when scrolled near has no file yet at all). Yellowbox Shoes' two photos differed over 10% of the page,
+    // all of it a hero film and the first film of a row, and the copy was held for a stylesheet that was right
+    // (Shopify held-back stores, 2026-12-22). What our stylesheet does to a film's box still shows in what is around it.
+    if (!ruleOff('ownCssFilmsOut')) await addStyle(page, 'video{visibility:hidden!important}');
     await page.evaluate(() => document.fonts.ready); await sleep(1200);
     // Loaded (scrolling can start more) and decoded, not just downloaded: a big page photographed mid-decode shows empty boxes.
     // CSS background pictures too: they load when first drawn, so a page with ours (one stylesheet, drawn sooner or later
