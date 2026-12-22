@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -231,9 +231,27 @@ export function restoreMarks() {
   const L = window.__pvMarks || []; delete window.__pvMarks;
   let gone = 0, back = 0;
   const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
+  // The part the site drew again comes back with the look it had, not only our marks: its new elements start from the
+  // site's first state (eNavvi, 2026-12-22: React drew a section again after a press without the class its own scroll
+  // watcher had added, so the section was saved see-through and stayed empty in the copy, though our entrance mark
+  // was put back). Old and new are walked side by side while their elements match, and each new one takes the old
+  // one's classes and written styles.
+  const walked = new Set(), at = (path) => { let x = document.body; for (const i of path) { x = x && x.children[i]; if (!x) break; } return x; };
+  const same = (a, b) => a.tagName === b.tagName && firstCls(a.getAttribute('class') || '') === firstCls(b.getAttribute('class') || '');
+  const walk = (o, n) => {
+    if (!same(o, n)) return;
+    for (const a of ['class', 'style']) { const v = o.getAttribute(a); if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
+    if (o.children.length === n.children.length) for (let i = 0; i < o.children.length; i++) walk(o.children[i], n.children[i]);
+  };
+  for (const m of L) {
+    if (m.e.isConnected) continue;
+    let r = m.e, k = 0; while (r.parentElement) { r = r.parentElement; k++; }
+    if (walked.has(r) || k >= m.path.length) continue; walked.add(r);
+    const x = at(m.path.slice(0, m.path.length - k)); if (x && x !== r) walk(r, x);
+  }
   for (const m of L) {
     if (m.e.isConnected) continue; gone++;
-    let x = document.body; for (const i of m.path) { x = x && x.children[i]; if (!x) break; }
+    const x = at(m.path);
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
     if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) continue;
@@ -5007,6 +5025,8 @@ export async function capture(url, outDir) {
     await page.screenshot({ path: path.join(outDir, `orig-asis-${prof}.png`) });
     // Popups and notice bars set aside now, before anything is measured: a notice bar pressed closed gives back the
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
+    // An entry screen is answered first, as a visitor would (lib.mjs passEntryScreens).
+    { const es = await passEntryScreens(page).catch(() => 0); if (es) (info.entryScreens ||= {})[prof] = es; }
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }

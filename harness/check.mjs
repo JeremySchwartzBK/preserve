@@ -793,6 +793,83 @@ export function blankImages() {
   });
 }
 
+// The phone menu, tapped as a visitor would: whether it opens. On the copy (check) and, when it does not open there,
+// on the live page too (probePhoneMenu): a button named for a menu that shows nothing when tapped on the live page
+// either is the page as it stands, not a miss of ours (a Webflow site whose labelled button at the foot of the
+// screen opens nothing; held as "burger menu does not open", never-seen round, 2026-12-22).
+async function tapPhoneMenu(page) {
+  const out = {};
+  // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
+  // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
+  // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
+  // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
+  // counts, after any that can be tapped: a layer left over the button is a real break.
+  const markMenuButton = (closing) => page.evaluate((closing) => {
+    // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
+    const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
+      || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
+    const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
+    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
+    const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
+    const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
+    const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
+    const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
+    // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
+    // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
+    // held for a menu that opens fine (Webflow round 1, 2026-12-10): it comes after any button up top.
+    const upTop = (e) => !!e.closest('header,nav,[role="banner"],[role="navigation"]') || e.getBoundingClientRect().top < innerHeight * 0.25;
+    const rank = (e) => (tappable(e) ? 0 : 4) + (closing ? (closer(e) ? 0 : 1) : (upTop(e) ? 0 : 2) + (sq.includes(e) ? 0 : 1));
+    const e = all.sort((a, b) => rank(a) - rank(b))[0];
+    document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
+    if (!e) return false;
+    e.setAttribute('data-pv-menu-btn', '1'); return true;
+  }, closing);
+  const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
+  if (!(await markMenuButton(false))) return { state: 'n/a', markMenuButton, tap };
+  const btn = page.locator('[data-pv-menu-btn]').first();
+  // Which pinned parts already cover a good part of the screen, so a menu panel that comes in with the tap shows as new.
+  const shown = (mark) => { let fresh = false; const W = (window.__pvWasShown ||= new WeakSet()); for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && !/^(fixed|sticky)$/.test(getComputedStyle(f).position)) f = f.parentElement; if (mark) { W.add(e); if (f) e.setAttribute('data-pv-shown', ''); } else if (f ? !e.hasAttribute('data-pv-shown') : (!W.has(e) && (e.closest('nav,header,[role="navigation"],[role="banner"],[role="dialog"]') || e.querySelectorAll('a[href]').length >= 3))) fresh = true; } return fresh; };
+  // Or a panel of the site's menu that wasn't showing at all before the tap and now covers that much, pinned or not:
+  // Webflow's menu drops out of a bar that scrolls away with the page, so nothing about it is pinned, and Doftek
+  // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
+  // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
+  await page.evaluate(shown, true);
+  // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
+  // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
+  // fine for a visitor, 2026-11-18).
+  await tap(btn, 3000);
+  await sleep(1000);
+  out.mobileMenu = await page.evaluate(() => {
+    // Squarespace 7.1 marks the header or body with menu-open; 7.0 templates with is-mobile-overlay-active (One Mag).
+    if (/menu-open|menu--open|open-menu|mobile-overlay-active/.test(document.body.className + ' ' + (document.querySelector('header')?.className || ''))) return 'pass';
+    const m = document.querySelector('.header-menu, [class*="mobile-menu"], [class*="menu-overlay"]');
+    if (!m) return 'fail';
+    const s = getComputedStyle(m); const r = m.getBoundingClientRect();
+    return s.visibility !== 'hidden' && +s.opacity > 0.5 && r.height > 100 ? 'pass' : 'fail';
+  });
+  // Any other menu by what it does: a phone menu covers a good part of the screen when it opens.
+  if (out.mobileMenu === 'fail') {
+    // A pinned panel covering at least a quarter of the screen that wasn't there before the tap (Lantern's menu slides
+    // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
+    // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
+    if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
+  }
+  return { state: out.mobileMenu, btn, markMenuButton, tap };
+}
+
+export async function probePhoneMenu(browser, url) {
+  const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true });
+  await ctx.addInitScript(ANCHOR);
+  const page = await ctx.newPage();
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await hideOverlays(page).catch(() => {});
+    return (await tapPhoneMenu(page)).state;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+  finally { await ctx.close(); }
+}
+
 export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const prof = PROFILES[profileName];
   const browser = await launch();
@@ -902,68 +979,16 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
-    // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
-    // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
-    // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
-    // counts, after any that can be tapped: a layer left over the button is a real break.
-    const markMenuButton = (closing) => page.evaluate((closing) => {
-      // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
-      const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
-        || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
-      const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
-      const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
-      const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
-      const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
-      const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
-      const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
-      // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
-      // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
-      // held for a menu that opens fine (Webflow round 1, 2026-12-10): it comes after any button up top.
-      const upTop = (e) => !!e.closest('header,nav,[role="banner"],[role="navigation"]') || e.getBoundingClientRect().top < innerHeight * 0.25;
-      const rank = (e) => (tappable(e) ? 0 : 4) + (closing ? (closer(e) ? 0 : 1) : (upTop(e) ? 0 : 2) + (sq.includes(e) ? 0 : 1));
-      const e = all.sort((a, b) => rank(a) - rank(b))[0];
-      document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
-      if (!e) return false;
-      e.setAttribute('data-pv-menu-btn', '1'); return true;
-    }, closing);
-    const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
-    if (await markMenuButton(false)) {
-      const btn = page.locator('[data-pv-menu-btn]').first();
-      // Which pinned parts already cover a good part of the screen, so a menu panel that comes in with the tap shows as new.
-      const shown = (mark) => { let fresh = false; const W = (window.__pvWasShown ||= new WeakSet()); for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && !/^(fixed|sticky)$/.test(getComputedStyle(f).position)) f = f.parentElement; if (mark) { W.add(e); if (f) e.setAttribute('data-pv-shown', ''); } else if (f ? !e.hasAttribute('data-pv-shown') : (!W.has(e) && (e.closest('nav,header,[role="navigation"],[role="banner"],[role="dialog"]') || e.querySelectorAll('a[href]').length >= 3))) fresh = true; } return fresh; };
-      // Or a panel of the site's menu that wasn't showing at all before the tap and now covers that much, pinned or not:
-      // Webflow's menu drops out of a bar that scrolls away with the page, so nothing about it is pinned, and Doftek
-      // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
-      // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
-      await page.evaluate(shown, true);
-      // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
-      // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
-      // fine for a visitor, 2026-11-18).
-      await tap(btn, 3000);
-      await sleep(1000);
-      out.mobileMenu = await page.evaluate(() => {
-        // Squarespace 7.1 marks the header or body with menu-open; 7.0 templates with is-mobile-overlay-active (One Mag).
-        if (/menu-open|menu--open|open-menu|mobile-overlay-active/.test(document.body.className + ' ' + (document.querySelector('header')?.className || ''))) return 'pass';
-        const m = document.querySelector('.header-menu, [class*="mobile-menu"], [class*="menu-overlay"]');
-        if (!m) return 'fail';
-        const s = getComputedStyle(m); const r = m.getBoundingClientRect();
-        return s.visibility !== 'hidden' && +s.opacity > 0.5 && r.height > 100 ? 'pass' : 'fail';
-      });
-      // Any other menu by what it does: a phone menu covers a good part of the screen when it opens.
-      if (out.mobileMenu === 'fail') {
-        // A pinned panel covering at least a quarter of the screen that wasn't there before the tap (Lantern's menu slides
-        // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
-        // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
-        if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
-      }
+    const { state, btn, markMenuButton, tap } = await tapPhoneMenu(page);
+    out.mobileMenu = state;
+    if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
       // Closed again with the button a visitor would press now: the same one, or the close button the open menu shows.
       if (await markMenuButton(true)) await tap(page.locator('[data-pv-menu-btn]').first(), 2000);
       await sleep(600);
       await page.evaluate(() => document.querySelectorAll('[data-pv-menu-btn], [data-pv-shown]').forEach((x) => { x.removeAttribute('data-pv-menu-btn'); x.removeAttribute('data-pv-shown'); }));
-    } else out.mobileMenu = 'n/a';
+    }
   } else {
     const folder = page.locator('.header-nav-folder-title').filter({ visible: true }).first();
     if (await folder.count()) {

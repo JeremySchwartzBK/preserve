@@ -282,6 +282,7 @@
   {"name": "Our own stylesheet's check photographs settled pages, not words part way through a transition", "file": "test-own-css-transitions.mjs", "secs": 32},
   {"name": "Nested links, a header box inside the header, and a phone menu behind a consent layer", "file": "test-generic-site-gaps.mjs", "secs": 20},
   {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46},
+  {"name": "Before holding for a phone menu, the same tap is tried on the live page", "file": "test-phone-menu-live-too.mjs", "secs": 30},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A control that scrolls the page somewhere goes there in the copy", "file": "test-acts-press-scroll.mjs", "secs": 20},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
@@ -317,6 +318,7 @@
   {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1},
   {"name": "A floating web-component widget isn't photographed into the page", "file": "test-capture-floating-widget.mjs", "secs": 4},
   {"name": "A pop-up that takes every tap is dropped, whatever it is called", "file": "test-promos-blocking.mjs", "secs": 6},
+  {"name": "An entry screen (a disclaimer, then a country picker) is answered as a visitor would; Decline and links elsewhere are never pressed", "file": "test-entry-screens.mjs", "secs": 60},
   {"name": "A pop-up or cookie notice pinned inside a component is dropped", "file": "test-promos-in-component.mjs", "secs": 6},
   {"name": "A pinned header built from plain boxes is not dropped as an offer", "file": "test-promos-not-header.mjs", "secs": 30},
   {"name": "A pop-up over a separate backdrop is dropped with its backdrop", "file": "test-promos-backdrop.mjs", "secs": 30},
@@ -392,5 +394,7 @@
   {"name": "A long row of cards keeps sliding after many presses, not only the first few", "file": "test-gallery-long-track.mjs", "secs": 30},
   {"name": "Marks are put back on a part the site draws again while we press its buttons (Harvey)", "file": "test-capture-keep-marks.mjs", "secs": 10},
   {"name": "A rotating box worked by a framework is taken out as the framework left it, so the page is not drawn again (Harvey)", "file": "test-swaps-framework.mjs", "secs": 25},
-  {"name": "Slides and cards sized from the window keep their size through slide changes at every width", "file": "test-width-gallery.mjs", "secs": 60}
+  {"name": "Slides and cards sized from the window keep their size through slide changes at every width", "file": "test-width-gallery.mjs", "secs": 60},
+  {"name": "Owner code that waits for the page to be read runs in the copy", "file": "test-owner-late-ready.mjs", "secs": 10},
+  {"name": "No transform is written where the live page had none, so pinned parts stay pinned", "file": "test-scroll-fx-none.mjs", "secs": 5}
 ]

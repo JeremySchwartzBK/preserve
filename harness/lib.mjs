@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { ruleOff } from './rules.mjs';
 
 // Rules built on Shopify stores that know nothing of Shopify (rows the browser scrolls, carousels under wider names,
 // phone menus, videos a script starts): on for every platform but Squarespace, where each waits for a site check.
@@ -198,6 +199,88 @@ export function unlockPromoLock(sel) {
   }
   return n;
 }
+// An entry screen is answered as a visitor would answer it, before anything is measured: a layer that covers the
+// whole window from the first moment, with the page's own first screen laid out under it, and a button of its own
+// that takes it away (a law firm's disclaimer with Accept and Decline, then a country picker, over a loader's
+// backdrop; Taraksh Law, Webflow, 2026-12-22: both stayed in the copy, the picker did nothing there, and nothing of
+// the page behind could be reached). Pressing lets the site's own code take down everything that belongs to the
+// screen, which marking one layer cannot: here three layers, two of them see-through and one taking no taps.
+// The layer is found as markPromos finds a pop-up, by where nine taps across the window would land. Its controls are
+// pressed one at a time, those that say yes first (accept, agree, enter, continue...), never one that says no or a
+// link to another address, until the layer no longer takes the taps; then the next layer, four at most. A press
+// that leaves the page is undone by loading the page again, and nothing more is pressed. Used by the capture and by
+// every look the check takes at the live page (hideOverlays), so both see the same page. Not on Squarespace until
+// a site check there. PRESERVE_OFF=entryScreens
+export async function passEntryScreens(page) {
+  if (!otherPlatform() || ruleOff('entryScreens')) return 0;
+  const url0 = page.url();
+  const find = () => page.evaluate(() => {
+    document.querySelectorAll('[data-pv-entry],[data-pv-entry-c]').forEach((x) => { x.removeAttribute('data-pv-entry'); x.removeAttribute('data-pv-entry-c'); });
+    if ((window.Static && window.Static.SQUARESPACE_CONTEXT) || document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout')) return 0;
+    const roots = new Map();
+    for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
+      let root = null;
+      for (let a = document.elementFromPoint(innerWidth * fx, innerHeight * fy); a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') root = a;
+      if (root) roots.set(root, (roots.get(root) || 0) + 1);
+    }
+    const all = document.body.querySelectorAll('*').length;
+    for (const [e, hits] of roots) {
+      if (hits < 8 || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav,header,footer')) continue;
+      if (e.querySelectorAll('*').length > Math.max(80, all * 0.25)) continue;
+      // The page's own first screen laid out under it, by where things are and not by what a tap would reach (under
+      // such a screen the page often takes no taps): a pinned hero the page scrolls over has nothing under it at the top.
+      let got = 0, looked = 0;
+      for (const h of document.body.querySelectorAll('h1,h2,h3,p,img,video,picture,a[href]')) {
+        if (++looked > 600 || got >= 3) break;
+        if (e.contains(h)) continue;
+        const r = h.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+        let out = false;
+        for (let a = h; a && a !== document.body; a = a.parentElement) { const cs = getComputedStyle(a); if (cs.position === 'fixed' || cs.visibility === 'hidden' || +cs.opacity < 0.1) { out = true; break; } }
+        if (!out) got++;
+      }
+      if (got < 3) continue;
+      const YES = /\b(accept|agree|enter|continue|proceed|confirm|yes|ok|okay|got it|i am|i'm|understand|akzeptieren|einverstanden|weiter|oui|accepter|entrer|aceptar|entrar|s[ií]|accetto|entra)\b/i;
+      const NO = /\b(decline|reject|disagree|leave|exit|cancel|no|under|nein|ablehnen|non|refuser|rechazar|salir|rifiuto|esci)\b/i;
+      const said = (c) => ((c.innerText || c.textContent || '') + ' ' + (c.getAttribute('aria-label') || '') + ' ' + (c.value || '')).trim().slice(0, 60);
+      const ctrls = [...e.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"],a')].filter((c) => {
+        if (c.tagName === 'A') { const h = c.getAttribute('href'); if (h && h !== '#' && !/^javascript:/i.test(h)) return false; }
+        const r = c.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight) return false;
+        return !NO.test(said(c)) || YES.test(said(c));
+      });
+      if (!ctrls.length) continue;
+      ctrls.sort((a, b) => YES.test(said(b)) - YES.test(said(a)));
+      e.setAttribute('data-pv-entry', '');
+      ctrls.slice(0, 4).forEach((c, i) => c.setAttribute('data-pv-entry-c', String(i)));
+      return Math.min(4, ctrls.length);
+    }
+    return 0;
+  }).catch(() => 0);
+  const stillThere = () => page.evaluate(() => {
+    const e = document.querySelector('[data-pv-entry]'); if (!e || !e.isConnected) return false;
+    let hits = 0;
+    for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) { const h = document.elementFromPoint(innerWidth * fx, innerHeight * fy); if (h && e.contains(h)) hits++; }
+    return hits >= 5;
+  }).catch(() => true);
+  let passed = 0;
+  for (let layer = 0; layer < 4; layer++) {
+    const n = await find(); if (!n) break;
+    let gone = false;
+    for (let i = 0; i < n && !gone; i++) {
+      const box = await page.locator(`[data-pv-entry-c="${i}"]`).first().boundingBox().catch(() => null); if (!box) continue;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2).catch(() => {});
+      await sleep(1800);
+      const u = page.url();
+      if (u.split('#')[0] !== url0.split('#')[0]) { await page.goto(url0, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(2000); return passed; }
+      gone = !(await stillThere());
+    }
+    await page.mouse.move(0, 0).catch(() => {});
+    await page.evaluate(() => document.querySelectorAll('[data-pv-entry],[data-pv-entry-c]').forEach((x) => { x.removeAttribute('data-pv-entry'); x.removeAttribute('data-pv-entry-c'); })).catch(() => {});
+    if (!gone) break;
+    passed++; await sleep(700);
+  }
+  return passed;
+}
+
 // Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
 // window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
@@ -214,6 +297,7 @@ export async function hideOverlays(page) {
   // names) is marked here too, so every look at the live page leaves out what the copy leaves out. The motion check
   // hid only the named ones: a notice bar the capture had removed read as a part the copy lost, and the first-copy
   // fixer built it back (a non-Squarespace site, 2026-12-17, gap row 242).
+  await passEntryScreens(page).catch(() => 0);
   await page.evaluate(markPromos).catch(() => 0);
   // A pop-up's lock on the page goes with the pop-up, as in the capture (unlockPromoLock): the live page of a store
   // whose sign-up layer had locked it was photographed one window tall, and the copy, which scrolls, was held for
