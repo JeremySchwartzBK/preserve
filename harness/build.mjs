@@ -1516,6 +1516,14 @@ var on=[];
 // for every visitor, so the page came out 891,900 px tall and could not be photographed (Shopify measuring, K17).
 // One state closing undoes its changes; states still open then make theirs again (a mega menu's links each have a
 // state with the same open menu and page dimmer: leaving one link for the next must not close what the next opened).
+// A control the site's own kept code also answers (a menu button an owner's script toggles; that script is kept in
+// the copy): our change and theirs undid each other, and the menu opened only on every second press (datagoat.io's
+// phone menu, Webflow baseline, 2026-12-21). When the class names a press just set are gone again a moment later,
+// the control is theirs from then on: this press's change is made once more, and later presses are left to them.
+// Only for a state that is class names and attributes alone.
+function theirs(i){var d=D[i],id;if(d.add&&d.add.length)return;for(id in d.ch)if(d.ch[id].s||d.ch[id].m)return;
+setTimeout(function(){if(!on[i])return;for(var id in d.ch){var e=at(id),c=d.ch[id].c;if(!e||!c)continue;
+if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x){return e.classList.contains(x)})){d.own=1;on[i]=false;delete d.did;put(i,1);return}}},0)}
 function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function camel(k){return k.indexOf('--')===0?k:k.replace(/^-/,'').replace(/-([a-z])/g,function(_,c){return c.toUpperCase()})}
@@ -1599,7 +1607,7 @@ t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
-t.addEventListener('click',function(e){e.preventDefault();if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1)}else if(u.again)set(i,0,1)})}})});
+t.addEventListener('click',function(e){e.preventDefault();if(d.own)return;if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1);theirs(i)}else if(u.again)set(i,0,1)})}})});
 // Pick one of several (tabs; interact.mjs): a press on the set's resting control puts every state of the set away.
 var rests={};D.forEach(function(d){var u=d.u||{};if(u.set!=null&&u.rest!=null)rests[u.rest]=u.set});
 Object.keys(rests).forEach(function(id){var r=at(id);if(r){r.style.cursor='pointer';r.addEventListener('click',function(e){e.preventDefault();D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0,1)})})}});

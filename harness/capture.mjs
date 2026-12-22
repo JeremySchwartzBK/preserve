@@ -616,6 +616,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     // qualify: the two would be recorded as two galleries over the same slides, and in the copy each stand-in moved
     // them without the other knowing (Volatus' Webflow slider: after a drag, "next" did nothing once; second Webflow
     // round, 2026-12-10). The outer one is the gallery.
+    // But a box that holds several sliders side by side is a section of the page, not a gallery (a part named
+    // "section_slider" around a row of tabs, each tab with its own slider; tailg.at, 2026-12-21): recorded as one
+    // gallery, only the first slider was stepped, the others' arrows were wired to it, and the tabs, being inside a
+    // gallery, were never tried as presses, so they did nothing in the copy. The sliders inside are the galleries.
+    // (Counted whether or not they show now, since all but one tab's are hidden; each must have slides and a "next" of its own.)
+    if (anyKeys) for (const [b, c] of [...byBlock]) { const ins = [...c.querySelectorAll(gSel)].filter((o) => pics(o) >= 2 && o.querySelector(nSel)); if (ins.filter((o) => !ins.some((m) => m !== o && o.contains(m))).length > 1) byBlock.delete(b); }
     if (anyKeys) for (const [b, c] of [...byBlock]) if ([...byBlock.values()].some((o) => o !== c && o.contains(c))) byBlock.delete(b);
     const insts = (() => { try { return window.Y?.Squarespace?.GalleryManager?.getGalleries?.() || []; } catch { return []; } })();
     const out = [];
