@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { PROFILES, launch, sleep } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 function analyze() {
   const vh = innerHeight;
@@ -102,8 +103,14 @@ export async function optimizeFirstScreen(baseUrl, siteDir, variant, pages) {
     const p = path.join(siteDir, 'variants', variant, file);
     const $ = cheerio.load(fs.readFileSync(p, 'utf8'));
     const rel = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.pathname + x.search : u; } catch { return u; } };
-    // Non-blocking full stylesheets.
-    $('link[rel=stylesheet]').each((_, el) => {
+    // Non-blocking full stylesheets. Not where the page keeps code of the site owner's (build.mjs, data-pv-owner):
+    // on the live site that code ran with the whole look in place, and it often measures the page as it starts. With
+    // the stylesheets arriving late it measured parts that had no size yet: a logo row's own code read its row as 0
+    // wide and then looped for good, so the saved page never answered and the copy could not be finished (advalo.no,
+    // Webflow round f3, 2026-12-22). The written first-screen rules stay; a finished Preserve carries its look in the
+    // page anyway (own-css.mjs), so this only costs time on the path where that step falls back.
+    const ownerCode = !ruleOff('ownerSeesStyles') && $('script[data-pv-owner]').length > 0;
+    if (!ownerCode) $('link[rel=stylesheet]').each((_, el) => {
       const href = $(el).attr('href');
       $(el).attr('rel', 'preload').attr('as', 'style').attr('onload', "this.onload=null;this.rel='stylesheet'");
       $(el).after(`<noscript><link rel="stylesheet" href="${href}"></noscript>`);
