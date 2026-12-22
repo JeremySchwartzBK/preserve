@@ -1112,8 +1112,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       const before = page.url();
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
-        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {});
+        // (The note on a link that might have a stand-in comes a third of a second after the tap, later on a busy
+        // machine: looked for over a second and a half, not once at half a second; Buzzclear's cart icon, 2026-12-22.)
+        let seen = 0; for (let k = 0; k < 6 && !seen && page.url() === before; k++) { await sleep(250); seen = await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count().catch(() => 0); }
+        if (page.url() === before && seen) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';
