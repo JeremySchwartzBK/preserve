@@ -302,6 +302,7 @@
   {"name": "A long gliding strip parks its waiting photos out of the window", "file": "test-strip-long-row-parked.mjs", "secs": 6},
   {"name": "A copied section marker does not push the scroll switches a section late", "file": "test-scroll-spy-copied-mark.mjs", "secs": 10},
   {"name": "The check holds each section's plain backdrop colour to the live page's", "file": "test-section-backdrop.mjs", "secs": 60},
+  {"name": "The check finds a header the live page holds at the top and the copy lets scroll away", "file": "test-behavior-top-bar.mjs", "secs": 90},
   {"name": "The scroll record is made with the pointer on nothing", "file": "test-scroll-linked-pointer-off.mjs", "secs": 10},
   {"name": "A rule added by script keeps a shorthand that uses named values", "file": "test-capture-added-rule-shorthand.mjs", "secs": 6},
   {"name": "An endless ticker of two wide halves never shows a blank stretch", "file": "test-strip-wide-halves.mjs", "secs": 10},
