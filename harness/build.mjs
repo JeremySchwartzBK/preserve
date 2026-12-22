@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
-import { OVERLAY_SELECTORS, PROFILES } from './lib.mjs';
+import { OVERLAY_SELECTORS, PROFILES, otherPlatform } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
@@ -49,6 +49,19 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 
 // An image block whose caption card "slides up" (image block setting) shows its title and button once half the picture
 // is on screen; the capture only saw it revealed (Field Theory's GEAR card, Jeremy's review 2026-11-30).
+// The reveal player as a copy gets it. Off Squarespace, a scroll entrance whose part also carries an entrance of
+// its own styles that plays as the page opens (a theme's ".aos-animate" animation, the class saved on the part) is
+// ours to play: the copy opened with that animation at its first frame, the part read as "held unseen by its own
+// styles", our record was left out, and the part's own animation then played at once, out of sight below the first
+// screen, where the live page fades it in as it is reached (Spence's tab headings and a caption, Shopify working
+// set, 2026-12-22). The part's own finite animations are taken to their end before "unseen" is judged: one that
+// its styles really hold unseen still is, and is left alone as before. Opening records (f of -3) are untouched.
+// PRESERVE_OFF=revealOwnEntrance
+function revealScript() {
+  if (!otherPlatform() || ruleOff('revealOwnEntrance')) return REVEAL_SCRIPT;
+  const a = 'if(c.f<0&&unseen(el))return;';
+  return REVEAL_SCRIPT.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
+}
 const CARD_REVEAL_SCRIPT = `<script id="preserve-card-reveal">(function(){
 var figs=[].slice.call(document.querySelectorAll('figure.individual-text-animation-slide-up'));if(!figs.length)return;
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduce||!('IntersectionObserver' in window))return;
@@ -2433,7 +2446,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2663,7 +2676,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('embedFilms')) embedFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
-      if ($('[data-pv-reveal]').length) $('body').append(REVEAL_SCRIPT);
+      if ($('[data-pv-reveal]').length) $('body').append(revealScript());
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
