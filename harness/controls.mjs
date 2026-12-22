@@ -197,8 +197,14 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         if (isCopy) {
           const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
           await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
-          await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700);
-          const note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+          // (A press that did not land, on a machine busy with other copies, is not a button without a note: one more
+          // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
+          // the next, 2026-12-22.)
+          let note = false;
+          for (let t = 0; t < 2 && !note; t++) {
+            await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700 + t * 800);
+            note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+          }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});
         }
