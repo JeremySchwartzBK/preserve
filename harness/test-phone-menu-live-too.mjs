@@ -1,0 +1,34 @@
+// The phone-menu test, run on a live page (check.mjs probePhoneMenu; gate.mjs asks it before holding a Preserve for
+// "burger menu does not open"). A page whose button is named for a menu and opens nothing answers "fail", so the gate
+// knows the copy's silent button is the page as it stands (a Webflow site with an unseen "menu" button at the foot of
+// the screen, never-seen round, 2026-12-22); a page whose button opens a panel answers "pass", so a copy whose menu
+// stays shut is still held; a page with no such button answers "n/a".
+// Usage: node test-phone-menu-live-too.mjs   (needs Playwright's Chromium)
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { launch } from './lib.mjs';
+import { probePhoneMenu } from './check.mjs';
+
+const page = (btn, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
+body{margin:0;font:16px sans-serif} .hero{height:1200px;background:#235;color:#fff;padding:20px}
+.menu-button{position:fixed;right:10px;bottom:20px;width:44px;height:44px}
+.panel{display:none;position:fixed;inset:0;background:#fff} .panel.open{display:block}
+</style></head><body><div class="hero">A meeting</div>${btn}
+<div class="panel" id="panel"><a href="/a">One</a><a href="/b">Two</a><a href="/c">Three</a></div>
+<script>${script}</script></body></html>`;
+const BTN = '<div class="menu-button" aria-label="menu" role="button" tabindex="0"></div>';
+const PAGES = {
+  '/silent': page(BTN, ''),
+  '/opens': page(BTN, `document.querySelector('.menu-button').addEventListener('click', () => document.getElementById('panel').classList.toggle('open'));`),
+  '/none': page('', ''),
+};
+const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(PAGES[q.url] || ''); });
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const at = 'http://127.0.0.1:' + server.address().port;
+const browser = await launch();
+try {
+  assert.equal(await probePhoneMenu(browser, at + '/silent'), 'fail', 'a button named for a menu that opens nothing');
+  assert.equal(await probePhoneMenu(browser, at + '/opens'), 'pass', 'a button that opens a panel');
+  assert.equal(await probePhoneMenu(browser, at + '/none'), 'n/a', 'no menu button');
+  console.log('ok: the phone-menu test answers for a live page');
+} finally { await browser.close(); server.close(); }

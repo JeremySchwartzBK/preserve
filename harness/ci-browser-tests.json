@@ -277,6 +277,7 @@
   {"name": "Our own stylesheet's check photographs settled pages, not words part way through a transition", "file": "test-own-css-transitions.mjs", "secs": 32},
   {"name": "Nested links, a header box inside the header, and a phone menu behind a consent layer", "file": "test-generic-site-gaps.mjs", "secs": 20},
   {"name": "The phone menu check taps the menu button a visitor would tap and judges the menu by what it does", "file": "test-check-phone-menu.mjs", "secs": 46},
+  {"name": "Before holding for a phone menu, the same tap is tried on the live page", "file": "test-phone-menu-live-too.mjs", "secs": 30},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A control that scrolls the page somewhere goes there in the copy", "file": "test-acts-press-scroll.mjs", "secs": 20},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
