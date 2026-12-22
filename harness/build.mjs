@@ -295,6 +295,9 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // window showed them shifted, and nothing advanced. This script lays them out again for the window's own width on
 // load and on every resize, and plays them the way the site did: fade or slide, its speed, autoplay delay and loop
 // (read at capture into data-pv-swiper; without it, fade from the class name and no autoplay), arrows and dots.
+// One that moves up and down a slide at a time ("vert") is laid out and moved along the other axis, with no dragging
+// (a drag up or down is the page's scroll); any other vertical one is left as saved. Arrows found near the row and
+// not handed to it by the site must be this row's (mineToo, as in the capture).
 // Slides the site sizes itself (Swiper's "auto" slides per view, written as spv null) keep the width the site's rules
 // give them, and the row moves by where each slide sits, stopping when the last slide's far edge reaches the row's (Katapult's portfolio row, Webflow round 1, 2026-12-10: sized
 // before its pictures were in, every slide came out 62 px wide).
@@ -332,7 +335,7 @@ function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)
 var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),off:z(b)}}
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
-var wr=sw.querySelector('.swiper-wrapper');if(!wr||sw.classList.contains('swiper-vertical'))return;
+var wr=sw.querySelector('.swiper-wrapper');if(!wr)return;var V=sw.classList.contains('swiper-vertical');if(V&&!/"vert":1/.test(sw.getAttribute('data-pv-swiper')||''))return;
 var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')});
 var full=sl.filter(function(e){if(e.textContent.trim()||e.querySelector('img,picture,video,svg,canvas,iframe,object,embed'))return true;return[e].concat([].slice.call(e.querySelectorAll('*'))).some(function(x){return getComputedStyle(x).backgroundImage.indexOf('url(')>=0})});
 if(full.length>=2&&full.length<sl.length){sl.forEach(function(e){if(full.indexOf(e)<0)e.style.setProperty('display','none','important')});sl=full}
@@ -350,7 +353,7 @@ function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].classNa
 function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
 if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
-var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));
+var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));if(!dots.length&&cfg.id!=null)dots=[].slice.call(document.querySelectorAll('[data-pv-swiper-dot="'+cfg.id+'"]'));
 // A counter ("3 / 7") beside or inside the row follows the slide on show.
 var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll('[data-pv-swiper]').length<2?root.querySelector('.swiper-pagination-current'):null);
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
@@ -364,13 +367,13 @@ function bpNow(){var b=cfg.bp;if(!b||fade)return;var w=b.box?sw.clientWidth:wind
 b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2]}});
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
 if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginRight)e.style.marginRight=g+'px'})}}
-function draw(anim){if(gone())return;bpNow();var W=sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
+function draw(anim){if(gone())return;bpNow();var W=V?sw.clientHeight:sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
-sl.forEach(function(e,i){if(!auto)e.style.width=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
+sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 setOn(e,i===cur,tS,'swiper-slide-active')});
 var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
-if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform='translate3d('+(-off(sw1))+'px,0px,0px)'}
+if(!fade){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
@@ -380,7 +383,7 @@ var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on
 // so the row never ends. Laid out afresh with the row (a new window width keeps the place it had reached). Left as
 // a still row where the slides cannot fill the row while one of them comes round.
 function flowLay(){var k=FA[0]&&FA[0].effect?FA[0].effect.getComputedTiming().progress||0:0;FA.forEach(function(a){a.cancel()});FA=[];
-if(!cfg.flow||fade||reduce||window.__pvStill||!wr.animate)return;
+if(!cfg.flow||fade||V||reduce||window.__pvStill||!wr.animate)return;
 var x0=sl[0].offsetLeft,l=sl[n-1],P=l.offsetLeft+l.offsetWidth-x0+gap,W=sw.clientWidth,ok=P>0;
 sl.forEach(function(e){if(P-e.offsetWidth-gap<W-1)ok=false});if(!ok)return;
 var T={duration:Math.max(1,speed)*n,iterations:Infinity,easing:'linear',direction:cfg.flow.rev?'reverse':'normal'};
@@ -392,14 +395,15 @@ var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-sp
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
-function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=a.querySelector(sel);if(e)return e}return null}
+function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
+function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
 function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
 if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
-var dn=null,moved=false;if(!cfg.noTouch)sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
+sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!fade){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
