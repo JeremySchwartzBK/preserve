@@ -1379,6 +1379,41 @@ const MEASURE_HEIGHTS = () => {
   }
   return out;
 };
+// The same for the window's width: a theme's code writes it on the root as a style variable (--grid-perfect-width:
+// 1440px, from which every wrapper and picture is sized) and writes it again whenever the window changes. The copy
+// kept the capture window's number, so at any other width its page stayed 1440 wide: pictures half again as large as
+// the live page's at 1024, the footer running off the window's edge (Dash, Shopify held-back stores, 2026-12-22).
+// Found with nothing known of the theme: a variable written on the root or body in pixels whose number is the
+// window's width (or a hundredth of it) now and again with the window 60 px wider. Listed on the root as
+// data-pv-wvars; putWidthVars, just before the page is saved, writes each as the same share in the browser's own
+// unit for the window's width, which every later sum made from it then follows. Every platform but Squarespace.
+const WIDTH_VARS = () => {
+  const out = {};
+  for (const [o, t] of [['r', document.documentElement], ['b', document.body]]) { if (!t) continue; for (const n of t.style) { if (!n.startsWith('--')) continue; const m = t.style.getPropertyValue(n).trim().match(/^(-?[\d.]+)px$/); if (m) out[o + n] = +m[1]; } }
+  return { out, W: innerWidth, C: document.documentElement.clientWidth };
+};
+export async function markWidthVars(page) {
+  try {
+    const vp = page.viewportSize(); if (!vp) return 0;
+    const fits = (v, r, f) => [r.W, r.C].some((w) => Math.abs(v - w * f) < (f === 1 ? 0.6 : 0.012));
+    const a = await page.evaluate(WIDTH_VARS);
+    const cand = Object.entries(a.out).map(([k, v]) => [k, [1, 0.01].find((f) => fits(v, a, f))]).filter((x) => x[1]);
+    if (!cand.length) return 0;
+    await page.setViewportSize({ width: vp.width + 60, height: vp.height }).catch(() => {}); await sleep(600);
+    const b = await page.evaluate(WIDTH_VARS);
+    await page.setViewportSize(vp).catch(() => {}); await sleep(600);
+    const ok = cand.filter(([k, f]) => b.out[k] !== undefined && fits(b.out[k], b, f)).map(([k, f]) => [k[0], k.slice(1), f]);
+    if (ok.length) await page.evaluate((ok) => document.documentElement.setAttribute('data-pv-wvars', JSON.stringify(ok)), ok);
+    return ok.length;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+}
+export function putWidthVars() {
+  let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-wvars')); } catch {}
+  let n = 0;
+  for (const [o, name, f] of L || []) { const t = o === 'b' ? document.body : document.documentElement; if (!t) continue; t.style.setProperty(name, f === 1 ? '100vw' : '1vw'); n++; }
+  return n;
+}
+
 export async function markMeasuredVars(page) {
   try {
     const a = await page.evaluate(MEASURE_VARS);
@@ -5047,6 +5082,7 @@ export async function capture(url, outDir) {
     if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
+    if (otherPlatform() && !ruleOff('widthVars')) { const wv = await markWidthVars(page); if (wv) (info.widthVars ||= {})[prof] = wv; }
     if (otherPlatform() && !ruleOff('shownInView')) (info.shownInView ||= {})[prof] = await markShownInView(page);
     if (otherPlatform() && !ruleOff('inViewStates')) (info.inViewStates ||= {})[prof] = await markInViewStates(page);
     if (!ruleOff('lazyImages')) (info.lazyImages ||= {})[prof] = await loadLazyImages(page);
@@ -5156,6 +5192,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
+    if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await page.mouse.move(-1, -1).catch(() => {}); await sleep(400); }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
