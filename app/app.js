@@ -1937,7 +1937,7 @@ function wireGuest() {
 function botCheck() {
   if (!$('#ts') || $('#ts').childElementCount) return;
   tsToken = null;
-  const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
+  const draw = () => { tsWidget = window.turnstile.render('#ts', { sitekey: store.turnstileKey, appearance: 'interaction-only', callback: (t) => (tsToken = t), 'expired-callback': () => (tsToken = null), 'error-callback': () => (tsToken = null) }); };
   if (window.turnstile) draw();
   else if (!document.getElementById('tsjs')) {
     const sc = document.createElement('script'); sc.id = 'tsjs'; sc.async = true;
@@ -1949,7 +1949,7 @@ function botCheck() {
 
 async function startAsGuest(url, pages, fail) {
   const email = $('#email').value.trim();
-  if (!tsToken) return fail('Confirm you’re not a bot first: tick the box above the button.');
+  if (!tsToken) return fail('We’re still checking you’re not a bot. Try again in a few seconds, or tick the box if one appears.');
   $('#go').disabled = true;
   $('#go').textContent = 'Starting your Preserve…';
   const r = await store.startByEmail(email, url, pages, tsToken);
