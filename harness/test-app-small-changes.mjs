@@ -81,6 +81,32 @@ assert.ok(b1.y > b0.y + 250, 'dragging moves it down');
 await refresh(); await sleep(300);
 assert.ok(Math.abs((await bar()).y - b1.y) < 2, 'and it stays put through a redraw');
 
+// A text box dragged bigger keeps its size through a redraw (the AI Tour's context box, Jeremy 2026-12-22).
+await page.keyboard.press('Escape'); await sleep(300);
+await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+// Tour CTA on the Tour tab: applied, the fields close back to the button and where it links (Jeremy, 2026-12-22).
+if (await page.$('#ctaedit')) { await page.click('#ctaedit'); await sleep(400); }
+await page.fill('#scl', 'Book a call'); await page.fill('#scu', 'studio.example/contact'); await sleep(800);
+await page.click('#scapply'); await sleep(400);
+await page.locator('#cdlg button[value=ok]').click(); await sleep(800);
+assert.equal(await page.$('#scl'), null, 'the fields close once applied');
+assert.match(await page.textContent('#ctasum'), /Book a call.*Links to studio\.example\/contact/s, 'showing the button and where it links');
+await page.click('#ctaedit'); await sleep(400);
+assert.equal(await page.inputValue('#scl'), 'Book a call', 'Edit opens them again');
+if (!(await page.$('#tdsrc'))) { await page.getByText('Generate with AI').first().click(); await sleep(600); }
+const box = await page.locator('#tdsrc').boundingBox();
+await page.mouse.move(box.x + box.width - 3, box.y + box.height - 3); await page.mouse.down();
+await page.mouse.move(box.x + box.width - 3, box.y + box.height + 160, { steps: 8 }); await page.mouse.up(); await sleep(200);
+const tall = Math.round((await page.locator('#tdsrc').boundingBox()).height);
+assert.ok(tall > box.height + 100, `the box can be dragged bigger (${box.height} to ${tall})`);
+await page.click('#tdsrc'); await page.keyboard.type('A case study', { delay: 10 });
+await refresh(); await sleep(300);
+assert.ok(Math.abs((await page.locator('#tdsrc').boundingBox()).height - tall) < 3, 'and stays that size through a redraw');
+assert.equal(await page.inputValue('#tdsrc'), 'A case study', 'with its words');
+
 assert.deepEqual(errors, [], 'nothing threw');
 await browser.close(); srv.close();
 console.log('app small changes: ok');

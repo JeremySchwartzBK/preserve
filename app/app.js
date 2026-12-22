@@ -1726,7 +1726,7 @@ function ctaSection(inTour) {
   // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
   if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
-    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
+    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>${ap.url ? `<p class="fine ctalink">Links to <a href="${esc(ap.url)}" target="_blank" rel="noopener">${esc(ap.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a></p>` : ''}` : ''}</section>`;
   const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
   return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
@@ -1762,6 +1762,9 @@ function wireStudioCta(again = settingsPage) {
     if (await saveCtaSetAll()) return;
     const err = await store.applyStudioCta();
     if (err) return toast(err);
+    // On a Preserve's Tour tab the fields close again once applied, back to the button and where it links (Jeremy,
+    // 2026-12-22: they used to stay open after the save, under the note that it was saved).
+    view.ctaOpen = false;
     toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
   };
   if ($('#scclear')) $('#scclear').onclick = async () => {
@@ -1769,6 +1772,7 @@ function wireStudioCta(again = settingsPage) {
     clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
     const err = await store.clearStudioCta();
     if (err) return toast(err);
+    view.ctaOpen = false;
     toast('Tour CTA cleared.'); redraw();
   };
 }
@@ -1800,6 +1804,18 @@ function keepTyping(draw) {
   el.value = was.v; el.focus();
   try { el.setSelectionRange(was.s, was.e); } catch {}
 }
+// A text box dragged bigger keeps that size. Every redraw (every five seconds while a Preserve is being made) drew it
+// again at its first size: the AI Tour's context box shrank back as Jeremy typed in it (2026-12-22). Its size is
+// noted when a drag ends and put back on the same box, by id or data- attribute, whenever the page is drawn again.
+const boxSizes = new Map();
+addEventListener('pointerup', () => app.querySelectorAll('textarea').forEach((t) => {
+  const k = boxKey(t);
+  if (k && (t.style.height || t.style.width)) boxSizes.set(k, { height: t.style.height, width: t.style.width });
+}));
+new MutationObserver(() => {
+  if (!boxSizes.size) return;
+  app.querySelectorAll('textarea').forEach((t) => { const z = boxSizes.get(boxKey(t)); if (z && !t.style.height && !t.style.width) Object.assign(t.style, z); });
+}).observe(app, { childList: true, subtree: true });
 // A box is found again by its id, or else by its first data- attribute (the brand color and font-name boxes).
 function boxKey(el) {
   if (el.id) return '#' + CSS.escape(el.id);

@@ -362,3 +362,5 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 #adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
 #adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
 .whilewait h2+ul{margin-top:10px}
+
+.ctabox .ctalink{margin:6px 0 0}.ctabox .ctalink a{color:inherit}
