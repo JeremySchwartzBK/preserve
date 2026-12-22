@@ -443,5 +443,6 @@
   {"name": "Owner code kept in a page sees the page's whole look before it runs (a row measured at 0 wide looped for good)", "file": "test-atf-owner-code.mjs", "secs": 40},
   {"name": "Like pieces the owner's code makes share one rule each, not one per piece", "file": "test-own-css-adopted-once.mjs", "secs": 60},
   {"name": "A drawing an animation player keeps redrawing (a Lottie) plays in the copy from the owner's own file", "file": "test-lottie.mjs", "secs": 25},
-  {"name": "A playing drawing at another frame is not the page differing at other widths", "file": "test-resize-drawn-animation.mjs", "secs": 90}
+  {"name": "A playing drawing at another frame is not the page differing at other widths", "file": "test-resize-drawn-animation.mjs", "secs": 90},
+  {"name": "A menu saved as a picture is reported by the check", "file": "test-check-pictured-links.mjs", "secs": 60}
 ]

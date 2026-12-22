@@ -819,6 +819,10 @@ export async function countBrokenImages() {
 // Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
 // Runs in the page: true when the window cannot scroll (overflow hidden or clip reaches it from <html>, or from
 // <body> when <html> leaves it alone) although the page is at least 300 px taller than the window.
+// Pictures on show that stand where a component full of the site's page links stood: the link count of each.
+export function picturedLinks() {
+  return [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 20 && r.height > 8 && s.visibility !== 'hidden' && s.display !== 'none'; }).map((e) => +e.getAttribute('data-pv-still-links'));
+}
 export function lockedPage() {
   const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
   const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
@@ -985,6 +989,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     return [...named, ...big].slice(0, 5);
   }, OVERLAY_SELECTORS);
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
+  // A picture standing where a component full of the site's page links stood (export-static.mjs notes the count).
+  if (isCopy && otherPlatform() && !ruleOff('picturedLinks')) {
+    out.picturedLinks = await page.evaluate(picturedLinks);
+    if (out.picturedLinks.length) spot('links-saved-as-picture', await page.evaluate(() => [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => e.getBoundingClientRect().width > 20).slice(0, 3).map((e) => window.__preserveAnchor(e))));
+  }
   await page.screenshot({ path: `${shotPrefix}-${profileName}.png` });
   // Squarespace video can't play in the capture browser (no H.264), so the live reference shows a blank or an error
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo

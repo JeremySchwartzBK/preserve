@@ -47,6 +47,7 @@ export const SPOT_MESSAGES = {
   'frame-size-differs': () => 'The embedded content (such as a form, booking tool or map) is cropped or a different size here than on your site.',
   'page-takes-no-clicks': 'Links and buttons don’t respond here, but do on your site.',
   'overlay-left': () => 'A popup or banner from your site shows here, covering part of the page.',
+  'links-saved-as-picture': () => 'A menu or list of links from your site shows here as a flat picture, so it doesn’t react or open.',
   'control-does-nothing': (n) => `The arrows or dots don’t move the ${n} here, but do on your site.`,
   'control-moves-differently': (n) => `The ${n} looks broken while it moves here, but moves smoothly on your site.`,
   'control-missing': (n) => `The ${n}’s arrows or dots are missing here, but show on your site.`,

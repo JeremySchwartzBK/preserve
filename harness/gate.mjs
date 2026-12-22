@@ -398,6 +398,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         else if (c.spots) delete c.spots['blocks-stay-invisible'];
       }
       if (c.overlaysVisible?.length) fail('overlay-left', L(c.overlaysVisible.join(', ')));
+      if (c.picturedLinks?.length) fail('links-saved-as-picture', L(`a part holding ${c.picturedLinks[0]} of the site\u2019s page links was saved as a picture`));
       if (c.mobileMenu === 'fail') {
         // Only when the same tap opens a menu on the live page: a button named for a menu that shows nothing there
         // either is the page as it stands (check.mjs probePhoneMenu). Anything but a plain "does not open" from the
