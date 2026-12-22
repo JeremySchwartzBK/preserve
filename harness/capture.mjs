@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, parkPointer, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -2640,6 +2640,8 @@ export async function headerScroll(page) {
 // per element the class names that change, those it has at the top, and each switch (data-pv-spy). The page's links
 // within the page are clicked once to see whether they glide (data-pv-glide on the root). Touches nothing else.
 export async function scrollSpy(page) {
+  // What the page does on scroll is read with the pointer on nothing (lib.mjs parkPointer).
+  if (otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(300); }
   const out = await page.evaluate(() => {
     const T = [], seen = new Set();
     for (const a of document.querySelectorAll('a[href^="#"]')) {
@@ -2997,7 +2999,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         const a = await read(); await sleep(400); const b = await read();
         hp = a.m.every((v, j) => Math.abs(v - b.m[j]) < 0.5) ? 1 : 0;
         if (process.env.PV_DEBUG_TM) console.log("timedMotion hover", { box, a: a.m, b: b.m });
-        await page.mouse.move(1, 1); await sleep(200);
+        await parkPointer(page); await sleep(200);
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
@@ -3536,7 +3538,7 @@ export async function pointerFollowers(page) {
     document.querySelectorAll('[data-preserve-pb]').forEach((e) => e.removeAttribute('data-preserve-pb'));
     scrollTo(0, 0);
   }, found);
-  await page.mouse.move(1, 1); await sleep(300);
+  await parkPointer(page); await sleep(300);
   await sleep(500);
   return found.map((f) => ({ t: f.t, dx: f.dx, dy: f.dy, cur: f.cur, link: !!f.link }));
 }
@@ -4009,7 +4011,7 @@ export async function shadowStills(page, outDir, prof, info) {
     await el.scrollIntoViewIfNeeded().catch(() => {});
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
-    if (otherPlatform()) await page.mouse.move(0, 0).catch(() => {});
+    if (otherPlatform()) await parkPointer(page, 0, 0);
     await sleep(600);
     // Fixed headers and badges that don't contain the widget would otherwise land in the photo, and so would marketing
     // pop-ups (the copy drops them). Faded out rather than made invisible: a pop-up's inner box that sets its own
@@ -4165,7 +4167,7 @@ export async function widthSizes(page, prof) {
   // the hero until it is pointed at was saved in its pointed-at colours, cream across the top of the copy where
   // the live page shows the hero through it (Lobie, Shopify held-back stores, 2026-12-22). A pointer moved past the
   // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
-  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await page.mouse.move(...(ruleOff('pointerOffPage') ? [0, 0] : [-1, -1])).catch(() => {}); await sleep(400); }
+  if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await parkPointer(page, 0, 0); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
   const snap = () => page.evaluate(WS_SNAP, ownsPad);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
@@ -5194,7 +5196,7 @@ export async function capture(url, outDir) {
     // on, or have a slide out of the page, in the moment between the two.
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
-    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await page.mouse.move(-1, -1).catch(() => {}); await sleep(400); }
+    if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
