@@ -210,7 +210,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
@@ -308,6 +308,11 @@ export function compareControls(live, copy, prof) {
     const paint = (ls.color !== cs.color && ls.stroke === 'none') || ls.background !== cs.background || (ls.stroke !== 'none' && ls.stroke !== cs.stroke);
     const faint = Math.abs((ls.opacity ?? 1) - (cs.opacity ?? 1)) > 0.3;
     const base = k.split('|').slice(0, 3).join('|');
+    // A dot that is lit on one page and not on the other is not compared by its drawing: a slideshow that moves on by
+    // itself stands on another slide by the time each page is read, and many themes draw the lit dot wider or darker.
+    // Tilezone's second dot read as "size 44x24 vs 24x24", lit on one side only (Shopify held-back stores,
+    // 2026-12-23). The part's other dots, lit alike on both pages, are still compared. PRESERVE_OFF=dotLitLooks
+    if (l.kind === 'dot' && !l.on !== !c.on && !ruleOff('dotLitLooks')) continue;
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {
