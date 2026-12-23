@@ -563,7 +563,10 @@ export function keepOwnLayers([recorded, fresh, byPress, restStays, framesOut] =
   // it: nothing in it can be kept, and left standing it covers what a visitor needs. Yellowbox Shoes' chat window,
   // opened by our press on its bubble, filled the phone's window; marked as in the way, it was given back at once,
   // the menu button stayed "covered", and the copy's phone menu did not open (2026-12-23). PRESERVE_OFF=frameWindowsOut
-  const framed = (e) => framesOut !== false && (e.tagName === 'IFRAME' || (!!e.querySelector('iframe') && (e.innerText || '').trim().length < 40));
+  // (A film's player is content, not another site's window: a play button that opens a film in a window over the
+  // page is the page's own, and its window is given back like any other.)
+  const film = (f) => { try { return !!(window.__pvFilm && window.__pvFilm(f)); } catch { return false; } };
+  const framed = (e) => { if (framesOut === false) return false; const fs = e.tagName === 'IFRAME' ? [e] : [...e.querySelectorAll('iframe')]; return !!fs.length && !fs.some(film) && (e.tagName === 'IFRAME' || (e.innerText || '').trim().length < 40); };
   // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
   // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
   // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)

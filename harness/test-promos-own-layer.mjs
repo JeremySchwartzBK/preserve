@@ -77,6 +77,10 @@ try {
     assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, true]), 1);
     assert.deepEqual(await p.evaluate(() => ['chat', 'drawer'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo'))), [true, false], 'the chat frame stays marked; the drawer is given back');
     assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, false]), 1, 'rule off: the chat window is given back too');
+    // ...and a window that holds a film's player is the page's own (a play button's film window).
+    await p.evaluate(() => { document.getElementById('chat').setAttribute('data-preserve-promo', '1'); window.__pvFilm = (n) => n.tagName === 'IFRAME' && n.title === 'Film'; const d = document.createElement('div'); d.id = 'film'; d.setAttribute('data-pv-at', '20'); d.setAttribute('data-preserve-promo', '1'); d.innerHTML = '<iframe title="Film"></iframe>'; document.body.appendChild(d); });
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, true]), 1, 'the film window is given back');
+    assert.deepEqual(await p.evaluate(() => ['chat', 'film'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo'))), [true, false]);
     await p.close();
   }
 } finally { await browser.close(); }
