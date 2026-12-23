@@ -455,6 +455,14 @@ export async function phoneRootClip(page) {
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
 // white band under a see-through header, and only a real resize with the right number. The check's live picture had
 // that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+// The change of window size given to a page so its reveal library works out again where each part comes in (the
+// capture before it records entrances, and the check on the live page): one pixel taller. Not wider: a page whose
+// animations are set up per width takes a change of width as a change of breakpoint, and Webflow's newer (GSAP-based)
+// interactions, torn down there, never ran again, so a footer that slides in on a visitor's page stood still on ours
+// (Element451, custom-built sites, 2026-12-23). A pixel taller works the reveal library out again as well as the wider
+// one did (The Landmark Project's footer pictures, recorded the same). PRESERVE_OFF=nudgeHeight for the old way.
+export function nudgeSize(vp) { return ruleOff('nudgeHeight') ? { width: vp.width + 1, height: vp.height } : { width: vp.width, height: vp.height + 1 }; }
+
 export async function hideOverlays(page) {
   // The live page is first brought to the state the capture saves it in: parts whose start-up the site's own code
   // sometimes misses are started (lateStarts). Obsidian's live page showed a testimonials section on one load of the
@@ -476,7 +484,7 @@ export async function hideOverlays(page) {
   await addStyle(page, OVERLAY_HIDE_CSS);
   await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
-  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
   // A notice that opens some seconds after the page: the marking above ran before it was there, and unless a list
   // names it, it then stood in every later look at the live page. A consent service's box opened five to eight
   // seconds in on Teale's live page (the copy rightly lacks it) and the copy was held for "21 parts that show up as
