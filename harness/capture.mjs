@@ -889,7 +889,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -961,8 +961,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     let keyHolder = null;
     const keepKeys = (e) => { if (keyHolder && e.target instanceof Node && keyHolder.contains(e.target)) e.stopImmediatePropagation(); };
     if (anyKeys) { addEventListener('focusin', keepKeys, true); addEventListener('focus', keepKeys, true); }
+    let cLast = null;
     for (const [block, g] of queue) {
-      keyHolder = null;
+      keyHolder = null; if (cLast) cLast.disconnect();
       // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
       if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
@@ -988,7 +989,36 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const calm = async (ms) => { let a = snap(), t = performance.now(); const t0 = t; while (performance.now() - t < ms && performance.now() - t0 < 4000) { await sleep(100); const b = snap(); if (!same(a, b)) { a = b; t = performance.now(); } } return a; };
       // A slick carousel's own arrows may be drawn afresh on every step (React, SuperCLEAN's reviews row): only its slides count.
       const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length;
-      const grew = () => growIn.querySelectorAll('*').length !== grown0;
+      // Parts the gallery's code puts only in the slide or dot that is current, taking them out of the one before (React:
+      // the shown slide's words and buttons, the running dot's progress bar; Lucid Motors' hero, custom-built sites,
+      // round 4, 2026-12-23). The gallery seemed to add and remove elements as it moved and was left out, so the copy's
+      // hero stood still on one slide and its arrows and dots did nothing. Such a part is one that leaves one of the
+      // gallery's own elements as a like one (same tag and first name) comes into another, never two at once in the same
+      // place. Each slide's own is noted at every step and, once the recording is done, every slide and dot keeps its
+      // own in the copy, shown only at the steps where it was there live. Other platforms only.
+      // PRESERVE_OFF=galleryCurrentParts
+      const cIdx = new Map(els.map((e, i) => [e, i])), cKeys = new Set(), kidG = curParts && anyKeys ? els.map((e) => [...e.children]) : []; let kid0 = [];
+      const ckey = (n) => n.tagName + '.' + ((n.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
+      // (A part new to the page, put into one of the gallery's own elements: our own putting back of slides is not one.)
+      // (And one that also leaves: a picture put in once and kept is the gallery building its slides, not this.)
+      const cNew = new Set(), cGone = new Set();
+      const cTake = (ms) => { for (const m of ms) if (cIdx.has(m.target)) { for (const n of m.addedNodes) if (n.nodeType === 1 && !cIdx.has(n)) cNew.add(ckey(n)); for (const n of m.removedNodes) if (n.nodeType === 1) cGone.add(ckey(n)); }
+        for (const k of cNew) if (cGone.has(k)) cKeys.add(k); };
+      const cObs = curParts && anyKeys ? new MutationObserver(cTake) : null;
+      if (cObs) { cObs.observe(g, { childList: true, subtree: true }); cLast = cObs; }
+      // What the gallery's elements hold of those parts: [place, key, the part, its place among its siblings].
+      const cHeld = (kids) => { const o = []; els.forEach((e, pi) => { if (!kids && !g.contains(e)) return; (kids ? kids[pi] : [...e.children]).forEach((c, j) => { if (cKeys.has(ckey(c))) o.push([pi, ckey(c), c, j]); }); }); return o; };
+      const cSize = (H) => H.reduce((a, x) => a + 1 + x[2].querySelectorAll('*').length, 0);
+      const swapsOnly = () => {
+        if (!cObs) return false;
+        cTake(cObs.takeRecords());
+        if (!cKeys.size) return false;
+        const H = cHeld(), by = new Set();
+        for (const [pi, k] of H) { const q = pi + '|' + k; if (by.has(q)) return false; by.add(q); }
+        return growIn.querySelectorAll('*').length - cSize(H) === grown0 - cSize(cHeld(kidG));
+      };
+      const inCur = (e) => { for (let a = e; a && a !== g; a = a.parentElement) if (cKeys.has(ckey(a))) return true; return false; };
+      const grew = () => growIn.querySelectorAll('*').length !== grown0 && !swapsOnly();
       g.scrollIntoView({ block: 'center' }); await sleep(600);
       // A ticker: a strip that never rests, its slides drifting sideways at one steady speed and coming round again (an
       // owner's "scrolling images" code on a list carousel; naughty nancy, 2026-11-14). There are no steps to record:
@@ -1151,7 +1181,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : drags && deadArrow ? 'drag' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
       if (!step) continue;
       if (inst) await idle();
-      const states = [await settle()], dt = [0];
+      const states = [await settle()], dt = [0], holds = [null];
+      if (cObs) kid0 = els.map((e) => [...e.children]);
       // What a part passes through on its way from one step to the next: Squarespace's gallery-section slideshows mark
       // the slide coming in for one frame (so it starts see-through and small), then mark it shown, and keep the one
       // going out marked "still here" for a second while it fades. The recording used to hold the settled steps only, so
@@ -1268,11 +1299,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           if (m >= 1 && m + 1 < states.length && !auto) { tArm(s); await step(); await sleep(250); const s2 = await settle(); tOn = false; if (same(s2, states[m + 1])) res.join = m; sEnd = s2; }
           break;
         }
-        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); holds.push(cObs ? cHeld() : null); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
-      if (res.skip || states.length < 2) { tObs.disconnect(); continue; }
+      if (res.skip || states.length < 2) { tObs.disconnect(); if (cObs) cObs.disconnect(); continue; }
       // "Previous" once, from the first slide to the last and forward again, where the walk came round to the first.
       // "Previous" once and "next" again, where the walk came round. Going back, Squarespace leaves other marks on the
       // slides than going forward (data-next=false), so the state it lands on is none of the recorded ones: it is taken
@@ -1302,8 +1333,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
-        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, marks, idx].forEach(turn); res.turned = k; } }
-      const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])));
+        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      const curOk = !!cObs && swapsOnly();
+      const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
       { const at = new Map(els.map((e, i) => [e, i])), byPar = new Map();
@@ -1561,14 +1593,31 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           text = text.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, n, alt) => { if (own.has(n)) return m; const v = cs.getPropertyValue(n).trim() || (alt || '').trim(); if (!v || /url\(/.test(v)) return m; ch = true; return v; });
           if (!ch) break; }
         return text; };
-      g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]])) }));
+      // Each slide and dot keeps its own current-only parts (above), shown at the steps where it held them live.
+      const curSteps = [];
+      if (cObs) {
+        const ok = curOk && swapsOnly(); cObs.disconnect();
+        if (!res.turned) holds[0] = cHeld(kid0);
+        if (ok && holds.every(Boolean)) {
+          for (const [, , c] of cHeld()) c.remove();
+          const made = new Map();
+          holds.forEach((H) => { for (const [pi, k, n, j] of H) { const q = pi + '|' + k; if (made.has(q)) continue; const c = n.cloneNode(true); c.setAttribute('data-pv-cur', ''); c.removeAttribute('data-pv-gi'); c.querySelectorAll('[data-pv-gi]').forEach((x) => x.removeAttribute('data-pv-gi')); els[pi].insertBefore(c, els[pi].children[j] || null); made.set(q, c); } });
+          const list = [...made];
+          list.forEach(([q, c], j) => { c.setAttribute('data-pv-gi', moving.length + j); const st0 = c.getAttribute('style') || '';
+            curSteps.push(holds.map((H) => { const on = H.some(([pi, k]) => pi + '|' + k === q), st = on ? st0 : (st0 ? st0.replace(/;?\s*$/, ';') : '') + 'display: none;';
+              return [ren(c.getAttribute('class') || ''), ren(noUrl(st)), '', [...c.parentElement.children].indexOf(c)]; })); });
+          list.forEach(([, c], j) => { const st = curSteps[j][0][1]; if (st) c.setAttribute('style', st); else c.removeAttribute('style'); });
+          res.current = list.length;
+        }
+      }
+      g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
       res.moving = moving.length; res.id = id++;
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
