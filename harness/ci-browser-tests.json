@@ -9,6 +9,7 @@
   {"name": "An opening a motion library plays (end look written on, animation taken away) is kept (Hadrian)", "file": "test-intro-commit.mjs", "secs": 60},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
+  {"name": "A menu panel a press adds goes back into its holder after the site draws the holder anew", "file": "test-acts-redrawn-holder.mjs", "secs": 30},
   {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 60},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 90},

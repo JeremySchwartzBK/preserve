@@ -588,7 +588,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (Object.keys(d).length) ch.push([e, d]);
     }
     const [added, removed] = window.__pvUntwin(window.__pvM.added.filter((n) => n.isConnected && !window.__pvM.added.some((p) => p !== n && p.contains(n))), window.__pvM.removed);
-    for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; }
+    // (With how to find the holder again if the site draws it anew: its path by tag and place from the page, and its
+    // tag and class names.)
+    const pathOf = (e) => { const p = []; for (; e && e !== document.body; e = e.parentElement) { const q = e.parentElement; if (!q) return null; p.unshift([e.tagName, [...q.children].indexOf(e)]); } return e ? p : null; };
+    for (const n of added) { n.__pvParent = n.parentElement; n.__pvNext = n.nextSibling; n.__pvPWhere = n.parentElement && { path: pathOf(n.parentElement), tag: n.parentElement.tagName, cls: n.parentElement.getAttribute('class') || '' }; }
     // How each looked inside while open, at its fullest: a framework can empty an added part before taking it out
     // (ramp.com's video window lost its player on closing, and opened as an empty dark sheet in the copy, 2026-12-14).
     for (const n of added) { const k = n.getElementsByTagName('*').length; if (!(n.__pvFull >= k)) { n.__pvFull = k; n.__pvSnap = n.innerHTML; } }
@@ -1232,7 +1235,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     for (const d of data) {
       const add = [];
       for (const h of d.add) {
-        const n = S.hold[h]; if (!n || !n.__pvParent || !n.__pvParent.isConnected) continue;
+        const n = S.hold[h]; if (!n || !n.__pvParent) continue;
+        // A holder the site drew anew after the press (Altos Labs' phone header, redrawn by its app framework once the
+        // menu closed, 2026-12-23: the menu panel had nowhere to go back, and the copy's burger turned into a cross
+        // over nothing) is found again: the element of the same tag at the same path (its class names can differ: the
+        // header was open then), else the one element in the page with its tag and class names. Its next sibling is not kept: the part goes in last.
+        if (!n.__pvParent.isConnected) {
+          const w = n.__pvPWhere; let q = null;
+          if (w && w.path) { q = document.body; for (const [tag, i] of w.path) { q = q && q.children[i]; if (!q || q.tagName !== tag) { q = null; break; } } }
+          if (!q && w && w.cls) { const all = [...document.getElementsByTagName(w.tag)].filter((e) => (e.getAttribute('class') || '') === w.cls); if (all.length === 1) q = all[0]; }
+          if (!q) continue;
+          n.__pvParent = q; n.__pvNext = null;
+        }
         // Emptied since it was open: what is missing goes back in, in its place (what is still there keeps its numbers).
         if (n.__pvSnap && n.getElementsByTagName('*').length < n.__pvFull) {
           const cls = (e) => e.getAttribute('class') || '';
