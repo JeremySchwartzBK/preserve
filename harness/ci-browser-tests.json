@@ -550,6 +550,7 @@
   {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60},
   {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25},
   {"name": "A sliding row's dots jump to their slide in the copy", "file": "test-strip-pickers.mjs", "secs": 30},
+  {"name": "Width twins of one gallery each answer their own arrows and dots", "file": "test-gallery-band-twins.mjs", "secs": 30},
   {"name": "A load-more link that adds items to a list in place adds them in the copy", "file": "test-load-more.mjs", "secs": 20},
   {"name": "Heavily smoothed fades tied to the scroll are kept; a one-time reveal is not", "file": "test-scroll-linked-eased-fade.mjs", "secs": 130},
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
