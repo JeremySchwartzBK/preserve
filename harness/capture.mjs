@@ -3430,11 +3430,21 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
   };
   for (let j = 1; j < down.length; j++) await refine(ys[j - 1], ys[j], down[j - 1], down[j]);
   if (!pts.length) return { kept: 0 };
+  // What the window holds once the page has left the top is noted there: a header that lies in the page's flow at the
+  // top and is pinned by a class the scroll puts on BODY carries what is inside it along from then on. Girlfriend's
+  // "has-scrolled" switch was tied to a menu panel inside such a header, came undone the moment it happened, and the
+  // copy's header left with the page (top-bar-not-held; Shopify working set, 2026-12-23). Not on Squarespace until a
+  // site check. PRESERVE_OFF=spyHeldLater
+  if (otherPlatform() && !ruleOff('spyHeldLater')) {
+    await page.evaluate(() => { scrollTo({ top: Math.min(document.documentElement.scrollHeight - innerHeight, Math.round(innerHeight * 1.5)), behavior: 'instant' }); }); await sleep(450);
+    await page.evaluate(() => { let n = 0; for (const e of document.querySelectorAll('body *')) { if (n >= 80) break; const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') { e.setAttribute('data-preserve-hl', ''); n++; } } });
+  }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
   return page.evaluate(([keep, cls0, pts, vh, other]) => {
     const tok = (c) => new Set(String(c).split(/\s+/).filter(Boolean));
     // Parts a switch could be tied to: in the page's flow (not held by the window), big enough to be a part.
-    const held = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+    const hl = [...document.querySelectorAll('[data-preserve-hl]')]; for (const x of hl) x.removeAttribute('data-preserve-hl');
+    const held = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { if (hl.includes(x)) return true; const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
     // (Nor a part inside an element that switches: a header that is pinned to the window once its class says "stuck"
     // carries what is inside it along, the switch tied to such a part came undone the moment it happened, and the
     // header flipped between stuck and not at every other step of the scroll. Spence, phone, 2026-12-22.)
