@@ -17,9 +17,9 @@ var x0=null;v.addEventListener('pointerdown',function(e){x0=e.clientX});addEvent
 </script></body></html>`;
 const b = await launch();
 try {
-  const rec = async (on) => {
+  const rec = async (on, page = html) => {
     const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-    await p.setContent(html);
+    await p.setContent(page);
     const r = (await recordGalleries(p, { watchMs: 1500, ...(on ? {} : { anyKeys: false }) })).find((x) => x.kind === 'reviews-slider');
     const at = await p.evaluate(() => document.querySelector('.track').style.transform);
     await p.close(); return [r, at];
@@ -30,5 +30,13 @@ try {
   assert.equal(r.steps, 4, `steps ${r.steps}`);
   assert.equal(at, 'translateX(0px)', 'put back on its first slide');
   assert.equal((await rec(false))[0].how, 'none', 'without the rule it has no way to move');
+  // Arrows that are in the page but hidden and switched off (Splide rows on The Essential's phone layout, Shopify
+  // held-back stores, 2026-12-23): pressing them changes nothing, and the row is stepped by drags all the same.
+  const hidden = html.replace('<div class="view">', '<button class="splide__arrow splide__arrow--prev" aria-label="Previous slide" style="display:none">&lt;</button><button class="splide__arrow splide__arrow--next" aria-label="Next slide" style="display:none">&gt;</button><div class="view">');
+  const [h] = await rec(true, hidden);
+  assert.equal(h.how, 'drag', 'hidden arrows: ' + JSON.stringify(h)); assert.equal(h.steps, 4, `steps ${h.steps}`);
+  process.env.PRESERVE_OFF = 'dragHiddenArrows';
+  const [h0] = await rec(true, hidden); delete process.env.PRESERVE_OFF;
+  assert.ok(h0.how !== 'drag' && !(h0.steps > 1), 'without the rule the hidden arrow is pressed and nothing is recorded: ' + JSON.stringify(h0));
   console.log('carousel drag: ok');
 } finally { await b.close(); }

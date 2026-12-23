@@ -51,6 +51,11 @@ try {
   ok('arrows drawn with a thinner line are caught', thin['control-looks-different'].some((x) => /line/.test(x.detail)));
   const strips = compareControls(live, await probeControls(b, `${base}/strips/desktop`, 'desktop', { isCopy: true }), 'desktop');
   ok('a row whose slides shrink to strips while moving is caught', strips['control-moves-differently'].length > 0);
+  // The comparison alone, on made-up readings: a live row that itself shows bare background mid-move.
+  { const mk = (gap) => ({ controls: { 'f|p|next|0': { kind: 'next', label: 'Next', at: { blockId: 'p' }, style: {}, idle: 0, reacted: 0.5, gap } }, counts: {} });
+    ok('40% against 28% live is the instant of the photo, not a fault', !compareControls(mk(0.28), mk(0.4), 'desktop')['control-moves-differently'].length);
+    ok('60% against 28% live is still caught', compareControls(mk(0.28), mk(0.6), 'desktop')['control-moves-differently'].length > 0);
+    ok('25% against none live is still caught', compareControls(mk(0), mk(0.25), 'desktop')['control-moves-differently'].length > 0); }
   const lk = await probeControls(b, `${base}/linked/desktop`, 'desktop');
   ok('an arrow drawn inside a link to another page, beside its words or as a picture on a card, is not a control', !Object.keys(lk.counts).some((k) => /^page\|s3\|/.test(k)) && (lk.counts['page|s1|dot'] || 0) === 3);
   ok('the buy button shows the preview note in the copy', !same['buy-button-no-note'].length);

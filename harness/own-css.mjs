@@ -1038,7 +1038,15 @@ export async function shots(base, layout, name) {
     // and steady.mjs then freezes; 58-site re-run 2026-11-28). steady.mjs looks after code that builds parts.
     await ctx.route(/\.html(\?|$)/, async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
+      let body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
+      // A picture's address held in a custom property on a part ("--heading-image: url(a/x.webp)") and used by a rule
+      // in a stylesheet file is looked up from that file's folder by the browser, not the page's, and is not found
+      // (a/a/x.webp). Our own stylesheet writes the address into its rule, so the copy shows the picture as the live
+      // site does, and the first photo, under the site's files, did not: Workgroup's large heading, drawn through a
+      // picture, was missing from it, 1.19% of the page at 1024, and a copy that was right was held (Shopify held-back
+      // stores, 2026-12-23). In both photos such an address is written whole. Not Squarespace until a site check
+      // there. PRESERVE_OFF=ownCssVarUrls
+      if (otherPlatform() && !ruleOff('ownCssVarUrls')) body = body.replace(/(--[\w-]+\s*:\s*url\((?:'|&quot;|&#39;)?)(a\/[^)'&\s]+)/g, (m, a, u) => `${a}${base}/${u}`);
       await route.fulfill({ response: res, body });
     });
     const page = await ctx.newPage();
@@ -1074,7 +1082,8 @@ export async function shots(base, layout, name) {
     // window for a moment) starts its animation again from the start, and the photo caught Labaton's top bar faded out
     // under the site's stylesheet but not under ours, whose replay of it had already finished: "own stylesheet
     // mismatch" over a stylesheet that was right (custom-built sites, round 2, 2026-12-22). Ended, they now take no time.
-    await page.evaluate(() => {
+    // PRESERVE_OFF=ownCssEndedStay
+    if (!ruleOff('ownCssEndedStay')) await page.evaluate(() => {
       for (const a of document.getAnimations()) {
         const t = a.effect && a.effect.getTiming && a.effect.getTiming(), e = a.effect && a.effect.target;
         if (!t || t.iterations === Infinity || a.playState !== 'finished' || !e || !e.style || !a.animationName) continue;
