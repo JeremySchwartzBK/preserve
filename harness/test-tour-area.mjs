@@ -12,6 +12,7 @@ const AREA = `<script>(${W.slice(W.indexOf('function areaBridge()'), W.indexOf('
 const inner = `<!doctype html><body style="margin:0;font:16px sans-serif">
 <div id="block-a" class="sqs-block" style="position:absolute;left:40px;top:40px;width:400px"><div><h2 style="margin:0">A heading</h2><p>First paragraph of words.</p><p>Second paragraph of words.</p></div></div>
 <div id="block-b" class="sqs-block" style="position:absolute;left:600px;top:40px;width:300px"><img alt="pic" style="width:300px;height:200px;display:block;background:#ccc"></div>
+<div id="block-c" class="sqs-block" style="position:absolute;left:460px;top:200px;width:120px;height:80px"><a href="#" class="link"></a><img id="pc" alt="covered" style="position:absolute;left:0;top:0;width:120px;height:80px;pointer-events:none;background:#999"><div style="position:absolute;left:0;top:0;width:120px;height:80px;opacity:0"></div></div>
 <main id="wrap" style="position:absolute;left:0;top:300px;width:1000px;height:900px"><div id="stats" style="position:absolute;left:40px;top:40px;width:500px;display:flex;gap:60px"><div><div class="n">120+</div><div class="l">Clients</div></div><div><div class="n">9</div><div class="l">Years</div></div></div></main><div id="win" style="position:absolute;left:600px;top:420px;z-index:2;width:340px;height:120px;overflow:hidden"><div id="track" style="display:flex;width:1400px;transform:translateX(-20px)"><div class="card" style="width:320px;height:110px;margin-right:20px"><h3 style="margin:0">Card one</h3></div><div class="card" style="width:320px;height:110px;margin-right:20px"><h3 style="margin:0">Card two</h3></div><div class="card" style="width:320px;height:110px"><h3>Card three</h3></div></div></div>${AREA}`;
 const outer = `<!doctype html><body style="margin:0"><iframe id="f" src="/inner" style="border:0;width:1000px;height:600px"></iframe>
 <script>window.got=[];addEventListener('message',function(e){if(e.data&&e.data.type==='preserve-area')got.push(e.data)})</script>`;
@@ -36,6 +37,10 @@ await page.keyboard.down('Shift'); await page.mouse.click(80, 50); await page.ke
 assert.deepEqual(await resolve((await last()).sels), ['First paragraph of words.'], 'and takes one away');
 await page.mouse.move(580, 20); await page.mouse.down(); await page.mouse.move(700, 120, { steps: 4 }); await page.mouse.move(930, 260, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(150);
 assert.deepEqual(await resolve((await last()).sels), ['IMG'], 'a dragged box picks what is mostly inside it');
+// A picture under the site's own see-through layer, the picture itself set to ignore the pointer
+// (Squarespace image blocks; Jeremy, 2026-12-23: heroes and footer badges couldn't be clicked).
+await page.mouse.click(520, 240); await page.waitForTimeout(150);
+assert.deepEqual(await page.frames()[1].evaluate((s) => s.map((q) => document.querySelector(q)?.id), (await last()).sels), ['pc'], 'a click on a picture under a see-through layer picks the picture');
 // A row of numbers in plain boxes, inside a wrapper as big as the page (Lantern, 2026-12-18).
 await page.mouse.click(60, 352); await page.waitForTimeout(150);
 assert.deepEqual(await resolve((await last()).sels), ['120+'], 'a click on a number picks the number, not the page wrapper');

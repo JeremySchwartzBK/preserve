@@ -180,9 +180,23 @@ function areaBridge() {
     var best = null;
     for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
     if (best) return frameOf(best) || best;
+    var pic = pictureAt(x, y); if (pic) return frameOf(pic) || pic;
     if (big(e) || !seen(e)) return null;
     for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
     return frameOf(c) || c;
+  }
+  // The picture under a point when what the pointer hits is a see-through layer laid over it (an image block's link
+  // overlay, a hero's text layer, a picture the site set to ignore the pointer): the smallest picture that holds the
+  // point. Pictures couldn't be clicked on such sites (Jeremy, 2026-12-23: a hero and large images; a footer's badges).
+  function pictureAt(x, y) {
+    var best = null, ba = Infinity;
+    document.querySelectorAll('img,picture,video,canvas,svg').forEach(function (m) {
+      if (layer.contains(m) || m.ownerSVGElement) return;
+      var r = m.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom || !seen(m) || r.width * r.height >= ba) return;
+      best = m; ba = r.width * r.height;
+    });
+    return best;
   }
   // A part inside a sliding strip (a carousel's track behind its window) is replaced by that window, which stays
   // put while the cards slide (Jeremy, 2026-12-18). The window is the nearest box that clips its contents and holds
