@@ -144,6 +144,7 @@
   {"name": "A scroll-tied move written as a share of the part's size follows the size", "file": "test-scroll-fx-share-of-size.mjs", "secs": 40},
   {"name": "The preview note is not tested on a link that opens a part of the page", "file": "test-check-note-not-opener.mjs", "secs": 60},
   {"name": "A drawer parked beside the window is not an overlay left behind", "file": "test-check-parked-drawer.mjs", "secs": 30},
+  {"name": "A pinned layer nobody can see or touch is not an overlay left behind", "file": "test-check-unseen-layer.mjs", "secs": 60},
   {"name": "A buy button outside any form shows the snapshot note", "file": "test-replica-buy-button.mjs", "secs": 10},
   {"name": "The viewer's note script is in step with the builder's", "file": "test-replica-in-step.mjs", "secs": 20},
   {"name": "An icon drawn with a variable in its attribute keeps its line in the copy", "file": "test-own-css-attr-var.mjs", "secs": 30},
