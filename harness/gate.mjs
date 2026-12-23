@@ -389,7 +389,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
-  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap, (name, secs) => { timingParts[name] = +((timingParts[name] || 0) + secs).toFixed(1); });
+  const addTime = (name, secs) => { timingParts[name] = +((timingParts[name] || 0) + secs).toFixed(1); };
+  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap, addTime);
   for (const prof of ['desktop', 'mobile']) if (info.liveSelfDiff[prof]?.error) warnings.push(`second look at the live page (${prof}): ${info.liveSelfDiff[prof].error}`);
   try {
     for (const prof of ['desktop', 'mobile']) {
@@ -614,7 +615,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     const srv2 = await serve(path.dirname(copyDir));
     try {
       const fontSwaps = fontSwapsFor(siteDir);
-      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap });
+      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap, addTime });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }

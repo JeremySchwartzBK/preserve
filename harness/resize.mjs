@@ -94,9 +94,17 @@ export async function botCheckedBlocks(page) {
   return [...out];
 }
 
-export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {} } = {}) {
+export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {}, addTime = null } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
+  // Each width is four openings: the live page twice, the copy, and the copy resized. They were made one after the
+  // other, 183 to 304 seconds a page. Now two at a time, one of the live page beside one of the copy (which is
+  // served from this machine), so the owner's site still gets one visitor at a time and the two live pictures are
+  // still taken an opening apart: how much the live page differs from itself between them is what the comparison
+  // allows, and two pictures taken at the same moment would understate it. The copy's openings get a browser of
+  // their own. Only when the caller keeps the times per opening (addTime), since one stopwatch can't time two things.
+  const together = !!addTime && !ruleOff('widthsTogether');
+  const browser2 = together ? await launch() : null;
   const out = {};
   // The full page at the window's width: a few pixels sticking out sideways would otherwise widen the picture and
   // shift every row of the comparison.
@@ -115,7 +123,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     const c = PROFILES[prof].context;
     // The copy's page rules forbid it from fetching anything (connect-src 'none'), which also stopped the first-frame step
     // below from reading its own pictures, so copies kept moving pictures in these photos; the rules are set aside here.
-    const ctx = await browser.newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
+    const ctx = await (copy && browser2 ? browser2 : browser).newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
     if (!copy) await routeFontSwaps(ctx, fontSwaps);
     if (copy) {
       await copyOnly(ctx);
@@ -166,8 +174,12 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         const r = { width: w };
         try {
           // The live page twice: how much it differs from itself (slideshows, animations) is allowed on top.
-          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`, true); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); lap(`widths ${prof} ${w}: live`);
-          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`, true); await live2.ctx.close(); lap(`widths ${prof} ${w}: live again`);
+          const timedAs = async (name, fn) => { const t = Date.now(); const v = await fn(); if (together) addTime(name, (Date.now() - t) / 1000); else lap(name); return v; };
+          const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
+          const doLive = () => timedAs(`widths ${prof} ${w}: live`, async () => { const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`, true); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); return { lf, blocked }; });
+          const doLive2 = () => timedAs(`widths ${prof} ${w}: live again`, async () => { const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`, true); await live2.ctx.close(); return lf2; });
+          const doMoved = () => timedAs(`widths ${prof} ${w}: copy resized`, async () => { const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); return mf; });
+          const doFresh = (blocked) => timedAs(`widths ${prof} ${w}: copy`, async () => {
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
           const atW = await fresh.page.evaluate(sizedElements);
           // Slideshows that play on their own timer are left out of the live-against-copy comparison: the copy holds its
@@ -202,9 +214,17 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
             timed.push(...held); r.botCheckedLeftOut = held.length;
           }
-          await fresh.ctx.close(); lap(`widths ${prof} ${w}: copy`);
-          const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
-          const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); lap(`widths ${prof} ${w}: copy resized`);
+          await fresh.ctx.close();
+          return { cf, atW, timed, drawn };
+          });
+          let lf, blocked, lf2, cf, atW, timed, drawn, mf;
+          if (together) {
+            [{ lf, blocked }, mf] = await Promise.all([doLive(), doMoved()]);
+            [lf2, { cf, atW, timed, drawn }] = await Promise.all([doLive2(), doFresh(blocked)]);
+            lap(null);
+          } else {
+            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn } = await doFresh(blocked)); mf = await doMoved();
+          }
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
           if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
@@ -229,7 +249,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         (out[prof] ||= []).push(r);
       }
     }
-  } finally { await browser.close(); }
+  } finally { await browser.close(); if (browser2) await browser2.close(); }
   return out;
 }
 
