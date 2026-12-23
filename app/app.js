@@ -5,6 +5,7 @@ import { store, PLANS } from './store.js';
 import { GOOGLE, HOME } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
 import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
+if (!store.real) window.__store = store;   // demo mode only: browser tests read the demo's Preserves
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -401,6 +402,7 @@ function newCopy() {
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
     <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
+  if (from?.err) { fail(from.err); newFrom = { url: from.url }; }
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
   let picked = null;
@@ -435,6 +437,26 @@ function newCopy() {
       if (await adobe && !store.adobe() && !$('#cdlg').open) { view.adobeAsked = r.id; adobeCard(null, { found: true }); }
     });
   };
+}
+
+// The Preserve someone set up on the website cards before signing in: started as soon as they're signed in, then the
+// Dashboard with it underway, as after New Preserve. If it can't start (their plan's limit, say), New Preserve opens
+// with the address and says why.
+let websiteStarting = false;
+async function startFromWebsite(st) {
+  if (websiteStarting) return;
+  websiteStarting = true;
+  app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const pages = (Array.isArray(st.pages) ? st.pages : []).filter((p) => typeof p === 'string').slice(0, store.pageLimit?.() ?? 5);
+  const r = await store.create(st.url, pages);
+  websiteStarting = false;
+  if (r.error) { newFrom = { url: st.url, err: r.error }; location.hash = '#/new'; return route(); }
+  newFrom = null;
+  const adobe = store.adobeCheck && store.adobe && !store.adobe() && !adobeLater() ? store.adobeCheck(r.id) : Promise.resolve(false);
+  goDashboard();
+  underwayCard(store.copy(r.id), false, async () => {
+    if (await adobe && !store.adobe() && !$('#cdlg').open) { view.adobeAsked = r.id; adobeCard(null, { found: true }); }
+  });
 }
 
 // The page picker on New Preserve: menu pages first, the rest folded by section (a shop's products, a blog's posts),
@@ -1903,7 +1925,7 @@ function guestCards(from) {
     <button class="btn wide" id="go" hidden>Next</button></form>
     <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
-  wireGuest();
+  wireGuest(() => [...picked]);
   let step = 0, picked = new Set(), hasPages = false, url = '';
   const label = () => (step === 2 ? 'Start Preserve' : step === 1 ? 'Next' : 'Continue');
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
@@ -1942,8 +1964,11 @@ function guestCards(from) {
   if (from?.url) look(); else show(0);
 }
 
-function wireGuest() {
-  const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), t: Date.now() })); } catch {} };
+// Signing in from the email card (Google, or "Sign in" for an existing account) carries the address and the pages
+// picked through sign-in, and go: the Preserve starts as soon as they're signed in and they land on the Dashboard with
+// it underway (Jeremy, 2026-12-22: the picks were lost and New Preserve opened instead).
+function wireGuest(picks = () => []) {
+  const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), pages: picks(), go: true, t: Date.now() })); } catch {} };
   $('#g').onclick = async () => { keep(); const err = await store.signInGoogle(); if (err) { $('#err').textContent = err; $('#err').hidden = false; } };
   $('#signin').onclick = (e) => { e.preventDefault(); keep(); guestLeft = true; signIn(); };
   const em = $('#email'), hint = $('#typo');
@@ -2076,10 +2101,10 @@ async function readyArrival(t) {
 })();
 // The address waiting from the website, if any. It stays stored until New Preserve opens with it: signing in can move
 // the screen to the dashboard right after this first sends it to New Preserve.
-function startWaiting() {
+function startWaiting(whole = false) {
   try {
     const s = JSON.parse(localStorage.getItem('preserve.start') || 'null');
-    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return s.url;
+    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return whole ? s : s.url;
     localStorage.removeItem('preserve.start');
   } catch {}
   return null;
@@ -2098,6 +2123,12 @@ function route() {
     if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
     if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }
     return signIn();
+  }
+  const go = startWaiting(true);
+  if (go?.go) {
+    // Taken off the shelf before anything else, so a second redraw (sign-in fires several) can't start it twice.
+    try { localStorage.removeItem('preserve.start'); } catch {}
+    return startFromWebsite(go);
   }
   const started = startWaiting();
   if (started) {

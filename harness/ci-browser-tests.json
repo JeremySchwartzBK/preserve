@@ -223,6 +223,7 @@
   {"name": "A mega menu dims the page behind it while open", "file": "test-megamenu-dim.mjs", "secs": 14},
   {"name": "A copy under check asks for nothing outside itself", "file": "test-copy-only.mjs", "secs": 5},
   {"name": "The app in demo mode: sign in, dashboard, New Preserve, plan, each Preserve's page", "file": "test-app-demo.mjs", "secs": 24},
+  {"name": "The app: a start from the website finished by signing in (picks kept, started once, plan full)", "file": "test-app-website-start.mjs", "secs": 12},
   {"name": "A person saved on the app's Team tab is still listed after switching to Tools and back", "file": "test-app-talent.mjs", "secs": 10},
   {"name": "The app's review of a Preserve with inner pages: page tabs, each page's issues, leaving a page out", "file": "test-app-pages.mjs", "secs": 24},
   {"name": "The page picker on New Preserve: menu pages first, the plan's limit, the wait said up front", "file": "test-app-picker.mjs", "secs": 10},
