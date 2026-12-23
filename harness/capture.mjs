@@ -34,7 +34,7 @@ export function markPlayedVideos() {
     // An "autoplay" the site's code wrote is not enough by itself: its "muted" is only a setting in the browser, not
     // written in the page, and a browser won't start a film with sound by itself; and the code can take both away
     // again (billow.so, a Framer site: the clouds film behind the last call to action stood still in the copy).
-    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vhov')) continue;
+    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
     v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
     v.setAttribute('data-pv-played', ''); n++;
@@ -377,7 +377,7 @@ export function restoreMarks(keepNew = true) {
 // Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
 // the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
 // others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
-export function fillEmptiedVideos() {
+export function fillEmptiedVideos(likeToo) {
   const out = [];
   for (const v of document.querySelectorAll('video[data-src]')) {
     if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
@@ -399,6 +399,27 @@ export function fillEmptiedVideos() {
     const like = played.get(kind(v)); if (!like) continue;
     v.setAttribute('data-pv-vio', ''); v.removeAttribute('autoplay'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (like.loop) v.setAttribute('loop', ''); if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+  }
+  // The same for a row of silent looping films with no controls of which the site plays the ones in view and leaves
+  // the rest for a visitor to start: by the time the page is saved our passes have brought every one of them in,
+  // their play buttons are gone, and only those that happened to play are marked. The others stood still in the copy
+  // with nothing to press (Mini Mad Things' nine product films, six of them still: "pressing play moves it on the
+  // live page, not in the copy", Shopify working set, 2026-12-23). Three or more of a kind with one played: the
+  // unplayed ones play while they are in the window. PRESERVE_OFF=likePlayedFilms (the caller passes it)
+  if (likeToo) {
+    const groups = new Map();
+    for (const v of document.querySelectorAll('video')) { if (v.hasAttribute('data-pv-film-v') || v.hasAttribute('data-pv-vhov')) continue; const k = kind(v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); }
+    for (const g of groups.values()) {
+      if (g.length < 3 || !g.some((v) => v.hasAttribute('data-pv-played'))) continue;
+      for (const v of g) {
+        if (v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('autoplay') || v.controls || !v.loop || !(v.muted || v.hasAttribute('muted'))) continue;
+        if (!(v.getAttribute('src') || v.querySelector('source[src]'))) continue;
+        v.setAttribute('data-pv-vio', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+        if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+        // Its file may never have been asked for: fetched with the others where the capture has not seen it.
+        try { const u = new URL(v.getAttribute('src') || v.querySelector('source[src]').getAttribute('src'), location.href); if (/^https?:$/.test(u.protocol) && !out.includes(u.href)) out.push(u.href); } catch { /* as it is */ }
+      }
+    }
   }
   return out;
 }
@@ -2310,6 +2331,88 @@ export async function markIntros(page) {
     return n;
   }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
 }
+// A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
+// button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
+// presses leave play buttons alone, so the copy kept the picture and a button that did nothing: Mini Mad Things' row
+// of nine product films read as "pressing play moves it on the live page, not in the copy" on every one (Shopify
+// working set, 2026-12-23). Each such button is pressed once here, late, when everything else has been recorded. Where
+// a film with an address then stands in the part that held the button, the part as it was before the press (taken as
+// a copy just before) goes back in the page in front of the part as it is now, which is kept hidden beside it with
+// its film stopped; the copy's script (build.mjs FILM_SCRIPT) swaps the two on a press of the button and starts the
+// film. Looked for only where the part says it holds a film in waiting: a custom element named for media or video,
+// or a template with a film in it, so a button that opens a window is not pressed here. Returns the films' addresses.
+// Not Squarespace until a site check there. PRESERVE_OFF=posterFilms
+export async function posterFilms(page, prof, { max = 12 } = {}) {
+  const out = { n: 0, urls: [], tried: 0 };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  const n = await page.evaluate((max) => {
+    const says = (e) => ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.children.length > 3 ? '' : (e.textContent || '').slice(0, 60)) + ' ' + (typeof e.className === 'string' ? e.className : '')).toLowerCase();
+    const waiting = (e) => { for (let n = e.parentElement, k = 0; n && n !== document.body && k < 4; n = n.parentElement, k++) { if (n.querySelector('video, iframe')) return null; if ((n.tagName.includes('-') && /media|video|film/i.test(n.tagName)) || [...n.querySelectorAll('template')].some((t) => t.content && t.content.querySelector('video'))) return n; } return null; };
+    const seen = new Set(); let k = 0;
+    for (const e of document.querySelectorAll('button, [role=button]')) {
+      if (k >= max) break;
+      const s = says(e); if (!/(^|[^a-z])play([^a-z]|$)/.test(s) || /pause|playlist/.test(s)) continue;
+      if (!e.getClientRects().length || e.closest('[data-preserve-promo], [data-pv-film], [data-pv-film-on]')) continue;
+      const r = e.getBoundingClientRect(); if (r.width < 12 || r.height < 12) continue;
+      const w = waiting(e); if (!w || seen.has(w)) continue; seen.add(w);
+      e.setAttribute('data-pv-film-b', String(k++));
+    }
+    return k;
+  }, max).catch(() => 0);
+  for (let k = 0; k < n; k++) {
+    const at = await page.evaluate((k) => {
+      const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (!b) return null;
+      b.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+      if (!top || !(b.contains(top) || top.contains(b)) || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return null;
+      const anc = []; for (let n = b.parentElement; n && n !== document.body && anc.length < 4; n = n.parentElement) anc.push(n);
+      window.__pvFilm = { b, anc, clones: anc.map((a) => a.cloneNode(true)), films: new Set(document.querySelectorAll('video')) };
+      return { x, y };
+    }, k).catch(() => null);
+    if (!at) { await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); }, k).catch(() => {}); continue; }
+    out.tried++;
+    await sleep(150);
+    if (prof === 'mobile') await page.touchscreen.tap(at.x, at.y).catch(() => {}); else await page.mouse.click(at.x, at.y).catch(() => {});
+    let got = null;
+    for (let t = 0; t < 12 && got === null; t++) {
+      await sleep(250);
+      got = await page.evaluate((k) => {
+        const F = window.__pvFilm; if (!F) return null;
+        const j = F.anc.findIndex((a) => [...a.querySelectorAll('video')].some((v) => !F.films.has(v) && (v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'))));
+        if (j < 0) return null;
+        const H = F.anc[j], C = F.clones[j], urls = [];
+        // Only a part that is this one film's own: where the film came up beside other play buttons or other kept
+        // films (a card's second button starting the film in the next column), copying the part would copy those too.
+        if (j > 2 || H.querySelector('[data-pv-film], [data-pv-film-on]') || [...H.querySelectorAll('[data-pv-film-b]')].some((x) => x !== F.b)) return 0;
+        for (const v of H.querySelectorAll('video')) {
+          if (F.films.has(v)) continue;
+          const u = v.currentSrc || v.src || (v.querySelector('source[src]') || {}).src || '';
+          try { v.pause(); v.currentTime = 0; } catch { /* as it is */ }
+          if (v.muted) v.setAttribute('muted', ''); if (v.loop) v.setAttribute('loop', ''); if (v.controls) v.setAttribute('controls', '');
+          v.removeAttribute('autoplay'); v.setAttribute('playsinline', ''); v.setAttribute('preload', 'metadata'); v.setAttribute('data-pv-film-v', '');
+          if (u && !v.getAttribute('src') && !v.querySelector('source[src]')) v.setAttribute('src', u);
+          if (/^https?:/.test(u)) urls.push(u);
+        }
+        F.b.removeAttribute('data-pv-film-b');
+        C.setAttribute('data-pv-film', String(k)); H.setAttribute('data-pv-film-on', String(k));
+        H.setAttribute('data-pv-film-d', H.style.getPropertyValue('display')); H.style.setProperty('display', 'none', 'important');
+        H.parentNode.insertBefore(C, H);
+        window.__pvFilm = null;
+        return urls;
+      }, k).catch(() => null);
+    }
+    if (got === 0) { await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); window.__pvFilm = null; }, k).catch(() => {}); continue; }
+    if (got) { out.n++; for (const u of got) if (!out.urls.includes(u)) out.urls.push(u); }
+    else {
+      // Nothing of the kind came of it: whatever the press opened instead is closed the visitor's way.
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); window.__pvFilm = null; }, k).catch(() => {});
+      await sleep(300);
+    }
+  }
+  if (out.tried) { if (prof !== 'mobile') await parkPointer(page).catch(() => {}); await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y0).catch(() => {}); await sleep(300); }
+  return out;
+}
 
 // A row that moves on by itself is saved when it is back on its first slide. The copy's row always starts there, but
 // whatever else the site keeps in step with the row (the lit dot, a counter, a caption) is saved as it stood at
@@ -3366,16 +3469,30 @@ export async function scrollSpy(page) {
         for (const i of back) { const t0 = new Set(tok(down[0].cls[i])), names = [...drop.get(i)].filter((t) => !t.startsWith('[') && t0.has(t) && down.slice(1).every((x) => !tok(x.cls[i]).includes(t))); if (names.length && down.length > 2) offAt[i] = names; }
         if (Object.keys(offAt).length) {
           if (fromBelow) await toTop(); else { await page.evaluate(() => scrollTo(0, 0)); await sleep(300); }
-          await page.evaluate(async (offAt) => {
-            const look = () => { const out = []; let k = 0; for (const e of document.body.getElementsByTagName('*')) { const r = e.getBoundingClientRect(); if (r.top > innerHeight * 1.5 || r.bottom < -innerHeight * 0.5 || (!r.width && !r.height)) continue; if (++k > 2500) break; const c = getComputedStyle(e); out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), c.opacity, c.visibility, c.display, c.transform, c.backgroundColor, c.color].join()); } return out.join('|'); };
+          await page.evaluate(async ([offAt, retry]) => {
+            const look = () => { const out = []; let k = 0; for (const e of document.body.getElementsByTagName('*')) { const r = e.getBoundingClientRect(); if (r.top > innerHeight * 1.5 || r.bottom < -innerHeight * 0.5 || (!r.width && !r.height)) continue; if (++k > 2500) break; const c = getComputedStyle(e); out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), c.opacity, c.visibility, c.display, c.transform, c.backgroundColor, c.color].join()); } return out; };
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            // What moves by itself (a slideshow on its timer, a gliding strip) is not the name's doing: the parts that
+            // differ between two looks with nothing touched are left out of the comparison, and a try spoilt by a
+            // change that began just then is made again. With the whole first screen compared as one, Girlfriend's
+            // press quotes changing by their timer kept the name on in some saves, and those copies' bar left
+            // with the page as before (2026-12-23). PRESERVE_OFF=spyTopOnlyRetry
+            const tries = retry ? 3 : 1;
             for (const i in offAt) {
               const e = document.querySelector(`[data-preserve-spy="${i}"]`); if (!e || scrollY > 2) continue;
               const names = offAt[i].filter((t) => e.classList.contains(t)); if (!names.length) continue;
-              const a = look(); for (const t of names) e.classList.remove(t);
-              await new Promise((r) => setTimeout(r, 450));
-              if (look() === a) e.setAttribute('data-preserve-spyoff', names.join(' ')); else for (const t of names) e.classList.add(t);
+              for (let k = 0; k < tries; k++) {
+                const a0 = retry ? look() : null; if (retry) await wait(450);
+                const a = look(); for (const t of names) e.classList.remove(t);
+                await wait(450);
+                const b = look();
+                const same = a.length === b.length && a.every((x, j) => x === b[j] || (a0 && a0.length === a.length && a0[j] !== x));
+                if (same) { e.setAttribute('data-preserve-spyoff', names.join(' ')); break; }
+                for (const t of names) e.classList.add(t);
+                if (k < tries - 1) await wait(700);
+              }
             }
-          }, offAt).catch(() => {});
+          }, [offAt, !ruleOff('spyTopOnlyRetry')]).catch(() => {});
         }
       }
       for (const x of down) strip(x);
@@ -4926,8 +5043,8 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
   const vp = page.viewportSize(); if (!vp || prof === 'mobile') return 0;
   const W = vp.width, H = vp.height;
   // The kinds of children each parent holds, by tag and class names.
-  const look = (w) => page.evaluate(([w, first]) => {
-    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, at: {} };
+  const look = (w) => page.evaluate(([w, first, same]) => {
+    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, at: {}, kid: new WeakMap() };
     const sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
     // A parent is found again by where it sits, not as the same element: the site may have drawn it again too.
     const kind = (e) => e.tagName + '.' + (String(e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
@@ -4945,6 +5062,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       for (const e of document.body.getElementsByTagName('*')) {
         const kids = [...e.children].filter((c) => !skip(c)); if (!kids.length) continue;
         V.els.push(e); V.paths.push(pathOf(e)); V.psig.push(sig(e)); V.base.push(new Set(kids.map(sig)));
+        if (same) for (const c of kids) V.kid.set(c, sig(c));
       }
       return 0;
     }
@@ -4958,7 +5076,11 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       const p = find(i); if (!p) return;
       // A wrapper drawn as only its children (display: contents, as Framer's per-width variants are) has no box of its own.
       const tall = (c) => getComputedStyle(c).display === 'contents' ? [...c.children].some(tall) : c.getBoundingClientRect().height >= 2;
-      const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(sig(c), c);
+      // The very element that was there when the step began is that part still, whatever class names the site's code
+      // gives it by the window's width (a reviews row named "large", "medium" or "small" by its own width, Girlfriend's
+      // Okendo carousel: taken for three parts, it was saved twice, and the one for wide windows in its narrowest
+      // state, one card across where the live store shows four). The width tables carry such names.
+      const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(V.kid.get(c) || sig(c), c);
       at[i] = [...now.keys()];
       for (const [s, c] of now) if (!V.base[i].has(s)) {
         const k = i + ' ' + s, x = V.seen[k] ||= { i, s, c: null, after: null };
@@ -4979,7 +5101,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       }
     });
     return n;
-  }, [w, w === W]);
+  }, [w, w === W, !ruleOff('variantSameElement')]);
   // At width w, is the kept part of key k there (gone: is this width's part of key k missing, with another width's
   // part in its parent's room)? Against what each parent holds back at this width ("end").
   const has = (w, k, gone) => page.evaluate(([w, k, gone]) => {
@@ -6222,6 +6344,7 @@ export async function capture(url, outDir) {
     // The site can draw its own parts again after this too (Framer, once more at the last change of width), taking a
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
     // here, put back just before the page is saved.
+    if (otherPlatform() && !ruleOff('posterFilms') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) { const pf = await posterFilms(page, prof).catch(() => null); if (pf && pf.tried) { (info.posterFilms ||= {})[prof] = { tried: pf.tried, kept: pf.n }; for (const u of pf.urls) emptied.add(u); } }
     const keepVariantMarks = !ruleOff('widthVariants') && !ruleOff('keepMarks') && prof !== 'mobile' && info.widthVariants?.[prof] > 0;
     if (keepVariantMarks) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
@@ -6245,7 +6368,7 @@ export async function capture(url, outDir) {
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
-    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }

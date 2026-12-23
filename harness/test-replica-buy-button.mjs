@@ -20,12 +20,17 @@ try {
     <button type="button" id="n" aria-controls="qb-empty" data-pv-at="9" data-pv-actc="" onclick="document.getElementById('qb-empty').setAttribute('open','')"><span>Choose options</span></button>
     <div id="qb-shown"><div style="display:none;position:fixed;right:0;top:0;width:300px;height:300px;background:#eee">Sizes</div></div>
     <div id="qb-empty" style="display:contents"><span></span></div>
+    <button type="submit" name="add" id="s" data-pv-at="11" data-pv-actc="" onclick="window.sub=1"><span>Quick look</span></button>
+    <button type="submit" name="add" id="w" data-pv-at="12" data-pv-actc="" onclick="document.getElementById('over').style.display='block'"><span>Quick look</span></button>
+    <div id="over" style="display:none;position:fixed;left:25%;top:25%;width:50%;height:50%;background:#fff" onclick="this.style.display='none'">Window</div>
     <span data-pv-actc="3"><button type="button" id="r" onclick="window.rec=1">Add to bag</button></span>
     ${REPLICA_SCRIPT}</body>`);
   const note = () => p.evaluate(() => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('|'));
   assert.equal(await note(), '', 'no note yet');
   await p.click('#o'); assert.equal(await p.evaluate(() => window.plain), 1, 'a plain button still works'); assert.equal(await note(), '');
   await p.click('#r'); assert.equal(await p.evaluate(() => window.rec), 1, 'a recorded press is left to its player'); assert.equal(await note(), '');
+  // (Where that press brings nothing over the window, the note follows half a second on: see the end of this test.)
+  await p.waitForTimeout(800); assert.match(await note(), /Forms and checkout/, 'and says so when nothing came of it'); await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#q'); assert.match(await note(), /Forms and checkout have been disabled/, 'a quick-add button shows the note');
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#i'); assert.match(await note(), /Forms and checkout/, 'so does one named only by its label');
@@ -41,5 +46,15 @@ try {
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.evaluate(() => document.getElementById('m').click()); await p.waitForTimeout(900); assert.equal(await note(), '', 'a recorded window that shows keeps the press to itself');
   await p.evaluate(() => document.getElementById('n').click()); await p.waitForTimeout(900); assert.match(await note(), /Forms and checkout/, 'a recorded window with nothing to show gets the note');
+  // A recorded press on a submit button that says it buys, with no drawer named (a theme's "Quick look" inside its
+  // modal opener): where nothing comes over the window the note shows after all; where its window opens it stays
+  // quiet (Tilezone, six cards, 2026-12-23).
+  await p.evaluate(() => document.querySelectorAll('[role=status]').forEach((e) => { e.textContent = ''; }));
+  await p.evaluate(() => document.getElementById('w').click()); await new Promise((r) => setTimeout(r, 800));
+  assert.equal(await note(), '', 'a recorded quick look whose window opens stays quiet');
+  await p.evaluate(() => document.getElementById('over').click());
+  await p.evaluate(() => document.getElementById('s').click()); assert.equal(await p.evaluate(() => window.sub), 1, 'the recorded press is left to its player');
+  await new Promise((r) => setTimeout(r, 800));
+  assert.match(await note(), /Forms and checkout/, 'and one that brings nothing over the window shows the note');
   console.log('ok');
 } finally { await b.close(); }

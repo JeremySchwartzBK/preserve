@@ -43,6 +43,26 @@ try {
   const on2 = () => p2.evaluate(() => [...document.querySelectorAll('.pic')].map((p) => +p.classList.contains('on')).join(''));
   assert.equal(await on2(), '010'); await unstickPointerMarks(p2);
   assert.equal(await on2(), '100', 'a switch finished by a timer is put back whole');
+  // A fold-out menu that opens under the pointer and shuts a beat after it has gone: a save that comes before the
+  // shutting finds it put back shut. One the page opened by a press, or by itself, is left as it stands. SoccerMaxx.
+  const mk = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p3 = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    await p3.setContent(`<body style="margin:0"><details id="a" style="position:absolute;left:0;top:0;width:200px"><summary style="height:40px">A</summary>x</details>
+      <details id="b" style="position:absolute;left:300px;top:0;width:200px"><summary style="height:40px">B</summary>x</details>
+      <details id="c" style="position:absolute;left:600px;top:0;width:200px"><summary style="height:40px">C</summary>x</details>
+      <script>a.addEventListener('mouseenter',()=>{a.open=true});a.addEventListener('mouseleave',()=>setTimeout(()=>{a.open=false},5000));
+      setTimeout(()=>{c.open=true},300);</script></body>`);
+    await watchPointerMarks(p3);
+    await p3.mouse.move(100, 20, { steps: 3 }); await sleep(100);
+    await p3.mouse.click(400, 20); await sleep(500);
+    await p3.mouse.move(-1, -1); await sleep(100);
+    const st = () => p3.evaluate(() => [a.open, b.open, c.open].map(Number).join(''));
+    assert.equal(await st(), '111'); await unstickPointerMarks(p3);
+    const r = await st(); await p3.close(); return r;
+  };
+  assert.equal(await mk(''), '011', 'the menu the pointer opened is shut; the pressed one and the page\'s own stay open');
+  assert.equal(await mk('pointerOpens'), '111', 'rule off: left open');
   process.env.PRESERVE_OFF = 'pointerMarks';
   await page.mouse.move(750, 150, { steps: 3 }); await parkPointer(page); await sleep(100);
   assert.equal(await unstickPointerMarks(page), 0); assert.equal((await look())[0], '001', 'rule off: left as the pointer left it');

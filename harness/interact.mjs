@@ -559,7 +559,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     addEventListener('click', window.__pvStopNav);
     window.__pvStopSub = (e) => e.preventDefault(); addEventListener('submit', window.__pvStopSub, true);
   });
-  const y0 = await page.evaluate(() => { window.__pvRec = 1; return scrollY; });
+  // A film a press opens in a window that was on the page all along: the page's code only adds the provider's player
+  // (a frame) to it. Frames are otherwise left out of what a press adds, so the window came back empty in the copy
+  // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame
+  // that holds a known provider's player counts as added; build.mjs openedFilms turns it into a box that starts the
+  // player once the window shows it. Other platforms only. PRESERVE_OFF=filmFramesAdded
+  const y0 = await page.evaluate((ff) => { window.__pvRec = 1;
+    window.__pvFilm = ff ? (n) => n.tagName === 'IFRAME' && /player\.vimeo\.com\/video\/\d+|youtube(?:-nocookie)?\.com\/embed\/[\w-]{11}|iframe\.mediadelivery\.net\/embed\/\d+\//i.test(n.getAttribute('src') || n.getAttribute('data-src') || '') : null;
+    return scrollY; }, otherPlatform() && !ruleOff('filmFramesAdded'));
   // The page itself can still start over (a script that rewrites the document): then nothing recorded is kept.
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
@@ -598,8 +605,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           // phone copy kept the new pictures hidden and had lost the old ones, leaving its product cards empty
           // (first Shopify round, 2026-12-09). "first" tells an element that was there before from one that came and went.
           const M = window.__pvM;
-          for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!M.first.has(n)) M.first.set(n, 'r'); if (M.first.get(n) === 'r') M.removed.push([n, m.target, m.nextSibling, m]); }
-          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
+          for (const n of m.removedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'r'); if (M.first.get(n) === 'r') M.removed.push([n, m.target, m.nextSibling, m]); }
+          for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
         }
       }
     });
@@ -671,8 +678,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
         else if (m.target.closest && m.target.closest('[data-preserve-busy]')) continue;
         else {
-          for (const n of m.removedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
-          for (const n of m.addedNodes) if (n.nodeType === 1 && !/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName)) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
+          for (const n of m.removedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
+          for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
         }
       }
     });
@@ -853,7 +860,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // A film's own play / pause or sound control is not pressed at all: the copy's films play by themselves, and a
     // framework's own swap of its two marks can't be put back by hand (Altos Labs' hero, see "film" below). Known by
     // what it says it does. Other platforms only. PRESERVE_OFF=filmControls
-    if (c.k === 'c' && otherPlatform() && !ruleOff('filmControls') && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e || !document.querySelector('video')) return false; const say = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.innerText || '')).trim(); return say.length < 40 && /\b(play|pause|mute|unmute|sound)\b/i.test(say); }, c.i).catch(() => false)) { skip('starts or stops a film'); continue; }
+    // Only a control that belongs to a film in the page: one within a few parts of it, or lying over it. A play
+    // button on a picture, with films elsewhere on the page, opens a window with its film in it, and left unpressed
+    // it did nothing in the copy (Hikeep's review films and Little Big Bikes' customer films, Shopify working set,
+    // 2026-12-23). PRESERVE_OFF=filmControlsNear
+    if (c.k === 'c' && otherPlatform() && !ruleOff('filmControls') && await page.evaluate(([i, near]) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e || !document.querySelector('video')) return false; const say = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.innerText || '')).trim(); if (!(say.length < 40 && /\b(play|pause|mute|unmute|sound)\b/i.test(say))) return false;
+      if (!near) return true;
+      for (let n = e.parentElement, k = 0; n && n !== document.body && k < 5; n = n.parentElement, k++) if (n.querySelector('video')) return true;
+      const r = e.getBoundingClientRect(); for (const v of document.querySelectorAll('video')) { const b = v.getBoundingClientRect(); if (b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) return true; }
+      return false; }, [c.i, !ruleOff('filmControlsNear')]).catch(() => false)) { skip('starts or stops a film'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
     // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
