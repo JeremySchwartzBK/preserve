@@ -864,6 +864,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return !(await routedAway());
   };
   const kindOf = (c) => c.k + ' ' + c.tag + '.' + c.cls, triedKinds = new Set();
+  // A kind of part (same gesture, tag and class names) of which one was already kept is no guess either: the row
+  // beside one that works. Capital Group's three service rows each change the picture beside them under the pointer;
+  // the first was kept and the other two were left out for time, so in the copy one row answered and two did not
+  // (2026-12-23). Up to five more of a kept kind are tried past the hovers' share and into the extra half.
+  // PRESERVE_OFF=keptKindMore
+  const keptKinds = new Set(), kindTries = new Map(), more = (c) => SHOP && !ruleOff('keptKindMore') && keptKinds.has(kindOf(c)) && (kindTries.get(kindOf(c)) || 0) < 6;
   for (const c of order) {
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
@@ -872,12 +878,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // still waiting are controls: once six tenths of the time is spent such a hover gives way to them. Glacier PC
     // Gaming's hovers took 125 of 120 s and its floating "Reviews" tab, a press, was reached two seconds too late
     // (2026-12-23). Not on Squarespace until a site check. PRESERVE_OFF=hoversLeaveTime
-    if (SHOP && c.k === 'h' && !c.top && c.why !== 'ix2' && Date.now() - t0 > budgetMs * 0.6 && !ruleOff('hoversLeaveTime') && order.some((x) => x.k !== 'h')) { skip('out of time'); continue; }
+    if (SHOP && c.k === 'h' && !c.top && c.why !== 'ix2' && !more(c) && Date.now() - t0 > budgetMs * 0.6 && !ruleOff('hoversLeaveTime') && order.some((x) => x.k !== 'h')) { skip('out of time'); continue; }
     // Past the time allowed, the first control of each kind is still pressed (for half as long again), so a long run of
     // one kind (a product's fourteen thumbnails) does not cost the page its one "scroll down" arrow.
     // (A part Webflow's own list names as starting an interaction is no guess: it gets the extra half too.)
-    if (Date.now() - t0 > budgetMs && !(SHOP && ((!ruleOff('firstOfKind') && !triedKinds.has(kindOf(c))) || c.why === 'ix2') && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
-    triedKinds.add(kindOf(c));
+    if (Date.now() - t0 > budgetMs && !(SHOP && ((!ruleOff('firstOfKind') && !triedKinds.has(kindOf(c))) || c.why === 'ix2' || more(c)) && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
+    triedKinds.add(kindOf(c)); kindTries.set(kindOf(c), (kindTries.get(kindOf(c)) || 0) + 1);
     // A film's own play / pause or sound control is not pressed at all: the copy's films play by themselves, and a
     // framework's own swap of its two marks can't be put back by hand (Altos Labs' hero, see "film" below). Known by
     // what it says it does. Other platforms only. PRESERVE_OFF=filmControls
@@ -1273,7 +1279,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       const ownLook = st.own >= 0 && seen <= st.own * 1.1 + 0.002; delete st.own;
       if (c.k === 'h' && (!ownLook || ruleOff('pressAfterOwnHover'))) hoverKept.add(c.i);
       if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
-      states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 });
+      states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 }); keptKinds.add(kindOf(c));
     }
     // What an app framework drew for this hover or press and still shows is closed the visitor's way before anything is
     // put back by hand, since revert leaves such parts to the page (see there): the pointer leaves, then Escape, the
