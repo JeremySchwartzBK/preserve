@@ -19,6 +19,7 @@ import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
 import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
+import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
 import { animationData, playerSource } from './lottie.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
@@ -491,6 +492,21 @@ for (const layout of ['desktop', 'mobile']) {
     $(el).find('.video-player__error').attr('style', 'display:none');
     $(el).find('.plyr').removeClass('plyr--error');
     videosWired++;
+  }
+  // A silent film a Mux player starts by itself (video.mjs findMuxFilms): the files saved from its stream take the
+  // player's place, as a plain film that starts, loops and stays silent as the player's preview does. Without them
+  // (a signed stream, one the converter could not read) the player stays the still below. Harvey's previews were
+  // stills (custom-built sites, round 4, 2026-12-23).
+  if (!ruleOff('muxFilms')) {
+    let saved = null;
+    const has = (u) => { if (!saved) { try { saved = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200 && e.type === 'video-file').map(([k]) => k)); } catch { saved = new Set(); } } return saved.has(u); };
+    for (const el of $(MUX_SEL).toArray()) {
+      const id = $(el).attr('playback-id') || '', mb = muxBase(id);
+      if (!findMuxFilms($.html(el)).length || !has(videoUrl(mb, vidW, 'mp4'))) continue;
+      const vb = mb.replace(/^https?:\/\//, `/${VARIANT}/x/`), file = (ext) => `${base}${vb}preserve-${vidW}.${ext}`;
+      $(el).replaceWith(`<video autoplay muted${$(el).is('[loop]') ? ' loop' : ''} playsinline webkit-playsinline preload="none" data-pv-defer poster="${file('jpg')}" style="display:block;width:100%;height:100%;object-fit:cover"><source data-pv-src="${file('webm')}" type="video/webm"><source data-pv-src="${file('mp4')}" type="video/mp4"></video>`);
+      videosWired++; stills.push({ layout, src: 'mux film', replaced: true });
+    }
   }
   // Web-component widgets photographed during capture (see capture.mjs shadowStills): the picture takes their place.
   for (const el of $('[data-preserve-still]').toArray()) {

@@ -519,6 +519,14 @@ const fontsNeedAnswer = (c) => fontsToCheck(c).length + (adobeToAnswer(c) ? 1 : 
 // its pages as tabs above the preview, like a spreadsheet's (Jeremy, 2026-12-07). Look and Feel and the Tour work on the
 // page on screen; Talent belongs to the whole Preserve. A pin saved before pages existed is on the home page.
 const pagesOf = (c) => (c?.pages?.length > 1 ? c.pages : null);
+// The page a frame address shows (/c/<id>/<page path>/<layout>), when the frame says where it is. A link inside the
+// Preserve can open another of its pages without the app's page tabs (Laura Nee, Jeremy 2026-12-23).
+function pageAtPath(c, path) {
+  const ps = pagesOf(c), m = typeof path === 'string' && /^\/c\/[^/]+\/(.*?)\/?(?:desktop|mobile)?\/?$/.exec(path);
+  if (!ps || !m) return null;
+  const want = decodeURIComponent(m[1]).replace(/^\/+|\/+$/g, '');
+  return ps.find((g) => (g.path || '') === want) || null;
+}
 const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page) || ps[0] : null; };
 const pinPage = (c, p) => p.pageId ?? pagesOf(c)?.[0].id;
 const pageName = (g) => (!g.path ? 'Home' : cap(g.path.split('/').at(-1).replace(/-/g, ' ')));
@@ -599,7 +607,8 @@ function copyPage(id) {
   if (ps) {
     pt.innerHTML = ps.map((g) => { const n = review && !g.leftOut ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
       return `<button data-pg="${esc(g.id)}" class="${g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('');
-    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) return; view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
+    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
+      view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
   }
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
@@ -801,6 +810,14 @@ function onFrameMessage(m, id) {
   if (m.source !== frameWin()) return;
   const d = m.data || {};
   const c = scoped(store.copy(id));
+  // The frame says which page it shows: a link inside the Preserve moves the page tab with it, so the tab, the issues
+  // listed and new pins all go with the page on screen.
+  const shown = d.type === 'preserve-ready' ? pageAtPath(c, d.page) : null;
+  if (shown && shown.id !== pageNow(c)?.id) {
+    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}`;
+    copyPage(id);
+    return onFrameMessage(m, id);
+  }
   if (d.type === 'preserve-ready') { view.fontShown = null; sendPins(c, true); if (store.fontCss) sendFonts(c, true); sendMode(); if (view.gotoAfter) { frameWin()?.postMessage({ type: 'preserve-scroll-to', ...view.gotoAfter }, '*'); view.gotoAfter = null; } }
   // Pins the page couldn't place (their block isn't there, e.g. after a refinement): tour stops are marked to move.
   if (d.type === 'preserve-missing') {
@@ -822,7 +839,7 @@ function onFrameMessage(m, id) {
     const forWhat = view.pinFor;
     view.pinFor = null; sendMode(); $('#hint').textContent = ''; $('#hint').hidden = true;
     noteDialog(forWhat, null, async (vals) => {
-      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
+      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: (pageAtPath(c, d.page) || pageNow(c))?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
       // The note shows in the list at once, marked "Saving…", until the save comes back (2 to 3 seconds); the list used
       // to stay unchanged until then, as if nothing had been captured (product QA, 2026-12-09; Jeremy agreed).
@@ -900,7 +917,7 @@ function areaDone() {
     copyPage(id); return;
   }
   noteDialog('tour', null, async (vals) => {
-    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: pageNow(c)?.id };
+    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: (pageAtPath(c, a.page) || pageNow(c))?.id };
     markSaved({ kind: 'tour', body: vals.body });
     const here = () => view.id === id && location.hash.includes(id);
     view.saving = { tab: 'tour', body: vals.body }; if (here()) copyPage(id);
