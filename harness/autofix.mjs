@@ -52,7 +52,7 @@ export function pickSpots(verdict, max = LIMITS.findings) {
   return [...sure, ...onBlock, ...wide].slice(0, max);
 }
 
-export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false }) {
+export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false, savedPages = [] }) {
   if (!force && !autoFixOn()) return verdict;
   if (!verdict?.reasons?.length) return verdict;
   const todo = pickSpots(verdict, limits.findings);
@@ -67,7 +67,7 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
     const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(MIN_TRY_MS, (fixBy - Date.now()) / (todo.length - i))));
     const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
     let res;
-    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client, ...(ruleOff('autoFixTryUsd') ? {} : { maxUsd: limits.usd - record.usd }) }); }
+    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client, savedPages, ...(ruleOff('autoFixTryUsd') ? {} : { maxUsd: limits.usd - record.usd }) }); }
     catch (e) { res = { fixed: { error: String(e.message || e).split('\n')[0].slice(0, 200) } }; }
     const f = res?.fixed || {}, usd = usdOf(f.tokens);
     record.usd += usd;

@@ -127,6 +127,18 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   assert.match(client.first || '', /Do not repeat these/, 'told not to repeat: ' + (client.first || '').slice(0, 400));
   assert.match(client.first, /Raised the gallery height to 400\. Not kept because the check found/, 'earlier try and reason passed on');
 }
+// 6b. A Preserve of several pages: the fixer is told which other pages are saved and that links to them are joined up
+// after this step, so the note such a link still shows here is not read as how the finished Preserve behaves.
+{
+  const copy6b = path.join(tmp, 'copy6b'); fs.mkdirSync(copy6b);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy6b, f), page(200));
+  const client = fake([]);
+  await fixPins([{ ...pin }], { liveUrl, copyDir: copy6b, dir: path.join(tmp, 'w6b'), client, savedPages: [liveUrl, 'https://example.com/work', 'https://example.com/about'] });
+  assert.match(client.first || '', /also saves these pages of the site: https:\/\/example\.com\/work, https:\/\/example\.com\/about\./, 'other saved pages named, its own left out: ' + (client.first || '').slice(-500));
+  const alone = fake([]);
+  await fixPins([{ ...pin }], { liveUrl, copyDir: copy6b, dir: path.join(tmp, 'w6c'), client: alone, savedPages: [liveUrl] });
+  assert.doesNotMatch(alone.first || '', /also saves these pages/, 'one page: nothing said');
+}
 // 7. Earlier fixes: with some on hand, the copy can't be changed before the lookup; a match is returned without what it
 // replaced on the other site; the fix adapted from it records which one; a ref that was never shown is dropped.
 {
