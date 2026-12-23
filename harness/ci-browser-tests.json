@@ -201,6 +201,7 @@
   {"name": "A scroll effect whose settings the page carries is rebuilt from them, at any window size", "file": "test-settings-scroll.mjs", "secs": 6},
   {"name": "Slide pickers beside a slideshow jump to their slide in the copy", "file": "test-gallery-pickers.mjs", "secs": 8},
   {"name": "One dot per slide of a round that joins late jumps to its slide in the copy", "file": "test-gallery-pickers-round.mjs", "secs": 30},
+  {"name": "Dots of a slideshow that plays by itself in stages are read once it rests", "file": "test-gallery-pickers-staged.mjs", "secs": 90},
   {"name": "The slideshow recorder has room for a second round of a long slideshow", "file": "test-gallery-round-room.mjs", "secs": 20},
   {"name": "A slideshow that played on before recording still opens on its first slide", "file": "test-capture-opening-slide.mjs", "secs": 6},
   {"name": "Our film grain never repeats a picture", "file": "test-grain-varies.mjs", "secs": 4},

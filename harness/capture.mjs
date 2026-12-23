@@ -1421,7 +1421,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
             return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
-          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
+          // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
+          // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
+          // round 5, 2026-12-23.)
+          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
           const b0 = picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
