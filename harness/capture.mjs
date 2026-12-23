@@ -3341,16 +3341,30 @@ export async function scrollSpy(page) {
         for (const i of back) { const t0 = new Set(tok(down[0].cls[i])), names = [...drop.get(i)].filter((t) => !t.startsWith('[') && t0.has(t) && down.slice(1).every((x) => !tok(x.cls[i]).includes(t))); if (names.length && down.length > 2) offAt[i] = names; }
         if (Object.keys(offAt).length) {
           if (fromBelow) await toTop(); else { await page.evaluate(() => scrollTo(0, 0)); await sleep(300); }
-          await page.evaluate(async (offAt) => {
-            const look = () => { const out = []; let k = 0; for (const e of document.body.getElementsByTagName('*')) { const r = e.getBoundingClientRect(); if (r.top > innerHeight * 1.5 || r.bottom < -innerHeight * 0.5 || (!r.width && !r.height)) continue; if (++k > 2500) break; const c = getComputedStyle(e); out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), c.opacity, c.visibility, c.display, c.transform, c.backgroundColor, c.color].join()); } return out.join('|'); };
+          await page.evaluate(async ([offAt, retry]) => {
+            const look = () => { const out = []; let k = 0; for (const e of document.body.getElementsByTagName('*')) { const r = e.getBoundingClientRect(); if (r.top > innerHeight * 1.5 || r.bottom < -innerHeight * 0.5 || (!r.width && !r.height)) continue; if (++k > 2500) break; const c = getComputedStyle(e); out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), c.opacity, c.visibility, c.display, c.transform, c.backgroundColor, c.color].join()); } return out; };
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            // What moves by itself (a slideshow on its timer, a gliding strip) is not the name's doing: the parts that
+            // differ between two looks with nothing touched are left out of the comparison, and a try spoilt by a
+            // change that began just then is made again. With the whole first screen compared as one, Girlfriend's
+            // press quotes changing by their timer kept the name on in some saves, and those copies' bar left
+            // with the page as before (2026-12-23). PRESERVE_OFF=spyTopOnlyRetry
+            const tries = retry ? 3 : 1;
             for (const i in offAt) {
               const e = document.querySelector(`[data-preserve-spy="${i}"]`); if (!e || scrollY > 2) continue;
               const names = offAt[i].filter((t) => e.classList.contains(t)); if (!names.length) continue;
-              const a = look(); for (const t of names) e.classList.remove(t);
-              await new Promise((r) => setTimeout(r, 450));
-              if (look() === a) e.setAttribute('data-preserve-spyoff', names.join(' ')); else for (const t of names) e.classList.add(t);
+              for (let k = 0; k < tries; k++) {
+                const a0 = retry ? look() : null; if (retry) await wait(450);
+                const a = look(); for (const t of names) e.classList.remove(t);
+                await wait(450);
+                const b = look();
+                const same = a.length === b.length && a.every((x, j) => x === b[j] || (a0 && a0.length === a.length && a0[j] !== x));
+                if (same) { e.setAttribute('data-preserve-spyoff', names.join(' ')); break; }
+                for (const t of names) e.classList.add(t);
+                if (k < tries - 1) await wait(700);
+              }
             }
-          }, offAt).catch(() => {});
+          }, [offAt, !ruleOff('spyTopOnlyRetry')]).catch(() => {});
         }
       }
       for (const x of down) strip(x);
