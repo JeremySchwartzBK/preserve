@@ -914,6 +914,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
+    // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
+    // sits in is not what the press is for, see "film" below.)
+    const filmsSeen0 = films0 && !ruleOff('filmOpensWithPress') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; for (let e = v; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.05) return false; } return true; })).catch(() => null) : null;
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
@@ -1008,7 +1011,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // way back, the page was saved paused, and the copy showed both its play and pause marks over the hero (custom-
     // built sites, round 4, 2026-12-23). Left out, and the film set going again by the same control. Other platforms
     // only. PRESERVE_OFF=filmControls
-    const film = !!films0 && await page.evaluate((was) => [...document.querySelectorAll('video')].some((v, k) => k < was.length && v.paused !== was[k]), films0).catch(() => false);
+    // Not a press that opens a window and starts the film inside it: that film could not be seen before the press
+    // (its window stood clear), so the press is the window's, and left out it did nothing in the copy (Capital
+    // Group's "watch the film" button, 2026-12-23). PRESERVE_OFF=filmOpensWithPress
+    const film = !!films0 && await page.evaluate(([was, seen]) => [...document.querySelectorAll('video')].some((v, k) => k < was.length && v.paused !== was[k] && (!seen || seen[k] !== false)), [films0, filmsSeen0]).catch(() => false);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     // A press the site's own router has already taken to another page in place counts as one that leaves at once:
@@ -1324,6 +1330,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       await page.evaluate((was) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), films0).catch(() => {});
     }
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
+    // (A film the press started in a window it opened is stopped again with the window put back by hand: nothing of
+    // the site's shut it, so nothing stopped it.)
+    if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), [films0, filmsSeen0]).catch(() => {});
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
         const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
