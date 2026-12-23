@@ -215,6 +215,12 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
           const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
+          // Bringing a button into view can slide the row it sits in: the row goes back where it stood afterwards, or
+          // its arrow, pressed later at the row's end, rightly does nothing here while the live row, never touched,
+          // moves (Tilezone's product row: six "Quick look" buttons, the last two beyond the row's edge; "moves it on
+          // the live page (43%), not in the copy (0%)", 2026-12-23). PRESERVE_OFF=buyRowsBack
+          const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
+          const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
           await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
           // (A press that did not land, on a machine busy with other copies, is not a button without a note: one more
           // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
@@ -226,6 +232,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});
+          await rowsBack();
         }
         continue;
       }
