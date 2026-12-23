@@ -13,6 +13,8 @@ import { execFileSync } from 'node:child_process';
 import { launch } from './lib.mjs';
 import { markStreamVideos, streamsSeen, streamVideos, SIZES } from './video.mjs';
 
+// The stream is made, and converted, with ffmpeg: the test machines have none (the runner image has it).
+try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { console.log('skipped: no ffmpeg on this machine (the runner image has it)'); process.exit(0); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-stream-'));
 const hls = path.join(dir, 'hls'); fs.mkdirSync(hls);
 // A three-second stream in two sizes, with a playlist that lists both and a still-frame line as real ones do.
