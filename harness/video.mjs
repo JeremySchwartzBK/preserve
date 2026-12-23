@@ -67,20 +67,26 @@ export async function poster(src, scale, jpg) {
 
 // One video: its stream joined into one file, then the four web versions and two posters. Returns the files made
 // (address, path on disk, type) and a report line; nothing is written to the copy yet.
-async function convertVideo(base, request, tmp, watch = false) {
+// `playlist`: the stream's own playlist address, for a stream that is not Squarespace's (streamVideos below): only its
+// stream lines are read (a playlist can also list still-frame streams), one that lists the pieces itself is the
+// stream, and so is a DASH list, which ffmpeg reads whole.
+async function convertVideo(base, request, tmp, watch = false, playlist = '') {
   const r = { base, ok: false, ...(watch ? { sound: true } : {}) };
   const files = [];
   try {
     const t0 = Date.now();
-    const master = await (await request.get(base + 'playlist.m3u8', { timeout: 30000 })).text();
+    const pl = playlist || base + 'playlist.m3u8';
+    const dash = !!playlist && /\.mpd(\?|$)/i.test(playlist);
+    const master = dash ? '' : await (await request.get(pl, { timeout: 30000 })).text();
     // Highest-resolution variant playlist.
-    const variants = [...master.matchAll(/RESOLUTION=(\d+)x(\d+)[^\n]*\n(\S+)/g)].map((m) => ({ w: +m[1], h: +m[2], url: new URL(m[3], base + 'playlist.m3u8').href })).sort((a, b) => b.w - a.w);
+    let variants = [...master.matchAll(playlist ? /#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+)x(\d+)[^\n]*\n+([^#\s]\S*)/g : /RESOLUTION=(\d+)x(\d+)[^\n]*\n(\S+)/g)].map((m) => ({ w: +m[1], h: +m[2], url: new URL(m[3], pl).href })).sort((a, b) => b.w - a.w);
+    if (playlist && !variants.length && (dash || /#EXTINF/.test(master))) variants = [{ w: 0, h: 0, url: pl }];
     if (!variants.length) throw new Error('no variants in playlist');
     fs.mkdirSync(tmp, { recursive: true });
     const src = path.join(tmp, hash(base) + '.mp4');
     // A video to watch takes its sound along: Squarespace serves it as its own stream beside the pictures.
     const audio = watch && (/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="([^"]+)"/.exec(master) || [])[1];
-    if (audio) await ff(['-i', variants[0].url, '-i', new URL(audio, base + 'playlist.m3u8').href, '-map', '0:v:0', '-map', '1:a:0', '-t', String(WATCH_MAX_SECONDS), '-c', 'copy', src]);
+    if (audio) await ff(['-i', variants[0].url, '-i', new URL(audio, pl).href, '-map', '0:v:0', '-map', '1:a:0', '-t', String(WATCH_MAX_SECONDS), '-c', 'copy', src]);
     else await ff(['-i', variants[0].url, '-t', String(watch ? WATCH_MAX_SECONDS : MAX_SECONDS), '-c', 'copy', src]);
     if (watch) r.sound = !!audio;
     r.source = `${variants[0].w}x${variants[0].h}`;
@@ -133,6 +139,76 @@ export async function captureVideos(outDir, manifest, request, started = new Map
     if (r.ok) r.sizes = Object.fromEntries(files.map(([u]) => [u.slice(r.base.length), manifest[u].size]));
   }
   fs.rmSync(tmpDir(outDir), { recursive: true, force: true });
+  return report;
+}
+
+// A film the site's code feeds to the page in pieces (a stream played through the browser's media source: hls.js and
+// the like). Its <video> holds an address that means something only in the page that made it ("blob:..."), so the
+// copy kept a dead address and the film's place stayed empty: the film behind Kelly Agency's dark section, the whole
+// section flat black in the copy (Webflow working set, 2026-12-23). In the page: each such <video> is marked with the
+// stream's playlist, read from an address written on the film or the parts around it, or, where the page has one
+// such film and asked for one stream, that stream. Returns how many were marked.
+export function markStreamVideos(seen) {
+  const RX = /https?:\/\/[^\s"'<>]+\.(?:m3u8|mpd)(?:\?[^\s"'<>]*)?/i; let n = 0;
+  const vids = [...document.querySelectorAll('video')].filter((v) => /^blob:/.test(v.currentSrc || v.getAttribute('src') || '') && !v.hasAttribute('data-pv-stream'));
+  for (const v of vids) {
+    let u = '';
+    for (let a = v, i = 0; a && a !== document.body && i < 6 && !u; a = a.parentElement, i++) {
+      if (i && a.querySelectorAll('video').length > 1) break;
+      for (const at of a.attributes) { if (/^data-pv-/.test(at.name)) continue; const m = RX.exec(at.value); if (m) { u = m[0]; break; } }
+    }
+    if (!u && vids.length === 1 && seen && seen.length === 1) u = seen[0];
+    if (u) { v.setAttribute('data-pv-stream', u); n++; }
+  }
+  return n;
+}
+// The streams a page asked for while it was captured: the playlists that list streams, or, with none of those, the
+// ones that list pieces.
+export function streamsSeen(outDir, manifest) {
+  const lists = [], media = [];
+  for (const [u, m] of Object.entries(manifest)) {
+    if (!/mpegurl/i.test(m.ct || '') || !m.file || m.size > 500000) continue;
+    let t = ''; try { t = fs.readFileSync(path.join(outDir, 'raw', m.file), 'utf8'); } catch { continue; }
+    if (/#EXT-X-STREAM-INF/.test(t)) lists.push(u); else if (/#EXTINF/.test(t)) media.push(u);
+  }
+  return lists.length ? lists : media;
+}
+// Afterwards: each marked stream is joined into plain files the way Squarespace's are (convertVideo: desktop and phone
+// sizes, a still to show first; silent when the film is, at most a minute then), and the saved pages' <video> get the
+// file for their layout in place of the dead address. A stream that cannot be read (protected, gone) leaves the page
+// as it was. PRESERVE_OFF=streamVideos (capture.mjs)
+const STREAM_TAG = /<video\b[^>]*\bdata-pv-stream="([^"]+)"[^>]*>/g;
+const unesc = (x) => x.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+export async function streamVideos(outDir, manifest, request) {
+  const pages = ['rendered-desktop.html', 'rendered-mobile.html'].map((f) => path.join(outDir, f)).filter(fs.existsSync).map((f) => [f, fs.readFileSync(f, 'utf8')]);
+  // (Not a stream the Squarespace path above already saves.)
+  const own = pages.flatMap(([, h]) => findVideos(h));
+  const want = new Map();
+  for (const [, h] of pages) for (const m of h.matchAll(STREAM_TAG)) { if (own.some((b) => unesc(m[1]).startsWith(b))) continue; const u = unesc(m[1]), silent = /\smuted(=|\s|>)/.test(m[0]) || /\sdata-pv-played(=|\s|>)/.test(m[0]); want.set(u, (want.get(u) ?? true) && silent); }
+  const report = [], done = new Map();
+  const tmp = tmpDir(outDir) + '-stream';
+  for (const [u, silent] of want) {
+    const base = u.replace(/[?#].*$/, '').replace(/[^/]*$/, '') + 'pv-' + hash(u).slice(0, 8) + '-';
+    const { r, files } = await convertVideo(base, request, tmp, !silent, u);
+    r.stream = u; report.push(r);
+    for (const [a, p, ct] of files) {
+      const body = fs.readFileSync(p), file = hash(a);
+      fs.writeFileSync(path.join(outDir, 'raw', file), body);
+      manifest[a] = { status: 200, ct, file, size: body.length, type: 'video-file' };
+    }
+    if (r.ok) { r.sizes = Object.fromEntries(files.map(([a]) => [a.slice(base.length), manifest[a].size])); done.set(u, base); }
+  }
+  for (const [f, h] of pages) {
+    const size = /mobile/.test(path.basename(f)) ? SIZES.mobile : SIZES.desktop;
+    const out = h.replace(STREAM_TAG, (tag, raw) => {
+      const base = done.get(unesc(raw)); if (!base) return tag;
+      let t = tag.replace(/\ssrc="blob:[^"]*"/, '').replace(/\spreload="none"/, '').replace(/^<video\b/, `<video src="${videoUrl(base, size, 'mp4')}"`);
+      if (!/\sposter="[^"]+"/.test(t)) t = t.replace(/\sposter(="")?(?=[\s>])/, '').replace(/^<video\b/, `<video poster="${videoUrl(base, size, 'jpg')}"`);
+      return t;
+    });
+    if (out !== h) fs.writeFileSync(f, out);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
   return report;
 }
 
