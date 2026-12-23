@@ -182,7 +182,7 @@ export const store = {
     return Promise.resolve(null);
   },
   keepPin(id, pid, f) { const p = this.copy(id).pins.find((x) => x.id === pid); if (p) Object.assign(p, { kind: 'tour' }, f ? { body: f.body, meta: f.meta } : {}); emit(); return Promise.resolve(true); },
-  keepAllPins(id) { this.copy(id).pins.forEach((p) => { if (p.kind === 'tour-draft') p.kind = 'tour'; }); emit(); return Promise.resolve(true); },
+  keepAllPins(id, { stopsOnly } = {}) { this.copy(id).pins.forEach((p) => { if (p.kind === 'tour-draft' && !(stopsOnly && p.meta?.intro)) p.kind = 'tour'; }); emit(); return Promise.resolve(true); },
   setTourStart(id, start) { this.copy(id).tourStart = start; emit(); return Promise.resolve(null); },
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
