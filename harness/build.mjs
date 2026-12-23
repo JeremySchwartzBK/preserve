@@ -672,12 +672,21 @@ var J=cfg.join||0;var pk=function(){};function go(i,dir){var was=cur;if(J){if(di
 // (For our stylesheet, __pvShowT shows each stage on every part that can wear it, on top of the step it starts from.)
 // A change the live page made in stages (cfg.tr) is played in the same stages at the same times: parts with no stages
 // of their own get their new look at once, the others each of theirs in turn, and the whole step is settled at the end.
+// Where the site's code faded a part in or out by writing its opacity (cfg.sf, set by capture on other platforms), the
+// fade is played over the stages' time for the part that leaves and the one that arrives: the arriving slide of
+// Augustink's product gallery (Flickity fade) kept its old "opacity: 0" until the last stage, a second later, while
+// the leaving one was hidden at once, and the gallery stood empty for a second at every change, at times for the
+// whole four (missing-on-scroll, widget-frozen; Shopify held-back stores, 2026-12-23).
 function wear(e,p){p.c.forEach(function(x){e.classList.add(ren(x))});p.x.forEach(function(x){e.classList.remove(ren(x))});for(var k in p.a){if(p.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,p.a[k])}}
 function play(a,b,dir){var tab=T[dir<0?'b':'f'];if(!tab||!tab.length||a===b)return false;var ev=[],skip={},end=0;
 steps[b].forEach(function(s,j){if(!els[j])return;var en=null,k;for(k=0;k<tab.length&&!en;k++)if(fits(tab[k].f,steps[a][j])&&fits(tab[k].t,s))en=tab[k];
 if(!en)return;skip[j]=1;en.s.forEach(function(x){ev.push([x[0],j,x[1]]);if(x[0]>end)end=x[0]})});
 if(!ev.length)return false;ends.forEach(clearTimeout);ends=[];els.forEach(function(e){if(e){e.style.transition='';e.style.translate=''}});
-put(b,skip);var by={};ev.forEach(function(x){(by[x[0]]=by[x[0]]||[]).push(x)});
+put(b,skip);
+if(cfg.sf){var D=Math.min(Math.max(end,200),1500),op=function(t){var m=/(?:^|;)\\s*opacity\\s*:\\s*([\\d.]+)/.exec(t||'');return m?+m[1]:null};
+var fd=[];els.forEach(function(e,j){if(!e)return;var o0=op(steps[a][j][1]),o1=op(steps[b][j][1]);if(o0===null||o1===null||o0===o1)return;e.style.transition='none';e.style.opacity=o0;fd.push([e,o1])});
+if(fd.length){void g.offsetWidth;fd.forEach(function(x){x[0].style.transition='opacity '+D+'ms linear';x[0].style.opacity=x[1]})}}
+var by={};ev.forEach(function(x){(by[x[0]]=by[x[0]]||[]).push(x)});
 Object.keys(by).map(Number).sort(function(x,y){return x-y}).forEach(function(t){var run=function(){by[t].forEach(function(x){wear(els[x[1]],x[2]);void g.offsetWidth})};if(t<8)run();else ends.push(setTimeout(run,t))});
 ends.push(setTimeout(function(){put(b)},end+40));return true}
 g.__pvTn=TS.length;g.__pvShowT=function(k){ends.forEach(clearTimeout);ends=[];back();cur=cur0;var x=TS[k];els.forEach(function(e,j){if(!e)return;var fs=null;steps.forEach(function(st){if(!fs&&fits(x[0].f,st[j]))fs=st[j]});if(!fs||!steps.some(function(st){return fits(x[0].t,st[j])}))return;cls(e,j,fs[0]);var a1=kv(fs[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);wear(e,x[1])})};

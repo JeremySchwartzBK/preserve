@@ -15,7 +15,7 @@ const { ownCss } = await import('./own-css.mjs');
 const page = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif;background:#fff}
 @keyframes in{from{opacity:0}to{opacity:1}}@keyframes in2{from{opacity:0}to{opacity:1}}
 #card{width:90%;height:700px;margin:40px auto;background:#c00;animation:in 1.5s both}
-@media (min-height:1800px){#card{animation-name:in2}}
+@media (min-height:1800px){#card{animation-name:in2;animation-duration:8s}}
 .pad{height:1900px}</style></head><body><div id="card"></div><p>Words under the card</p><div class="pad"></div></body></html>`;
 const run = async (off) => {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;

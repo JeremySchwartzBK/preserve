@@ -13,17 +13,17 @@ import { probeControls, compareControls } from './controls.mjs';
 let failed = 0;
 const ok = (name, cond) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); if (!cond) failed++; };
 // "at" is the slide on show when the check arrives; "dead" dots do nothing.
-const row = ({ at = 0, dead = false } = {}) => `<!doctype html><html><head><style>
+const row = ({ at = 0, dead = false, big = false } = {}) => `<!doctype html><html><head><style>
 body{margin:0} section{padding:40px 0} .wrap{position:relative;width:900px;height:300px;margin:0 auto;overflow:hidden}
 .track{display:flex;transition:transform .3s} .slide{flex:0 0 900px;height:300px}
-.dots{position:absolute;right:10px;top:100px} .dot{display:block;width:14px;height:14px;margin:8px;border-radius:50%;background:#999} .dot.is-active{background:#000}
+.dots{position:absolute;right:10px;top:100px} .dot{display:block;width:14px;height:14px;margin:8px;border-radius:50%;background:#999} .dot.is-active{background:#000;width:34px;border-radius:7px}${big ? ' .dot{width:26px;height:26px}' : ''}
 </style></head><body><section data-section-id="s1"><div class="wrap" id="block-row"><div class="track">
 <div class="slide" style="background:#c33"></div><div class="slide" style="background:#3c3"></div><div class="slide" style="background:#33c"></div></div>
 <div class="dots">${[1, 2, 3].map((n) => `<span class="dot" role="button" aria-label="Go to slide ${n}"></span>`).join('')}</div></div></section>
 <script>var t=document.querySelector('.track'),d=[].slice.call(document.querySelectorAll('.dot'));function go(n){t.style.transform='translateX('+(-900*n)+'px)';d.forEach(function(b,i){b.classList.toggle('is-active',i===n)})}
 go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
-const pages = { live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }) };
+const pages = { live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }) };
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -34,6 +34,14 @@ try {
   ok('one dot is pressed on the live page, one that is not lit, and it moves the row', dot.length === 1 && dot[0].reacted >= 0.04);
   const copy = await probeControls(b, `${base}/first/desktop`, 'desktop', { isCopy: true });
   ok('the copy on its first slide is not held for its dots', !compareControls(live, copy, 'desktop')['control-does-nothing'].length);
+  // The lit dot is drawn wider: a dot lit on one page only is not compared by its drawing (Tilezone, 2026-12-23);
+  // dots drawn another size whatever is lit still are.
+  ok('a dot lit on one page only is not "drawn differently"', !compareControls(live, copy, 'desktop')['control-looks-different'].length);
+  const big = await probeControls(b, `${base}/big/desktop`, 'desktop', { isCopy: true });
+  ok('dots of another size are still caught', compareControls(live, big, 'desktop')['control-looks-different'].length > 0);
+  process.env.PRESERVE_OFF = 'dotLitLooks';
+  ok('with the switch off the lit dot reads as drawn differently', compareControls(live, copy, 'desktop')['control-looks-different'].length > 0);
+  delete process.env.PRESERVE_OFF;
   const dead = await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true });
   ok('dots that do nothing are still caught', compareControls(live, dead, 'desktop')['control-does-nothing'].length > 0);
   process.env.PRESERVE_OFF = 'dotNotLit';

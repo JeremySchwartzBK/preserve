@@ -141,9 +141,11 @@ const measure = () => {
         // section) is on the page at one moment and past its edge the next: the largest logo showing was Brother's
         // on the live page and Lenovo's in the copy, and the same strip read as "142×80 px, 213×80 on the live page"
         // (Workgroup Store, Shopify held-back stores, 2026-12-22). Such pictures are noted whole, showing or not.
+        // The copy's strip may be one our gallery player drifts (data-pv-gal with a drift) where the live one runs on a
+        // stylesheet animation: that is a gliding strip too (the same store, a day later, still held).
         if (q0.width >= 24 && q0.height >= 24 && !p.classList.contains('preserve-embed-still')) {
           let mv = false;
-          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
+          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || /"drift":[1-9]/.test(x.getAttribute('data-pv-gal') || '') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
           if (mv) glide.push([Math.round(q0.width), Math.round(q0.height)]);
         }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
