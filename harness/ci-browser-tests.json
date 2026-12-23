@@ -331,6 +331,7 @@
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A control that scrolls the page somewhere goes there in the copy", "file": "test-acts-press-scroll.mjs", "secs": 20},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
+  {"name": "A page of hover cards does not crowd out the one press after them", "file": "test-acts-kinds-first.mjs", "secs": 120},
   {"name": "Parts inside a section that is hidden as a whole keep their entrances", "file": "test-reveal-inside-holder.mjs", "secs": 25},
   {"name": "A header that sticks on scroll stays stuck in the copy", "file": "test-scroll-spy-stuck-header.mjs", "secs": 20},
   {"name": "What a header does on scroll is recorded with the pointer off the page", "file": "test-scroll-spy-pointer-off.mjs", "secs": 30},

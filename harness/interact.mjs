@@ -347,7 +347,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -461,10 +461,27 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
     // round, 2026-12-09). Every platform but Squarespace for now.
-    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y)); keep.splice(maxCand); }
+    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y));
+      // The limit takes the first three of each kind (same gesture, tag and class names) before any fourth: a page of
+      // product cards that each listen for the pointer filled the list with 21 hovers of one kind, and a floating
+      // "Reviews" tab that opens the store's reviews over the page, last in the markup, was never tried (Glacier PC
+      // Gaming, Shopify working set, 2026-12-23). The rest of the places go to the others in their order, as before.
+      // PRESERVE_OFF=pressKindsFirst
+      if (spread && keep.length > maxCand) {
+        const kind = (x) => x.k + ' ' + x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), cnt = new Map(), pick = new Set();
+        for (const x of keep) { const n = cnt.get(kind(x)) || 0; cnt.set(kind(x), n + 1); if (n < 3 && pick.size < maxCand) pick.add(x); }
+        for (const x of keep) { if (pick.size >= maxCand) break; pick.add(x); }
+        // ...and of those kept the first of each kind is tried before any second (members of a set stay together):
+        // with the tab in the list at last it was still the 35th try, and the time was up.
+        const seenKind = new Set(), late = new Set();
+        for (const x of keep) { if (!pick.has(x) || x.e.hasAttribute('data-preserve-grp')) continue; if (seenKind.has(kind(x))) late.add(x); else seenKind.add(kind(x)); }
+        const kept = keep.filter((x) => pick.has(x)), oo = new Map(kept.map((x, i) => [x, i]));
+        kept.sort((x, y) => top(x) - top(y) || (late.has(x) ? 1 : 0) - (late.has(y) ? 1 : 0) || oo.get(x) - oo.get(y));
+        keep.length = 0; keep.push(...kept);
+      } else keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks')]).catch(() => []);
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -771,6 +788,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
+    // Hovers go first, and below the top of the page they are effects (a card's second picture) where the presses
+    // still waiting are controls: once six tenths of the time is spent such a hover gives way to them. Glacier PC
+    // Gaming's hovers took 125 of 120 s and its floating "Reviews" tab, a press, was reached two seconds too late
+    // (2026-12-23). Not on Squarespace until a site check. PRESERVE_OFF=hoversLeaveTime
+    if (SHOP && c.k === 'h' && !c.top && Date.now() - t0 > budgetMs * 0.6 && !ruleOff('hoversLeaveTime') && order.some((x) => x.k !== 'h')) { skip('out of time'); continue; }
     // Past the time allowed, the first control of each kind is still pressed (for half as long again), so a long run of
     // one kind (a product's fourteen thumbnails) does not cost the page its one "scroll down" arrow.
     if (Date.now() - t0 > budgetMs && !(SHOP && !ruleOff('firstOfKind') && !triedKinds.has(kindOf(c)) && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
