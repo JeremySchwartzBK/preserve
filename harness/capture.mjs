@@ -6001,7 +6001,7 @@ export async function capture(url, outDir) {
     // Names a scroll switch leaves out that the part carries only at the very top (scrollSpy, spyTopOnlyNames): off as the page is saved.
     // A window of the site's own that a recorded press of ours opens is not dropped as a marketing pop-up (see
     // keepOwnLayers). Not on Squarespace until a site check. PRESERVE_OFF=ownLayersKept
-    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
+    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false, !ruleOff('ownLayerByPress')]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-spyoff]')) { if (scrollY <= 2) for (const t of e.getAttribute('data-preserve-spyoff').split(' ')) e.classList.remove(t); e.removeAttribute('data-preserve-spyoff'); } }).catch(() => {});
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
