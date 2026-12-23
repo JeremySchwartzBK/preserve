@@ -356,7 +356,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -379,7 +379,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the
       // way (a booking popup, say); hovering it can still open a plugin's menu.
-      if ((k === 'c' || (why !== 'listener' && why !== 'sweep')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
+      if ((k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
       seen[k].add(e); list.push({ e, k, why });
     };
     // A listener on a box that holds most of the page is the page listening (React and others put theirs on the box
@@ -394,6 +394,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // Controls that say they open something, hovered where the page listens for the pointer.
     // ... and the parts a pass of the pointer over the page found restyled by script (hoverSweep).
     for (const e of document.querySelectorAll('[data-preserve-hs]')) { e.removeAttribute('data-preserve-hs'); add(e, 'h', 'sweep'); }
+    // Webflow keeps a list of its own interactions (the Interactions panel: "on hover", "on click"), all started by
+    // one listener on the page, so the parts that start them listen for nothing themselves. Hovers were found only
+    // by sweeping the pointer over a sample of the page, presses only on buttons and the like: a column of rows low
+    // on the page that each fold open under the pointer was never tried, and stood shut in the copy
+    // (merchantxporter.com, Webflow working set, 2026-12-23). The list names the parts (by id or class) and whether
+    // each interaction runs at this window width; they are added to the parts to try. A hint that only adds.
+    // PRESERVE_OFF=ix2Triggers
+    if (ix2) try {
+      const ev = window.Webflow.require('ix2').store.getState().ixData.events || {}, w = innerWidth, mq = w >= 992 ? 'main' : w >= 768 ? 'medium' : w >= 480 ? 'small' : 'tiny'; let nh = 0, nc = 0;
+      for (const key of Object.keys(ev)) { const x = ev[key], ty = x && x.eventTypeId, k = ty === 'MOUSE_OVER' ? 'h' : ty === 'MOUSE_CLICK' || ty === 'MOUSE_SECOND_CLICK' ? 'c' : null;
+        if (!k || (k === 'h' && prof !== 'desktop') || (Array.isArray(x.mediaQueries) && !x.mediaQueries.includes(mq))) continue;
+        for (const t of (x.targets && x.targets.length ? x.targets : [x.target])) { if (!t) continue; let els = [];
+          try { els = t.id ? document.querySelectorAll('[data-w-id="' + String(t.id).replace(/["\\]/g, '') + '"]') : t.selector ? document.querySelectorAll(t.selector) : []; } catch {}
+          for (const e of els) { if ((k === 'h' ? nh : nc) >= 12) break; const was = list.length; add(e, k, 'ix2'); if (list.length > was) { if (k === 'h') nh++; else nc++; } } } }
+    } catch {}
     if (deleg.h && prof === 'desktop') for (const e of document.querySelectorAll('[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]')) add(e, 'h', 'page-listener');
     if (deleg.c && !L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
     if (L.deleg.c) for (const e of document.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(e, 'c', 'page-listener');
@@ -523,7 +538,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       } else keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -857,10 +872,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // still waiting are controls: once six tenths of the time is spent such a hover gives way to them. Glacier PC
     // Gaming's hovers took 125 of 120 s and its floating "Reviews" tab, a press, was reached two seconds too late
     // (2026-12-23). Not on Squarespace until a site check. PRESERVE_OFF=hoversLeaveTime
-    if (SHOP && c.k === 'h' && !c.top && Date.now() - t0 > budgetMs * 0.6 && !ruleOff('hoversLeaveTime') && order.some((x) => x.k !== 'h')) { skip('out of time'); continue; }
+    if (SHOP && c.k === 'h' && !c.top && c.why !== 'ix2' && Date.now() - t0 > budgetMs * 0.6 && !ruleOff('hoversLeaveTime') && order.some((x) => x.k !== 'h')) { skip('out of time'); continue; }
     // Past the time allowed, the first control of each kind is still pressed (for half as long again), so a long run of
     // one kind (a product's fourteen thumbnails) does not cost the page its one "scroll down" arrow.
-    if (Date.now() - t0 > budgetMs && !(SHOP && !ruleOff('firstOfKind') && !triedKinds.has(kindOf(c)) && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
+    // (A part Webflow's own list names as starting an interaction is no guess: it gets the extra half too.)
+    if (Date.now() - t0 > budgetMs && !(SHOP && ((!ruleOff('firstOfKind') && !triedKinds.has(kindOf(c))) || c.why === 'ix2') && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
     triedKinds.add(kindOf(c));
     // A film's own play / pause or sound control is not pressed at all: the copy's films play by themselves, and a
     // framework's own swap of its two marks can't be put back by hand (Altos Labs' hero, see "film" below). Known by

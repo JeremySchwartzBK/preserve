@@ -385,6 +385,7 @@
   {"name": "Buttons of one kind with one that is on are recorded as tabs", "file": "test-acts-set-on-member.mjs", "secs": 20},
   {"name": "Tabs whose active button swaps one class name with the others are pressed as a set", "file": "test-acts-set-swap-member.mjs", "secs": 20},
   {"name": "Tabs in a marked row of tabs are pressed as one set whatever their class names", "file": "test-acts-set-tablist.mjs", "secs": 30},
+  {"name": "Parts named in Webflow's own interaction list are tried as hovers and presses", "file": "test-acts-ix2-triggers.mjs", "secs": 60},
   {"name": "Buttons with one said to be on are a set", "file": "test-acts-set-said.mjs", "secs": 30},
   {"name": "Tabs that sit apart in the page are one set, and a hover tint does not stop the press", "file": "test-acts-set-apart.mjs", "secs": 45},
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 60},
