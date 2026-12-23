@@ -16,6 +16,8 @@ const strip = '<div class="messages"><a href="/pages/sale">Free shipping on orde
 const drawer = '<div class="drawer"><button class="drawer-close">Close</button><a href="/collections/all">Shop</a></div>';
 const cases = {
   logo: `<div class="site-header">${strip}<button class="menu-button" aria-label="Menu"></button><a href="/"><img src="${px}" alt="Shop" width="120" height="30"></a>${drawer}</div>`,
+  // With a sign-up field in its shut menu drawer (Primitive Skate, 2026-12-23): the pinned sign-up rule took it.
+  signup: `<div class="site-header">${strip}<button class="menu-button" aria-label="Menu"></button><a href="/"><img src="${px}" alt="Shop" width="120" height="30"></a><div class="drawer"><button class="drawer-close">Close</button><form><input type="email" name="contact[email]"><button>Join</button></form></div></div>`,
   search: `<div class="site-header">${strip}<form action="/search"><input type="text" name="q" placeholder="Search Products"></form>${drawer}</div>`,
 };
 const b = await launch();
