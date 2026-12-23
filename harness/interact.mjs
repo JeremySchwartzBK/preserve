@@ -1332,7 +1332,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
     // (A film the press started in a window it opened is stopped again with the window put back by hand: nothing of
     // the site's shut it, so nothing stopped it.)
-    if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), [films0, filmsSeen0]).catch(() => {});
+    // (And noted, data-pv-fplay: live the press starts the film with its window, so the copy's player starts it too once
+    // the window shows, and stops it when the window closes; the saved film stood there waiting for its own play
+    // button. PRESERVE_OFF=filmPlaysOnOpen)
+    if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen, note]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) { if (note) v.setAttribute('data-pv-fplay', ''); v.pause(); } else v.play().catch(() => {}); } }), [films0, filmsSeen0, !ruleOff('filmPlaysOnOpen')]).catch(() => {});
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
         const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
