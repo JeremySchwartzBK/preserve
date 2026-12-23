@@ -5,6 +5,9 @@ import AuditForm from '../components/AuditForm.astro';
 import LiveDemo from '../components/LiveDemo.astro';
 import Faq from '../components/Faq.astro';
 import faq from '../data/faq.json';
+// The live Preserve shown on the home page. Set to { id: '<8-letter id>', name: '<site address>' } to show one;
+// null hides the whole section (Coulson PC taken off 2026-12-23, Jeremy will supply a replacement).
+const demo: { id: string; name: string } | null = null;
 ---
 <Base>
   <section class="hero">
@@ -16,13 +19,15 @@ import faq from '../data/faq.json';
     </div>
   </section>
 
+  {demo && (
   <section class="band">
     <div class="wrap">
       <h2>Not a screenshot. The real page.</h2>
       <p class="lede">Scroll it, open the menu, watch it move. This is a Preserve, live on this page.</p>
-      <div style="margin-top:28px"><LiveDemo id="7hccyux7" name="coulsonpc.com" /></div>
+      <div style="margin-top:28px"><LiveDemo id={demo.id} name={demo.name} /></div>
     </div>
   </section>
+  )}
 
   <section>
     <div class="wrap">
