@@ -808,7 +808,7 @@ async function swipeTests(page, out) {
 }
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1039,14 +1039,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const end = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(2, x0 + dx)), y) || tgt; fire(end, 'pointerup', x0 + dx); fire(end, 'mouseup', x0 + dx);
         return true;
       };
-      let drags = false;
-      if (!keys && !step && !auto && anyKeys) {
+      // Also one whose arrows are there but not shown: Splide rows on The Essential's phone layout keep their arrow
+      // buttons in the page, hidden and switched off, and are moved by a swipe alone; pressing the hidden "next"
+      // changed nothing, the row was saved as not moving and the copy's could not be dragged (gallery-drag-broken,
+      // drag-lost on three rows; Shopify held-back stores, 2026-12-23). PRESERVE_OFF=dragHiddenArrows
+      let drags = false; const deadArrow = dragHidden && !!next && !inst && !shown(next);
+      if (!keys && (!step || deadArrow) && !auto && anyKeys) {
         const y0 = scrollY, a = await settle();
         if (await dragBy(1)) { await sleep(700); if (!same(await settle(), a)) { drags = true; await dragBy(-1); await sleep(700); await settle(); } }
         if (!drags && scrollY !== y0) scrollTo(0, y0);
       }
       if (drags) step = async () => { await dragBy(1); await sleep(700); };
-      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
+      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : drags && deadArrow ? 'drag' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
@@ -1409,7 +1413,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
