@@ -1054,6 +1054,17 @@ export async function shots(base, layout, name) {
     });
     // Endless animations at their start in both photos (Second Story's sliding strip of pictures, Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => 0);
+    // Entrance animations that have ended stay ended: a part whose box comes and goes (a full-page photo changes the
+    // window for a moment) starts its animation again from the start, and the photo caught Labaton's top bar faded out
+    // under the site's stylesheet but not under ours, whose replay of it had already finished: "own stylesheet
+    // mismatch" over a stylesheet that was right (custom-built sites, round 2, 2026-12-22). Ended, they now take no time.
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) {
+        const t = a.effect && a.effect.getTiming && a.effect.getTiming(), e = a.effect && a.effect.target;
+        if (!t || t.iterations === Infinity || a.playState !== 'finished' || !e || !e.style || !a.animationName) continue;
+        e.style.setProperty('animation-duration', '0s', 'important'); e.style.setProperty('animation-delay', '0s', 'important');
+      }
+    }).catch(() => 0);
     // Transitions off once the page has settled: a full-page photo resizes the window for a moment, sizes written with
     // the window width change, and text with a transition is caught part way through, at a different point each time
     // (Back Bipoc's hover list, 2-4% apart between two photos of the same copy; gap row 128). Settled parts don't move.
