@@ -464,6 +464,7 @@
   {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15},
   {"name": "A long row of cards keeps sliding after many presses, not only the first few", "file": "test-gallery-long-track.mjs", "secs": 30},
   {"name": "Marks are put back on a part the site draws again while we press its buttons (Harvey)", "file": "test-capture-keep-marks.mjs", "secs": 10},
+  {"name": "Marks an app's redraw takes during the other-widths pass are put back when that pass writes nothing", "file": "test-capture-marks-after-variants.mjs", "secs": 90},
   {"name": "A rotating box worked by a framework is taken out as the framework left it, so the page is not drawn again (Harvey)", "file": "test-swaps-framework.mjs", "secs": 25},
   {"name": "Slides and cards sized from the window keep their size through slide changes at every width", "file": "test-width-gallery.mjs", "secs": 60},
   {"name": "Owner code that waits for the page to be read runs in the copy", "file": "test-owner-late-ready.mjs", "secs": 10},

@@ -5840,6 +5840,13 @@ export async function capture(url, outDir) {
     if (!ruleOff('widthVariants') && prof !== 'mobile') {
       if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
       (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+      // (The other-widths pass changes the window's width too, and puts the marks back itself only when it has
+      // something to write. Where it found nothing they stayed off whatever the site had drawn again meanwhile:
+      // Little Cup Coffee's Instagram row is thrown away and drawn afresh a tenth of a second after every change of
+      // width, so its scroll marks and its films' marks, put back once after the pass before, were lost for good,
+      // and the copy's arrows did nothing and its films stood still (Shopify working set, 2026-12-23). Put back here
+      // whenever they have not been. Not Squarespace until a site check there. PRESERVE_OFF=keepMarksAfterVariants)
+      if (otherPlatform() && !ruleOff('keepMarks') && !ruleOff('keepMarksAfterVariants')) { await sleep(300); const km = (await page.evaluate(() => !!window.__pvMarks).catch(() => false)) ? await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch(() => null) : null; if (km && km.gone) (info.keepMarks ||= {})[prof + 'AfterVariants'] = km; }
     }
     // The site can draw its own parts again after this too (Framer, once more at the last change of width), taking a
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
