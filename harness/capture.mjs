@@ -807,6 +807,8 @@ async function swipeTests(page, out) {
   }
 }
 
+// How long the slideshow recorder may go on (see where it is called).
+export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack]) => {
     const T0 = performance.now();
@@ -5749,7 +5751,12 @@ export async function capture(url, outDir) {
     // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
     if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
     if (prof !== 'mobile') await watchPointerMarks(page);
-    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
+    // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
+    // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round
+    // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
+    // fourteen dots did nothing in the copy while the phone copy's worked (Shopify working set, 2026-12-23).
+    // PRESERVE_OFF=galleryRoundRoom)
+    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, galleryRoom(recordLonger(pins)));
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);
