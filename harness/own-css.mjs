@@ -792,12 +792,19 @@ async function layoutCss(base, stage, layout, report) {
     const fontFaces = await page.evaluate(() => window.__oc.fontFaces());
 
     // Assemble. Elements styled alike share a class.
+    // A name the page already uses is passed over: the site's own classes stay on its parts (its code may look for
+    // them), so a rule written under one of them would dress every part that carries it. Art Explora has a class
+    // "z5" of its own (a stacking helper) on a call-to-action button, the copy's fifth shared look went to an arrow
+    // of an accessibility add-on, and the button took the arrow's rules: 20 px wide, pushed to the window's edge
+    // (Webflow working set, 2026-12-23). PRESERVE_OFF=ownNamesFree
+    const taken = new Set(ruleOff('ownNamesFree') ? [] : await page.evaluate(() => { const s = new Set(); for (const e of document.querySelectorAll('[class]')) for (const c of e.classList) if (/^[zu][0-9a-z]*$/.test(c)) s.add(c); return [...s]; }).catch(() => []));
+    let zn = 0; const zName = () => { let c; do c = 'z' + (zn++).toString(36); while (taken.has(c)); return c; };
     const sig = new Map(), classOf = {};
     let css = '';
     for (const i of Object.keys(rest).sort((a, b) => a - b)) {
       const key = Object.entries(rest[i]).map(([ps, d]) => ps + '|' + ser(d)).join('\n');
       if (!sig.has(key)) {
-        const cls = 'z' + sig.size.toString(36);
+        const cls = zName();
         sig.set(key, cls);
         for (const [ps, d] of Object.entries(rest[i])) css += `.${cls}${ps}{${ser(d)}}\n`;
       }
@@ -1014,7 +1021,9 @@ async function layoutCss(base, stage, layout, report) {
     }
     list.forEach((el, i) => {
       const e = $(el);
-      const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).map(rename);
+      // (A class of the site's that is the very name one of our own per-part rules is written under comes off: those
+      // names are numbered by part and cannot step aside.)
+      const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).filter((c) => !(taken.has(c) && /^u\d+$/.test(c) && unique.has(+c.slice(1)))).map(rename);
       const j = twin[i] ?? i;
       if (classOf[j]) cls.push(classOf[j]);
       if (unique.has(j)) cls.push('u' + j);

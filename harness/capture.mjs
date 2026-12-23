@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
-import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
@@ -6071,6 +6071,8 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('hoverVideos')) { const hv = await hoverVideos(page).catch(() => 0); if (hv) (info.hoverVideos ||= {})[prof] = hv; }
     if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
     if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
+    // A film fed to the page in pieces is marked with its stream (video.mjs markStreamVideos; saved further down).
+    if (!ruleOff('streamVideos')) { const n = await page.evaluate(markStreamVideos, streamsSeen(outDir, manifest)).catch(() => 0); if (n) (info.streamMarked ||= {})[prof] = n; }
     // On every platform: a hand-built strip on a Squarespace page followed a mouse pull on the live site and not in
     // the copy (spot check 2, 2026-12-16, gap row 240). Nothing in it knows a platform.
     if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile', cur: otherPlatform() && !ruleOff('rowHere') ? (ruleOff('rowHereAttrs') ? true : 2) : false });
@@ -6296,6 +6298,8 @@ export async function capture(url, outDir) {
   }
   // Squarespace video blocks and background videos, as plain files (see video.mjs).
   info.videos = await captureVideos(outDir, manifest, ctx.request, videos);
+  // Films streamed in pieces, as plain files (video.mjs streamVideos).
+  if (!ruleOff('streamVideos')) { const sv = await streamVideos(outDir, manifest, ctx.request).catch((e) => [{ ok: false, error: String(e.message || e).slice(0, 200) }]); if (sv.length) info.streamVideos = sv; }
   // Films whose address was put back (fillEmptiedVideos) and that the page never asked for while it was captured:
   // fetched now, so the copy has them. At most twelve, and none over the size a whole file may have; the rest keep
   // their address and stay empty boxes of the same size.

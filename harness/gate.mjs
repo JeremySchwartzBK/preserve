@@ -26,9 +26,19 @@ import { rulesRecord, ruleOff } from './rules.mjs';
 // on the live page and 1.4% in the copy, where it starts as it comes into view and so is at another point of its
 // round when looked at (Advalo, phone, 2026-12-22). Half of what counts as moving is enough here.
 // PRESERVE_OFF=stillMeansStill: only what counts as moving.
+// Nor the edge of something that moves in the copy too: a square of the window that barely moves on the live page
+// (under twice what counts as moving, and not under a film) is not held when the copy moves in a square touching it.
+// A slow shape drifting over Kelly Agency's first screen moved in the same squares on both, and its rim reached one
+// square more in the live page's look (2.7% of it) than in the copy's, then the other way round on the next look
+// (Webflow working set, 2026-12-23). PRESERVE_OFF=edgeOfMotion
 export const heldStill = (liveM, copyM) => {
   const stirs = (m) => !!m && (m.moving || (!ruleOff('stillMeansStill') && m.frac >= 0.01));
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]));
+  const edge = (k, m) => {
+    const c = /^cell:(\d+):(\d+)$/.exec(k); if (!c || ruleOff('edgeOfMotion') || m.overVideo || !(m.frac < 0.04)) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dr || dc) && stirs((copyM || {})[`cell:${+c[1] + dr}:${+c[2] + dc}`])) return true;
+    return false;
+  };
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
