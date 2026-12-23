@@ -730,7 +730,18 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return null;
   }, i);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
-  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i));
+  // Every platform but Squarespace: a control still covered may be under a pop-up that opened after the pass began.
+  // Yellowbox Shoes' chat window (Re:amaze) opened over the whole phone page part way through: ten controls were
+  // "covered", the menu button among them, and the copy's phone menu did not open (Shopify working set, 2026-12-23).
+  // Pop-ups are looked for again (three times a pass at most), and one found goes out of the way like those found at
+  // the start. Not on Squarespace until a site check. PRESERVE_OFF=coveredLatePopup
+  let lateLooks = 0;
+  const latePopup = async () => {
+    if (!SHOP || ruleOff('coveredLatePopup') || lateLooks >= 3) return false; lateLooks++;
+    const n = await page.evaluate(markPromos).catch(() => 0); if (!n) return false;
+    out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
+  };
+  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
   const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.click(); }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));

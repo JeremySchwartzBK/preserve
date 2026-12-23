@@ -421,6 +421,7 @@
   {"name": "A row and its cards that both answer the pointer are a hover each", "file": "test-acts-hover-inner-own.mjs", "secs": 90},
   {"name": "A menu left open by the recorder's own short visit is closed before the next menu link is tried", "file": "test-acts-hover-stuck.mjs", "secs": 40},
   {"name": "The presses begin with the pointer on nothing: a header that changes while pointed at is saved as a visitor finds it", "file": "test-acts-from-rest.mjs", "secs": 90},
+  {"name": "A pop-up that opens during the press pass does not cost the page its controls", "file": "test-acts-late-popup.mjs", "secs": 120},
   {"name": "A hover menu as tall as the window is recorded, not left out as one that never closes", "file": "test-acts-hover-tall-panel.mjs", "secs": 120},
   {"name": "A hover menu closes when the pointer moves on to the next link of its bar", "file": "test-acts-hover-next-link.mjs", "secs": 90},
   {"name": "An empty part the page takes out and makes anew while something opens is not the press replacing part of the page", "file": "test-acts-twin.mjs", "secs": 30},
