@@ -377,7 +377,7 @@ export function restoreMarks(keepNew = true) {
 // Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
 // the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
 // others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
-export function fillEmptiedVideos() {
+export function fillEmptiedVideos(likeToo) {
   const out = [];
   for (const v of document.querySelectorAll('video[data-src]')) {
     if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
@@ -399,6 +399,27 @@ export function fillEmptiedVideos() {
     const like = played.get(kind(v)); if (!like) continue;
     v.setAttribute('data-pv-vio', ''); v.removeAttribute('autoplay'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (like.loop) v.setAttribute('loop', ''); if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+  }
+  // The same for a row of silent looping films with no controls of which the site plays the ones in view and leaves
+  // the rest for a visitor to start: by the time the page is saved our passes have brought every one of them in,
+  // their play buttons are gone, and only those that happened to play are marked. The others stood still in the copy
+  // with nothing to press (Mini Mad Things' nine product films, six of them still: "pressing play moves it on the
+  // live page, not in the copy", Shopify working set, 2026-12-23). Three or more of a kind with one played: the
+  // unplayed ones play while they are in the window. PRESERVE_OFF=likePlayedFilms (the caller passes it)
+  if (likeToo) {
+    const groups = new Map();
+    for (const v of document.querySelectorAll('video')) { if (v.hasAttribute('data-pv-film-v') || v.hasAttribute('data-pv-vhov')) continue; const k = kind(v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); }
+    for (const g of groups.values()) {
+      if (g.length < 3 || !g.some((v) => v.hasAttribute('data-pv-played'))) continue;
+      for (const v of g) {
+        if (v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('autoplay') || v.controls || !v.loop || !(v.muted || v.hasAttribute('muted'))) continue;
+        if (!(v.getAttribute('src') || v.querySelector('source[src]'))) continue;
+        v.setAttribute('data-pv-vio', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+        if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+        // Its file may never have been asked for: fetched with the others where the capture has not seen it.
+        try { const u = new URL(v.getAttribute('src') || v.querySelector('source[src]').getAttribute('src'), location.href); if (/^https?:$/.test(u.protocol) && !out.includes(u.href)) out.push(u.href); } catch { /* as it is */ }
+      }
+    }
   }
   return out;
 }
@@ -6294,7 +6315,7 @@ export async function capture(url, outDir) {
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
-    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
