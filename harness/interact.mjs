@@ -1076,7 +1076,23 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         }
         // One that can't be closed again and covers much of the screen would trap the visitor: left out.
         }
-        if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
+        // One that only adds to the page where it stands opens nothing over it: a "Load more" or "+ 22 more" under a
+        // list (Bridgewater's news, Boom Supersonic's people, custom-built sites, round 3,
+        // 2026-12-23). Live it stays pressed, the items shown; kept so, one way (the copy's press shows them and
+        // nothing hides them again). Not when anything it added or changed lies over the page.
+        if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1 && c.k === 'c') {
+          const grows = await page.evaluate(() => {
+            const L = window.__pvLast; if (!L) return false;
+            // (A list laid out by its own code can place its items "absolute" inside itself, Bridgewater's masonry
+            // of news: only a part lifted over the page, fixed or sticky, counts.)
+            const over = (e) => { for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+            const shown = L.fresh.filter((n) => n.isConnected && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+            const tall = shown.reduce((h, n) => h + n.getBoundingClientRect().height, 0);
+            return tall > 80 && shown.every((n) => !over(n)) && L.ch.every(([e]) => e === document.body || e === document.documentElement || !over(e));
+          }).catch(() => false);
+          if (grows) undo.grow = true;
+        }
+        if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && !undo.grow && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
         // A link that names nothing, changes a little and has no way back is a dead or scroll-only link, not an opener
         // (Ontario Lacrosse's four "#insta" icons were kept as a state of three small changes, 2026-12-15).
         if (keep && c.why === 'script-link' && !undo.esc && !undo.close && !undo.out) { skip('link that opens nothing'); keep = false; }
