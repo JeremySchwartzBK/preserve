@@ -2070,6 +2070,9 @@ export const INTRO_INIT = () => {
   document.addEventListener('DOMContentLoaded', () => { for (const e of document.body.getElementsByTagName('*')) if (first(e)) e.__pvIn0 = lookOf(e); }, { once: true });
 };
 
+// See the call: a silent film that starts itself has "muted" written in the page. -> films given it
+export function writeMuted() { let n = 0; for (const v of document.querySelectorAll('video[autoplay]')) if ((v.muted || v.defaultMuted) && !v.hasAttribute('muted')) { v.setAttribute('muted', ''); n++; } return n; }
+
 // A part given its opening stands at that opening's end when the page is saved. A part the site's script draws
 // again later (a framework redrawing the page as the capture tries other widths) comes back in its own start look and,
 // waiting to be scrolled to, may stay there: Hadrian's two buttons under the hero were saved unseen and moved down,
@@ -6016,6 +6019,10 @@ export async function capture(url, outDir) {
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and
+    // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
+    // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
+    if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
