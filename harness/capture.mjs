@@ -4459,6 +4459,14 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
           // Pictures as the browser chose them at that width, so the copy keeps what was loaded.
           const a = [c, ...c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG'), b = [x.c, ...x.c.querySelectorAll('img')].filter((y) => y.tagName === 'IMG');
           a.forEach((y, j) => { if (b[j] && y.currentSrc) { b[j].setAttribute('src', y.currentSrc); b[j].removeAttribute('srcset'); b[j].removeAttribute('loading'); } });
+          // A film with no sound that plays by itself at that width plays by itself in the copy too (Billow's clouds
+          // film at 1024 stood still: the site's code starts it, and the saved version had no autoplay of its own).
+          const va = [c, ...c.querySelectorAll('video')].filter((y) => y.tagName === 'VIDEO'), vb = [x.c, ...x.c.querySelectorAll('video')].filter((y) => y.tagName === 'VIDEO');
+          va.forEach((y, j) => {
+            if (!vb[j] || !(y.muted || y.volume === 0) || !(y.autoplay || !y.paused || (y.played && y.played.length) || y.hasAttribute('data-pv-played'))) return;
+            for (const n of ['autoplay', 'muted', 'playsinline', 'data-pv-played']) vb[j].setAttribute(n, '');
+            if (y.loop) vb[j].setAttribute('loop', '');
+          });
         }
       }
     });
