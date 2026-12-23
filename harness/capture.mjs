@@ -808,7 +808,7 @@ async function swipeTests(page, out) {
 }
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -902,6 +902,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const ren = (t) => t.replace(/data-sqsp?-/g, 'data-ps-').replace(/(^|[^\w-])sqsrte-/g, '$1rte-').replace(/(^|[^\w-])sqsp?-/g, '$1ps-').replace(/(^|[^\w-])tweak-/g, '$1tw-');
       const same = (a, b) => a.length === b.length && a.every((x, i) => x[0] === b[i][0] && x[1] === b[i][1] && x[2] === b[i][2] && x[3] === b[i][3]);
       const settle = async () => { let a = snap(); for (let t = 0; t < 20; t++) { await sleep(150); const b = snap(); if (same(a, b)) return b; a = b; } return a; };
+      // Still for a good while, not just for a moment: a change made in stages (the new slide marked, shown, faded
+      // in, the old one put away a second later) rests between its stages longer than settle() waits.
+      const calm = async (ms) => { let a = snap(), t = performance.now(); const t0 = t; while (performance.now() - t < ms && performance.now() - t0 < 4000) { await sleep(100); const b = snap(); if (!same(a, b)) { a = b; t = performance.now(); } } return a; };
       // A slick carousel's own arrows may be drawn afresh on every step (React, SuperCLEAN's reviews row): only its slides count.
       const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length;
       const grew = () => growIn.querySelectorAll('*').length !== grown0;
@@ -985,9 +988,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!auto) { let pr = {}; try { pr = JSON.parse(g.closest('[data-props]')?.getAttribute('data-props') || '{}'); } catch {}
         if (pr.autoplayEnabled && +pr.slideDurationMs > 0) auto = Math.round(+pr.slideDurationMs); }
       const inst = insts.find((x) => { try { const n = x.get('container'); const d = n && (n._node || n.getDOMNode?.()); return d && (d === g || g.contains(d) || d.contains(g)); } catch { return false; } });
+      // The longest the slideshow rests between changes: its setting, or the longest wait seen while watching.
+      let dwell = auto;
       if (!auto) {
         let last = await settle(); const t0 = performance.now(), seen = [];
         while (performance.now() - t0 < watchMs) { await sleep(200); const s = snap(); if (!same(s, last)) { seen.push(performance.now()); last = await settle(); } }
+        for (let i = 1; i < seen.length; i++) dwell = Math.max(dwell, seen[i] - seen[i - 1]);
         if (seen.length >= 2) auto = Math.max(1500, Math.round((seen[1] - seen[0]) / 250) * 250);
         else if (seen.length === 1) auto = Math.max(2000, Math.round((seen[0] - t0) / 500) * 500);
       }
@@ -1039,14 +1045,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const end = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(2, x0 + dx)), y) || tgt; fire(end, 'pointerup', x0 + dx); fire(end, 'mouseup', x0 + dx);
         return true;
       };
-      let drags = false;
-      if (!keys && !step && !auto && anyKeys) {
+      // Also one whose arrows are there but not shown: Splide rows on The Essential's phone layout keep their arrow
+      // buttons in the page, hidden and switched off, and are moved by a swipe alone; pressing the hidden "next"
+      // changed nothing, the row was saved as not moving and the copy's could not be dragged (gallery-drag-broken,
+      // drag-lost on three rows; Shopify held-back stores, 2026-12-23). PRESERVE_OFF=dragHiddenArrows
+      let drags = false; const deadArrow = dragHidden && !!next && !inst && !shown(next);
+      if (!keys && (!step || deadArrow) && !auto && anyKeys) {
         const y0 = scrollY, a = await settle();
         if (await dragBy(1)) { await sleep(700); if (!same(await settle(), a)) { drags = true; await dragBy(-1); await sleep(700); await settle(); } }
         if (!drags && scrollY !== y0) scrollTo(0, y0);
       }
       if (drags) step = async () => { await dragBy(1); await sleep(700); };
-      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
+      res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : drags && deadArrow ? 'drag' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0];
@@ -1105,11 +1115,16 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       (function frame() { if (!track.on) return; const gl = g.getBoundingClientRect().left; track.rows.push([performance.now() - track.t0, tracked.map((i) => els[i].getBoundingClientRect().left - gl)]); if (track.rows.length < 1500) requestAnimationFrame(frame); })();
       let tPrev = performance.now();
       const classes = (st) => st.map((x) => x[0] + '|' + x[2]).join('\n');
+      const whole = !!auto && !inst && dwell >= 3000 && autoBack;
       const t1 = performance.now();
       for (let k = 1; k < (total > 1 ? Math.min(total, maxSteps) : maxSteps) && performance.now() - t1 < (auto && !inst ? maxMs * 2 : maxMs); k++) {
         tArm(states[states.length - 1]); await step();
         await sleep(250);
-        let s = await settle();
+        // One that plays by itself and rests three seconds or more between changes: the stages of a change are part
+        // of the change, not slides of their own. Taken as slides (the state half way through, then the slide at
+        // rest), every press of an arrow in the copy moved half a change: "previous" went back to the half-way state
+        // and the timer brought the same slide forward again a second later (2026-12-22).
+        let s = whole ? await calm(1300) : await settle();
         // A click while the slide is still moving can be ignored: give it one more try before calling it the end.
         if (!auto && same(s, states[states.length - 1])) { await sleep(1000); tArm(states[states.length - 1]); await step(); await sleep(250); s = await settle(); }
         tNote(states[states.length - 1], s, trF);
@@ -1172,11 +1187,21 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // for the step before when "next" then brings the gallery back to where it was.
       { const prev = prevs.find(shown) || prevs[0], at = res.stop === 'back to the first slide' ? 0 : sEnd ? states.findIndex((x) => same(x, sEnd)) : -1;
         const me = at > (res.join || 0) ? at - 1 : states.length - 1;
-        if (trF.size && prev && !auto && at >= 0 && me !== at && (res.stop === 'back to the first slide' || res.join)) {
+        // A slideshow that plays by itself was left out. Its back arrow then had no record, and the copy played the
+        // forward change for it: the earlier slide faded in over a fading current one, where live shows the earlier
+        // slide at once beneath and fades the current one out on top (a template's full-width slideshow, first-copy
+        // fix 2026-12-22). With four seconds or more between changes there is time to press "previous" and see its
+        // stages through before the timer's next change, and that change then brings the slideshow back to where it
+        // was (pressing "next" for it ran into the timer: the site does not start its wait again after a press). If
+        // the timer gets in first, the state after is not the one expected and nothing is recorded.
+        const fwd = auto && !inst ? (whole && dwell >= 4000 ? step : null) : step;
+        if (trF.size && prev && fwd && at >= 0 && me !== at && (res.stop === 'back to the first slide' || res.join)) {
           if (inst) await idle();
-          tArm(states[at]); prev.click(); await sleep(950); const sb = await settle(); tOn = false; const log = tlog.slice();
-          if (!same(sb, states[at])) { await step(); await sleep(250); const s3 = await settle();
-            if (same(s3, states[at]) || classes(s3) === classes(states[at])) { tlog.length = 0; tlog.push(...log); tNote(states[at], states[me], trB, true); } }
+          tArm(states[at]); prev.click(); await sleep(950); const sb = whole ? await calm(700) : await settle(); tOn = false; const log = tlog.slice();
+          if (!same(sb, states[at])) { await fwd(); await sleep(250); const s3 = whole ? await calm(1100) : await settle();
+            if (same(s3, states[at]) || classes(s3) === classes(states[at])) { tlog.length = 0; tlog.push(...log); tNote(states[at], states[me], trB, true); res.back = 'noted'; }
+            else { res.back = 'forward again did not bring it back'; if (window.__pvDbg) res.backDbg = [classes(states[at]), classes(sb), classes(s3)]; } }
+          else res.back = 'previous changed nothing';
         } }
       tObs.disconnect();
       // Opened on the slide the site opens on. A slideshow that plays by itself has often moved on by the time it is
@@ -1194,6 +1219,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         let par = null, n = 1; for (const [p, c] of byPar) if (c > n) { par = p; n = c; }
         if (par) { for (const e of par.children) { const i = at.get(e); if (i !== undefined && !moving.includes(i) && /transform\s*:/.test(states[0][i][1])) moving.push(i); } moving.sort((a, b) => a - b); } }
       moving.forEach((i, j) => els[i].setAttribute('data-pv-gi', j));
+      // A part the gallery player dresses at every step is not also held for an entrance: the theme faded Augustink's
+      // product gallery slides in as the page opened, five of them were saved with opening records, and in the copy
+      // those slides stayed unseen when their turn came, the gallery standing empty for eight seconds after the page
+      // opened (missing-on-scroll, widget-frozen; Shopify held-back stores, 2026-12-23). Not Squarespace until a site
+      // check. PRESERVE_OFF=stagedFade
+      if (stagedFade) moving.forEach((i) => { if (els[i].hasAttribute('data-pv-reveal')) { els[i].removeAttribute('data-pv-reveal'); res.entrancesLeft = (res.entrancesLeft || 0) + 1; } });
       const labCh = labEls.map((_, k) => k).filter((k) => labs.some((l) => l[k] !== labs[0][k])).slice(0, 8);
       labCh.forEach((k, j) => labEls[k].setAttribute('data-pv-gal-lab', `${id}:${j}`));
       const markCh = markEls.map((_, k) => k).filter((k) => marks.some((m) => m[k] !== marks[0][k]) && !marks.some((m) => /url\(/.test(m[k]))).slice(0, 8);
@@ -1395,7 +1426,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
       { const out = (tab) => [...tab.values()].filter((v) => moving.includes(v.i)).map((v) => ({ f: v.f, t: v.t, s: v.s }));
         if (res.join) timed.join = res.join;
-        const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; } }
+        const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; if (stagedFade) timed.sf = 1; } }   // sf: see build.mjs play(); not Squarespace until a site check. PRESERVE_OFF=stagedFade
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(s[i][1])), ren(s[i][2]), s[i][3]])) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
@@ -1403,7 +1434,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -1724,7 +1755,7 @@ export async function scrollReveals(page) {
       // <motion-list>, each card hidden until its row is in view, then faded up one after another) were simply there
       // in the copy, thirteen entrances the check held as lost (Shopify working set, 2026-12-22). Whether it ever
       // changes is for the watch below to say. Not Squarespace until a site check there. PRESERVE_OFF=revealHiddenToo
-      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) < 0.01 && r.width >= 40 && r.height >= 40 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
+      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) <= 0.02 && r.width >= 40 && r.height >= 16 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
       // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
       // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
       const g = e.closest('[data-pv-gal]'); let inRow = false;

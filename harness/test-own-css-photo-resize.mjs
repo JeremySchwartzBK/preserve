@@ -15,7 +15,7 @@ const { ownCss } = await import('./own-css.mjs');
 const page = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif;background:#fff}
 @keyframes in{from{opacity:0}to{opacity:1}}@keyframes in2{from{opacity:0}to{opacity:1}}
 #card{width:90%;height:700px;margin:40px auto;background:#c00;animation:in 1.5s both}
-@media (min-height:1800px){#card{animation-name:in2}}
+@media (min-height:1800px){#card{animation-name:in2;animation-duration:8s}}
 .pad{height:1900px}</style></head><body><div id="card"></div><p>Words under the card</p><div class="pad"></div></body></html>`;
 const run = async (off) => {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
@@ -27,7 +27,9 @@ const run = async (off) => {
 const r = await run();
 if (process.env.SHOW) console.log(JSON.stringify(r).slice(0, 1500));
 for (const [l, x] of Object.entries(r.layouts)) { assert.ok(!x.error, `${l}: ${x.error}`); assert.ok((x.diffPct ?? 0) < 0.5, `${l}: the photos agree with the entrance at its end (${JSON.stringify(x).slice(0, 200)})`); }
-const was = await run('ownCssPhotoResize');
+// Both rules off: an entrance that has ended is also kept ended in these photos (ownCssEndedStay), and either rule
+// alone keeps this card shown.
+const was = await run('ownCssPhotoResize,ownCssEndedStay');
 assert.ok(Object.values(was.layouts).some((x) => (x.diffPct || 0) > 5), `without the rule the card starting over makes the photos differ (${Object.values(was.layouts).map((x) => x.diffPct)})`);
 delete process.env.PRESERVE_OFF;
 console.log('own css photo resize: ok');
