@@ -14,9 +14,9 @@ import { swiperOwnArrows } from './swiper-arrows.mjs';
 import { SLIDER_SCRIPT } from './build.mjs';
 
 const row = (id, n) => `<section class="sec" style="margin-bottom:60px"><div class="head"><h2>Row ${id}</h2><div class="btns"><div class="btn prev" id="p${id}"><svg width="20" height="20"></svg></div><div class="btn next" id="n${id}"><svg width="20" height="20"></svg></div>
-<div class="btn more" id="m${id}">More</div><a class="btn" id="l${id}" href="/elsewhere">Go</a></div></div>
+<div class="btn more" id="m${id}">More</div><div class="play" id="o${id}" style="width:44px;height:44px;cursor:pointer;background:#c00"></div><a class="btn" id="l${id}" href="/elsewhere">Go</a></div></div>
 <div class="swiper swiper-initialized" id="s${id}"><div class="swiper-wrapper">${Array.from({ length: n }, (_, j) => `<div class="swiper-slide" style="margin-right:20px">${j + 1}</div>`).join('')}</div></div></section>`;
-const html = `<!doctype html><body style="margin:0"><style>.btns{display:flex;gap:8px;padding:0 72px}.btn{width:44px;height:44px;background:#333;color:#fff;cursor:pointer}
+const html = `<!doctype html><body style="margin:0"><style>.btns{display:flex;gap:8px;padding:0 72px}.btn{width:44px;height:44px;background:#333;color:#fff;cursor:pointer}.more{width:90px}
 .swiper{overflow:hidden;padding:0 72px}.swiper-wrapper{display:flex}.swiper-slide{flex:0 0 auto;width:372px;height:120px;background:#9ab}</style>
 ${row('a', 6)}${row('b', 8)}
 <script>window.moved = []; window.more = 0;
@@ -26,7 +26,8 @@ for (const id of ['a', 'b']) { const el = document.getElementById('s' + id);
   el.swiper = sw;
   document.getElementById('n' + id).addEventListener('click', () => sw.slideNext());
   document.getElementById('p' + id).addEventListener('click', () => sw.slidePrev());
-  document.getElementById('m' + id).addEventListener('click', () => { window.more++; location.href = '/away'; }); }
+  document.getElementById('m' + id).addEventListener('click', () => { window.more++; location.href = '/away'; });
+  document.getElementById('o' + id).addEventListener('click', () => { window.opened = (window.opened || 0) + 1; }); }
 </script></body>`;
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 try {
@@ -38,6 +39,7 @@ try {
   assert.equal(await page.title(), '', 'the page was not left while the boxes were pressed');
   assert.deepEqual(found.map((f) => [f.next, f.prev]), [[true, true], [true, true]], 'both rows have their two arrows found: ' + JSON.stringify(found));
   assert.deepEqual(await page.evaluate(() => window.moved), [], 'and neither row was moved by the asking');
+  assert.deepEqual(await page.evaluate(() => [window.more, window.opened || 0]), [0, 0], 'a lone pressable box beside the row, and a third box of the arrows\' kind, are not pressed');
   const marks = await page.evaluate(() => ['na', 'pa', 'nb', 'pb', 'ma', 'la'].map((id) => { const e = document.getElementById(id); return e.getAttribute('data-pv-sw-next-of') || e.getAttribute('data-pv-sw-prev-of'); }));
   assert.deepEqual(marks, ['0', '0', '1', '1', null, null], 'each arrow carries its own row; "More" and the link carry none: ' + JSON.stringify(marks));
   // The rows still answer the site's own arrows afterwards.
