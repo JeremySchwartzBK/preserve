@@ -504,6 +504,7 @@ const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
+[].forEach.call(g.querySelectorAll('[data-pv-cur-x]'),function(e){e.remove()});
 var steps=cfg.steps||[],n=steps.length;if(n<2&&!(n&&cfg.strip&&cfg.strip.drift))return;
 // (Not a copy of a part that the site made at another window width and that is saved hidden, capture.mjs "born":
 // it carries its original's number, took its place here, and the carousel moved the hidden copies while the

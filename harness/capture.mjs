@@ -1599,7 +1599,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const ok = curOk && swapsOnly(); cObs.disconnect();
         if (!res.turned) holds[0] = cHeld(kid0);
         if (ok && holds.every(Boolean)) {
-          for (const [, , c] of cHeld()) c.remove();
+          // The site's own are not taken out here: its code still runs until the page is saved, and a part it means to
+          // take out that is no longer there stops it (Next.js then put its error page in the whole page's place:
+          // Lucid Motors' copy came out as "Application error"). They are marked, and so is every one it puts in
+          // from now on, and the copy's player takes them out as it starts.
+          const mk = (c) => { if (c.nodeType === 1 && !c.hasAttribute('data-pv-cur') && cKeys.has(ckey(c)) && cIdx.has(c.parentElement)) c.setAttribute('data-pv-cur-x', ''); };
+          for (const [, , c] of cHeld()) mk(c);
+          new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) mk(n); }).observe(g, { childList: true, subtree: true });
           const made = new Map();
           holds.forEach((H) => { for (const [pi, k, n, j] of H) { const q = pi + '|' + k; if (made.has(q)) continue; const c = n.cloneNode(true); c.setAttribute('data-pv-cur', ''); c.removeAttribute('data-pv-gi'); c.querySelectorAll('[data-pv-gi]').forEach((x) => x.removeAttribute('data-pv-gi')); els[pi].insertBefore(c, els[pi].children[j] || null); made.set(q, c); } });
           const list = [...made];

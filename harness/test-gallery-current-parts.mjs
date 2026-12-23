@@ -20,9 +20,9 @@ ${names.map((n, i) => `<div class="Hero_slide__a${i ? '' : ' Hero_active__b'}" r
 </div><button class="Hero_nav__p" aria-label="Previous slide" style="position:absolute;left:10px;top:180px">&lt;</button><button class="Hero_nav__p" aria-label="Next slide" style="position:absolute;right:10px;top:180px">&gt;</button>
 <div class="Hero_dots__d">${names.map((n, i) => `<button class="Hero_dot__e" aria-label="Go to slide ${i + 1}"></button>`).join('')}</div></div><div style="height:1600px"></div>
 <script id="owner">var N=${JSON.stringify(names)},at=0,sl=document.querySelectorAll('.Hero_slide__a'),dots=document.querySelectorAll('.Hero_dot__e');
-function go(k){at=(k+3)%3;sl.forEach(function(s,i){s.classList.toggle('Hero_active__b',i===at);var c=s.querySelector('.Hero_content__c');if(c)c.remove()});
-var c=document.createElement('div');c.className='Hero_content__c';c.innerHTML='<h2>Lucid '+N[at]+'</h2><a href="#">Explore</a>';sl[at].appendChild(c);
-dots.forEach(function(d,i){var b=d.querySelector('.Hero_bar__f');if(b)b.remove();if(i===at){b=document.createElement('span');b.className='Hero_bar__f';d.appendChild(b)}})}
+var mine=null,bar=null;function go(k){at=(k+3)%3;sl.forEach(function(s,i){s.classList.toggle('Hero_active__b',i===at)});if(mine)mine.parentNode.removeChild(mine);
+var c=mine=document.createElement('div');c.className='Hero_content__c';c.innerHTML='<h2>Lucid '+N[at]+'</h2><a href="#">Explore</a>';sl[at].appendChild(c);
+if(bar)bar.parentNode.removeChild(bar);bar=document.createElement('span');bar.className='Hero_bar__f';dots[at].appendChild(bar)}
 go(0);document.querySelectorAll('.Hero_nav__p')[1].onclick=function(){go(at+1)};document.querySelectorAll('.Hero_nav__p')[0].onclick=function(){go(at-1)};
 dots.forEach(function(d,i){d.onclick=function(){go(i)}});</script>`;
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
@@ -36,7 +36,10 @@ try {
   const { page, out } = await record();
   const g = out.find((r) => /carousel/i.test(r.kind || ''));
   assert.ok(g && g.id !== undefined && g.steps === 3 && g.current === 6, 'the carousel is recorded, its three slides and each slide\'s and dot\'s own parts: ' + JSON.stringify(out));
-  const held = await page.evaluate(() => [...document.querySelectorAll('.Hero_slide__a')].map((s) => s.querySelectorAll('.Hero_content__c').length + ':' + s.textContent.trim()));
+  // The site's own code still runs until the page is saved: its next change must still find the part it put in.
+  const err = await page.evaluate(() => { try { document.querySelectorAll('.Hero_nav__p')[1].click(); document.querySelectorAll('.Hero_nav__p')[0].click(); return null; } catch (e) { return String(e); } });
+  assert.equal(err, null, 'the site\'s code goes on working after the recording');
+  const held = await page.evaluate(() => [...document.querySelectorAll('.Hero_slide__a')].map((s) => s.querySelectorAll('.Hero_content__c[data-pv-cur]').length + ':' + [...s.querySelectorAll('[data-pv-cur]')].map((c) => c.textContent.trim()).join('')));
   assert.deepEqual(held, ['1:Lucid AirExplore', '1:Lucid GravityExplore', '1:Lucid SapphireExplore'], 'every slide holds its own words, once');
   const saved = await page.evaluate(() => { document.getElementById('owner').remove(); return document.documentElement.outerHTML; });
   await page.close();
