@@ -466,6 +466,7 @@
   {"name": "A pop-up that opens during the press pass does not cost the page its controls", "file": "test-acts-late-popup.mjs", "secs": 120},
   {"name": "A hover menu as tall as the window is recorded, not left out as one that never closes", "file": "test-acts-hover-tall-panel.mjs", "secs": 120},
   {"name": "A hover menu closes when the pointer moves on to the next link of its bar", "file": "test-acts-hover-next-link.mjs", "secs": 90},
+  {"name": "A hover whose own part goes back is kept, though a picture it shows elsewhere stays", "file": "test-acts-hover-own-undone.mjs", "secs": 60},
   {"name": "An empty part the page takes out and makes anew while something opens is not the press replacing part of the page", "file": "test-acts-twin.mjs", "secs": 30},
   {"name": "A demo that plays itself in a loop (typed text, growing bar, counting figure, cards trading places) plays round in the copy", "file": "test-scenes.mjs", "secs": 90},
   {"name": "A slideshow the slider script plays is not also recorded as a self-playing scene", "file": "test-scenes-leave-carousel.mjs", "secs": 25},
