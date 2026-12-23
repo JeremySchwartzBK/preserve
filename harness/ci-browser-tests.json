@@ -385,6 +385,7 @@
   {"name": "A pop-up that takes every tap is dropped, whatever it is called", "file": "test-promos-blocking.mjs", "secs": 6},
   {"name": "An entry screen (a disclaimer, then a country picker) is answered as a visitor would; Decline and links elsewhere are never pressed", "file": "test-entry-screens.mjs", "secs": 60},
   {"name": "A pop-up or cookie notice pinned inside a component is dropped", "file": "test-promos-in-component.mjs", "secs": 6},
+  {"name": "A window of the site that a control opens is not dropped as a marketing pop-up", "file": "test-promos-own-layer.mjs", "secs": 60},
   {"name": "A pinned header built from plain boxes is not dropped as an offer", "file": "test-promos-not-header.mjs", "secs": 30},
   {"name": "A pop-up over a separate backdrop is dropped with its backdrop", "file": "test-promos-backdrop.mjs", "secs": 30},
   {"name": "A site's own closeable notice bar at the top is closed and left out", "file": "test-notice-bar.mjs", "secs": 3},
