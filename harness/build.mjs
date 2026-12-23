@@ -1255,8 +1255,9 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform, opacity and, where it has one, blur at
 // scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
-// is taken apart into move, turn and size so a half turn passes through the angles between, as live, rather than
-// shrinking through the middle. Still for visitors who ask for less motion.
+// is taken apart into move, turn, slant and size so a half turn passes through the angles between, as live, rather than
+// shrinking through the middle. (The slant was left out until 2026-12-23: CRREO's slanted buttons, kept as tied to
+// the scroll, stood upright in the copy.) Still for visitors who ask for less motion.
 // A piece the live page eases into place after the scroll stops (a smoothed effect: "scrub" in GSAP's terms) carries the
 // pace it eased at (data-pv-scroll-s, the time constant in ms): the copy lets it trail the scroll the same way.
 // A move that was written as a share of the part's own size (data-pv-scroll-pc: the shares across and down, and the
@@ -1273,7 +1274,7 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 const SCROLL_FX_SCRIPT = `<script id="preserve-scroll-fx">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
 function dec(m){if(!m||m==='none')return{x:0,y:0,r:0,sx:1,sy:1,none:1};var v=(m.slice(m.indexOf('(')+1).match(/-?[\\d.e-]+/g)||[]).map(Number);if(v.length===16)return{m3:v};if(v.length!==6)return{raw:m};
-var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c)/(sx||1);return{x:v[4],y:v[5],r:r,sx:sx,sy:sy}}
+var a=v[0],b=v[1],c=v[2],d=v[3],sx=Math.hypot(a,b),r=Math.atan2(b,a),sy=(a*d-b*c)/(sx||1),k=sx&&sy?(a*c+b*d)/(sx*sy):0;return{x:v[4],y:v[5],r:r,sx:sx,sy:sy,k:Math.abs(k)>1e-4?k:0}}
 var items=[];
 [].forEach.call(document.querySelectorAll('[data-pv-scroll]'),function(e){var pts;try{pts=JSON.parse(e.getAttribute('data-pv-scroll'))}catch(x){return}if(!pts||pts.length<2)return;
 var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev.raw==null){while(t.r-prev.r>Math.PI)t.r-=2*Math.PI;while(t.r-prev.r<-Math.PI)t.r+=2*Math.PI}prev=t;return{y:p[0],t:t,o:p[2],b:p[3]||0,w:p[4]||0}});
@@ -1283,7 +1284,7 @@ var cl=null;try{cl=JSON.parse(e.getAttribute('data-pv-scroll-clip')||'null')}cat
 items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),pc:(function(v){v=(v||'').split(',').map(Number);return v.length===4&&v[2]>0&&v[3]>0?v:null})(e.getAttribute('data-pv-scroll-pc')),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
-function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r);return[t.sx*c,t.sx*n,0,0,-t.sy*n,t.sy*c,0,0,0,0,1,0,t.x,t.y,0,1]}
+function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r),k=t.k||0;return[t.sx*c,t.sx*n,0,0,t.sy*(k*c-n),t.sy*(k*n+c),0,0,0,0,1,0,t.x,t.y,0,1]}
 function clipAt(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.cl,i=0,v;
 if(s<=p[0].y)v=p[0].v;else if(s>=p[p.length-1].y)v=p[p.length-1].v;else{while(i<p.length-2&&p[i+1].y<s)i++;var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);v=A.v.map(function(a,j){return lerp(a,B.v[j],k)})}
 return'inset('+v.map(function(x){return(+x.toFixed(2))+'%'}).join(' ')+')'}
@@ -1291,8 +1292,8 @@ function look(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=
 if(s<=p[0].y)return p[0];if(s>=p[p.length-1].y)return p[p.length-1];while(i<p.length-2&&p[i+1].y<s)i++;
 var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);if(A.t.raw!=null||B.t.raw!=null)return k<0.5?A:B;
 if(A.t.m3||B.t.m3){var ma=m3(A.t),mb=m3(B.t);return{t:{m3:ma.map(function(v,j){return lerp(v,mb[j],k)})},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
-return{t:{x:lerp(A.t.x,B.t.x,k),y:lerp(A.t.y,B.t.y,k),r:lerp(A.t.r,B.t.r,k),sx:lerp(A.t.sx,B.t.sx,k),sy:lerp(A.t.sy,B.t.sy,k),none:A.t.none&&B.t.none},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
-function css(t){return t.none?'none':t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){return+v.toFixed(5)}).join(',')+')':'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
+return{t:{x:lerp(A.t.x,B.t.x,k),y:lerp(A.t.y,B.t.y,k),r:lerp(A.t.r,B.t.r,k),sx:lerp(A.t.sx,B.t.sx,k),sy:lerp(A.t.sy,B.t.sy,k),k:lerp(A.t.k||0,B.t.k||0,k),none:A.t.none&&B.t.none},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
+function css(t){return t.none?'none':t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){return+v.toFixed(5)}).join(',')+')':'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) '+(t.k?'skewX('+(Math.atan(t.k)*180/Math.PI).toFixed(3)+'deg) ':'')+'scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
 var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);if(it.pc&&!l.t.none&&l.t.raw==null&&!l.t.m3){var T={};for(var k in l.t)T[k]=l.t[k];T.x+=it.pc[0]/100*(it.e.offsetWidth-it.pc[2]);T.y+=it.pc[1]/100*(it.e.offsetHeight-it.pc[3]);l.t=T}it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important');if(it.cl)it.e.style.setProperty('clip-path',clipAt(it),'important');if(it.vz)it.e.style.setProperty('visibility',l.o>0.02?'visible':'hidden','important')});if(more)q();else tp=0}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();

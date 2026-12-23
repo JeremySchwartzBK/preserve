@@ -466,5 +466,6 @@
   {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60},
   {"name": "A sideways row that passes through a box sized by the site's own rules fits any window in the copy", "file": "test-htrack-rule-box.mjs", "secs": 60},
   {"name": "A slideshow that moves on under a quick mouse swipe is seen as one when the test swipe would start on words", "file": "test-capture-swipe-off-words.mjs", "secs": 60},
-  {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60}
+  {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60},
+  {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30}
 ]
