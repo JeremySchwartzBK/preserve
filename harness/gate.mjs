@@ -73,6 +73,7 @@ const BEHAVIOR_TEXT = {
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
+  'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
   'control-missing': 'arrows or dots a part has on the live page are missing',
@@ -409,6 +410,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         else if (c.spots) delete c.spots['blocks-stay-invisible'];
       }
       if (c.overlaysVisible?.length) fail('overlay-left', L(c.overlaysVisible.join(', ')));
+      if (c.picturedLinks?.length) fail('links-saved-as-picture', L(`a part holding ${c.picturedLinks[0]} of the site\u2019s page links was saved as a picture`));
       if (c.mobileMenu === 'fail') {
         // Only when the same tap opens a menu on the live page: a button named for a menu that shows nothing there
         // either is the page as it stands (check.mjs probePhoneMenu). Anything but a plain "does not open" from the

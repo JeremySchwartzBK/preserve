@@ -30,6 +30,8 @@ const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSe
 // A button that says it buys ("Add to cart", "Buy now") shows the note wherever it sits: themes' quick-add buttons
 // are plain buttons outside any form, worked by the theme's script, and did nothing at all in the copy (Besame
 // Cosmetics' sixteen, Detour Coffee, Shopify round 4, 2026-12-22). One with a recorded press of its own keeps it.
+// So does one that names a drawer it opens (aria-controls) when no press of it was recorded: nothing in the copy
+// opens that drawer (Mackage's "Choose options" on every product card but the first, 2026-12-22).
 // An arrow or dot one of our own players answers is left to it, wherever it sits: Horizon puts a product card's
 // picture arrows inside the card's link, so every press of one showed the "links are disabled" note and moved
 // nothing (mycedarandstone and two more Horizon stores, Shopify round 2).
@@ -43,7 +45,7 @@ if(!a){var b=e.target.closest&&e.target.closest('button,[role=button],input[type
 if(!a)return;
 if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
 if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]'))return;
-if(a.tagName!=='A'&&a.hasAttribute('aria-controls'))return;
+if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at')))return;
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
@@ -1049,6 +1051,10 @@ export function embedVideoId(html) {
   let m;
   if ((m = /player\.vimeo\.com\/video\/(\d+)/i.exec(u))) { const h = (/[?&]h=([0-9a-f]+)/i.exec(u) || [])[1]; return { p: 'vimeo', id: m[1], ...(h ? { h } : {}) }; }
   if ((m = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/i.exec(u))) return { p: 'youtube', id: m[1] };
+  // Bunny Stream's player (iframe.mediadelivery.net/embed/<library>/<video>): Diane Hill's film beside her hero text
+  // plays by itself on the live page and was a still in the copy (Shopify working set, 2026-12-22). Not Squarespace
+  // until a site check there. PRESERVE_OFF=embedBunny
+  if (otherPlatform() && !ruleOff('embedBunny') && (m = /iframe\.mediadelivery\.net\/embed\/(\d+)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i.exec(u))) return { p: 'bunny', id: m[2], lib: m[1] };
   return null;
 }
 // A film that a press opens in a window of its own (a lightbox the page's code adds, with the provider's player in a
@@ -1095,9 +1101,10 @@ export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
+if(c.p==='bunny'){if(!/^\\d+$/.test(c.lib||''))return;f.src='https:/'+'/iframe.mediadelivery.net/embed/'+c.lib+'/'+c.id+'?autoplay=true&preload=true&responsive=true'+(c.m?'&muted=true':'')+(c.l?'&loop=true':'')}else{
 f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
 :'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
-if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1';
+if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1'}
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
 if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);if(hand&&f.focus)f.focus()}
@@ -2009,6 +2016,10 @@ function each(){document.querySelectorAll('img[data-pv-dims]').forEach(function(
 each();addEventListener('DOMContentLoaded',each);
 })();</script>`;
 
+// A component that only arranges the page's own content keeps its shadow tree (capture.mjs shadowStills,
+// data-pv-shadow): attached again here, so its slots and rules lay the content out as on the live page.
+export const SHADOW_SCRIPT = `<script id="preserve-shadow">(function(){[].forEach.call(document.querySelectorAll('[data-pv-shadow]'),function(e){try{if(e.shadowRoot||!e.attachShadow)return;var h=decodeURIComponent(escape(atob(e.getAttribute('data-pv-shadow'))));e.attachShadow({mode:'open'}).innerHTML=h}catch(x){}})})();</script>`;
+
 // The style variables capture marked as measured (capture.mjs markMeasuredVars) are worked out again in the copy: a
 // share of the window's height, or the heights of the marked parts added up. So are heights written on a part itself
 // from the window's height (data-pv-mh "height:share:less", capture.mjs MEASURE_HEIGHTS). A part the copy dropped (an announcement
@@ -2279,17 +2290,21 @@ function openOnFirst($) {
 // Not on the list: its mouse cursors, which have no player of ours yet.
 const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
 // Does this code drive the round the capture recorded on parts of the page (timed-parts.mjs)? It names something
-// that changes in the round (a class name, or two of the words) and one of the parts it changes on (by a class the
-// part always carries, or its id).
+// that changes in the round (a class name, two of the words, or one of a picture's photos) and one of the parts it
+// changes on (by a class the part always carries, its id, or an attribute of the site's own that it carries: AEO
+// Conf's code finds its two pictures by "[data-hero-carousel-image]"; left in, it went on changing them under our
+// player, and under our stylesheet's reading of each stop).
 function drivesTimedParts($, t) {
   if (!$('html[data-pv-tparts]').length) return false;
   const q = (x) => !!x && (t.includes(`'${x}'`) || t.includes(`"${x}"`) || t.includes('`' + x + '`'));
   let hit = false;
   $('[data-pv-tp]').each((_, e) => {
     if (hit) return; let p; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch { return; }
-    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2) return;
+    const photos = Object.keys(e.attribs).filter((a) => /^data-pv-tpsrc-\d+$/.test(a)).map((a) => String(e.attribs[a]).split(/[?#]/)[0].split('/').pop()).filter((f) => f.length > 5);
+    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2 && !photos.some((f) => t.includes(f))) return;
     const stable = ($(e).attr('class') || '').split(/\s+/).filter((c) => c && !(p.v || []).includes(c)), id = $(e).attr('id');
-    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id)))) hit = true;
+    const own = Object.keys(e.attribs).filter((a) => /^data-/.test(a) && !/^data-(pv|preserve|pz)(-|$)/.test(a));
+    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id))) || own.some((a) => new RegExp('\\[\\s*' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[\\]=~|^$*]').test(t))) hit = true;
   });
   return hit;
 }
@@ -2299,7 +2314,7 @@ function drivesTimedParts($, t) {
 // of one stop over the picture of another).
 function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
-  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').removeAttr('data-pv-tp'); return 0; };
+  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
   const cur = ((c.cur | 0) % c.n + c.n) % c.n; let n = 0;
   // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
@@ -2314,6 +2329,9 @@ function settleTimedParts($) {
     $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
+    // A picture gets the saved stop's photo (the capture's note of the photo it happened to show goes: export-static
+    // would put that one back).
+    if (Array.isArray(p.p)) { const u = $(e).attr('data-pv-tpsrc-' + p.p[cur]); if (u) { $(e).attr('src', u).removeAttr('data-preserve-current'); if (Array.isArray(p.al)) { if (p.al[cur] == null) $(e).removeAttr('alt'); else $(e).attr('alt', p.al[cur]); } } }
     n++;
   });
   return n || drop();
@@ -2763,6 +2781,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
       if ($('[data-pv-fittext]').length) $('body').append(FITTEXT_SCRIPT);
+      if ($('[data-pv-shadow]').length) $('body').append(SHADOW_SCRIPT);
       if ($('[data-pv-mvars],[data-pv-mh]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
     }

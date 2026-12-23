@@ -48,6 +48,22 @@ try {
   await page.waitForTimeout(300);
   const t = await frames('tap');
   assert.equal(t.length, 1); assert.match(t[0], /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1/); assert.doesNotMatch(t[0], /mute=1/, 'a tapped film plays with sound');
+  // Bunny Stream's player, on other platforms (Diane Hill, 2026-12-22): the same, by its library and video.
+  const BUN = '<div id="bun" style="position:relative;width:640px;height:360px"><iframe src="/x/iframe.mediadelivery.net/embed/580075/51c1116c-67bb-4452-b382-b25111ae903c?autoplay=true&amp;loop=true&amp;muted=true&amp;preload=true" style="position:absolute;top:0;height:100%;width:100%"></iframe></div>';
+  const was = process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_PLATFORM;
+  assert.equal(embedFilms(cheerio.load(BUN)), 0, 'not on Squarespace yet');
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const $b = cheerio.load(`<!doctype html><body>${BUN}</body>`);
+  assert.equal(embedFilms($b), 1);
+  if (was == null) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = was;
+  assert.deepEqual(JSON.parse($b('#bun').attr('data-pv-embed')), { p: 'bunny', id: '51c1116c-67bb-4452-b382-b25111ae903c', lib: '580075', m: 1, l: 1 });
+  assert.equal($b('#bun').attr('data-pv-embed-auto'), '');
+  $b('iframe').each((_, f) => { $b(f).replaceWith('<img class="preserve-embed-still" style="display:block;width:100%">'); });
+  await page.route('**/iframe.mediadelivery.net/**', (r) => r.fulfill({ contentType: 'text/html', body: '<body style="background:#231">film</body>' }));
+  await page.route('http://copy.test/bunny', (r) => r.fulfill({ contentType: 'text/html', body: $b.html().replace('</body>', EMBED_SCRIPT + '</body>') }));
+  await page.goto('http://copy.test/bunny'); await page.waitForTimeout(600);
+  const bf = await frames('bun');
+  assert.equal(bf.length, 1, 'starts by itself in view'); assert.equal(bf[0], 'https://iframe.mediadelivery.net/embed/580075/51c1116c-67bb-4452-b382-b25111ae903c?autoplay=true&preload=true&responsive=true&muted=true&loop=true');
 } finally { await b.close(); }
 console.log('build-embed-films: ok');
 process.exit(0);

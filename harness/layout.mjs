@@ -181,7 +181,12 @@ const measure = () => {
       }).filter(Boolean);
       // Content running past the window's edges (after the cuts above: only what would show on a wider window).
       let spill = 0;
-      for (const q of paint) spill = Math.max(spill, q.x + q.w - vw, -q.x);
+      // Past the window as the device has it: a phone page with something wider than the screen gets a wider layout
+      // window (innerWidth 481 on a 390 px phone) and can be dragged sideways; measured against that, the live page's
+      // own overhang read as none and the same picture in the copy, whose window stays 390, as 90 px cut off (Gaia
+      // Baby's banner picture, 2026-12-22).
+      const dw = Math.min(vw, document.documentElement.clientWidth || vw);
+      for (const q of paint) spill = Math.max(spill, q.x + q.w - dw, -q.x);
       b.spill = Math.max(0, Math.round(spill));
       b.paint = paint.slice(0, 120);
       b.clipped = clipped; // some of its text is hidden inside a strip or cropped box (a carousel): lines aren't compared

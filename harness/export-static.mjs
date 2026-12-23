@@ -6,7 +6,7 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -504,8 +504,13 @@ for (const layout of ['desktop', 'mobile']) {
     // A block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills) keeps its own box, so it stays
     // where the layout puts it and pins, tour stops and credits still find it; only what's inside is replaced.
     if ($(el).is('[data-preserve-pin-still]')) { $(el).removeAttr('data-preserve-still').removeAttr('data-preserve-pin-still').empty().append(pic); stills.push({ layout, src: 'pinned block', replaced: true }); continue; }
-    $(el).replaceWith(pic);
-    stills.push({ layout, src: 'web component', replaced: true });
+    // A component whose own content is the site's page links (a menu) is noted on the picture that takes its place,
+    // for the check: a picture of a menu opens nothing, reacts to nothing and does not reflow, and a copy with its
+    // menu saved that way was passed as ready (Cranks and Coffee, Shopify working set, 2026-12-22).
+    const links = pageLinksIn($, el);
+    const noted = links >= 3 ? pic.replace('<img ', `<img data-pv-still-links="${links}" `) : pic;
+    $(el).replaceWith(noted);
+    stills.push({ layout, src: 'web component', replaced: true, ...(links >= 3 ? { links } : {}) });
   }
   // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
   // round lies over the box and plays on; what was inside keeps its room but is not shown.
@@ -574,7 +579,7 @@ for (const layout of ['desktop', 'mobile']) {
       if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
-      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');

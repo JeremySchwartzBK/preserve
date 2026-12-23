@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
+import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -225,7 +225,7 @@ export function noteMarks() {
   // (Also used by the press recorder for the parts it numbers while it runs: interact.mjs.)
   const note = window.__pvNote = (e) => {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
-    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
+    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', lab: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
   };
   for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
   return L.length;
@@ -254,10 +254,23 @@ export function restoreMarks() {
   }
   for (const m of L) {
     if (m.e.isConnected) continue; gone++;
-    const x = at(m.path);
+    let x = at(m.path);
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
-    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) continue;
+    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) {
+      // Else, where the page was drawn again with its parts in other places, the one element anywhere of the same kind,
+      // with the same class names and the same label or words, that has no mark of ours yet. Altos Labs' page was drawn
+      // again after its menu links had switched pages in place and back: 17 of its 33 marks found nothing in their
+      // old places, its phone menu button among them, and the copy's menu did nothing (custom-built sites, round 2,
+      // 2026-12-22).
+      x = null;
+      if (m.lab || m.at.some(([n]) => n === 'data-pv-at')) {
+        const lab = (e) => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+        let c = []; try { c = [...document.getElementsByTagName(m.tag)].filter((e) => (e.getAttribute('class') || '') === m.cls && lab(e) === m.lab && ![...e.attributes].some((a) => a.name.startsWith('data-pv-'))); } catch {}
+        if (c.length === 1) x = c[0];
+      }
+      if (!x) continue;
+    }
     let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n)) { x.setAttribute(n, v); any = true; }
     if (any) back++;
   }
@@ -747,7 +760,7 @@ async function swipeTests(page, out) {
 }
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1180,7 +1193,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
           rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
         }
-        const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total));
+        // (Or one per slide of the round, where the round joins at a later state: SoccerMaxx's hero, fourteen slides
+        // recorded as twenty-eight states because each slide looks different once it has been shown, had fourteen dots
+        // that matched neither count and did nothing in the copy. Shopify working set, 2026-12-22. Not Squarespace until
+        // a site check there. PRESERVE_OFF=picksPerRound)
+        const round = pickRound && res.join ? states.length - res.join : 0;
+        const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total || v.length === round));
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
           // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
@@ -1197,7 +1215,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
-          const b0 = picks[at.indexOf(0)]; if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          const b0 = picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
           scrollTo(x0, y0);
         }
       }
@@ -1337,7 +1355,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -1635,7 +1653,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -1653,17 +1671,27 @@ export async function scrollReveals(page) {
       // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
       const pse = ['::before', '::after'].some((ps) => { const q = getComputedStyle(e, ps); return q.content && q.content !== 'none' && (hidden(q) || parseFloat(q.width) === 0); });
       const drawn = e instanceof SVGGeometryElement && cs.strokeDasharray !== 'none' && parseFloat(cs.strokeDashoffset) !== 0;
-      if (!(hidden(cs) || pse || drawn) || cs.visibility === 'hidden' || e.closest(own)) continue;
+      // A part kept out of sight both ways (see-through AND visibility hidden) until a script brings it in as the page
+      // reaches it is looked at too, below the first screen and of some size: SoccerMaxx's product cards (a theme's
+      // <motion-list>, each card hidden until its row is in view, then faded up one after another) were simply there
+      // in the copy, thirteen entrances the check held as lost (Shopify working set, 2026-12-22). Whether it ever
+      // changes is for the watch below to say. Not Squarespace until a site check there. PRESERVE_OFF=revealHiddenToo
+      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) < 0.01 && r.width >= 40 && r.height >= 40 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
+      // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
+      // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
+      const g = e.closest('[data-pv-gal]'); let inRow = false;
+      if (g && hidToo && r.left >= -2 && r.right <= innerWidth + 2) { try { inRow = !(JSON.parse(g.getAttribute('data-pv-gal')).auto > 0) && !e.closest(own.replace(', [data-pv-gal]', '')); } catch {} }
+      if (!(hidden(cs) || pse || drawn) || vis0 || (e.closest(own) && !inRow)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, laid }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1731,7 +1759,10 @@ export async function scrollReveals(page) {
     // its own animation starting as the holder switches on is its entrance. Lindsay Letters, 2026-12-22.)
     const join = (e, inside) => {
       if (late >= 200 || e.closest(own) || (!inside && e.closest('[data-preserve-rv]'))) return false;
-      const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= innerHeight || r.top + scrollY < innerHeight * first) return false;
+      // (Where it stands as laid out: the start pose of the entrance now starting may hold it below the window's
+      // foot. A footer that slides up from a fifth of its height lower read as still out of sight; Escale Designs,
+      // 2026-12-22. Not Squarespace until a site check. PRESERVE_OFF=revealLaidTop)
+      const r = e.getBoundingClientRect(), rt = laid ? Math.min(r.top, lt(e)) : r.top; if (r.width < 8 || r.height < 8 || r.bottom <= 0 || rt >= innerHeight || r.top + scrollY < innerHeight * first) return false;
       if (getComputedStyle(e).visibility === 'hidden') return false;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
       // Only an animation that runs once and changes how the part shows from its first frame to its last.
@@ -1761,7 +1792,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), laid: otherPlatform() && !ruleOff('revealLaidTop') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2623,7 +2654,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async () => {
+  const r = await page.evaluate(async (inner) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2636,6 +2667,21 @@ export async function scrollDirection(page) {
       els.push(e);
     }
     if (!els.length) return { held: 0, kept: 0 };
+    // And the part a held part is there to carry: some themes hold an outer box at the window's top and slide the
+    // header inside it away and back (SoccerMaxx: a sticky section, the <header> in it moved up by its own height
+    // while the page goes down; the copy's header never left, Shopify working set 2026-12-22). Up to three levels
+    // in, wherever one part fills most of the held one. Not Squarespace until a site check there.
+    // PRESERVE_OFF=dirInner
+    const nHeld = els.length;
+    if (inner) for (const h of els.slice()) {
+      const hb = h.getBoundingClientRect(); let lvl = [h];
+      for (let d = 0; d < 3 && els.length < 40; d++) {
+        const nx = [];
+        for (const p of lvl) for (const c of p.children) { const b = c.getBoundingClientRect(); if (b.width >= hb.width * 0.8 && b.height >= hb.height * 0.5 && getComputedStyle(c).display !== 'none') nx.push(c); }
+        if (!nx.length || nx.length > 2) break;
+        els.push(...nx); lvl = nx;
+      }
+    }
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     // Do something to the page, and read every part's look each frame until all have held still for 300 ms.
     const during = async (act) => {
@@ -2653,12 +2699,20 @@ export async function scrollDirection(page) {
     const L0 = els.map((e) => lookOf(e).join('|'));
     const D = Math.min(H - 200, 1200);
     await during(() => go(0, D));
-    const Ld = els.map((e) => lookOf(e).join('|'));
-    const up = await during(() => go(D, D - 100));
-    const dn = await during(() => go(D - 100, D));
+    let Ld = els.map((e) => lookOf(e).join('|'));
+    let up = await during(() => go(D, D - 100));
+    let dn = await during(() => go(D - 100, D));
+    // A part still as it was after the long way down that changed on the step down just made: the site did not take
+    // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
+    // next slow one). What it looks like now is its going-down look: one more step up and down against that.
+    if (inner && els.some((e, i) => key(up[i]) === Ld[i] && key(dn[i]) !== Ld[i] && dn[i].length > 1)) {
+      Ld = els.map((e) => lookOf(e).join('|'));
+      up = await during(() => go(D, D - 100));
+      dn = await during(() => go(D - 100, D));
+    }
     let kept = 0; const picked = [];
-    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1) picked.push(i); });
-    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: els.length, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
+    els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
+    if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
     // How far down the page must be before going down counts: from the top, a little at a time.
     scrollTo(0, 0); await wait(700);
     const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
@@ -2676,12 +2730,21 @@ export async function scrollDirection(page) {
     };
     picked.forEach((i, j) => {
       // At the top it must look as it does after a step up (the look the copy is saved with).
-      if (top[i] !== key(up[i])) return;
+      // Held against the look at the top in what the two movements change, no more (SoccerMaxx's header is also 16 px
+      // shorter once the page has left the top: another recorder's matter). And a transform that moves nothing is
+      // "none": a theme that slides its header back writes translateY(0) where the untouched page has none.
+      const same = (a, b) => {
+        if (a === b) return true; if (!inner) return false;
+        const A = a.split('|'), B = b.split('|'), nn = (v) => v.replace(/matrix\(1, 0, 0, 1, 0, 0\)/g, 'none');
+        const vary = P.map((_, k) => new Set([...dn[i], ...up[i]].map((x) => x[1][k])).size > 1);
+        return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
+      };
+      if (!same(top[i], key(up[i]))) return;
       els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
     });
     scrollTo(0, 0); await wait(700);
-    return { held: els.length, kept };
-  });
+    return { held: nHeld, kept };
+  }, otherPlatform() && !ruleOff('dirInner'));
   return r;
 }
 
@@ -4127,9 +4190,35 @@ function afterCanvasStills() {
 // Widgets built as web components (e.g. a third-party search box) draw inside a shadow root, which a DOM snapshot can't
 // keep, so the copy would show nothing there. Photograph each visible one now, as the visitor sees it, and mark the
 // element so the export puts the picture in its place (same size; clicking it shows the replica note).
+// On other platforms a component that only arranges content of the page (a theme's <overflow-list> around the menu's
+// own links, a <scroll-shadow> around a row, a product card element) is kept as it is instead: its shadow tree, a slot
+// or two and a few rules, is written on the element (data-pv-shadow) and the copy attaches it again (build.mjs
+// SHADOW_SCRIPT). A picture there lost the links, the hover looks and every recorded press inside, and was a picture
+// of whatever stood behind a see-through header: Cranks and Coffee's whole menu was a strip of the hero photo with
+// white words on it, on a white header once the page scrolled, in a copy the check called ready (2026-12-22). Only
+// a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
-  const n = await page.evaluate(() => {
-    let i = 0;
+  const keep = otherPlatform() && !ruleOff('shadowKept');
+  const [n, kept] = await page.evaluate(async (keep) => {
+    let i = 0; const kept = [];
+    const tree = async (el) => {
+      const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
+      for (const e of sr.querySelectorAll('*')) if (e.shadowRoot || /^(IMG|PICTURE|VIDEO|AUDIO|IFRAME|SCRIPT|OBJECT|EMBED|CANVAS)$/.test(e.tagName)) return null;
+      let css = ''; try { for (const sh of sr.adoptedStyleSheets || []) for (const r of sh.cssRules) css += r.cssText; } catch { return null; }
+      // A style sheet the tree links to (a theme's overflow-list.css) is written into it.
+      const box = document.createElement('div'); box.innerHTML = sr.innerHTML;
+      const from = [...sr.querySelectorAll('link')], to = [...box.querySelectorAll('link')];
+      for (let k = 0; k < from.length; k++) {
+        if (!/stylesheet/i.test(from[k].rel)) { to[k].remove(); continue; }
+        let t = null; try { t = [...from[k].sheet.cssRules].map((r) => r.cssText).join(''); } catch {}
+        if (t === null) try { const r = await fetch(from[k].href); if (r.ok) t = await r.text(); } catch {}
+        if (t === null) return null;
+        const st = document.createElement('style'); st.textContent = t; to[k].replaceWith(st);
+      }
+      const html = (css ? '<style>' + css + '</style>' : '') + box.innerHTML;
+      if (html.length > 40000 || /url\(|@import/i.test(html)) return null;
+      return html;
+    };
     for (const el of document.querySelectorAll('*')) {
       // Custom elements whose drawing lives in a shadow root (open or closed): defined, sized, and no light-DOM content.
       const tag = el.tagName.toLowerCase();
@@ -4144,10 +4233,13 @@ export async function shadowStills(page, outDir, prof, info) {
       // <shopify-chat>, 900 px added to the page, first Shopify round 2026-12-09). Floating app widgets are left as
       // the empty elements they are without their scripts, like the chat and offer overlays the copy drops.
       if (!pinned && getComputedStyle(el).position === 'fixed') continue;
+      const html = keep && !pinned ? await tree(el) : null;
+      if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
-    return i;
-  });
+    return [i, kept];
+  }, keep);
+  if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
   info.shadowStills = info.shadowStills || {};
@@ -5216,6 +5308,8 @@ export async function capture(url, outDir) {
     if (prof === 'desktop') { fs.writeFileSync(path.join(outDir, 'server.html'), await resp.body()); startVideos(outDir, fs.readFileSync(path.join(outDir, 'server.html'), 'utf8'), fetchCtx.request, videos); }
     const serverHtml = otherPlatform() ? await resp.text().catch(() => '') : '';
     await sleep(2000);
+    // The phone page in the window the copy will have (lib.mjs phoneRootClip).
+    if (await phoneRootClip(page).catch(() => false)) (info.phoneRootClip ||= {})[prof] = true;
     if (!ruleOff('lateStarts')) { const ls = await lateStarts(page).catch(() => []); if (ls.length) { (info.lateStarts ||= {})[prof] = ls; await sleep(1000); } }
     if (!ruleOff('embedStandIns')) { const es = await embedStandIns(page).catch(() => []); if (es.length) (info.embedStandIns ||= {})[prof] = es; }
     // Where a visitor arrives: the top, unless the address points into the page. Not read off the page itself, since a
@@ -5260,7 +5354,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
     // On every platform: a hand-built strip on a Squarespace page followed a mouse pull on the live site and not in
     // the copy (spot check 2, 2026-12-16, gap row 240). Nothing in it knows a platform.
-    if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile', cur: otherPlatform() && !ruleOff('rowHere') });
+    if (!ruleOff('scrollers')) (info.scrollers ||= {})[prof] = await recordScrollers(page, { drag: prof !== 'mobile', cur: otherPlatform() && !ruleOff('rowHere') ? (ruleOff('rowHereAttrs') ? true : 2) : false });
     if (!ruleOff('classCycles')) (info.classCycles ||= {})[prof] = await classCycles(page);
     // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
     if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
@@ -5340,6 +5434,12 @@ export async function capture(url, outDir) {
       // Never an empty page saved as the copy.
       if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
       if (!again.has(prof)) { again.add(prof); profs.push(prof); await ctx.close(); continue; }
+    }
+    // A refusal that arrived after the page did (a blocking app's "Access Denied" layer laid over the loaded store,
+    // seconds in) is never saved as the copy either: one fresh try, then the capture stops with the reason.
+    if (!ruleOff('lateWall') && (await page.evaluate(isBotWall).catch(() => false))) {
+      if (again.has(prof)) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
+      info.errors.push(`${prof}: the site laid a refusal over its page during capture; captured again`); again.add(prof); profs.push(prof); await ctx.close(); continue;
     }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
       const st = document.createElement('style'); st.textContent = sels.join(',') + '{display:none!important}'; document.head.appendChild(st);

@@ -683,10 +683,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (!i) for (const [k, b] of B) { if (!ruleOff('bootSnap') && snap(k, b)) { A.set(k, b); continue; }
         if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
-      const linked = new Set();
+      const linked = new Set(); let dipped = false;
       if (cand.length) {
         // On the first screen the page is at its top, so there the quarter screen is down and back up.
         const q = Math.round(vh / 4) * (i ? 1 : -1);
+        if (!i) dipped = true;
         // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
         // had moved made every such part seem to stay put.
         const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
@@ -705,6 +706,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const seems = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && !linked.has(k) && !beside(b)).map(([k]) => k);
       const selfMoving = new Set();
       if (seems.length) for (let t = 0; t < 2; t++) { await sleep(1600); const D = await looks(0.3); for (const k of seems) if (D.has(k) && changed(C.get(k) || B.get(k), D.get(k))) selfMoving.add(k); ahead = D; }
+      // That quarter screen down and back on the first screen is our own scroll, and it brings in whatever waits just
+      // below the window: a part that came in then met the next screen already in place, and since the detour is only
+      // taken when the first screen has something to ask about, the live page and the copy could differ in nothing but
+      // that. Spence's tab headings, 92 px below a phone's first screen, were held as an entrance the copy had lost
+      // while the copy played it exactly as the live page does (Shopify working set, 2026-12-22). Such a part goes on
+      // to the next screen as it stood before the detour. Not Squarespace until a site check there. PRESERVE_OFF=dipKeepsAhead
+      if (dipped && otherPlatform() && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
+      if (process.env.PV_DEBUG_ENT_SEL) { const ks = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.__pvLk).filter(Boolean), process.env.PV_DEBUG_ENT_SEL).catch(() => []); for (const k of ks) console.log('ENTSEL screen', i, JSON.stringify({ a: A.get(k), b: B.get(k), c: C.get(k), linked: linked.has(k), self: selfMoving.has(k), beside: B.has(k) && beside(B.get(k)), cand: cand.includes(k) })); }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
@@ -828,6 +837,17 @@ export async function countBrokenImages() {
 // lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
 // is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
 // Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
+// Runs in the page: true when the window cannot scroll (overflow hidden or clip reaches it from <html>, or from
+// <body> when <html> leaves it alone) although the page is at least 300 px taller than the window.
+// Pictures on show that stand where a component full of the site's page links stood: the link count of each.
+export function picturedLinks() {
+  return [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 20 && r.height > 8 && s.visibility !== 'hidden' && s.display !== 'none'; }).map((e) => +e.getAttribute('data-pv-still-links'));
+}
+export function lockedPage() {
+  const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
+  const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
+  return lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300;
+}
 export function emptyPage() {
   const b = document.body; if (!b) return true;
   if ((b.innerText || '').trim()) return false;
@@ -967,6 +987,14 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const empty = await page.evaluate(emptyPage).catch(() => false);
     if (empty) out.loadError = 'the copy shows an empty page: no words and no pictures';
   }
+  // Nor a copy a visitor cannot scroll: a pop-up's lock saved on <html> or <body> (overflow hidden for the window)
+  // while the page runs on below it. Every probe here scrolls by script, which a lock does not stop, so Girlfriend
+  // Collective's copy, held at its first screen for anyone with a wheel or a finger, came out "ready" (Shopify round 4,
+  // seen by eye 2026-12-22). Other platforms for now, until a look over stored Squarespace copies.
+  if (isCopy && !out.loadError && otherPlatform() && !ruleOff('copyScrolls')) {
+    const locked = await page.evaluate(lockedPage).catch(() => false);
+    if (locked) out.loadError = 'the copy cannot be scrolled: the page is locked at its first screen';
+  }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
   out.overlaysVisible = await page.evaluate((sels) => {
@@ -981,6 +1009,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     return [...named, ...big].slice(0, 5);
   }, OVERLAY_SELECTORS);
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
+  // A picture standing where a component full of the site's page links stood (export-static.mjs notes the count).
+  if (isCopy && otherPlatform() && !ruleOff('picturedLinks')) {
+    out.picturedLinks = await page.evaluate(picturedLinks);
+    if (out.picturedLinks.length) spot('links-saved-as-picture', await page.evaluate(() => [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => e.getBoundingClientRect().width > 20).slice(0, 3).map((e) => window.__preserveAnchor(e))));
+  }
   await page.screenshot({ path: `${shotPrefix}-${profileName}.png` });
   // Squarespace video can't play in the capture browser (no H.264), so the live reference shows a blank or an error
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
@@ -1110,8 +1143,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       const before = page.url();
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
-        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {});
+        // (The note on a link that might have a stand-in comes a third of a second after the tap, later on a busy
+        // machine: looked for over a second and a half, not once at half a second; Buzzclear's cart icon, 2026-12-22.)
+        let seen = 0; for (let k = 0; k < 6 && !seen && page.url() === before; k++) { await sleep(250); seen = await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count().catch(() => 0); }
+        if (page.url() === before && seen) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';

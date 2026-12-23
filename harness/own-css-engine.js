@@ -55,6 +55,32 @@
   }
   const specNum = (t) => t[0] * 1e6 + t[1] * 1e3 + t[2];
 
+  // The browser writes a rule's numbers back with six digits, which is not enough for a size that scales with the
+  // window: cim.io's root size, written 0.5208333333333333vw, came back 0.520833vw, and at a 1920-wide window, where
+  // it is a whole 18px, the root came out a hair under, boxes rounded down and the page was 3px shorter (Webflow,
+  // 2026-12-22). A value that holds a number of six digits or more is read again as numbers (CSS Typed OM) and
+  // written with all of them; anything that reading does not give as plain arithmetic stays as the browser wrote it.
+  const LONG_NUM = /(?:\d*\.\d+|\d+)/g;
+  const sixDigits = (v) => (v.match(LONG_NUM) || []).some((x) => x.replace('.', '').replace(/^0+/, '').length >= 6 && x.includes('.'));
+  function exactMath(m, top) {
+    const wrap = (t) => (top ? 'calc(' + t + ')' : '(' + t + ')');
+    try {
+      if (typeof CSSUnitValue !== 'undefined' && m instanceof CSSUnitValue) { if (!isFinite(m.value)) return null; const n = String(m.value); if (/e/i.test(n)) return null; return n + (m.unit === 'number' ? '' : m.unit === 'percent' ? '%' : m.unit); }
+      const each = (vs) => { const o = [...vs].map((x) => exactMath(x, false)); return o.some((x) => x == null) ? null : o; };
+      if (m instanceof CSSMathSum) { const o = each(m.values); return o && wrap(o.join(' + ')); }
+      if (m instanceof CSSMathProduct) { const o = each(m.values); return o && wrap(o.join(' * ')); }
+      if (m instanceof CSSMathNegate) { const o = exactMath(m.value, false); return o && wrap('-1 * ' + o); }
+      if (m instanceof CSSMathInvert) { const o = exactMath(m.value, false); return o && wrap('1 / ' + o); }
+      if (m instanceof CSSMathMin || m instanceof CSSMathMax) { const o = each(m.values); return o && (m instanceof CSSMathMin ? 'min(' : 'max(') + o.join(', ') + ')'; }
+      if (typeof CSSMathClamp !== 'undefined' && m instanceof CSSMathClamp) { const o = each([m.lower, m.value, m.upper]); return o && 'clamp(' + o.join(', ') + ')'; }
+    } catch {}
+    return null;
+  }
+  function exact(style, name, v) {
+    if (window.__ocNoExact || !sixDigits(v) || /var\(|url\(|env\(/.test(v)) return v;
+    let m = null; try { const map = style.parentRule && style.parentRule.styleMap; m = map ? map.get(name) : null; } catch { return v; }
+    return (m && exactMath(m, true)) || v;
+  }
   // Declarations as written in a rule (shorthands kept, so var() inside shorthands survives).
   // (A style attribute is read as written. The browser's own text for it cannot write a shorthand that holds a
   // variable once a longhand of it follows: Billow's button, "background: linear-gradient(var(--token…), …)" then
@@ -67,6 +93,7 @@
       const name = d.slice(0, i).trim().toLowerCase(); let v = d.slice(i + 1).trim();
       if (!name || name.startsWith('--')) continue;
       const imp = /!\s*important\s*$/i.test(v); if (imp) v = v.replace(/\s*!\s*important\s*$/i, '');
+      v = exact(style, name, v);
       out.push([name, v, imp]);
     }
     return out;
