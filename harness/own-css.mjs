@@ -20,6 +20,19 @@ import * as cheerio from 'cheerio';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle, fullPageShot, otherPlatform } from './lib.mjs';
+
+// A slideshow that the owner's kept code runs with the real Swiper, and that turns by itself, is held on the slide it
+// is on while the looks are read. Our own players hold still here (__pvStill); the real one kept turning, a slide
+// every few seconds through minutes of reading, so the look of each dot and slide was read on a different slide each
+// time and written under whatever state happened to be tried then: one dot came out lit for good and the dot of the
+// slide on show unlit (wepropel.org's testimonials, a slide every 6 s; Dec 23). Switch: PRESERVE_OFF=holdRealSwipers.
+export const HOLD_REAL_SWIPERS = () => {
+  let n = 0;
+  for (const e of document.querySelectorAll('.swiper, .swiper-container, [data-pv-swiper]')) {
+    try { const a = e.swiper && e.swiper.autoplay; if (a && a.running) { a.stop(); n++; } } catch {}
+  }
+  return n;
+};
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -144,6 +157,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
+    if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(1200);
     // Unsplit: it still holds as many elements as the text as sent did (splitting always adds boxes).
@@ -192,6 +206,7 @@ async function layoutCss(base, stage, layout, report) {
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     await page.evaluate(() => document.fonts.ready);
     await sleep(500);
     const W = PROFILES[layout].context.viewport.width, H = PROFILES[layout].context.viewport.height;

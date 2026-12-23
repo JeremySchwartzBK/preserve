@@ -458,6 +458,10 @@
   {"name": "An add-on's start-up call that came before its section gets a second run at capture", "file": "test-capture-late-start.mjs", "secs": 5},
   {"name": "A booking form its service never sent gets a stand-in of our own; one that arrived is left alone", "file": "test-embed-stand-in.mjs", "secs": 14},
   {"name": "Parts an endless animation keeps moving are left out of picture comparisons", "file": "test-mask-endless-motion.mjs", "secs": 4},
+  {"name": "A row the copy's player keeps drifting is left out of picture comparisons", "file": "test-mask-drift-strip.mjs", "secs": 4},
+  {"name": "A reCAPTCHA box that stood in a form keeps its room as an empty box", "file": "test-captcha-space.mjs", "secs": 3},
+  {"name": "The empty box for a frame held out of the flow stays out of it", "file": "test-embed-blank-out-of-flow.mjs", "secs": 4},
+  {"name": "A real Swiper that turns by itself is held while the looks of its dots are read", "file": "test-own-css-real-swiper-held.mjs", "secs": 25},
   {"name": "A background video box is left out of picture comparisons", "file": "test-mask-background-video.mjs", "secs": 4},
   {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15},
   {"name": "A long row of cards keeps sliding after many presses, not only the first few", "file": "test-gallery-long-track.mjs", "secs": 30},
@@ -482,5 +486,7 @@
   {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60},
   {"name": "A sideways row that passes through a box sized by the site's own rules fits any window in the copy", "file": "test-htrack-rule-box.mjs", "secs": 60},
   {"name": "A slideshow that moves on under a quick mouse swipe is seen as one when the test swipe would start on words", "file": "test-capture-swipe-off-words.mjs", "secs": 60},
-  {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60}
+  {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60},
+  {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30},
+  {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60}
 ]

@@ -52,10 +52,21 @@ export function fillsItsBox(el) {
   return Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2 && Math.abs(a.top - b.top) < 2 && Math.abs(a.left - b.left) < 2;
 }
 
+// In the page: a frame held out of the page's flow (pinned to the window, or placed by itself) and where. The empty
+// box that stands in for one that drew nothing has to stay out of the flow too: put in the flow, a donate button
+// pinned to the window's edge left an empty band 121 px tall under the footer (wepropel.org, Dec 23). A frame laid
+// over its box is fillsItsBox's.
+export function heldOutOfFlow(el) {
+  const pos = getComputedStyle(el).position; if (pos !== 'fixed' && pos !== 'absolute') return null;
+  const r = el.getBoundingClientRect(), o = pos === 'absolute' && el.offsetParent ? el.offsetParent.getBoundingClientRect() : { left: 0, top: 0 };
+  return { pos, l: Math.round(r.left - o.left), t: Math.round(r.top - o.top) };
+}
+
 // What a frame is replaced with in the copy: its still (s.file), or an empty box of its size, in the flow or over its
 // box as the frame was (s.fill). A film that cannot be started in the copy (s.refused) does not look pressable.
 export function stillHtml(s) {
   const over = 'position:absolute;left:0;top:0;width:100%;height:100%';
+  if (!s.file && s.h && s.pin && !s.fill) return `<div class="preserve-embed-blank" style="position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;pointer-events:none"></div>`;
   if (!s.file) return s.h ? `<div class="preserve-embed-blank" style="${s.fill ? over : `width:100%;max-width:${s.w}px;height:${s.h}px`}"></div>` : '';
-  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${s.fill ? `${over};object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1">`;
+  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${s.fill ? `${over};object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
 }

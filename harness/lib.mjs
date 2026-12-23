@@ -903,7 +903,10 @@ export const ANIMATED_IMAGE_RECTS = async () => {
 // most of them and one look shows the film, the next a blank box or the still. The page's own video elements, an
 // embed given the provider's still (data-pv-embed), and a background video box: ours in the copy (data-pv-bgvideo),
 // the template's on the live page.
-export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
+// And the still of a film whose player will not play away from the site's own address (embed-still.mjs, data-pv-film):
+// the live page plays the film, or in the capture browser shows its player's empty box, where the copy shows the
+// still; a tenth of wepropel.org's page read as differing on that alone (Dec 23).
+export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-film], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 // Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
 // Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
 // comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
@@ -939,6 +942,29 @@ export const ENDLESS_MOTION_RECTS = (only) => {
     try {
       if (!s.querySelector('[id^="__lottie_element_"]') || s.closest('svg svg')) continue;
       const r = s.getBoundingClientRect(); if (r.width > 20 && r.height > 20) out.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+    } catch {}
+  }
+  return out;
+};
+
+// Where a row that the copy's own player keeps drifting sideways without rest shows (build.mjs GALLERY_SCRIPT, a strip
+// with "drift": a ticker the live page's code moved, so no animation of its styles shows it). Like a part an endless
+// animation moves, a photo catches it wherever it has got to, so picture comparisons leave it out (check.mjs
+// videoMask, own-css.mjs); that it moves as on the live page is for the motion check. Three such rows, a services
+// row and two rows of photos, made up nearly all of the 10.7% by which a copy that looked and moved like the live
+// page differed from it, and it was held on that alone (crreo.fr, Dec 23). The box is what shows of the row.
+export const DRIFT_STRIP_RECTS = () => {
+  const out = [];
+  for (const e of document.querySelectorAll('[data-pv-gal]')) {
+    try {
+      const c = JSON.parse(e.getAttribute('data-pv-gal')); if (!(c && c.strip && c.strip.drift)) continue;
+      const r = e.getBoundingClientRect(); let x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p); if (!/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) continue;
+        const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom);
+      }
+      x0 = Math.max(x0, 0); x1 = Math.min(x1, document.documentElement.clientWidth);
+      if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
     } catch {}
   }
   return out;
