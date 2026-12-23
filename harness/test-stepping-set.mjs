@@ -79,5 +79,12 @@ assert.deepEqual(await lead(), l0, 'previous steps it back');
 assert.equal(await s.textContent('#count'), '01', 'and the counter with it');
 assert.equal(went, 0, 'the slider\'s link is not followed');
 await s.waitForTimeout(700); assert.equal(await s.getAttribute('#lnk', 'href'), '/work', 'the link is put back after the press');
+// A drag over it steps it too, either way, without following the link (PRESERVE_OFF=cycleDrag).
+const box = await s.evaluate(() => { const r = document.querySelector('#row').parentElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+const drag = async (dx) => { await s.mouse.move(box.x, box.y); await s.mouse.down(); for (let k = 1; k <= 6; k++) await s.mouse.move(box.x + dx * k / 6, box.y + 2); await s.mouse.up(); await s.waitForTimeout(400); };
+const d0 = await lead(); await drag(-90); const d1 = await lead();
+assert.notDeepEqual(d0, d1, 'dragging left steps it on'); assert.equal(await s.textContent('#count'), '02', 'and the counter follows');
+await drag(90); const d2 = await lead(); assert.deepEqual(d2, d0, 'dragging right steps it back: ' + JSON.stringify([d0, d1, d2]));
+assert.equal(went, 0, 'a drag does not follow the link');
 await b.close();
 console.log('stepping set: ok');

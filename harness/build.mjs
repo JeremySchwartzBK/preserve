@@ -1514,8 +1514,12 @@ arm()})();</script>`;
 // sliding back across the frame: AvroKO's hero row of eight photos, each placed a frame's width apart, slid its last
 // photo back over the whole row every time the row came round (Jeremy's review, 2026-12-23). One that is in sight at
 // either end still slides (ramp.com's fan of cards). PRESERVE_OFF=cycleWrapJump
+// One whose own arrows were found is also dragged by mouse and swiped on a phone: it follows the pointer a little and
+// steps on release past 40 px, the way AvroKO's hero springs to the next photo. The drag starts anywhere over the
+// set's visible box, since a layer the site lays over it can take the press (AvroKO's phone hero), and locks to
+// sideways after 6 px so an up-and-down swipe still scrolls the page. PRESERVE_OFF=cycleDrag
 const CYCLE_SCRIPT = `<script id="preserve-cycle">(function(){
-var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,wrapJump=${!ruleOff('cycleWrapJump')};
+var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,wrapJump=${!ruleOff('cycleWrapJump')},drag=${!ruleOff('cycleDrag')};
 [].forEach.call(document.querySelectorAll('[data-pv-cycle]'),function(p){var c;try{c=JSON.parse(p.getAttribute('data-pv-cycle'))}catch(x){return}
 if(!c||!c.places||!c.m||!(c.T>0))return;var K=[].slice.call(p.children).filter(function(e){return e.hasAttribute('data-pv-cyc')}),n=c.places.length;if(K.length!==n)return;
 var at=K.map(function(e){return +e.getAttribute('data-pv-cyc')});
@@ -1533,6 +1537,13 @@ if(c.id!=null)[].forEach.call(document.querySelectorAll('[data-pv-cycn]'),functi
 b.addEventListener('pointerdown',function(){if(a&&a.hasAttribute('href')){h=a.getAttribute('href');a.removeAttribute('href');setTimeout(function(){if(h!=null){a.setAttribute('href',h);h=null}},600)}},true);
 b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();go(dir);clearInterval(tick);tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
 var sc=document.querySelector('[data-pv-cycscope="'+c.id+'"]');if(sc)(window.__pvTpR||[]).forEach(function(r){if(r.n===K.length&&r.parts.some(function(e){return sc.contains(e)}))r.step(dir)})},true)});
+if(drag&&c.id!=null&&document.querySelector('[data-pv-cycn^="'+c.id+':"]')){var d0=null,dx=0,lock=0,eat=0,box=function(){var C=clip(),r=p.getBoundingClientRect();return{left:Math.max(C.left,r.left),right:Math.min(C.right,r.right),top:Math.max(C.top,r.top),bottom:Math.min(C.bottom,r.bottom)}};
+addEventListener('pointerdown',function(ev){if(ev.button||(ev.target.closest&&ev.target.closest('[data-pv-cycn],input,textarea,select')))return;var R=box();if(ev.clientX<R.left||ev.clientX>R.right||ev.clientY<R.top||ev.clientY>R.bottom)return;d0={x:ev.clientX,y:ev.clientY};dx=0;lock=0;clearInterval(tick)},true);
+addEventListener('pointermove',function(ev){if(!d0)return;var x=ev.clientX-d0.x,y=ev.clientY-d0.y;if(!lock&&Math.abs(x)+Math.abs(y)>6)lock=Math.abs(x)>Math.abs(y)?1:-1;if(lock!==1)return;dx=x;p.style.setProperty('translate',(dx*.35).toFixed(1)+'px 0','important');if(ev.cancelable)ev.preventDefault()},{capture:true,passive:false});
+var up=function(){if(!d0)return;var was=lock===1?dx:0;d0=null;lock=0;p.style.removeProperty('translate');clearInterval(tick);tick=setInterval(function(){if(!document.hidden)go(1)},c.T);if(Math.abs(was)>40){eat=Date.now();go(was<0?1:-1);
+var sc=document.querySelector('[data-pv-cycscope="'+c.id+'"]');if(sc)(window.__pvTpR||[]).forEach(function(r){if(r.n===K.length&&r.parts.some(function(e){return sc.contains(e)}))r.step(was<0?1:-1)})}};
+addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true);addEventListener('click',function(ev){if(eat&&Date.now()-eat<400){eat=0;ev.preventDefault();ev.stopPropagation()}},true);
+p.style.setProperty('touch-action','pan-y');}
 });
 })();</script>`;
 
