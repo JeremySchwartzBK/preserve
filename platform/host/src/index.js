@@ -9,6 +9,8 @@
 //     sitemap, menu pages first (site-pages.js);
 //   - GET /page-check?url=<address> (from the app on "Create Preserve", signed in) says at once whether the address
 //     will work: the page is there, public and on Squarespace (page-check.js);
+//   - POST /start and POST /ready-link: starting a Preserve with just an email, and the ready email's sign-in
+//     (email-start.js); the minute check also sends the ready emails;
 //   - when it has been quiet for sleepAfter, the container is asked whether it's still busy (its /health page) and is
 //     stopped only if it isn't. On stop (SIGTERM) the runner hands any running job back to the queue.
 import { Container } from '@cloudflare/containers';
@@ -18,6 +20,17 @@ import { runnersMax, runnersNeeded } from './scale.js';
 import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
+import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+
+// The address check and page picker also serve people starting with just an email, who aren't signed in yet
+// (email-start.js): a guest is let through at a set pace per network address (the ANON_CHECKS rate limit).
+const signedInOrGuest = (env, req) => async (token) => {
+  if (token) return supabaseSignedIn(env)(token);
+  if (!env.ANON_CHECKS) return null;
+  const { success } = await env.ANON_CHECKS.limit({ key: req.headers.get('cf-connecting-ip') || 'none' });
+  return success ? { id: null, guest: true } : null;
+};
+const withDb = async (env, fn) => { const sql = postgres(env.DATABASE_URL, { max: 1, prepare: false }); try { return await fn(sql); } finally { await sql.end(); } };
 
 export class Runner extends Container {
   defaultPort = 8080;
@@ -34,7 +47,8 @@ export class Runner extends Container {
     // PRESERVE_AUTOFIX=on, off by default, and only with PRESERVE_FIX=on as well.
     // Switches for the copy job, set as secrets when needed (harness/rules.mjs): PRESERVE_OFF names rules to leave out
     // while one is under suspicion; PRESERVE_CHECK_CAP_MIN changes the quality check's time cap.
-    for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN']) if (env[k]) this.envVars[k] = env[k];
+    // PRESERVE_CAPBUILD_CAP_MIN does the same for one page's capture and build.
+    for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN', 'PRESERVE_CAPBUILD_CAP_MIN']) if (env[k]) this.envVars[k] = env[k];
     // Private review links (platform/README.md): with REVIEW_SECRET set, the runner signs its own looks at a Preserve in
     // review (ai-pins.mjs, tour-draft.mjs, its serving check); without it here, those looks would be turned away once the
     // viewer requires signed links.
@@ -99,17 +113,25 @@ export default {
     }
     if (url.pathname === '/adobe-check' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
-      return adobeCheck(req, { lookup: async (id) => {
+      return adobeCheck(req, { lookup: async (id, start) => {
         const db = postgres(env.DATABASE_URL, { max: 1, prepare: false });
-        try { const [r] = await db`select source_url from copy where id = ${id} and created_at > now() - interval '15 minutes'`; return r?.source_url || null; }
+        try {
+          const [r] = start
+            ? await db`select c.source_url from email_start e join copy c on c.id = e.copy_id where e.token = ${start}`
+            : await db`select source_url from copy where id = ${id} and created_at > now() - interval '15 minutes'`;
+          return r?.source_url || null;
+        }
         finally { await db.end(); }
       } });
     }
-    // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in.
-    if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: supabaseSignedIn(env) });
+    if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
+    if (url.pathname === '/ready-link' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => readyLink(req, env, { sql }));
+    // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in or a guest.
+    if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: signedInOrGuest(env, req) });
     if (url.pathname === '/page-check' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       // A site we don't cover yet goes on the list (schema-unsupported.sql), once per person and site.
       const record = async (personId, page, seen) => {
+        if (!personId) return;   // a guest: not kept
         const db = postgres(env.DATABASE_URL, { max: 1, prepare: false });
         try {
           await db`insert into unsupported_site (person_id, studio_id, url, host, seen, source)
@@ -117,11 +139,15 @@ export default {
             on conflict (person_id, host) do nothing`;
         } finally { await db.end(); }
       };
-      return pageCheck(req, { signedIn: supabaseSignedIn(env), record });
+      return pageCheck(req, { signedIn: signedInOrGuest(env, req), record });
     }
     return new Response(null, { status: 404 });
   },
   async scheduled(event, env, ctx) {
+    // The "Preserve is ready" emails (email-start.js), every minute once its secrets are set.
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendReadyEmails(env, sql)).catch((e) => console.error('ready emails failed:', e.message)));
+    // And one each time a refinement finishes (schema-refine-email.sql: off until refine_emails_from is set).
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendRefineEmails(env, sql)).catch((e) => console.error('refine emails failed:', e.message)));
     // If the database can't be reached, the alert check below says so (when alerts are on).
     let waiting = false, dbError = null, count = 1;
     try { const w = await workWaiting(env); waiting = w.jobs > 0 || w.serving; count = w.count; if (count > 1) console.log(`runners wanted: ${count} (waiting ${w.jobs}, being made ${w.busy})`); } catch (e) { dbError = e.message || String(e); console.error('queue check failed:', dbError); }

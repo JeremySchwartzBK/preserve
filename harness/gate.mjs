@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
@@ -18,7 +18,28 @@ import { probeControls, compareControls } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
-import { rulesRecord } from './rules.mjs';
+import { rulesRecord, ruleOff } from './rules.mjs';
+
+// Parts that move by themselves on the live page and stay still in the copy, from one look at each (check.mjs
+// probeMotion). Still means still: a part that moves in the copy, only less between the look's two pictures than on
+// the live page, is not held as frozen. A drawing that plays the same file at the same pace changed 2.2% of its cell
+// on the live page and 1.4% in the copy, where it starts as it comes into view and so is at another point of its
+// round when looked at (Advalo, phone, 2026-12-22). Half of what counts as moving is enough here.
+// PRESERVE_OFF=stillMeansStill: only what counts as moving.
+// Nor the edge of something that moves in the copy too: a square of the window that barely moves on the live page
+// (under twice what counts as moving, and not under a film) is not held when the copy moves in a square touching it.
+// A slow shape drifting over Kelly Agency's first screen moved in the same squares on both, and its rim reached one
+// square more in the live page's look (2.7% of it) than in the copy's, then the other way round on the next look
+// (Webflow working set, 2026-12-23). PRESERVE_OFF=edgeOfMotion
+export const heldStill = (liveM, copyM) => {
+  const stirs = (m) => !!m && (m.moving || (!ruleOff('stillMeansStill') && m.frac >= 0.01));
+  const edge = (k, m) => {
+    const c = /^cell:(\d+):(\d+)$/.exec(k); if (!c || ruleOff('edgeOfMotion') || m.overVideo || !(m.frac < 0.04)) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dr || dc) && stirs((copyM || {})[`cell:${+c[1] + dr}:${+c[2] + dc}`])) return true;
+    return false;
+  };
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m));
+};
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
 export const LIMITS = {
@@ -61,6 +82,9 @@ const BEHAVIOR_TEXT = {
   'arrows-lost': 'the arrows beside a row of items scroll it on the live page and do nothing here',
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
+  'section-backdrop-differs': 'a section has a different background colour than on the live page',
+  'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
+  'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
   'control-missing': 'arrows or dots a part has on the live page are missing',
@@ -72,9 +96,14 @@ const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolea
 const withBrowser = async (f) => { const b = await launch(); try { return await f(b); } finally { await b.close(); } };
 
 const SUB_MAX_APART = 25;
-async function liveSelfDiff(url, siteDir, lap = () => {}) {
+export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null) {
   const out = {};
-  const browser = await launch();
+  // The two layouts are looked at side by side, each in a browser of its own: one after the other they were a third
+  // of the whole check (seven and a half minutes of twenty-four a page, live runner, four days to 2026-12-23), and
+  // neither needs the other. Each keeps its own clock for the timings. PRESERVE_OFF=liveLooksTogether: one after the
+  // other in one browser, as before.
+  const together = !!addTime && !ruleOff('liveLooksTogether');
+  const browsers = [await launch()]; if (together) browsers.push(await launch());
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
   const settle = async (page) => {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -95,8 +124,8 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
   // measured without them, as before.
   const swaps = fontSwapsFor(siteDir);
   for (const f of ['desktop', 'mobile'].flatMap((p) => [`live-sub-${p}.png`, `live-sub-full-${p}.png`])) fs.rmSync(path.join(siteDir, f), { force: true });
-  try {
-    for (const prof of ['desktop', 'mobile']) {
+  const one = async (prof, browser, lap) => {
+    {
       const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
       const page = await ctx.newPage();
       try {
@@ -136,7 +165,13 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
         await sctx.close(); lap(`live ${prof}: in substitute fonts`);
       }
     }
-  } finally { await browser.close(); }
+  };
+  const ownLap = () => { let at = Date.now(); return (name) => { const now = Date.now(); if (name) addTime(name, (now - at) / 1000); at = now; }; };
+  try {
+    if (together) await Promise.all(['desktop', 'mobile'].map((prof, i) => one(prof, browsers[i], ownLap())));
+    else for (const prof of ['desktop', 'mobile']) await one(prof, browsers[0], lap);
+  } finally { for (const b of browsers) await b.close().catch(() => {}); }
+  if (together) lap(null);
   return out;
 }
 
@@ -221,7 +256,9 @@ export function detect(siteDir, exportReport) {
   // Section background videos on Vimeo/YouTube play through the provider's player (capture.mjs mediaBackgrounds), so only
   // the other ones (video blocks, embeds) still show a still.
   // Video blocks wrapping a Vimeo/YouTube player play it when tapped (build.mjs EMBED_SCRIPT), so they don't count either.
-  const noBgVideo = body.replace(/\sdata-(config-url|pv-bgvideo)="[^"]*"/gi, '').replace(/(<div[^>]*class="[^"]*sqs-video-wrapper[^"]*"[^>]*?)\sdata-html="[^"]*"/gi, '$1');
+  // So do Vimeo/YouTube players pasted in as code (build.mjs embedFilms): they play by themselves or on a tap.
+  const noBgVideo = body.replace(/\sdata-(config-url|pv-bgvideo)="[^"]*"/gi, '').replace(/(<div[^>]*class="[^"]*sqs-video-wrapper[^"]*"[^>]*?)\sdata-html="[^"]*"/gi, '$1')
+    .replace(/<iframe\b[^>]*\s(?:data-)?src=["'][^"']*(?:player\.vimeo\.com\/video\/\d|youtube(?:-nocookie)?\.com\/embed\/[\w-]{11})[^>]*>/gi, '');
   if (/(youtube(-nocookie)?\.com\/(embed|watch)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d)/i.test(noBgVideo)) found[1] = 'YouTube/Vimeo video';
   // Squarespace video blocks meant to be watched (not section backgrounds) lose sound and controls.
   if (/class="[^"]*sqs-block-video|data-block-type="32"|video-player-container/i.test(body)) found[3] = 'video block';
@@ -363,7 +400,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
-  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
+  const addTime = (name, secs) => { timingParts[name] = +((timingParts[name] || 0) + secs).toFixed(1); };
+  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap, addTime);
   for (const prof of ['desktop', 'mobile']) if (info.liveSelfDiff[prof]?.error) warnings.push(`second look at the live page (${prof}): ${info.liveSelfDiff[prof].error}`);
   try {
     for (const prof of ['desktop', 'mobile']) {
@@ -395,7 +433,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         else if (c.spots) delete c.spots['blocks-stay-invisible'];
       }
       if (c.overlaysVisible?.length) fail('overlay-left', L(c.overlaysVisible.join(', ')));
-      if (c.mobileMenu === 'fail') fail('phone-menu-broken', L('burger menu does not open'));
+      if (c.picturedLinks?.length) fail('links-saved-as-picture', L(`a part holding ${c.picturedLinks[0]} of the site\u2019s page links was saved as a picture`));
+      if (c.mobileMenu === 'fail') {
+        // Only when the same tap opens a menu on the live page: a button named for a menu that shows nothing there
+        // either is the page as it stands (check.mjs probePhoneMenu). Anything but a plain "does not open" from the
+        // live page (an error, no button found) leaves the hold standing. PRESERVE_OFF=menuLiveToo
+        const live = ruleOff('menuLiveToo') ? null : await withBrowser((b) => probePhoneMenu(b, url));
+        info.phoneMenu = { copy: 'fail', live };
+        if (live === 'fail') { if (c.spots) delete c.spots['phone-menu-broken']; }
+        else fail('phone-menu-broken', L('burger menu does not open'));
+      }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
       // Each gallery against the same one on the live page (by block): an arrow that moves it there must move it here,
@@ -426,15 +473,19 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const liveM = info.liveSelfDiff[prof]?.motion || {};
         const copyM = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
         info.motion = { ...(info.motion || {}), [prof]: { live: Object.values(liveM).filter((m) => m?.moving).length, copy: Object.values(copyM).filter((m) => m?.moving).length } };
-        let frozen = Object.entries(liveM).filter(([k, m]) => m?.moving && copyM[k] && !copyM[k].moving);
+        let frozen = heldStill(liveM, copyM);
         // Confirm before holding: a second look at both pages. Small changes that come and go (a block caught mid
         // entrance, a blinking caret, a picture still loading) made this flaky: in the Nov 16 showcase re-run the same
         // seven sites flagged different blocks, or none, when looked at again (2026-11-18).
+        // One second look at both pages serves every confirmation below (parts held still, entrances, parts left blank):
+        // each used to take its own, up to six more looks, and on long pages (Joby, Zipline: custom-site round 0,
+        // 2026-12-21) a look takes minutes, so the check ran past its hour and the copy failed.
+        let second = null;
+        const secondLook = () => (second ||= (async () => ({ live: await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() })), copy: await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() })) }))());
         let copy2 = {};
         if (frozen.length) {
-          const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-          copy2 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
-          frozen = frozen.filter(([k]) => live2[k]?.moving && copy2[k] && !copy2[k].moving);
+          const { live: live2, copy } = await secondLook(); copy2 = copy;
+          const again = new Set(heldStill(live2, copy2).map(([k]) => k)); frozen = frozen.filter(([k]) => again.has(k));
         }
         frozen = frozen.map(([, m]) => m.at);
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin
@@ -446,8 +497,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
           let lost = lostEntrances(liveE, copyE);
           if (lost.length) {
-            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            const { live: live2, copy: copy3 } = await secondLook();
             const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
             lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
             // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
@@ -459,8 +509,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const blank = (S, k) => S && S[k] === false;
           let empty = Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && blank(copyM.__shown, k));
           if (empty.length) {
-            const live2 = await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() }));
-            const copy3 = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() }));
+            const { live: live2, copy: copy3 } = await secondLook();
             empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
           }
           info.motion[prof].blankOnScroll = empty.length;
@@ -577,7 +626,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     const srv2 = await serve(path.dirname(copyDir));
     try {
       const fontSwaps = fontSwapsFor(siteDir);
-      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap });
+      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap, addTime });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }

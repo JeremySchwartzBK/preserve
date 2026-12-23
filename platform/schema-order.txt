@@ -25,4 +25,7 @@ schema-brand-fonts.sql
 schema-brand-apply.sql
 schema-cta-global.sql
 schema-brand-icon.sql
+schema-email-start.sql
+schema-email-start-adobe.sql
+schema-refine-email.sql
 schema-embed-default.sql

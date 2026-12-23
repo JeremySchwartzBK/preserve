@@ -1,0 +1,84 @@
+// Starting with just an email and the ready email (src/email-start.js). Run: node test-email-start.mjs
+import assert from 'node:assert/strict';
+import { linkToken, readLinkToken, readyEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, ipKey, LINK_DAYS } from './src/email-start.js';
+
+const S = 'test-secret';
+const tok = await linkToken(S, 'k7f2qx9m', Date.UTC(2026, 11, 22));
+assert.equal(await readLinkToken(S, tok, Date.UTC(2026, 11, 23)), 'k7f2qx9m', 'link: reads back');
+assert.equal(await readLinkToken(S, tok, Date.UTC(2026, 11, 22) + (LINK_DAYS + 1) * 864e5), 'expired', 'link: expires');
+assert.equal(await readLinkToken('other', tok, Date.UTC(2026, 11, 23)), null, 'link: another secret');
+assert.equal(await readLinkToken(S, tok.replace('k7f2qx9m', 'k7f2qx9n'), Date.UTC(2026, 11, 23)), null, 'link: another Preserve');
+assert.equal(await readLinkToken(S, 'junk'), null);
+assert.notEqual(await ipKey(S, '1.2.3.4'), '1.2.3.4', 'network address never kept as is');
+
+assert.equal(siteName({ title: 'Coulson PC | Accountants', url: 'https://coulson.com/' }), 'Coulson PC');
+assert.equal(siteName({ title: '', url: 'https://www.minaab.com/x' }), 'minaab.com');
+const m = readyEmail({ title: 'Minaab', url: 'https://minaab.com', person_name: 'Nia Long' }, 'https://app.preserve.studio/?ready=x');
+assert.equal(m.subject, 'Your Preserve of Minaab is ready to review');
+assert.match(m.text, /^Hi Nia,/);
+assert.match(m.html, /Review your Preserve/);
+assert.match(readyEmail({ title: '<b>', url: 'https://a.com', person_name: 'a@b.com' }, 'l').html, /&lt;b&gt;/, 'names escaped');
+assert.match(readyEmail({ title: 'X', url: 'https://a.com', person_name: 'a@b.com' }, 'l').text, /^Hi,/, 'no name from an address');
+
+// POST /start
+const env = { TURNSTILE_SECRET: 't', EMAIL_LINK_SECRET: S, RESEND_API_KEY: 'r', SUPABASE_SECRET_KEY: 'k', SUPABASE_URL: 'https://sb.test' };
+const req = (path, body) => new Request(`https://host${path}`, { method: 'POST', headers: { origin: 'https://app.preserve.studio', 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify(body) });
+const turnstile = (ok) => async () => Response.json({ success: ok });
+let asked = null;
+const sql = (fail) => async (strings, ...vals) => { asked = { q: strings.join('?'), vals }; if (fail) throw new Error(fail); return [{ s: { token: 'tok1', copy: 'c1' } }]; };
+let r = await startByEmail(req('/start', { email: 'a@b.co', url: 'https://site.com/', turnstile: 'x' }), env, { sql: sql(), f: turnstile(true) });
+assert.equal(r.status, 200); assert.equal((await r.json()).token, 'tok1');
+assert.equal(r.headers.get('access-control-allow-origin'), 'https://app.preserve.studio');
+assert.equal(asked.vals[0], 'a@b.co'); assert.notEqual(asked.vals[3], '9.9.9.9');
+r = await startByEmail(req('/start', { email: 'a@b.co', url: 'https://site.com/', turnstile: 'x' }), env, { sql: sql(), f: turnstile(false) });
+assert.equal(r.status, 403, 'bot check failed');
+r = await startByEmail(req('/start', { email: 'a@b.co', url: 'http://localhost/', turnstile: 'x' }), env, { sql: sql(), f: turnstile(true) });
+assert.equal(r.status, 400);
+r = await startByEmail(req('/start', { email: 'a@b.co', url: 'https://site.com/', turnstile: 'x' }), env, { sql: sql('email-busy'), f: turnstile(true) });
+assert.equal((await r.json()).error, 'email-busy');
+r = await startByEmail(req('/start', { email: 'a@b.co', url: 'https://site.com/' }), { }, { sql: sql(), f: turnstile(true) });
+assert.equal(r.status, 503, 'off until its secrets are set');
+
+// POST /ready-link
+const calls = [];
+const sb = async (u, o) => { calls.push(u); if (u.endsWith('/admin/users')) return new Response('{"msg":"A user with this email address has already been registered"}', { status: 422 }); return Response.json({ properties: { hashed_token: 'h1' } }); };
+const target = (row) => async () => [row];
+r = await readyLink(req('/ready-link', { token: await linkToken(S, 'k7f2qx9m') }), env, { sql: target({ email: 'a@b.co', needs_account: true }), f: sb });
+assert.deepEqual(await r.json(), { token_hash: 'h1', copy: 'k7f2qx9m' });
+assert.ok(calls.some((u) => u.endsWith('/admin/users')), 'account made first for a guest');
+r = await readyLink(req('/ready-link', { token: await linkToken(S, 'k7f2qx9m', Date.now() - (LINK_DAYS + 1) * 864e5) }), env, { sql: target({ email: 'a@b.co' }), f: sb });
+assert.deepEqual(await r.json(), { expired: true, email: 'a@b.co' });
+r = await readyLink(req('/ready-link', { token: 'bad' }), env, { sql: target({}), f: sb });
+assert.equal(r.status, 400);
+
+// The minute check: sends, then marks.
+const sent = [], marked = [];
+const outbox = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('ready_email_outbox')) return [{ copy_id: 'k7f2qx9m', email: 'a@b.co', person_name: null, title: 'Minaab', url: 'https://minaab.com', needs_account: false }]; marked.push(vals[0]); return []; };
+await sendReadyEmails(env, outbox, async (u, o) => { sent.push({ u, b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+assert.equal(sent.length, 1); assert.equal(sent[0].b.to[0], 'a@b.co'); assert.match(sent[0].b.text, /\?ready=k7f2qx9m\./);
+assert.equal(sent[0].h['idempotency-key'], 'ready-k7f2qx9m'); assert.deepEqual(marked, ['k7f2qx9m']);
+marked.length = 0;
+await sendReadyEmails(env, outbox, async () => new Response('nope', { status: 500 }));
+assert.deepEqual(marked, [], 'not marked when the send fails');
+// The refinement emails: the round's issues in review's words; a round that stopped says so with no button.
+{
+  const row = { job_id: 'j-1', copy_id: 'k7f2qx9m', kind: 'ready', round: 1, email: 'a@b.co', person_name: 'Nia Long', title: 'Minaab', url: 'https://minaab.com', fixed: ['Logo too big'], open: ['<b>Menu</b> sticks'] };
+  const m = refineEmail(row, 'https://app.preserve.studio/?ready=x');
+  assert.equal(m.subject, 'Your refinement of Minaab is ready');
+  assert.match(m.text, /^Hi Nia,/); assert.match(m.text, /Appear fixed:\n- Logo too big/); assert.match(m.text, /Do not appear fixed:\n- <b>Menu<\/b> sticks/);
+  assert.match(m.html, /&lt;b&gt;Menu/, 'issues escaped'); assert.match(m.html, /1 appear fixed, 1 still open/);
+  const none = refineEmail({ ...row, fixed: [], open: [] }, 'l');
+  assert.doesNotMatch(none.text, /Appear fixed|not fixed/, 'no lists when the round worked on no pinned issue');
+  const failed = refineEmail({ ...row, kind: 'failed' }, 'l');
+  assert.equal(failed.subject, 'Your refinement of Minaab didn’t finish');
+  assert.match(failed.text, /investigating/); assert.doesNotMatch(failed.html, /Review your Preserve/);
+  const got = [], done = [];
+  const box = async (strings, ...vals) => (strings.join('?').includes('refine_email_outbox') ? [row] : (done.push(vals[0]), []));
+  await sendRefineEmails(env, box, async (u, o) => { got.push({ b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+  assert.equal(got.length, 1); assert.equal(got[0].h['idempotency-key'], 'refine-j-1'); assert.match(got[0].b.text, /\?ready=k7f2qx9m\./);
+  assert.deepEqual(done, ['j-1']);
+  done.length = 0;
+  await sendRefineEmails(env, box, async () => new Response('nope', { status: 500 }));
+  assert.deepEqual(done, [], 'refine: not marked when the send fails');
+}
+console.log('email start: all checks pass');

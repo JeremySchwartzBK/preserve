@@ -24,7 +24,7 @@ import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs'
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
-import { adobe, ensureKit, syncFamilies, checkConnection, LIVE_SRC, adobeLive } from './adobe.mjs';
+import { adobe, ensureKit, syncFamilies, checkConnection, settle, SETTLE_MIN, LIVE_SRC, adobeLive } from './adobe.mjs';
 import { resolveBrandFonts, resolveBrandIcon } from './brand-fonts.mjs';
 import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
@@ -145,9 +145,15 @@ async function main() {
     return [...rows.values()];
   }
   // A tour stop moved on one layout keeps its own spot there (app meta.layouts); tour.js reads it as `at`.
+  // What a stop is about (Jeremy, 2026-12-15): the parts of the page the owner selected, as selectors the tour script
+  // looks up (app meta.area, and meta.layouts[layout].area once chosen again on one layout). Strings only, capped.
+  function areaOf(area) {
+    const list = Array.isArray(area) ? area.filter((s) => typeof s === 'string' && s.length < 400).slice(0, 24) : [];
+    return list.length ? { area: list } : {};
+  }
   function layoutSpots(layouts, sel) {
     const at = Object.fromEntries(Object.entries(layouts || {}).filter(([l, a]) => ['mobile', 'desktop'].includes(l) && a?.blockId)
-      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y }]));
+      .map(([l, a]) => [l, { sel: sel(a.blockId), x: a.x, y: a.y, ...areaOf(a.area) }]));
     return Object.keys(at).length ? { at } : {};
   }
   // What the viewer draws in place of the fonts on the page (worker: fonts:<id>), from the person's choices: the
@@ -424,8 +430,8 @@ async function main() {
     }
   }
 
-  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after 30 days
-  // with no activity if it never is. The capture_due view decides; this only deletes and records it.
+  // Retention for stored captures (Jeremy, 2026-10-18): gone once the copy is accepted or deleted, or after six months
+  // (was 30 days until 2026-12-19) with no activity if it never is. The capture_due view decides; this only deletes and records it.
   async function sweepCaptures() {
     for (const k of await sql(`select id, prefix, parts, why from capture_due limit 50`)) {
       await deleteCapture(store, k);
@@ -455,6 +461,7 @@ async function main() {
   async function adobeUpkeep() {
     const rows = await sql(`select a.studio_id, a.kit_id, a.state, a.families, a.checked_at,
         a.state = 'checking' or a.checked_at is null or a.checked_at < now() - interval '1 day' as due,
+        coalesce(a.published_at > now() - interval '1 minute' * ${SETTLE_MIN}, false) as settling,
         coalesce((select jsonb_agg(v.fonts) from copy c join copy_version v on v.copy_id = c.id where c.studio_id = a.studio_id and c.status <> 'failed' and v.fonts is not null), '[]') as fonts,
         coalesce((select jsonb_agg(f.value->>'family') from studio_brand b, jsonb_each(coalesce(b.applied->'fonts', '{}')) f where b.studio_id = a.studio_id and f.value->>'use' = 'adobe'), '[]') as brand_fonts
       from studio_adobe a where a.secret_id is not null`);
@@ -467,13 +474,14 @@ async function main() {
         const [{ k }] = await sql(`select adobe_key(${lit(a.studio_id)}) as k`);
         if (!k) continue;
         const api = adobe(k);
-        let kit, families = a.families || {}, check;
+        let kit, families = a.families || {}, check, added = 0;
         try {
           kit = await ensureKit(api, a.kit_id);
-          ({ families } = await syncFamilies(api, kit, wanted, families));
-          check = a.due ? await checkConnection(api, kit) : { state: a.state, problem: null };
-        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message }; }
-        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${a.due ? ', checked_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
+          ({ families, added } = await syncFamilies(api, kit, wanted, families));
+          // A kit published this pass or a few minutes ago may not be served yet: a 404 then isn't a lapse (settle).
+          check = a.due ? settle(await checkConnection(api, kit), { prev: a.state, settling: added > 0 || a.settling }) : { state: a.state, problem: null, judged: false };
+        } catch (e) { if (!e.refused) throw e; check = { state: 'key-refused', problem: e.message, judged: true }; }
+        await sql(`update studio_adobe set kit_id = coalesce(${lit(kit)}, kit_id), families = ${lit(JSON.stringify(families))}::jsonb, state = ${lit(check.state)}, problem = ${lit(check.problem)}${check.judged ? ', checked_at = now()' : ''}${added ? ', published_at = now()' : ''} where studio_id = ${lit(a.studio_id)} and secret_id is not null`);
         log('adobe', a.studio_id, check.state, kit || '', `${Object.values(families).filter(Boolean).length} families`);
       } catch (e) { log('adobe check failed', a.studio_id, e.message); }
     }
@@ -493,7 +501,7 @@ async function main() {
           from studio_brand b where b.studio_id = c.studio_id) as brand,  -- what was applied, not the picks being made (schema-brand-apply.sql)
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
         coalesce((select array_agg(page_id) from copy_page g where g.copy_id = c.id and g.left_out_at is not null), '{}') as left_out,
-        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts') order by p.sort, p.created_at)
+        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'page', p.page_id, 'block', p.block_id, 'x', p.x, 'y', p.y, 'title', coalesce(p.meta->>'title', ''), 'body', p.body, 'layouts', p.meta->'layouts', 'area', p.meta->'area') order by p.sort, p.created_at)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is not null), '[]') as spots,
         (select jsonb_build_object('title', coalesce(p.meta->>'title', ''), 'body', p.body)
           from copy_pin p where p.copy_id = c.id and p.kind = 'tour' and p.block_id is null and p.meta->>'intro' = 'true' order by p.created_at limit 1) as intro,
@@ -510,7 +518,7 @@ async function main() {
       const status = r.status === 'ready' ? 'live' : ['paused', 'archived'].includes(r.status) && r.live_version ? 'paused' : 'review';
       // Tour stops are pinned by block; the tour script finds the block by its id or Squarespace block id.
       const sel = (id) => (id.startsWith('el:') ? id.slice(3) : id.startsWith('section:') ? `section[data-section-id="${id.slice(8)}"]` : `[id="${id}"],[data-block-id="${id}"]`);
-      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // one CTA per studio (schema-cta-global.sql)
+      const tour = { site: r.id, spots: r.spots.map((p) => ({ id: p.id, page: p.page, sel: sel(p.block), x: p.x, y: p.y, ...areaOf(p.area), ...layoutSpots(p.layouts, sel), title: p.title, body: p.body })), credits: r.credits.map((c) => ({ role: c.role, name: c.name, ...(c.url ? { url: c.url } : {}), ...(c.type === 'tool' ? { type: 'tool' } : {}) })), ...(r.studio_cta?.url ? { cta: { label: r.studio_cta.label, url: r.studio_cta.url } } : {}),  // one CTA per studio (schema-cta-global.sql)
         // The kept intro card (schema-tour-draft.sql), shown above the stops; only with stops to lead into.
         ...(r.intro && r.spots.length ? { intro: r.intro } : {}),
         // Views where the panel starts closed (schema-tour-start.sql); left out when it starts open everywhere.

@@ -1,0 +1,13 @@
+---
+// Short questions and answers. Each answer can point to a fuller Help article.
+import { fill } from '../facts.mjs';
+const { items } = Astro.props;
+---
+<div class="faq">
+  {items.map((q) => (
+    <details>
+      <summary>{fill(q.q)}</summary>
+      <p>{fill(q.a)} {q.help && <a href={`/help/${q.help}/`}>More in Help</a>}</p>
+    </details>
+  ))}
+</div>

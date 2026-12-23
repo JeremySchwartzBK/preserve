@@ -54,7 +54,10 @@ for f in htmls:
     h = re.sub(r'(<style[^>]*>)(.*?)(</style>)', lambda m: m.group(1) + scrub_css(m.group(2)) + m.group(3), h, flags=re.S)
     h = re.sub(r'style="([^"]*)"', lambda m: 'style="' + URL.sub(lambda u: 'none' if bad(u.group(2).replace('&quot;', '')) else u.group(0), m.group(1)) + '"', h)
     # Attributes still naming Squarespace (data-block-css, data-src, links to squarespace.com...): links go nowhere, the rest go.
-    h = re.sub(r'\s(href)="[^"]*(?:squarespace|sqspcdn)[^"]*"', r' \1="#"', h, flags=re.I)
+    # Not a link to a place on this same page ("#tab-squarespace"): it is no address, and the site's own code may
+    # find its links by it (a site about Squarespace whose tabs are "#...-squarespace" and "#...-shopify": the
+    # first tab's link went dead, the second tab's list showed under the first; spot check 4, 2026-12-18).
+    h = re.sub(r'\s(href)="(?!#)[^"]*(?:squarespace|sqspcdn)[^"]*"', r' \1="#"', h, flags=re.I)
     h = re.sub(r'\s(?!class=|id=|href=)([\w:-]+)="[^"]*(?:squarespace\.com|squarespace-cdn|sqspcdn|/frozen-opt/)[^"]*"', '', h, flags=re.I)
     if SHOP:
         h = re.sub(r'\s(href)="[^"]*(?:myshopify\.com|cdn\.shopify\.com|shopifycloud)[^"]*"', r' \1="#"', h, flags=re.I)

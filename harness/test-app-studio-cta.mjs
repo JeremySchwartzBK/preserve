@@ -49,6 +49,9 @@ await page.fill('#scl', 'Say hello'); await sleep(900);
 assert.equal((await cta()).applied.label, 'Book a call', 'a later change waits for the next Apply');
 await page.fill('#scl', 'Book a call'); await sleep(900);
 await tourTab();
+// The Tour tab folds an applied CTA to a preview of the button until Edit is pressed (Jeremy, 2026-12-17).
+assert.equal(await page.evaluate(() => document.querySelector('#ctasum .ctaprev')?.textContent.trim()), 'Book a call', 'the Tour tab previews the applied button');
+await page.click('#ctaedit'); await sleep(300);
 assert.deepEqual(await page.evaluate(() => [document.querySelector('#scl')?.value, document.querySelector('#scu')?.value]), ['Book a call', 'https://studio.example/contact'], 'the Tour tab shows the same CTA as Settings');
 assert.match(await text(), /This CTA is the same on all your Preserves/, 'and says it is shared');
 await page.fill('#scl', 'See the case study'); await sleep(900);
@@ -60,6 +63,8 @@ assert.equal((await cta()).applied.label, 'Book a call', 'cancel applies nothing
 await page.click('#scapply'); await sleep(400);
 await page.locator('#cdlg button[value=ok]').click(); await sleep(600);
 assert.equal((await cta()).applied.label, 'See the case study', 'yes applies it to all');
+assert.equal(await page.$('#scl'), null, 'and the fields close, back to the button (Jeremy, 2026-12-22)');
+await page.click('#ctaedit'); await sleep(300);
 await page.click('#scclear'); await sleep(400);
 assert.match(await page.locator('#cdlg').innerText(), /removes the CTA from all your Preserves, not just this one/, 'Clear from a Preserve says it reaches all of them');
 await page.locator('#cdlg button.secondary').click(); await sleep(400);

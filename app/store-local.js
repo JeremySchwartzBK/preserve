@@ -299,7 +299,8 @@ function DEMO_AUDIT(url) {
     fonts: {
       heading: [{ family: 'Fraunces', source: 'free?' }], body: [{ family: 'Founders Grotesk', source: 'site' }], button: { family: 'Founders Grotesk' },
       // An address with "adobe" in it finds a heading font from Adobe Fonts instead.
-      brand: {
+      // One with "helvetica" in it is set in fonts that come with the computer (Armin's site, 2026-12-21).
+      brand: /helvetica/.test(url) ? { heading: { family: 'Helvetica Neue', kind: 'system', google: false, faces: [] }, body: { family: 'Georgia', kind: 'system', google: false, faces: [] } } : {
         heading: /adobe/.test(url) ? { family: 'freight-display-pro', kind: 'adobe', google: false, faces: [], substitute: 'Playfair Display', class: 'serif' } : { family: 'Fraunces', kind: 'free', google: true, faces: [] },
         body: { family: 'Founders Grotesk', kind: 'upload', google: false, substitute: 'Hanken Grotesk', class: 'sans',
           faces: [{ weight: '400', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-regular.woff2`] }, { weight: '700', style: 'normal', urls: [`${url.replace(/\/$/, '')}/fonts/founders-bold.woff2`] }] },

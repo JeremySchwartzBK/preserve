@@ -19,7 +19,7 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, addStyle } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 
 // Widths compared: the two layouts a Preserve keeps, a laptop-sized window (Minaa B's color block only came apart
@@ -107,7 +107,7 @@ const measure = () => {
         }
       }
       b.lines = tops.size;
-      const pics = [], full = [];
+      const pics = [], full = [], glide = [], glides = new Map();
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
         // A text highlight (Squarespace's marker or underline drawn behind words) belongs to the words, not a picture:
@@ -137,6 +137,17 @@ const measure = () => {
           const l = q0.left + (q0.width - w) / 2, t = q0.top + (q0.height - h) / 2;
           q0 = { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
         }
+        // A picture inside a strip that glides by itself within the part (a row of brand logos running across a
+        // section) is on the page at one moment and past its edge the next: the largest logo showing was Brother's
+        // on the live page and Lenovo's in the copy, and the same strip read as "142×80 px, 213×80 on the live page"
+        // (Workgroup Store, Shopify held-back stores, 2026-12-22). Such pictures are noted whole, showing or not.
+        // The copy's strip may be one our gallery player drifts (data-pv-gal with a drift) where the live one runs on a
+        // stylesheet animation: that is a gliding strip too (the same store, a day later, still held).
+        if (q0.width >= 24 && q0.height >= 24 && !p.classList.contains('preserve-embed-still')) {
+          let mv = false;
+          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || /"drift":[1-9]/.test(x.getAttribute('data-pv-gal') || '') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
+          if (mv) glide.push([Math.round(q0.width), Math.round(q0.height)]);
+        }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
         // The still the Preserve keeps for an embedded widget is compared as a frame, below. Where the live widget
         // draws inside a custom element instead (Shopify's "Follow on Shop" button), the live page shows no picture
@@ -146,14 +157,17 @@ const measure = () => {
         // on the angle of the moment, 312 px in the copy and 248 on the live page for the same 248 px picture: its
         // own laid-out size is compared instead (Shopify round 3).
         const turned = (() => { for (let a = p; a && a !== el.parentElement; a = a.parentElement) { const m = /^matrix\(([^)]+)\)/.exec(getComputedStyle(a).transform || ''); if (m) { const v = m[1].split(',').map(Number); if (Math.abs(v[1]) > 0.01 || Math.abs(v[2]) > 0.01) return true; } } return false; })();
+        // A drawing (svg) has no offset size; its worked-out width and height are the same thing.
+        const laid = turned ? (p.offsetWidth > 0 ? [p.offsetWidth, p.offsetHeight] : [parseFloat(getComputedStyle(p).width), parseFloat(getComputedStyle(p).height)]) : null;
         if (onPage(q) && !p.classList.contains('preserve-embed-still')) full.push([Math.round(q0.width), Math.round(q0.height)]);
-        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(turned && p.offsetWidth > 0 ? [Math.round(p.offsetWidth), Math.round(p.offsetHeight)] : [Math.round(q.width), Math.round(q.height)]);
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(laid && laid[0] > 0 && laid[1] > 0 ? [Math.round(laid[0]), Math.round(laid[1])] : [Math.round(q.width), Math.round(q.height)]);
         paint.push(box(q));
       }
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
       // Each picture's whole size too, before the window's or a holder's edge cuts it: a strip that glides shows a
       // different slice of its pictures at every moment (see compareLayout).
       if (full.length) b.picsFull = full.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
+      if (glide.length) b.picsGlide = glide.sort((a, c) => c[0] * c[1] - a[0] * a[1] || c[0] - a[0]).slice(0, 4);
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
@@ -169,7 +183,12 @@ const measure = () => {
       }).filter(Boolean);
       // Content running past the window's edges (after the cuts above: only what would show on a wider window).
       let spill = 0;
-      for (const q of paint) spill = Math.max(spill, q.x + q.w - vw, -q.x);
+      // Past the window as the device has it: a phone page with something wider than the screen gets a wider layout
+      // window (innerWidth 481 on a 390 px phone) and can be dragged sideways; measured against that, the live page's
+      // own overhang read as none and the same picture in the copy, whose window stays 390, as 90 px cut off (Gaia
+      // Baby's banner picture, 2026-12-22).
+      const dw = Math.min(vw, document.documentElement.clientWidth || vw);
+      for (const q of paint) spill = Math.max(spill, q.x + q.w - dw, -q.x);
       b.spill = Math.max(0, Math.round(spill));
       b.paint = paint.slice(0, 120);
       b.clipped = clipped; // some of its text is hidden inside a strip or cropped box (a carousel): lines aren't compared
@@ -274,7 +293,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important}' }).catch(() => {});
+    await addStyle(page, 'html,body{scroll-behavior:auto!important}');
     // Through the page once so lazy pictures load and entrance animations finish, then back to the top (sticky headers
     // and scroll-shrunk headers measured as a visitor first sees them).
     const vh = await page.evaluate(() => innerHeight);
@@ -341,7 +360,11 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     // from moment to moment: Beachapalooza's gliding photo strip read as "249 px wide, 176 on the live page" for
     // pictures that are 347 px on both (2026-12-15). There the pictures' whole sizes are compared.
     const gl = (lb.moves || cb.moves) && lb.picsFull && cb.picsFull;
-    const lp = gl ? lb.picsFull[0] : lb.pics?.[0], cp = gl ? cb.picsFull[0] : cb.pics?.[0];
+    // Pictures in a strip gliding inside the part: where none of the part's other pictures is larger, the largest of
+    // the strip's pictures is compared, whichever of them is showing now.
+    const ar = (x) => (x ? x[0] * x[1] : 0), inner = (b) => b.picsGlide && ar(b.picsGlide[0]) >= ar(b.picsFull?.[0]);
+    const gi = !gl && inner(lb) && inner(cb);
+    const lp = gi ? lb.picsGlide[0] : gl ? lb.picsFull[0] : lb.pics?.[0], cp = gi ? cb.picsGlide[0] : gl ? cb.picsFull[0] : cb.pics?.[0];
     if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)

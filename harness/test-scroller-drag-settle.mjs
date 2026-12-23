@@ -20,5 +20,13 @@ try {
   assert.equal(await x(), 0, 'pulled half a slide back: the one before');
   await pull(450, 420);
   assert.equal(await x(), 0, 'a small nudge returns');
+  // A row whose items stop only at the first of each group of three (a theme that pages its products three at a time):
+  // let go after a pull of less than a group, it went to the nearest item, where the row's own stops then pulled it
+  // all the way back, and "dragging does nothing" held the copy (Weingut Fürst's two rows, Shopify round 4,
+  // 2026-12-22). The row settles on its own stops: the next group.
+  const item = (i) => `<div style="flex:0 0 300px;height:200px;scroll-snap-align:${i % 3 ? 'none' : 'start'};background:hsl(${i * 40},60%,50%)"></div>`;
+  await page.setContent(`<!doctype html><body style="margin:0"><div id="row" data-pv-scr='{"id":0,"drag":1}' style="display:flex;overflow-x:scroll;scroll-snap-type:x mandatory;width:900px;height:200px">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(item).join('')}</div>${SCROLLER_SCRIPT}</body>`);
+  await page.mouse.move(700, 100); await page.mouse.down(); await page.mouse.move(280, 100, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(1500);
+  assert.equal(await x(), 900, 'pulled a little over one item of a row that stops by threes: the next group, not back to the start');
   console.log('scroller drag settle: ok');
 } finally { await browser.close(); }

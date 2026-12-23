@@ -12,10 +12,12 @@
 //   hover     { block: frac }   largest share of the block that changed while the mouse swept over the screen (desktop)
 //   drag      { block: { idle, dragged } }  carousels/strips: change from a drag vs. change from waiting as long
 //   followers n                small things that follow the mouse (desktop), left out of the hover pictures
+//   back      { key: [r, g, b, height] }    sections: the plain backdrop colour while the section is in view, and how tall the section is
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
@@ -23,7 +25,7 @@ import { ANCHOR } from './check.mjs';
 export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
 export const SCREENS = 3;             // screens hovered (desktop), as probeMotion watches
 const HOVER_GRID = [4, 6];            // rows x columns the mouse visits on each screen
-const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14;
+const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14, MAX_BACKS = 16;
 const PX = 48;                        // a pixel counts as changed past this sum of channel differences (probeMotion's)
 
 // Share of a rectangle (in a screenshot's pixels) that changed between two screenshots; b may be offset by (dx, dy).
@@ -44,24 +46,47 @@ function changed(a, b, r, dx = 0, dy = 0) {
 // scroll moved the picture three times further than the box allowed for (Colorize, 2026-11-28: a still sign-up section
 // read as 56% changed by the scroll).
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
+// The plain colour behind a rectangle of a screenshot, read down its two side edges where a section shows its backdrop
+// and little else: [r, g, b] when nearly every point there is one colour, null when the edges show a picture, a
+// gradient or anything else that is not one colour. Exported for its test.
+export function flatColour(png, r) {
+  const pts = [];
+  for (const x of [r.x + 4, r.x + r.w - 5]) for (let y = r.y + 4; y < r.y + r.h - 4; y += 6) {
+    if (x < 0 || x >= png.width || y < 0 || y >= png.height) continue;
+    const i = (y * png.width + x) * 4; pts.push([png.data[i], png.data[i + 1], png.data[i + 2]]);
+  }
+  if (pts.length < 12) return null;
+  const mid = [0, 1, 2].map((c) => pts.map((p) => p[c]).sort((m, n) => m - n)[pts.length >> 1]);
+  const near = pts.filter((p) => Math.abs(p[0] - mid[0]) + Math.abs(p[1] - mid[1]) + Math.abs(p[2] - mid[2]) <= 24).length;
+  return near >= pts.length * 0.92 ? mid : null;
+}
+const colourGap = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 const r3 = (v) => +v.toFixed(3);
 
 // Leaf blocks on screen (as probeMotion picks them), in viewport pixels.
 const blocksOnScreen = (page) => page.evaluate(() => {
   const sel = '[id^="block-"],[data-block-id]';
-  return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel)).map((b) => {
+  const els = [];
+  const out = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel)).map((b) => {
     const r = b.getBoundingClientRect();
     const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
-    return x1 - x0 < 24 || y1 - y0 < 24 ? null : { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+    if (x1 - x0 < 24 || y1 - y0 < 24) return null;
+    els.push(b);
+    return { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
   }).filter(Boolean);
+  window.__pvBlocksSeen = els;
+  return out;
 });
+// Where each of those blocks sits in the page's layout, in window pixels: by the boxes it is laid out in, so a block
+// a hover lifts or tilts (a transform) stays where it was, and only a block the page itself moved reads as moved.
+const blockTops = (page) => page.evaluate(() => (window.__pvBlocksSeen || []).map((e) => { let y = 0; for (let a = e; a; a = a.offsetParent) y += a.offsetTop; return y - scrollY; }));
 
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
-  const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, at: {} };
+  const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, back: {}, at: {} };
   const remember = (at) => { if (at?.blockId && !out.at[at.blockId]) out.at[at.blockId] = at; };
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -72,7 +97,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     }
     // Jumps, not smooth scrolling (some sites set it), so a section is measured where the page says it is; and no text
     // selection, which a mouse drag would otherwise paint blue.
-    await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}' }).catch(() => {});
+    await addStyle(page, 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}');
     await page.mouse.move(0, 0);
     const vh = await page.evaluate(() => innerHeight), vw = await page.evaluate(() => innerWidth);
     // Through the page once, so lazy pictures load and entrance animations have run before anything is compared.
@@ -171,16 +196,28 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-vid-hide-hover'; st.textContent = sel.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + ', [data-pv-hover-hide]{visibility:hidden!important}'; document.head.appendChild(st); }, VIDEO_SELECTOR).catch(() => 0);
       for (let s = 0; s < SCREENS && s * vh < H; s++) {
         await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), s * vh); await page.mouse.move(0, 0); await sleep(1500);
-        const blocks = await blocksOnScreen(page);
-        const base = await shot(page); await sleep(600); const idleShot = await shot(page);
+        // The picture everything is compared with is one taken while nothing on the page was moving.
+        let blocks, t0, base;
+        for (let k = 0; k < 3; k++) {
+          blocks = await blocksOnScreen(page); t0 = await blockTops(page); base = await shot(page);
+          const t1 = await blockTops(page); if (!t1.some((t, i) => Math.abs(t - t0[i]) > 0.5)) break; await sleep(700);
+        }
+        await sleep(600); const idleShot = await shot(page);
         const best = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
           const cc = r % 2 ? cols - 1 - c : c; // back and forth, as a hand would
           await page.mouse.move(Math.round(vw * (cc + 0.5) / cols), Math.round(vh * (r + 0.5) / rows), { steps: 4 });
           await sleep(350);
+          // A block the page moved while the mouse was about (a self-playing slideshow above it changing height: Minnie
+          // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
+          // shapes read as reacting to the mouse on the live page only, 2026-12-21) is compared where it went, not
+          // where it was. A picture taken while the page was still moving tells nothing and is passed over.
+          const tb = await blockTops(page);
           const sh = await shot(page);
-          for (const b of blocks) best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b));
+          const ta = await blockTops(page);
+          if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
+          blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }
         for (const b of blocks) {
           const idle = changed(base, idleShot, b);
@@ -246,8 +283,8 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     }
 
     // 4b. Arrows beside a row the browser scrolls sideways (most Shopify product rows): each likely arrow is pressed
-    // and the rows it moves are counted (scrollers.mjs). Every platform but Squarespace for now, like the capture's side of it.
-    if (otherPlatform()) {
+    // and the rows it moves are counted (scrollers.mjs). On every platform, like the capture's side of it.
+    {
       const ar = await probeScrollArrows(page);
       for (const [k, v] of Object.entries(ar)) { out.arrows[k] = v.n; remember(v.at); }
     }
@@ -262,7 +299,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.goto(url, { waitUntil: 'load', timeout: 90000 });
       await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
       if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
-      await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}' }).catch(() => {});
+      await addStyle(page, 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}');
       await page.mouse.move(0, 0);
       const H2 = await page.evaluate(() => document.documentElement.scrollHeight);
       for (let y = 0; y < H2; y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await sleep(300); }
@@ -291,6 +328,44 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       }
       return list;
     }, MAX_SECTIONS);
+    // Each section's backdrop while it is in view, before anything is hidden (a site can draw every section's backdrop
+    // on one layer pinned to the window, and choose which by the section in view): one plain colour, the same in two
+    // pictures taken a moment apart, so a backdrop that is still fading in is left out. One section per place down
+    // the page (slides and panels that share a place count once), none inside a pinned layer. compareBehavior holds
+    // the copy's to the live page's.
+    const backs = await page.evaluate((max) => {
+      const list = [], tops = [], seen = {};
+      for (const s of document.querySelectorAll('section[data-section-id],.shopify-section[id],main > section,[data-pv-part]')) {
+        const r = s.getBoundingClientRect();
+        let pinned = false; for (let a = s; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { pinned = true; break; }
+        const top = Math.round(r.top + scrollY); if (pinned) continue;
+        const k = s.getAttribute('data-section-id') ? 'section:' + s.getAttribute('data-section-id') : s.id || s.getAttribute('data-pv-part'); if (!k) continue;
+        // A name the page uses for two sections says nothing about which is which: neither is read.
+        seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) { const i = list.indexOf(k); if (i >= 0) list.splice(i, 1); continue; }
+        if (list.length >= max || r.height < 120 || r.width < innerWidth * 0.6 || tops.some((t) => Math.abs(t - top) < 60)) continue;
+        tops.push(top); s.dataset.pvBackUnit = k; list.push(k);
+      }
+      return list;
+    }, MAX_BACKS).catch(() => []);
+    const tBack = Date.now();
+    const box = (k) => page.evaluate((k) => { const r = document.querySelector(`[data-pv-back-unit="${k}"]`).getBoundingClientRect(); const y = Math.max(0, Math.round(r.top)); return { x: Math.max(0, Math.round(r.left)), y, w: Math.min(innerWidth, Math.round(r.width)), h: Math.min(innerHeight, Math.round(r.bottom)) - y, top: Math.round(r.top + scrollY), full: Math.round(r.height) }; }, k);
+    for (const k of backs) {
+      const q0 = await box(k);
+      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.max(0, q0.top - Math.round(vh * 0.1))); await sleep(700);
+      const q1 = await box(k), p1 = await shot(page); await sleep(300); const q2 = await box(k), p2 = await shot(page);
+      if (q1.h < 120 || q1.w < 60 || q1.y !== q2.y || q1.h !== q2.h) continue;
+      const c1 = flatColour(p1, q1), c2 = flatColour(p2, q2);
+      if (c1 && c2 && colourGap(c1, c2) <= 12) out.back[k] = [...c2, q1.full];
+    }
+    // A second visit to each, some seconds on: a backdrop that changes colour on a timer (a set of colour themes taking
+    // turns) is at a different point of its round on the live page and in the copy, and is left out.
+    const wait2 = 5000 - (Date.now() - tBack); if (Object.keys(out.back).length && wait2 > 0) await sleep(wait2);
+    for (const k of Object.keys(out.back)) {
+      const q0 = await box(k);
+      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.max(0, q0.top - Math.round(vh * 0.1))); await sleep(500);
+      const c3 = flatColour(await shot(page), await box(k));
+      if (!c3 || colourGap(c3, out.back[k]) > 12) delete out.back[k];
+    }
     const d = Math.round(vh * 0.25);
     // Parts pinned to the window or sticking to its top (found once, a little way down the page, where they show).
     await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(400);
@@ -304,6 +379,31 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         e.setAttribute('data-pv-pinned', ''); n++;
       }
     }).catch(() => 0);
+    // A bar the window holds across its top down the page (a header that follows the scroll): looked for here and one
+    // screen further down, and counted only where it is held at both. No picture comparison sees one that scrolls
+    // away in the copy, since every picture here is lined up on the part itself: Escale Designs' copy lost the mark
+    // its header takes on the first scroll, the header left with the page, and the copy read as matching (Shopify
+    // working set, seen by eye 2026-12-22). Every platform but Squarespace until a site check there.
+    // PRESERVE_OFF=topBarHeld
+    if (otherPlatform() && !ruleOff('topBarHeld')) {
+      const bar = () => page.evaluate(() => {
+        let best = null;
+        for (const e of document.querySelectorAll('[data-pv-pinned]')) {
+          const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
+          const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+          if (r.top > 4 || r.bottom < 20 || r.width < innerWidth * 0.6 || r.height < 20 || r.height > innerHeight * 0.4) continue;
+          if (s.visibility === 'hidden' || +s.opacity < 0.5 || s.pointerEvents === 'none') continue;
+          if (!best || r.height > best[1]) best = [e, r.height];
+        }
+        return best ? { h: Math.round(best[1]), at: window.__preserveAnchor ? window.__preserveAnchor(best[0]) : null } : null;
+      }).catch(() => null);
+      const b1 = await bar();
+      await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
+      const b2 = await bar();
+      const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null };
+      await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
+    }
     for (const k of units) {
       const isHead = k === 'el:header';
       // Start with the section's top a little below the top of the screen (the header from the top of the page).
@@ -341,11 +441,35 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         if (!document.getElementById('pv-pin-hide')) { const st = document.createElement('style'); st.id = 'pv-pin-hide'; st.textContent = '[data-pv-hid],[data-pv-hid] *{visibility:hidden!important;transition:none!important}'; document.head.appendChild(st); }
         for (const e of new Set([...document.querySelectorAll('header,#header,.header'), ...pinned])) e.setAttribute('data-pv-hid', '');
       }, k);
-      const r1 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
-      const a = await shot(page); await sleep(500); const a2 = await shot(page);
+      const at1 = () => page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }, k);
+      let r1 = await at1(), a = await shot(page);
+      for (let k1 = 0; k1 < 2; k1++) { const q = await at1(); if (Math.abs(q.top - r1.top) <= 0.5 && Math.abs(q.left - r1.left) <= 0.5) break; await sleep(700); r1 = await at1(); a = await shot(page); }
+      await sleep(500); const a2 = await shot(page);
       await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1 + (isHead ? Math.round(vh * 0.6) : d)); await sleep(800);
-      const r2 = await page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
-      const b = await shot(page);
+      // The second picture is taken again (twice at most) when the section moved while it was taken: a slideshow above
+      // it changing height carried it down part-way through, and a plain section read as changing with the scroll on
+      // the live page only (Minnie Bird's "get the app" section, 2026-12-21).
+      const where = () => page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
+      let r2 = await where(), b = await shot(page);
+      for (let k2 = 0; k2 < 2; k2++) { const r3b = await where(); if (Math.abs(r3b.top - r2.top) <= 0.5 && Math.abs(r3b.left - r2.left) <= 0.5) break; await sleep(700); r2 = await where(); b = await shot(page); }
+      // A section that changed is looked at once more with the page scrolled back to where the first picture was
+      // taken. What plays with the scroll looks as it did there again; what changes by itself, slower than the half
+      // second "idle" look catches, does not: a row of photos that slides on every three seconds changed between the
+      // two pictures on the live page in about half of all looks, read as "changes as the page scrolls on the live
+      // page, not in the copy", and three copies of one site were held for it in one evening, each right
+      // (2026-12-22). "back" is how far the section is from its first look once scrolled back. PRESERVE_OFF=scrollBack
+      let back = null;
+      if (!ruleOff('scrollBack')) {
+        const dy0 = Math.round(r2.top - r1.top), dx0 = Math.round(r2.left - r1.left), t0 = Math.max(0, Math.round(r1.top), -dy0), b0 = Math.min(vh, Math.round(r1.top + r1.h), vh - dy0);
+        const rc = { x: Math.max(0, Math.round(r1.left)), y: t0, w: Math.min(vw, Math.round(r1.w)), h: b0 - t0 };
+        if (rc.h >= 60 && rc.w >= 60 && changed(a, b, rc, dx0, dy0) >= SCROLL_REACT) {
+          await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1); await sleep(800);
+          let r3c = await where(), a3 = await shot(page);
+          for (let k3 = 0; k3 < 2; k3++) { const q = await where(); if (Math.abs(q.top - r3c.top) <= 0.5 && Math.abs(q.left - r3c.left) <= 0.5) break; await sleep(700); r3c = await where(); a3 = await shot(page); }
+          const ddy = Math.round(r3c.top - r1.top), ddx = Math.round(r3c.left - r1.left), t3 = Math.max(0, Math.round(r1.top), -ddy), b3 = Math.min(vh, Math.round(r1.top + r1.h), vh - ddy);
+          if (b3 - t3 >= 60) back = r3(changed(a, a3, { x: rc.x, y: t3, w: rc.w, h: b3 - t3 }, ddx, ddy));
+        }
+      }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) e.removeAttribute('data-pv-hid'); });
       if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-bg]')) { const [v, pr] = e.dataset.pvBg.split('|'); e.style.removeProperty('background'); if (v) e.style.setProperty('background', v, pr); delete e.dataset.pvBg; } for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
@@ -353,7 +477,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const top = Math.max(0, Math.round(r1.top), -dy), bottom = Math.min(vh, Math.round(r1.top + r1.h), vh - dy);
       const rect = { x: Math.max(0, Math.round(r1.left)), y: top, w: Math.min(vw, Math.round(r1.w)), h: bottom - top };
       if (rect.h < 60 || rect.w < 60) continue;
-      out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)) };
+      out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)), ...(back != null ? { back } : {}) };
     }
     await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
@@ -367,8 +491,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 // Drag and scroll need more: a scroll moves a whole section's worth of pixels, and Jeremy didn't notice a parallax
 // background that moved 14% of a section (Breathpod) or a strip that moved 5% when dragged (La Playa), 2026-11-11.
 export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
+// Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
+export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -390,7 +516,28 @@ export function compareBehavior(live, copy, layout) {
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
     const c = copy.scroll?.[k];
+    // (Not what did not go back to its first look with the page scrolled back: that changes by itself, see "back".)
+    if (s.back != null && s.back >= s.scrolled / 2) continue;
     if (s.idle < 0.01 && s.scrolled >= SCROLL_REACT && c && c.idle < 0.01 && c.scrolled < s.scrolled / 3) lost['scroll-effect-lost'].push({ at: at(k), detail: `${k} changes as the page scrolls on the live page (${Math.round(s.scrolled * 100)}%), not in the copy (${Math.round(c.scrolled * 100)}%)` });
   }
+  // A section whose backdrop is one plain colour on both sides, and a clearly different one in the copy: a site that
+  // gives each section its backdrop while it is in view, where the copy chose the wrong section, showed a navy section
+  // white with its white logos gone, and every other check passed it (2026-12-22). Pictures, films and gradients are
+  // not plain and are left to the picture comparisons.
+  for (const [k, l] of Object.entries(live.back || {})) {
+    const c = copy.back?.[k];
+    // Only where the two sections are about as tall: one far taller or shorter is not the same section, or is one whose
+    // length the page-length check already speaks for.
+    if (c && colourGap(l, c) > BACK_GAP && Math.min(l[3], c[3]) >= Math.max(l[3], c[3]) * 0.7) lost['section-backdrop-differs'].push({ at: at(k), detail: `${k} has a rgb(${l.slice(0, 3).join(', ')}) backdrop while it is in view on the live page, rgb(${c.slice(0, 3).join(', ')}) in the copy` });
+  }
+  // A bar held across the window's top down the live page (at both depths looked at) that the copy holds at neither.
+  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
+  // The other way round: no bar is across the top at either depth on the live page, and one is at both in the copy.
+  // A header that slides away as the page goes down and comes back going up was never watched by the capture where
+  // the window takes hold of it only after the first scroll, and the copy's header stayed over the page all the way
+  // down; the check read the copy as matching (Lobie, seen by eye; Shopify working set, 2026-12-23). The check goes
+  // down the page, so a header that turns with the direction is away at both depths. With topBarHeld's platforms.
+  // PRESERVE_OFF=topBarStays
+  if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
   return lost;
 }

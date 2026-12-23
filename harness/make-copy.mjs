@@ -24,11 +24,12 @@ import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
-import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
+import { loadPins, loadAllPins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
 import { fixPins, keepFixes } from './fix-pins.mjs';
+import { captureProgress } from './capture-progress.mjs';
 import { shareFiles } from './share-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +55,14 @@ const job = { id, url, state: 'working', step: null, steps: [], startedAt: new D
 const save = () => fs.writeFileSync(path.join(siteDir, 'job.json'), JSON.stringify(job, null, 1));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ...a);
 
-const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 45;
+// How long one page's check may take. Forty-five minutes until 2026-12-19: in the five days before, 103 checks ran on
+// the live runner, one in ten took over 36 minutes, one finished 15 seconds short of the limit and two were stopped
+// at it (one on both tries, so the site never got a copy). A long page with a lot of motion takes 44 minutes on a
+// development machine with no part hanging: the live page, each layout and the other window widths all take long.
+const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
+// How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
+// five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
+const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
@@ -120,8 +128,12 @@ const PLATFORM_SIGNS = {
   shopify: /cdn\.shopify\.com|Shopify\.theme|shopify-features/i,
   webflow: /data-wf-site=|website-files\.com/i,
 };
-// Prototype (not for production): PRESERVE_PLATFORMS=shopify,webflow adds those to the covered list.
-const COVERED = ['squarespace', ...(process.env.PRESERVE_PLATFORMS || '').split(',').filter((x) => PLATFORM_SIGNS[x])];
+// Prototype (not for production): PRESERVE_PLATFORMS=shopify,webflow adds those to the covered list. "any" (custom-built
+// sites, 2026-12-21) also takes a page that shows none of the signs above; the capture has no "custom" branch, so the page
+// goes through the same platform-neutral steps as any other site that isn't Squarespace.
+const ENV_PLATFORMS = (process.env.PRESERVE_PLATFORMS || '').split(',').map((x) => x.trim());
+const COVERED = ['squarespace', ...ENV_PLATFORMS.filter((x) => PLATFORM_SIGNS[x])];
+const ANY_PAGE = ENV_PLATFORMS.includes('any');
 async function checkUrl(p) {
   const pre = await step('check-url', async () => {
     const r = await fetch(p.url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
@@ -139,7 +151,7 @@ async function checkUrl(p) {
       finally { await b.close().catch(() => {}); }
     }
     const seen = Object.keys(PLATFORM_SIGNS).filter((k) => PLATFORM_SIGNS[k].test(html));
-    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || null, passwordPage: passwordPage(html, finalUrl, seen) };
+    return { status, finalUrl, seen, platform: COVERED.find((k) => seen.includes(k)) || (ANY_PAGE && !seen.length && /<html|<body/i.test(html) ? 'any' : null), passwordPage: passwordPage(html, finalUrl, seen) };
   });
   if (p.path === '') job.preflight = pre;
   if (pre.platform && pre.platform !== 'squarespace') process.env.PRESERVE_PLATFORM = pre.platform;
@@ -151,7 +163,9 @@ async function checkUrl(p) {
 // 2-4. One page: capture the live page at phone and desktop width, build the script-free fast copy, export it as plain
 // files for a static host.
 async function pageTask(p) {
-  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], 20 * 60e3));
+  // Stopped at its limit, it says how far the capture had got, so a site that never finishes says where it sat.
+  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], CAPBUILD_CAP_MIN * 60e3)
+    .catch((e) => { if (/timed out/.test(e.message)) e.message += ` (${captureProgress(p.siteDir)})`; throw e; }));
   fs.rmSync(p.stage, { recursive: true, force: true });
   p.exportReport = await step('export', async () => { const o = await run('node', ['export-static.mjs', p.siteDir, path.basename(p.stage), path.dirname(p.stage)], 15 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'export-report.json'), JSON.stringify(r, null, 1)); return r; });
   // Our own stylesheet in place of Squarespace's: what each element displays, no Squarespace code or naming.
@@ -249,7 +263,7 @@ try {
     }
     await finish();
     // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
-    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); }
+    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); if (p.verdict.info?.pins) p.verdict.info.pins = pressesNeedAFix(p.verdict.info.pins, mine); }
     for (const p of pages) await forPage(p, async () => {
       // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
       if (p.verdict.reasons?.some((r) => r.spots?.length)) {

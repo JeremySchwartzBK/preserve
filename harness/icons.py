@@ -36,7 +36,9 @@ def heart(k=1.0, hole=False):
 chevron = poly([(100, 15), (45, 50), (100, 85), (70, 100), (0, 50), (70, 0)])                      # pointing left
 arrow = poly([(10, 50), (50, 14), (50, 36), (90, 36), (90, 64), (50, 64), (50, 86)])
 small_arrow = scale(arrow, 0.5)
-thin_chevron = path([(66, 6), (22, 50), (66, 94)], 5)
+# Fills its box edge to edge, as each drawing is fitted into the original icon's box: drawn inside a margin it came out
+# half as wide as the live arrow (a summary carousel's pager, spot check 3, 2026-12-17).
+thin_chevron = poly([(92, 0), (0, 50), (92, 100), (100, 95.6), (15.7, 50), (100, 4.4)])
 x_mark = rot(poly([(41, 10), (59, 10), (59, 41), (90, 41), (90, 59), (59, 59), (59, 90), (41, 90), (41, 59), (10, 59), (10, 41), (41, 41)]), 45)  # one outline, so it can also be cut out
 info_i = circle(54, 18, 9) + poly([(40, 36), (62, 36), (52, 80), (64, 80), (62, 90), (34, 90), (44, 46), (36, 46)])
 

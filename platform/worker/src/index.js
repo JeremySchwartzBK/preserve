@@ -50,17 +50,23 @@ const UI_SANS = '"Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif'
 const js = (s) => JSON.stringify(s).replace(/[\u0080-\uffff<>]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 // The "this is a snapshot" note for clicks on links, forms and checkout. Every Preserve page carries the copy of this
 // script from when it was made (harness/build.mjs REPLICA_SCRIPT), with that day's wording. The viewer swaps it for
-// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs. Copies name Squarespace's
+// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs: everything from the
+// click listener on is the same text there and here, and harness/test-replica-in-step.mjs fails when it is not. Copies name Squarespace's
 // classes ps- where the live page says sqs- (the copy's own stylesheet), and that rename reaches the copy's own script
 // but not this one, so both names are listed: with only .sqs-add-to-cart-button, Add to cart did nothing in every
 // Preserve (BLS Child Development Center, Jeremy's spot check 2026-12-11; gap row 174), while the check, which served
 // the copy's own script, saw the note.
 const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
-var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');if(!a)return;
-if(a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action],[aria-controls]')||a.closest('[data-pv-actc]'))return;
+var SELF='[data-pv-gal],[data-pv-swiper],[data-pv-scr],[data-pv-tick],[data-pv-reveal],.slick-slider,.swiper,.flickity-enabled,.splide,.glide,.keen-slider';var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
+document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-pv-scr-by],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-swiper-next],[data-pv-swiper-prev]'))return;var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');
+var b=a?(/^(BUTTON|INPUT)$/.test(a.tagName)?a:null):(e.target.closest&&e.target.closest('button,[role=button],input[type=button]'));if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}
+if(!a)return;
+if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
+if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]')){if(buy)shown(a);return}
+if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at'))){if(buy)shown(a);return}
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
+function shown(a){var id=a.getAttribute('aria-controls'),g=id&&document.getElementById(id),P=[[.5,.5],[.9,.5],[.1,.5],[.5,.9]],at=function(p){return document.elementFromPoint(innerWidth*p[0],innerHeight*p[1])},h=g?0:P.map(at);if(id&&!g)return;setTimeout(function(){if(g){var q=g.querySelectorAll('*');for(var i=0;i<q.length&&i<400;i++){var r=q[i].getBoundingClientRect();if(r.width>40&&r.height>40&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth)return}}else for(var k=0;k<P.length;k++)if(at(P[k])!==h[k])return;toast(FORM)},500)}
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
 export const currentReplica = (html) => html.replace(/<script id="preserve-replica">[\s\S]*?<\/script>/, () => REPLICA_SCRIPT);
@@ -145,6 +151,185 @@ async function lookup(env, key) {
 // outlined while choosing. Pins sent by the app are drawn inside their blocks, so they scroll with the page.
 // An id Squarespace makes up as the page loads (yui_<time>_<n>, without block- in front) differs between the phone and
 // desktop copies, so a pin is anchored by the block or section id instead (Coulson PC Tour stop 2, 2026-11-30).
+// Selecting what a Tour stop is about (Jeremy, 2026-12-15/18), in the app's review frame. The app turns it on with
+// {type:'preserve-area-mode', on, sels}; while on, the page's parts light up under the pointer. A click picks one part,
+// shift-click (or Cmd/Ctrl) adds or takes one away, and dragging a box picks every part mostly inside it (shift-drag
+// adds). Each change is sent back as {type:'preserve-area', sels, blockId, x, y, layout, label}: selectors the
+// visitors' tour script looks up (tour.js areaOf), plus the block and point of the first part, as a stop's pin has
+// always been stored, so older readers still find it.
+// Written as a plain function and sent as its own source, so nothing in it is escaped by hand.
+function areaBridge() {
+  var P = window.parent, on = false, layer = null, hover = null, band = null, marks = [], picked = [], drag = null;
+  var PARTS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,a,button,img,video,iframe,picture,figure,svg,canvas,form,input,textarea,select';
+  function layout() { return innerWidth < 768 ? 'mobile' : 'desktop'; }
+  function seen(e) { if (!e || e === document.body) return false; var r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity !== 0; }
+  // Anything covering most of the window (the page's main wrapper, a whole section) is never picked by a click or a
+  // drag: picking it selected the whole page (Jeremy, 2026-12-18). Pictures are the exception.
+  function area(e) { var r = e.getBoundingClientRect(); return r.width * r.height; }
+  function big(e) { return !/^(IMG|VIDEO|PICTURE|CANVAS|svg)$/i.test(e.tagName) && area(e) > 0.6 * innerWidth * innerHeight; }
+  // Text the element holds itself (not only inside its children): a number in a stats row, a label in a div.
+  function ownText(e) { for (var n = e.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.nodeValue)) return true; return false; }
+  function isPart(e) { return e.matches(PARTS) || ownText(e); }
+  // The part under a point: the outermost of the page's own pieces (a heading, a paragraph, a picture, a button, any
+  // text) that holds it; else the small box it sits in. Empty background picks nothing.
+  function partAt(x, y) {
+    layer.style.pointerEvents = 'none';
+    var e = document.elementFromPoint(x, y);
+    layer.style.pointerEvents = 'auto';
+    if (!e || e === document.documentElement || e === document.body) return null;
+    var best = null;
+    for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
+    if (best) return frameOf(best) || best;
+    var pic = pictureAt(x, y); if (pic) return frameOf(pic) || pic;
+    if (big(e) || !seen(e)) return null;
+    for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
+    return frameOf(c) || c;
+  }
+  // The picture under a point when what the pointer hits is a see-through layer laid over it (an image block's link
+  // overlay, a hero's text layer, a picture the site set to ignore the pointer): the smallest picture that holds the
+  // point. Pictures couldn't be clicked on such sites (Jeremy, 2026-12-23: a hero and large images; a footer's badges).
+  function pictureAt(x, y) {
+    var best = null, ba = Infinity;
+    document.querySelectorAll('img,picture,video,canvas,svg').forEach(function (m) {
+      if (layer.contains(m) || m.ownerSVGElement) return;
+      var r = m.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom || !seen(m) || r.width * r.height >= ba) return;
+      best = m; ba = r.width * r.height;
+    });
+    return best;
+  }
+  // A part inside a sliding strip (a carousel's track behind its window) is replaced by that window, which stays
+  // put while the cards slide (Jeremy, 2026-12-18). The window is the nearest box that clips its contents and holds
+  // much more than it shows.
+  function frameOf(e) {
+    for (var a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      var s = getComputedStyle(a);
+      if (/hidden|clip|auto|scroll/.test(s.overflowX) && a.scrollWidth > a.clientWidth * 1.3 + 40 && seen(a) && !big(a)) return a;
+      if (/hidden|clip|auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight * 1.3 + 40 && a.clientHeight > 40 && seen(a) && !big(a)) return a;
+    }
+    return null;
+  }
+  function framed(list) {
+    var out = [];
+    list.forEach(function (e) { var f = frameOf(e) || e; if (out.indexOf(f) < 0) out.push(f); });
+    return out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); });
+  }
+  function stableId(e) { return e.id && !/^yui_/.test(e.id) ? e.id : ''; }
+  // A selector that finds the part again in the served page: from the nearest block, section or element with an id
+  // of its own, then child by child.
+  function selOf(e) {
+    var steps = [];
+    for (var a = e; a && a !== document.documentElement; a = a.parentElement) {
+      if (a === document.body) { steps.unshift('body'); break; }
+      var id = stableId(a);
+      if (id) { steps.unshift('[id="' + id.replace(/"/g, '\\"') + '"]'); break; }
+      var bid = a.getAttribute('data-block-id'); if (bid) { steps.unshift('[data-block-id="' + bid.replace(/"/g, '\\"') + '"]'); break; }
+      var sid = a.getAttribute('data-section-id'); if (sid) { steps.unshift('section[data-section-id="' + sid.replace(/"/g, '\\"') + '"]'); break; }
+      var i = 1, s = a; while ((s = s.previousElementSibling)) if (s.tagName === a.tagName) i++;
+      steps.unshift(a.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
+    }
+    return steps.join(' > ');
+  }
+  function blockOf(e) {
+    var b = e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]') || e.closest('header,footer') || document.body;
+    if (b === document.body) return { b: b, id: 'el:body' };
+    if (/^(HEADER|FOOTER)$/.test(b.tagName) && !b.id) return { b: b, id: 'el:' + b.tagName.toLowerCase() };
+    return { b: b, id: stableId(b) || b.getAttribute('data-block-id') || (b.getAttribute('data-section-id') ? 'section:' + b.getAttribute('data-section-id') : b.id) };
+  }
+  function box(cls) { var d = document.createElement('div'); d.className = cls; layer.appendChild(d); return d; }
+  function put(d, r) { d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px'; d.style.height = r.height + 'px'; d.style.display = 'block'; }
+  function draw() {
+    marks.forEach(function (m) { m.remove(); }); marks = [];
+    picked.forEach(function (e) { var m = box('pa-pick'); put(m, e.getBoundingClientRect()); marks.push(m); });
+  }
+  // done: the owner let go without Shift, so the app goes straight on to the note (Jeremy, 2026-12-18: no Done step).
+  function send(done) {
+    draw();
+    var first = picked[0], msg = { type: 'preserve-area', sels: picked.map(selOf), layout: layout(), page: location.pathname, done: !!done };
+    if (first) {
+      var k = blockOf(first), br = k.b.getBoundingClientRect(), r = first.getBoundingClientRect();
+      if (k.id === 'el:body' || r.top < br.top - 1 || r.bottom > br.bottom + 1) {
+        msg.blockId = 'el:' + selOf(first); msg.x = 0; msg.y = 0;
+      } else {
+        msg.blockId = k.id;
+        msg.x = +Math.min(1, Math.max(0, (r.left - br.left) / (br.width || 1))).toFixed(3);
+        msg.y = +Math.min(1, Math.max(0, (r.top - br.top) / (br.height || 1))).toFixed(3);
+      }
+      msg.label = (first.innerText || first.getAttribute('alt') || first.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    }
+    P.postMessage(msg, '*');
+  }
+  // Parts a dragged box takes in: their middle is inside the box and so is at least half of them. The outermost ones
+  // only, so a heading is picked rather than each of its words.
+  function within(r) {
+    var out = [];
+    document.querySelectorAll('body *').forEach(function (e) {
+      if (layer.contains(e) || !isPart(e) || !seen(e) || big(e)) return;
+      var q = e.getBoundingClientRect(), cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2;
+      if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return;
+      var ix = Math.min(q.right, r.right) - Math.max(q.left, r.left), iy = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+      if (ix > 0 && iy > 0 && ix * iy >= 0.5 * q.width * q.height) out.push(e);
+    });
+    return framed(out.filter(function (e) { return !out.some(function (o) { return o !== e && o.contains(e); }); }));
+  }
+  function setup() {
+    layer = document.createElement('div'); layer.id = 'preserve-area-layer';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:pan-y;user-select:none';
+    var st = document.createElement('style');
+    st.textContent = '#preserve-area-layer div{position:fixed;pointer-events:none;box-sizing:border-box;display:none}' +
+      '#preserve-area-layer .pa-hover{outline:2px dashed #2f6fed;outline-offset:2px;background:rgba(47,111,237,.07)}' +
+      '#preserve-area-layer .pa-pick{outline:2px solid #2f6fed;outline-offset:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75);background:rgba(47,111,237,.1)}' +
+      '#preserve-area-layer .pa-band{border:1.5px dashed #2f6fed;background:rgba(47,111,237,.06)}';
+    layer.appendChild(st);
+    hover = box('pa-hover'); band = box('pa-band');
+    layer.addEventListener('mousedown', function (e) { if (e.button) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, add: e.shiftKey || e.metaKey || e.ctrlKey, moved: false }; });
+    layer.addEventListener('mousemove', function (e) {
+      if (drag) {
+        if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+        drag.moved = true; hover.style.display = 'none';
+        var r = { left: Math.min(e.clientX, drag.x), top: Math.min(e.clientY, drag.y), right: Math.max(e.clientX, drag.x), bottom: Math.max(e.clientY, drag.y) };
+        r.width = r.right - r.left; r.height = r.bottom - r.top; put(band, r); drag.r = r;
+        if (e.clientY > innerHeight - 24) scrollBy(0, 12); else if (e.clientY < 24) scrollBy(0, -12);
+        return;
+      }
+      var p = partAt(e.clientX, e.clientY); if (p) put(hover, p.getBoundingClientRect()); else hover.style.display = 'none';
+    });
+    layer.addEventListener('mouseleave', function () { hover.style.display = 'none'; });
+    addEventListener('mouseup', function (e) {
+      if (!drag || !on) return; var d = drag; drag = null; band.style.display = 'none';
+      if (d.moved && d.r) {
+        var got = within(d.r);
+        picked = d.add ? picked.concat(got.filter(function (g) { return picked.indexOf(g) < 0; })) : got;
+      } else {
+        var p = partAt(e.clientX, e.clientY); if (!p) return;
+        var at = picked.indexOf(p);
+        if (d.add) { if (at >= 0) picked.splice(at, 1); else picked.push(p); }
+        else picked = picked.length === 1 && at === 0 ? [] : [p];
+      }
+      send(!d.add && picked.length > 0);
+    });
+    addEventListener('scroll', function () { if (on) { draw(); hover.style.display = 'none'; } }, { passive: true });
+    addEventListener('resize', function () { if (on) draw(); });
+    document.body.appendChild(layer);
+  }
+  addEventListener('message', function (m) {
+    var d = m.data || {}; if (m.source !== P || d.type !== 'preserve-area-mode') return;
+    on = !!d.on;
+    if (on && !layer) setup();
+    if (!layer) return;
+    layer.style.display = on ? 'block' : 'none';
+    if (on) {
+      picked = (d.sels || []).map(function (s) { try { return document.querySelector(s); } catch (e) { return null; } }).filter(Boolean);
+      if (picked.length) send(); else draw();
+      if (picked[0]) picked[0].scrollIntoView({ block: 'center' });
+    } else { picked = []; draw(); }
+  });
+}
+const AREA_BRIDGE = `<script id="preserve-area">(function(){var __name=function(f){return f};(${areaBridge.toString()})()})()</script>`;
+// Wrangler's bundler adds __name(fn, "name") calls inside functions; the page has no __name, so AREA_BRIDGE gives it one
+// (without it the script stopped at its first call in production, 2026-12-18); tests slice the source between 'function areaBridge()' and
+// 'const AREA_BRIDGE', so keep comments out of that gap.
+
 const REVIEW_BRIDGE = `<script id="preserve-review">(function(){var on=false,P=window.parent,layer=null,box=null,COL={issue:'#e5484d',tour:'#111',credit:'#b07d10',finding:'#6e56cf','finding-done':'#8b8d98','tour-draft':'#8b8d98'};function lum(r,g,b){return(r*299+g*587+b*114)/1000}var cv=null;function dark(dot){var r=dot.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,st=document.elementsFromPoint(x,y);for(var i=0;i<st.length;i++){var e=st[i];if(e.className==='preserve-pin'||e===layer||(layer&&layer.contains(e)))continue;if(e.tagName==='IMG'||e.tagName==='VIDEO'){var w=e.naturalWidth||e.videoWidth,h=e.naturalHeight||e.videoHeight;if(w&&h){try{var q=e.getBoundingClientRect();cv=cv||document.createElement('canvas');cv.width=cv.height=1;var cx=cv.getContext('2d');cx.drawImage(e,Math.max(0,Math.min(w-1,(x-q.left)/q.width*w)),Math.max(0,Math.min(h-1,(y-q.top)/q.height*h)),1,1,0,0,1,1);var px=cx.getImageData(0,0,1,1).data;if(px[3]>128)return lum(px[0],px[1],px[2])<110}catch(err){}}}for(var a=e;a&&a!==document.documentElement;a=a.parentElement){var c=getComputedStyle(a).backgroundColor,m=c&&c.match(/[0-9.]+/g);if(m&&(m.length<4||+m[3]>.5))return lum(+m[0],+m[1],+m[2])<110}return false}return false}
 function blk(e){return e&&e.closest&&(e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]')||e.closest('header,footer')||document.body)}
 function idOf(b){if(b===document.body)return 'el:body';if(/^(HEADER|FOOTER)$/.test(b.tagName)&&!b.id)return 'el:'+b.tagName.toLowerCase();var own=/^yui_/.test(b.id||'')?'':b.id;return own||b.getAttribute('data-block-id')||(b.getAttribute('data-section-id')?'section:'+b.getAttribute('data-section-id'):b.id)}
@@ -163,7 +348,7 @@ if(d.type==='preserve-pins'){document.querySelectorAll('.preserve-pin').forEach(
 if(d.type==='preserve-fonts'){var fs=document.getElementById('preserve-fonts');if(!fs){fs=document.createElement('style');fs.id='preserve-fonts';document.body.appendChild(fs)}fs.textContent=d.css||'';var al=document.getElementById('preserve-adobe-live');if(al)al.media=d.adobeLive===false?'not all':'all'}
 if(d.type==='preserve-scroll-to'){var mk=d.n&&[].filter.call(document.querySelectorAll('.preserve-pin'),function(x){return x.getAttribute('data-n')===String(d.n)})[0],b=mk||find(d.blockId);if(b)b.scrollIntoView({behavior:'smooth',block:'center'})}
 if(d.type==='preserve-show-font'){var q=function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'')},want=q(d.name).slice(0,6),hit=[];document.querySelectorAll('.preserve-font-hit').forEach(function(x){x.classList.remove('preserve-font-hit')});if(want){document.querySelectorAll('body *').forEach(function(el){if(!el.childNodes.length||![].some.call(el.childNodes,function(n){return n.nodeType===3&&n.textContent.trim()}))return;if(q(getComputedStyle(el).fontFamily.split(',')[0]).indexOf(want)===0){el.classList.add('preserve-font-hit');hit.push(el)}});if(!document.getElementById('preserve-font-css')){var st=document.createElement('style');st.id='preserve-font-css';st.textContent='.preserve-font-hit{outline:2px solid #e8a33d!important;outline-offset:2px}';document.head.appendChild(st)}if(hit[0])hit[0].scrollIntoView({behavior:'smooth',block:'center'})}}});
-P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop'},'*')})();</script>`;
+P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop',page:location.pathname},'*')})();</script>`;
 
 // Visitors' Tour and Talent (stored under the older key `credits`): the copy's notes (KV tour:<id>, written by the runner from the app's database) plus the
 // small tour script (R2 platform/tour.js). Not added in the app's frame, which draws its own pins.
@@ -340,7 +525,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     h.set('cache-control', 'no-store');
     const live = !kit && inReview && file.endsWith('.html') ? adobeLiveTags(adobeKv?.live) : '';
     if (live && h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace("font-src 'self' data:", "font-src 'self' data: https://use.typekit.net"));
-    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + pageLinks), { headers: h });
+    if (!asVisitor) return new Response(beforeBodyEnd(text, live + fontCss + REVIEW_BRIDGE + AREA_BRIDGE + pageLinks), { headers: h });
     reviewFonts = live;
   }
   // ?full=1 on a desktop page (opened from the Desktop embed on a phone): lay it out 1440 wide whatever the screen, so

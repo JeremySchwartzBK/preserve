@@ -3,14 +3,15 @@
 // window widths (capture.mjs widthSizes) left such a copy lying over the slide at the reel's left edge, and the
 // Preserve showed one picture twice at rest (Spartan Seal's reel, gap row 223). Parts that came into being during
 // the tour beside two or more of their kind are saved hidden; a part that simply turned up meanwhile, on its own,
-// is left as it is. Usage: node test-width-sizes-born.mjs
+// is left as it is.
+// Usage: node test-width-sizes-born.mjs
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { widthSizes } from './capture.mjs';
 
-const SITE = `<!doctype html><body style="margin:0"><div id="reel" style="position:relative;height:300px;overflow:hidden">${[0, 1, 2, 3].map((i) => `<figure id="f${i}" style="position:absolute;margin:0;width:300px;height:300px;transform:translateX(${i * 300 - 30}px)"></figure>`).join('')}</div>
+const SITE = `<!doctype html><body style="margin:0"><div id="reel" style="position:relative;height:300px;overflow:hidden">${[0, 1, 2, 3].map((i) => `<figure id="f${i}" data-pv-gi="${i}" style="position:absolute;margin:0;width:300px;height:300px;transform:translateX(${i * 300 - 30}px)"></figure>`).join('')}</div>
 <script>addEventListener('resize',function(){var w=document.documentElement.clientWidth,r=document.getElementById('reel');
-if(w>2000&&!document.getElementById('f4'))[4,5].forEach(function(i){var f=document.createElement('figure');f.id='f'+i;f.style.cssText='position:absolute;margin:0;width:300px;height:300px;transform:translateX('+(i*300-30)+'px)';r.appendChild(f)});
+if(w>2000&&!document.getElementById('f4'))[4,5].forEach(function(i){var f=document.getElementById('f'+(i-4)).cloneNode(true);f.id='f'+i;f.style.cssText='position:absolute;margin:0;width:300px;height:300px;transform:translateX('+(i*300-30)+'px)';r.appendChild(f)});
 if(w<2000&&document.getElementById('f5'))document.getElementById('f5').style.transform='translateX(-30px)'});
 setTimeout(function(){var n=document.createElement('div');n.id='note';n.style.cssText='height:20px;background:#ddd';document.body.appendChild(n)},1500);</script>`;
 const browser = await launch();
@@ -24,6 +25,10 @@ try {
   assert.equal(got.n, 6, 'the reel made two more copies in the wide window');
   assert.equal(info.born, 2, 'both are seen as made during the tour: ' + JSON.stringify(info));
   assert.equal(got.shown, 'f0,f1,f2,f3', 'and saved hidden, so none lies over the slides that were there: ' + got.shown);
+  // A copy the site makes of a part carries that part's marks; saved hidden, it gives them up, or the gallery
+  // player takes the hidden copy for the part and moves it in place of the real one (spot check 4: a card
+  // carousel whose cards stood still under the arrows, the copies shown over them with doubled titles).
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('#reel figure[data-pv-gi]')].map((f) => f.id).join(',')), 'f0,f1,f2,f3', 'the hidden copies do not keep their originals\' gallery numbers');
   assert.equal(got.note, 'block', 'a part that turned up on its own meanwhile stays as it is');
   console.log('ok');
 } finally { await browser.close(); }

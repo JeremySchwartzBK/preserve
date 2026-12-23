@@ -226,6 +226,11 @@ h3.semi{text-transform:none;letter-spacing:0;font-size:.95rem;font-weight:600;co
 .ttlrow{display:flex;align-items:center;gap:8px}.morewrap{position:relative}.more{line-height:1;padding:4px 6px;text-decoration:none;color:var(--sub);display:inline-flex;border-radius:999px}.more:hover{background:var(--sunk);color:var(--ink)}
 .pop.menu{position:absolute;left:0;right:auto;top:100%;width:max-content;padding:8px 12px}
 /* Pin hint as a banner inside the preview. */
+.pinbar.act{pointer-events:auto;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px}
+.pinbar.act{cursor:grab;touch-action:none}.pinbar.act.drag{cursor:grabbing}.pinbar .grip{opacity:.6;margin-left:-4px;user-select:none}.pinbar:not(.act) .grip{display:none}
+.pinbar .pbtn{font:inherit;font-size:.82rem;font-weight:600;border:0;border-radius:999px;padding:5px 12px;background:var(--bg);color:var(--ink);cursor:pointer}
+.pinbar .pbtn:disabled{opacity:.45;cursor:default}
+.pinbar .pbtn.ghost{background:transparent;color:var(--bg);border:1px solid rgba(255,255,255,.4)}
 .pinbar{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:.88rem;box-shadow:0 4px 16px rgba(0,0,0,.2);pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 
 /* Suspected issues answered "Not an issue" in an earlier round, tucked away. */
@@ -325,3 +330,42 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .bslot.bfont > label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; font-size: .9rem; }
 .bslot.bfont > label.check input { width: auto; margin: 0; }
 .bslot.bfont select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; font-size: .9rem; }
+/* Tour tab: two ways in (Jeremy, 2026-12-17, Version B) */
+.tpaths{display:grid;gap:8px;margin:12px 0 14px}
+.tpath{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:12px;font:inherit;color:var(--ink);cursor:pointer;transition:border-color .15s,background-color .15s}
+.tpath:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 4%,var(--card))}.tpath:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tpath b{display:block;font-size:.92rem}.tpath small{display:block;color:var(--sub);font-size:.8rem;margin-top:2px}
+.tpic{flex:none;width:32px;height:32px;border-radius:50%;background:var(--sel);color:var(--accent);display:grid;place-items:center}
+.tpath.slim{border-style:dashed;align-items:center;padding:8px 12px;margin:4px 0 12px;font-size:.85rem}.tpath.slim .tpic{width:24px;height:24px}.tpath.slim u{color:var(--accent)}
+.draftbox.on{border-color:var(--accent);padding-bottom:10px}.draftbox.on h3{margin:0 0 10px;display:inline-flex;align-items:center;gap:6px;color:var(--accent);text-transform:none;letter-spacing:0;font-size:.92rem}
+.draftbox.on .row.spread,.ctabox .row.spread{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.draftbox.on .fine{margin:6px 0 0}
+.ctabox.sum{border:1px solid var(--line);border-radius:var(--r);padding:12px;background:color-mix(in srgb,var(--sunk) 45%,var(--card))}.ctabox.sum h3{margin:0}
+.ctaprev{display:inline-flex;align-items:center;gap:6px;border-radius:999px;background:var(--ink);color:#fff;font-size:.8rem;font-weight:600;padding:5px 12px}
+.draftbox.on #tdback,.draftbox.on #tdfiles{font-size:.85rem;text-align:left}.draftbox.on p:has(#tdfiles){margin:0 0 10px}
+/* Tour CTA copy matches the Tour section's (Jeremy, 2026-12-17): dark heading in sentence case, dark body text. */
+.ctabox h3{color:var(--ink);text-transform:none;letter-spacing:0;font-size:1rem;font-weight:650}.ctabox .fine{color:var(--ink);font-size:.9rem}
+#tdlink[hidden]{display:none}.draftbox.on #tdlink{margin:-2px 0 8px}
+/* Starting with just an email (app.js, 2026-12-22) */
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0 4px;font-size:.9rem;line-height:1.4}
+label.check input{width:auto;margin:3px 0 0;flex:none}
+.sendto{font-size:1.05rem;margin:22px 0 6px}
+.typo{margin:-4px 0 8px}
+.ts{margin:10px 0 4px;min-height:0}
+.mailto{margin:18px 0 0;padding:14px 16px;background:var(--bg);border-radius:var(--r);font-size:.95rem}
+.mailto p{margin:0 0 8px}
+.whilewait{margin:22px 0 0;padding:22px 0 0;border-top:1px solid var(--line)}
+.whilewait h2{font-size:1.15rem;margin:0 0 6px}
+.whilewait p{margin:0 0 14px}
+/* The two start cards for people coming from the website (guestCards): same width on both steps. */
+#newpf [hidden]{display:none !important}
+.signin #newpf{width:100%;max-width:520px}
+#newpf .picker.bare{margin-top:4px}
+.whilewait ul{margin:0 0 16px;padding-left:20px}.whilewait li{margin:4px 0}.whilewait ul ul{margin:4px 0 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
+#adli input{width:100%;margin:8px 0 4px}#adli .row{gap:8px;margin-top:6px}#adli p{margin:6px 0}
+.whilewait h2+ul{margin-top:10px}
+
+.ctabox .ctalink{margin:6px 0 0}.ctabox .ctalink a{color:inherit}
+/* Below 861 the panel already sits under the Preserve, so hiding it gave nothing (Jeremy, 2026-12-22): no button, and a
+   panel hidden on a wider window shows again here. */
+@media (max-width:860px){#expand{display:none}.split.wide{grid-template-columns:1fr}.split.wide .side{display:block}}

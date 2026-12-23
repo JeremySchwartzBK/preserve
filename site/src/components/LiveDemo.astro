@@ -1,0 +1,44 @@
+---
+// A real Preserve, live on the home page. The page shows a placeholder first and loads the Preserve only when it
+// scrolls into view, so the home page itself stays fast. Desktop screens get the desktop layout scaled to fit;
+// phones get the phone layout. Same scale-don't-reflow rule as our embed codes.
+const { id, name } = Astro.props;
+const view = `https://view.preserve.studio/c/${id}/`;
+---
+<div class="demo" data-view={view} data-name={name}>
+  <div class="still">A live Preserve of {name} loads here.</div>
+</div>
+<div class="demo-bar">
+  <span>This is a live Preserve of {name}. Scroll and click around inside it.</span>
+  <a href={view} target="_blank" rel="noopener">Open full screen</a>
+</div>
+<script>
+  document.querySelectorAll<HTMLElement>('.demo').forEach((box) => {
+    let frame: HTMLIFrameElement | null = null, layout = '';
+    const fit = () => {
+      const want = innerWidth < 760 ? 'mobile' : 'desktop', v = want === 'desktop' ? 1440 : 390;
+      box.classList.toggle('phone', want === 'mobile');
+      if (!frame || layout !== want) {
+        frame?.remove();
+        frame = document.createElement('iframe');
+        frame.title = `Live snapshot of ${box.dataset.name}`;
+        frame.referrerPolicy = 'no-referrer';
+        frame.src = box.dataset.view + want;
+        box.appendChild(frame);
+        layout = want;
+      }
+      const w = box.clientWidth, h = box.clientHeight, s = Math.min(1, w / v);
+      frame.style.width = v + 'px';
+      frame.style.height = Math.ceil(h / s) + 'px';
+      frame.style.left = Math.max(0, (w - v * s) / 2) + 'px';
+      frame.style.transform = `scale(${s})`;
+      try { frame.contentWindow?.postMessage({ type: 'preserve-scale', scale: s }, '*'); } catch {}
+    };
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((x) => x.isIntersecting)) return;
+      io.disconnect(); fit();
+      new ResizeObserver(() => frame && fit()).observe(box);
+    }, { rootMargin: '200px' });
+    io.observe(box);
+  });
+</script>

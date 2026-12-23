@@ -1,0 +1,60 @@
+{
+  "_about": "Product terms as users read them. 'retired' lists words that must no longer appear in anything users read: the website, help articles, emails, the app and the words shown on Preserves. scripts/check-terms.mjs fails when one is found. To rename a term, add the old name to 'retired' and ask Claude to sweep every place it appears.",
+  "terms": [
+    {
+      "name": "Preserve",
+      "plural": "Preserves",
+      "note": "Capitalized as a noun; the verb is lowercase (preserve a page).",
+      "retired": []
+    },
+    {
+      "name": "Accept Preserve",
+      "note": "The button that makes a Preserve final. Never 'Publish' (except 'Unpublish' for paid Preserves).",
+      "retired": [
+        "Publish Preserve",
+        "Publish your Preserve"
+      ]
+    },
+    {
+      "name": "refinement",
+      "note": "Another pass at a Preserve after review.",
+      "retired": [
+        "retry",
+        "Retry"
+      ]
+    },
+    {
+      "name": "Team",
+      "note": "The people credited on a Preserve. Team Member, + Team Member.",
+      "retired": [
+        "Talent"
+      ]
+    },
+    {
+      "name": "Tools",
+      "note": "The tools credited on a Preserve. + Tool.",
+      "retired": []
+    },
+    {
+      "name": "Tour",
+      "note": "Notes pinned on a Preserve. Tour Stop, + Tour Stop.",
+      "retired": [
+        "Add a stop"
+      ]
+    },
+    {
+      "name": "substitute",
+      "note": "A free font used in place of one we can't serve.",
+      "retired": [
+        "lookalike",
+        "Lookalike",
+        "look-alike"
+      ]
+    },
+    {
+      "name": "snapshot",
+      "note": "What visitors to a Preserve are told they are looking at.",
+      "retired": []
+    }
+  ]
+}

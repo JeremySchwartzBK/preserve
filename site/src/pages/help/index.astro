@@ -1,0 +1,32 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { fill } from '../../facts.mjs';
+const all = (await getCollection('help')).sort((a, b) => a.data.order - b.data.order);
+const sections = [...new Set(all.map((a) => a.data.section))];
+const ORDER = ['Getting started', 'Review and refinement', 'Fonts', 'Tour and Team', 'Sharing and embedding', 'Pricing and payment'];
+sections.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+---
+<Base title="Help Center">
+  <link slot="head" href="/pagefind/pagefind-ui.css" rel="stylesheet">
+  <section class="hero">
+    <div class="wrap">
+      <h1>Help Center</h1>
+      <div class="search" id="search"></div>
+      {sections.map((s) => (
+        <div style="margin-top:36px">
+          <h2>{s}</h2>
+          <div class="cards">
+            {all.filter((a) => a.data.section === s).map((a) => (
+              <div class="card"><h3><a href={`/help/${a.id}/`}>{fill(a.data.title)}</a></h3><p>{fill(a.data.summary)}</p></div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+  <script is:inline src="/pagefind/pagefind-ui.js"></script>
+  <script is:inline>
+    addEventListener('DOMContentLoaded', () => { if (window.PagefindUI) new PagefindUI({ element: '#search', showSubResults: false, showImages: false, translations: { placeholder: 'Search help' } }); });
+  </script>
+</Base>

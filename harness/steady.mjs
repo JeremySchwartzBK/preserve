@@ -10,6 +10,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { PROFILES, launch } from './lib.mjs';
 import { policyHeaders } from './policy.mjs';
+import { ruleOff } from './rules.mjs';
 import * as cheerio from 'cheerio';
 import { splitBack } from './own-css.mjs';
 
@@ -140,10 +141,16 @@ export async function steady(stage, siteDir = null) {
       const r = report.layouts[layout] = { ownerScripts: owners.length, steady: true, frozen: [] };
       if (!owners.length || await agree(layout, [])) continue;
       r.steady = false;
-      // One at a time, then all at once if no single script explains it.
-      let off = null;
-      for (const i of owners) if (await agree(layout, [i])) { off = [i]; break; }
-      if (!off) off = owners;
+      // The fewest scripts whose removal makes the loads agree: halves first, down to one where one explains it, else
+      // the smallest part that did, else all. One at a time took two loads a script: Lucid Motors' phone copy keeps
+      // 36 owner scripts, and the step ran past its ten minutes (custom-built sites, round 1, 2026-12-22).
+      const fewest = async (set) => {
+        if (set.length === 1) return set;
+        const h = Math.ceil(set.length / 2);
+        for (const part of [set.slice(0, h), set.slice(h)]) if (await agree(layout, part)) return fewest(part);
+        return set;
+      };
+      const off = owners.length === 1 || !(await agree(layout, owners)) ? owners : await fewest(owners);
       for (const i of off) {
         const m = new RegExp(`<script\\b[^>]*data-pv-owner="${i}"[^>]*>([\\s\\S]*?)</script>`).exec(htmlOf[file]);
         r.frozen.push({ script: i, what: (m?.[1] || '').replace(/^\{const Date=[^;]*;try\{/, '').trim().slice(0, 140) });
@@ -166,8 +173,15 @@ export async function steady(stage, siteDir = null) {
       const r = report.layouts[layout];
       const as = await load(layout, [], false);
       if (as === await load(layout, left, false)) continue;
+      // The ones that each change the page's parts when taken out, found by halves: a part none of whose scripts changes
+      // anything when they are all taken out together holds none of them.
       const redo = [];
-      for (const i of left) if (as !== await load(layout, [i], false)) redo.push(i);
+      const changes = async (set) => {
+        if (as === await load(layout, set, false)) return;
+        if (set.length === 1) { redo.push(set[0]); return; }
+        const h = Math.ceil(set.length / 2); await changes(set.slice(0, h)); await changes(set.slice(h));
+      };
+      await changes(left);
       // Better than freezing: start the code from the page as it first arrived. What it builds (Breathpod's swipe hints,
       // added to each phone picture) is taken out of the copy, so it builds it once, and the carousel it also drives
       // keeps working. Kept only when the page it then leaves has exactly the parts and words of the copy as captured: code
@@ -189,7 +203,16 @@ export async function steady(stage, siteDir = null) {
         const isBuilt = (el) => built.some((k) => $(el).is(sel(k)));
         for (const k of built) $(sel(k)).filter((_, el) => !/^preserve-/.test($(el).attr('id') || '')).each((_, el) => {
           const own = $(el).children().filter((_, c) => !isBuilt(c));
-          if (own.length && /pin-spacer/.test($(el).attr('class') || '')) { own.removeAttr('data-pv-scroll'); $(el).replaceWith($(el).contents()); } else $(el).remove();
+          if (own.length && /pin-spacer/.test($(el).attr('class') || '')) {
+            // So do the moves recorded on parts inside it that were measured from this box (data-pv-scroll-a naming its
+            // data-pv-sa): with the box gone they have nothing to be measured from and played some 4,700 px late, over
+            // the code that holds the section and moves them itself (Acova's pinned features stood on the first of six
+            // with an empty progress bar where the live page had reached the last; Webflow clean test, 2026-12-23).
+            // PRESERVE_OFF=pinInnerMoves
+            const sa = $(el).attr('data-pv-sa');
+            if (sa != null && !ruleOff('pinInnerMoves')) $(el).find('[data-pv-scroll-a]').filter((_, c) => $(c).attr('data-pv-scroll-a') === sa).removeAttr('data-pv-scroll data-pv-scroll-a data-pv-scroll-s data-pv-scroll-vis');
+            own.removeAttr('data-pv-scroll'); $(el).replaceWith($(el).contents());
+          } else $(el).remove();
         });
         // A pinned layer the capture found part of the design (data-pv-fixed: the bird's box over the whole window) stays
         // known as such when the code builds it again, so the check doesn't take it for a marketing overlay.

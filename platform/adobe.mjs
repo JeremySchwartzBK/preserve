@@ -111,6 +111,18 @@ export async function checkConnection(api, kit, { fetch: f = fetch } = {}) {
   return { state: 'ok', problem: null };
 }
 
+// Adobe serves a web project's fonts only some time after it is published: up to a minute for a new one, up to five
+// for a change (Adobe help). Until then its stylesheet or a new family's files answer 404, which is not a lapse. Dave's
+// and Pia's first connections (2026-12-10, 2026-12-21) were checked 30 seconds after their new kit was published, were
+// marked not-loading, and the Fonts step asked them for a new key. So for SETTLE_MIN after a publish a not-loading
+// answer changes nothing: the connection keeps its state ('checking' stays 'checking') and is checked again next pass.
+// Returns the check to record and whether it counts as the day's check.
+export const SETTLE_MIN = 10;
+export function settle(check, { prev, settling }) {
+  if (check.state !== 'not-loading' || !settling) return { ...check, judged: true };
+  return { state: prev || 'checking', problem: null, judged: false };
+}
+
 // Before the person connects Adobe (Jeremy, 2026-12-01): while a Preserve is in review, it shows its Adobe fonts as the
 // live site does, loaded from Adobe the way the live site loads them (google-fonts.py live_src), so the designer
 // reviews the real look. Only in review (the viewer adds them only to the review frame, worker adobeLiveTags); never to

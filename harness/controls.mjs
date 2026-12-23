@@ -14,15 +14,18 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly } from './lib.mjs';
+import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
+import { ruleOff } from './rules.mjs';
 
 const MAX_CLICKS = 12;          // controls pressed per page and layout, top to bottom, at most two of a kind per part
 const PX = 48;                  // a pixel counts as changed past this sum of channel differences (behavior.mjs's)
 export const CONTROL_REACT = 0.04;   // share of the part that must change after a press, beyond what it does by itself
+export const PRESS_REACT = 0.05;     // share of the window that must change after pressing a plain part
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
+const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
-const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve)\b/i;
+const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
@@ -66,9 +69,29 @@ const FIND = (start) => {
     if (e.closest(`header, #header, .header, nav, footer, ${buy ? '' : 'form, '}[class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo]`)) continue;
     if (e.parentElement?.closest('[data-pv-ctl]')) continue;   // the button, not the arrow drawn inside it
     if (e.querySelector('button, [role="button"], a[href]')) continue;   // a wrapper around the buttons, not one
+    // An arrow drawn beside the words of a link to another page is the link's own mark, not a control ("Learn More ->"):
+    // on the live page a press starts the link's hover move, in the copy it shows the note, and Zalcore's seven card
+    // links read as arrows that do nothing (Webflow baseline, 2026-12-21).
+    // So is an arrow picture laid over a card that is one link, words or none (dgdm.fr's article cards), unless it is a button.
+    const link = !buy && e.parentElement?.closest('a[href]');
+    if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-    const kind = BUYX.test(text) ? 'buy' : ARROW.test(w) || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
+    // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
+    // snapshot note or open their window as recorded, was held for an arrow that does nothing (Landmark Project,
+    // Lindsay Letters, 2026-12-21).
+    const named = ARROW.test(w) && !/preview|review|rating|badge|\bstars?\b/i.test(w);
+    // A dot can be named only by what it says to a screen reader ("Load slide 1 of 2", "Go to slide 3"): Opro
+    // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
+    // copy was held for the dot of the slide already on show (2026-12-22).
+    const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
+    // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
+    // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
+    // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
+    // by pictures. A film's play button still is.
+    if (kind === 'play' && /pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;
     // The part the control moves: the nearest box around it big enough to hold a row of pictures.
     let part = e.parentElement;
     while (part && part !== document.body) { const q = part.getBoundingClientRect(); if (q.width >= 200 && q.height >= 100 && q.width * q.height >= 4 * r.width * r.height) break; part = part.parentElement; }
@@ -84,8 +107,44 @@ const FIND = (start) => {
     const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
     // Grouped by section, which the copy keeps as the live page has it (a list section's items get new ids in the copy).
     const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
-    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style });
+    // A dot that is lit (the slide on show): pressing it moves nothing, on either page.
+    const on = kind === 'dot' && (e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className)));
+    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}) });
     n++;
+  }
+  // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
+  // somewhere else (side tabs, cards that open a panel, an owner's own buttons made of divs). Found on the page
+  // itself only, never inside a widget's frame. (Spot check 2, 2026-12-16: four side tabs opened panels on the live
+  // site and did nothing in the copy, and the check passed it: gap row 218.)
+  if (!window.__pvNoPress && window === window.top) {
+    const RISKY = /\b(submit|send|subscribe|sign ?(up|in)|log ?(in|out)|order|pay|delete|remove|download|share|print|call|email|accept|agree)\b/i;
+    const vw = innerWidth, vh = innerHeight;
+    for (const e of document.querySelectorAll('body *')) {
+      if (e.dataset.pvCtl != null || /^(INPUT|SELECT|TEXTAREA|LABEL|VIDEO|AUDIO|IFRAME|OPTION|SVG|PATH)$/i.test(e.tagName)) continue;
+      // Pressable by what it is (a button, a tab, a link to a place on this page) or by the hand cursor the page gives
+      // it. A site that draws its own cursor shows none at all, so the cursor can't be the only sign.
+      const named = e.matches('button, [role="button"], [role="tab"], summary, a[href^="#"]');
+      const s = getComputedStyle(e); if (!named && s.cursor !== 'pointer') continue;
+      if (!named && e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // the whole pressable part, once
+      if (!named && e.closest('button, [role="button"], [role="tab"], summary, a[href^="#"]')) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 16 || r.width * r.height > 0.35 * vw * vh) continue;
+      if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
+      // A link to another page is not pressed. One to a place on this page is: it may open a panel (side tabs) or
+      // jump there, and a press that moves the page is left out of the comparison when it is made.
+      const leaves = (a) => { const h = a.getAttribute('href') || ''; return !(/^javascript/i.test(h) || h === '' || h[0] === '#'); };
+      const a = e.closest('a[href]'); if (a && leaves(a)) continue;
+      if ([...e.querySelectorAll('a[href]')].some(leaves)) continue;
+      if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
+      const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
+      if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
+      if (/pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;   // a slideshow's pause button: see above
+      e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
+      const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
+      const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
+      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null });
+      n++;
+    }
   }
   return out;
 };
@@ -98,7 +157,7 @@ async function open(browser, url, prof, isCopy) {
   await page.goto(url, { waitUntil: 'load', timeout: 90000 });
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
-  await page.addStyleTag({ content: 'html,body{scroll-behavior:auto!important}' }).catch(() => {});
+  await addStyle(page, 'html,body{scroll-behavior:auto!important}');
   const vh = await page.evaluate(() => innerHeight), H = await page.evaluate(() => document.documentElement.scrollHeight);
   // Through the page once, slowly enough for widgets that load when scrolled near (Elfsight reviews, Tortacos), then
   // a moment for them to draw.
@@ -124,40 +183,98 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         fkey = await fe.evaluate((e) => (window.__preserveAnchor ? window.__preserveAnchor(e).blockId : 'frame')).catch(() => 'frame');
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
+      if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
     // Keys: frame, block, kind and the control's place among that block's controls of the kind, top to bottom.
     found.sort((a, b) => a.y - b.y);
+    found.sort((a, b) => (a.kind === 'press') - (b.kind === 'press'));   // plain parts last: what they open may stay open
     const seen = {};
     for (const c of found) {
       const base = `${c.fkey}|${c.group || 'page'}|${c.kind}`;
-      c.key = `${base}|${(seen[base] = (seen[base] ?? -1) + 1)}`;
+      // A plain part goes by its words, not its place: the two pages need not offer the same number of them.
+      const sk = c.kind === 'press' ? `${base}|${c.label}` : base;
+      c.key = c.kind === 'press' ? `${base}|${c.label.replace(/\|/g, ' ')}|${(seen[sk] = (seen[sk] ?? -1) + 1)}` : `${base}|${(seen[base] = (seen[base] ?? -1) + 1)}`;
       out.counts[base] = (out.counts[base] || 0) + 1;
     }
     const before = page.url();
     // Links pressed while probing must not leave the page (the live site's arrows are sometimes links).
     const hold = async (f) => f.evaluate(() => { if (window.__pvHold) return; window.__pvHold = 1; addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && !/^#|^javascript/.test(a.getAttribute('href') || '')) e.preventDefault(); }, true); }).catch(() => {});
-    const perPart = {}; let clicks = 0;
+    const perPart = {}; let clicks = 0, presses = 0;
+    // One dot is pressed for each part: the first that is not lit. A slideshow that moves on by itself stands on a
+    // later slide on the live page by the time the check comes to it, while the copy, held still for the check, stands
+    // on its first: the first dot then moved the live page and, rightly, nothing in the copy, and the copy was held
+    // for a dot that works (WePropel, a never-seen Webflow site, 2026-12-22). The result is kept under the part's
+    // first dot on both pages, so the two are compared whichever dot each page had lit. PRESERVE_OFF=dotNotLit
+    const dotOf = {}, dotKey = {};
+    if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
           const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
+          // Bringing a button into view can slide the row it sits in: the row goes back where it stood afterwards, or
+          // its arrow, pressed later at the row's end, rightly does nothing here while the live row, never touched,
+          // moves (Tilezone's product row: six "Quick look" buttons, the last two beyond the row's edge; "moves it on
+          // the live page (43%), not in the copy (0%)", 2026-12-23). PRESERVE_OFF=buyRowsBack
+          const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
+          const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
           await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
-          await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700);
-          const note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+          // (A press that did not land, on a machine busy with other copies, is not a button without a note: one more
+          // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
+          // the next, 2026-12-22.)
+          let note = false;
+          for (let t = 0; t < 2 && !note; t++) {
+            await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700 + t * 800);
+            note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+          }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});
+          await rowsBack();
         }
         continue;
       }
+      if (c.kind === 'press') {
+        // A plain part is judged by the whole window: what it opens can be anywhere. One that leaves the page (a
+        // script that sends the visitor elsewhere) is not compared; the copy has nowhere to go.
+        const gk = `press|${c.group}`;
+        if (presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
+        const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
+        await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+        if (!(await h.boundingBox().catch(() => null))) continue;
+        const vp = page.viewportSize(), box = { x: 0, y: 0, w: vp.width, h: vp.height };
+        await hold(c.frame);
+        const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
+        const idle = changed(a, b, box), y0 = await page.evaluate(() => scrollY);
+        await h.click({ timeout: 3000 }).catch(() => {}); presses++;
+        await sleep(TIMES.at(-1));
+        const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
+        if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
+        const after = left ? 0 : changed(b, await shot(page), box);
+        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(after), left });
+        await page.keyboard.press('Escape').catch(() => {}); await page.mouse.move(1, 1).catch(() => {});
+        continue;
+      }
       const pk = `${c.fkey}|${c.part}|${c.kind === 'prev' ? 'next' : c.kind}`;
+      if (c.kind === 'dot' && dotOf[pk] && dotOf[pk] !== c) continue;
+      const rk = c.kind === 'dot' && dotKey[pk] ? dotKey[pk] : c.key;
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > 1) continue;
-      const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`), p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
+      let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
       await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+      // Which dot is lit is asked again now, the moment before the press: a slideshow that moves on by itself has
+      // moved on since its dots were listed, minutes of other presses ago, on the live page and in the copy alike. The
+      // dot chosen then as "not lit" was the lit one by now, the press rightly did nothing, and the copy was held for
+      // a dot that works (WePropel again, 2026-12-23, once its dots were lit right). PRESERVE_OFF=dotLitNow
+      if (c.kind === 'dot' && dotOf[pk] && !ruleOff('dotLitNow')) {
+        const ns = found.filter((x) => x.kind === 'dot' && x.frame === c.frame && `${x.fkey}|${x.part}|dot` === pk).map((x) => x.n);
+        const n = await c.frame.evaluate((ns) => { for (const n of ns) { const e = document.querySelector(`[data-pv-ctl="${n}"]`); if (!e) continue;
+          const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
+          if (!on) return n; } return null; }, ns).catch(() => null);
+        if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
+      }
       const bb = await p.boundingBox().catch(() => null), vp = page.viewportSize();
       if (!bb) continue;
       const box = { x: Math.max(0, Math.round(bb.x)), y: Math.max(0, Math.round(bb.y)), w: Math.round(Math.min(bb.width, vp.width - Math.max(0, bb.x))), h: Math.round(Math.min(bb.height, vp.height - Math.max(0, bb.y))) };
@@ -171,7 +288,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
-      Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap) });
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
@@ -193,9 +310,19 @@ export function compareControls(live, copy, prof) {
     const c = copy.controls?.[k];
     if (!c) continue;
     const at = c.at || l.at || { blockId: k.split('|')[1] };
+    if (l.kind === 'press') {
+      // The same plain part on both pages, by its words.
+      if (l.label === c.label && !l.left && !c.left && l.reacted != null && c.reacted != null && l.idle < 0.02 && c.idle < 0.02 && l.reacted >= PRESS_REACT && c.reacted < l.reacted / 3)
+        lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
+      continue;
+    }
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
-    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE)
+    // Where the live part itself shows bare background mid-move (a row of product cards on a plain backdrop), the
+    // share swings with the instant of each photo: Cranks and Coffee's row, moving alike on both pages, read 40% in
+    // the copy and 28% live and the copy was held (Shopify working set, 2026-12-23). The copy's share must then also
+    // be twice the live one. PRESERVE_OFF=gapTwice
+    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE && (ruleOff('gapTwice') || c.gap >= 2 * Math.max(0, l.gap)))
       lost['control-moves-differently'].push({ at, detail: `${prof}: after pressing ${l.kind} in ${where(k)}, ${Math.round(c.gap * 100)}% of the part shows bare background mid-move in the copy, ${Math.round(Math.max(0, l.gap) * 100)}% on the live page` });
     const ls = l.style || {}, cs = c.style || {};
     const thin = ls.strokeWidth > 0 && cs.strokeWidth > 0 && Math.abs(ls.strokeWidth - cs.strokeWidth) / ls.strokeWidth > 0.25;
@@ -203,10 +330,15 @@ export function compareControls(live, copy, prof) {
     const paint = (ls.color !== cs.color && ls.stroke === 'none') || ls.background !== cs.background || (ls.stroke !== 'none' && ls.stroke !== cs.stroke);
     const faint = Math.abs((ls.opacity ?? 1) - (cs.opacity ?? 1)) > 0.3;
     const base = k.split('|').slice(0, 3).join('|');
+    // A dot that is lit on one page and not on the other is not compared by its drawing: a slideshow that moves on by
+    // itself stands on another slide by the time each page is read, and many themes draw the lit dot wider or darker.
+    // Tilezone's second dot read as "size 44x24 vs 24x24", lit on one side only (Shopify held-back stores,
+    // 2026-12-23). The part's other dots, lit alike on both pages, are still compared. PRESERVE_OFF=dotLitLooks
+    if (l.kind === 'dot' && !l.on !== !c.on && !ruleOff('dotLitLooks')) continue;
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {
-    if (k.endsWith('|buy') || k.endsWith('|play')) continue;
+    if (k.endsWith('|buy') || k.endsWith('|play') || k.endsWith('|press')) continue;
     const m = copy.counts?.[k] || 0;
     if (m === 0 && n >= (k.endsWith('|dot') ? 2 : 1)) lost['control-missing'].push({ at: { blockId: k.split('|')[1] }, detail: `${prof}: ${where(k)} has ${n} ${k.split('|')[2]} control(s) on the live page, none in the copy` });
   }

@@ -55,14 +55,45 @@
   }
   const specNum = (t) => t[0] * 1e6 + t[1] * 1e3 + t[2];
 
+  // The browser writes a rule's numbers back with six digits, which is not enough for a size that scales with the
+  // window: cim.io's root size, written 0.5208333333333333vw, came back 0.520833vw, and at a 1920-wide window, where
+  // it is a whole 18px, the root came out a hair under, boxes rounded down and the page was 3px shorter (Webflow,
+  // 2026-12-22). A value that holds a number of six digits or more is read again as numbers (CSS Typed OM) and
+  // written with all of them; anything that reading does not give as plain arithmetic stays as the browser wrote it.
+  const LONG_NUM = /(?:\d*\.\d+|\d+)/g;
+  const sixDigits = (v) => (v.match(LONG_NUM) || []).some((x) => x.replace('.', '').replace(/^0+/, '').length >= 6 && x.includes('.'));
+  function exactMath(m, top) {
+    const wrap = (t) => (top ? 'calc(' + t + ')' : '(' + t + ')');
+    try {
+      if (typeof CSSUnitValue !== 'undefined' && m instanceof CSSUnitValue) { if (!isFinite(m.value)) return null; const n = String(m.value); if (/e/i.test(n)) return null; return n + (m.unit === 'number' ? '' : m.unit === 'percent' ? '%' : m.unit); }
+      const each = (vs) => { const o = [...vs].map((x) => exactMath(x, false)); return o.some((x) => x == null) ? null : o; };
+      if (m instanceof CSSMathSum) { const o = each(m.values); return o && wrap(o.join(' + ')); }
+      if (m instanceof CSSMathProduct) { const o = each(m.values); return o && wrap(o.join(' * ')); }
+      if (m instanceof CSSMathNegate) { const o = exactMath(m.value, false); return o && wrap('-1 * ' + o); }
+      if (m instanceof CSSMathInvert) { const o = exactMath(m.value, false); return o && wrap('1 / ' + o); }
+      if (m instanceof CSSMathMin || m instanceof CSSMathMax) { const o = each(m.values); return o && (m instanceof CSSMathMin ? 'min(' : 'max(') + o.join(', ') + ')'; }
+      if (typeof CSSMathClamp !== 'undefined' && m instanceof CSSMathClamp) { const o = each([m.lower, m.value, m.upper]); return o && 'clamp(' + o.join(', ') + ')'; }
+    } catch {}
+    return null;
+  }
+  function exact(style, name, v) {
+    if (window.__ocNoExact || !sixDigits(v) || /var\(|url\(|env\(/.test(v)) return v;
+    let m = null; try { const map = style.parentRule && style.parentRule.styleMap; m = map ? map.get(name) : null; } catch { return v; }
+    return (m && exactMath(m, true)) || v;
+  }
   // Declarations as written in a rule (shorthands kept, so var() inside shorthands survives).
-  function decls(style) {
+  // (A style attribute is read as written. The browser's own text for it cannot write a shorthand that holds a
+  // variable once a longhand of it follows: Billow's button, "background: linear-gradient(var(--token…), …)" then
+  // "background-color: transparent", came back as "background-image: ;" and the other longhands with no value, and
+  // the copy's button had no colour at all. Framer sites, 2026-12-22.)
+  function decls(style, text) {
     const out = [];
-    for (const d of splitTop(style.cssText, ';')) {
+    for (const d of splitTop(text != null ? text : style.cssText, ';')) {
       const i = d.indexOf(':'); if (i < 0) continue;
       const name = d.slice(0, i).trim().toLowerCase(); let v = d.slice(i + 1).trim();
       if (!name || name.startsWith('--')) continue;
       const imp = /!\s*important\s*$/i.test(v); if (imp) v = v.replace(/\s*!\s*important\s*$/i, '');
+      v = exact(style, name, v);
       out.push([name, v, imp]);
     }
     return out;
@@ -236,6 +267,12 @@
 
   function resolveVars(el, pseudo, v, prop) {
     let cs = null;
+    // What is inside a url() is an address, not CSS: a var() there is text the browser never fills in. Framer writes
+    // its logos as a mask whose SVG says fill="var(--…)"; filled in, the address broke, the picture failed to load, and
+    // the copy's logo was blank (Billow, Framer sites, 2026-12-22). Set aside while the rest is filled in.
+    const urls = [];
+    v = v.replace(/url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"']*)\s*\)/g, (m) => { urls.push(m); return `\u0000${urls.length - 1}\u0000`; });
+    const back = (x) => x.replace(/\u0000(\d+)\u0000/g, (_, i) => urls[+i]);
     for (let g = 0; g < 500 && v.includes('var('); g++) {
       // A name may hold escaped characters: Webflow writes a variable whose source was deleted as
       // "--…medium\<deleted\|variable-d524…\>". Not read as a name, its var() stayed in our rule with nothing to
@@ -258,6 +295,7 @@
     // inherited value, or the starting one. Written out filled in, it is thrown away as it is read instead, and
     // whatever the browser gives that kind of element shows: Goondiwindi Cotton's account, search and cart icons took
     // the page's dark blue on the live page and a link's bright blue in the copy (Shopify round 2, 2026-12-11).
+    v = back(v);
     if (prop && !prop.startsWith('--') && !v.includes('var(') && CSS.supports(prop, 'unset') && !CSS.supports(prop, v)) return 'unset';
     return v;
   }
@@ -328,11 +366,16 @@
       const all = RULES.filter((r) => active(r.conds)).map((r) => (r.hover ? { ...r, sel: hovered(r.raw) } : r));
       // Elements a hover can change: those a :hover rule now matches, or matched at rest (":not(:hover)").
       const affected = new Set();
-      for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz')) affected.add(e); } catch {} }
+      // (A rule inside @container counts for an element only where that element's own container is the size asked
+      // for, as at rest: a theme hides its "add to cart" button when a card's picture is pointed at in cards under
+      // 70 px wide, the rule was taken to hold for every card, and the button, which the live store shows on the
+      // card being pointed at, vanished there in the copy; Vino Disco, Shopify round 4, 2026-12-22.)
+      const cqOk = (r, e) => !r.conds.some((c) => c[0] === 'container') || containerOk(e, r.conds);
+      for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); } catch {} }
       const out = {};
       for (const e of affected) {
         const o = {};
-        for (const r of all) { let ok = false; try { ok = e.matches(r.sel); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
+        for (const r of all) { let ok = false; try { ok = e.matches(r.sel) && cqOk(r, e); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
         const res = {};
         for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v, k) : v, i]); }
         out[e.getAttribute('data-pz')] = res;
@@ -352,7 +395,7 @@
   function inlineVars() {
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
-      const ds = decls(e.style);
+      const ds = decls(e.style, e.getAttribute('style'));
       out[e.getAttribute('data-pz')] = ds.map(([k, v, i]) => `${k}:${v.includes('var(') ? resolveVars(e, '', v, k) : v}${i ? '!important' : ''}`).join(';');
     }
     return out;
@@ -364,13 +407,30 @@
     const out = {};
     for (const e of document.querySelectorAll('[data-pz][style*="var("]')) {
       const o = {};
-      for (const [k, v, i] of decls(e.style)) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v, k);
+      for (const [k, v, i] of decls(e.style, e.getAttribute('style'))) if (!i && !k.startsWith('--') && v.includes('var(')) o[k] = resolveVars(e, '', v, k);
       if (Object.keys(o).length) out[e.getAttribute('data-pz')] = o;
     }
     return out;
   }
 
-  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars, inlineVarDecls,
+  // Presentation attributes that use var() (an icon drawn with stroke-width="var(--icon-stroke-width)", Shopify's
+  // Horizon): the variable is declared in a stylesheet of the site's, which the copy does not keep, so the attribute
+  // is written with the value it has on that element. Arrow icons came out with a thinner line in the copy (Cranks and
+  // Coffee, Vanna, Shopify round 4, 2026-12-22).
+  function attrVars() {
+    const out = {};
+    for (const e of document.querySelectorAll('svg [data-pz], svg[data-pz]')) {
+      let o = null, cs = null;
+      for (const a of e.attributes) {
+        if (!a.value.includes('var(') || /^(style|class|id|d|href|xlink:href|points|transform)$|^data-|^aria-/.test(a.name)) continue;
+        cs = cs || getComputedStyle(e); const v = cs.getPropertyValue(a.name).trim(); if (v) (o = o || {})[a.name] = v;
+      }
+      if (o) out[e.getAttribute('data-pz')] = o;
+    }
+    return out;
+  }
+
+  window.__oc = { collect, capture, keyframes, hoverTargets, captureHover, fontFaces: () => [...new Set(FONTFACES)], inlineVars, inlineVarDecls, attrVars,
     // Breakpoints (px) any width media condition in the page's stylesheets uses.
     // Which @container rules hold on which elements: changes as the window widens even where no @media rule does.
     hasContainerRules: () => { if (!RULES) collect(); return RULES.some((r) => r.conds.some((c) => c[0] === 'container')); },

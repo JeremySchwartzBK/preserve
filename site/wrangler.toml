@@ -1,0 +1,10 @@
+# Cloudflare Pages project for preserve.studio (the website). Deploy: npm run build, then
+# npx wrangler pages deploy dist --project-name preserve-site --branch <branch>  (main = production)
+name = "preserve-site"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+# Website form submissions (audit requests, contact messages) until the audit and the mail service take them.
+[[kv_namespaces]]
+binding = "FORMS"
+id = "a32556ec2f244f5297758d06fd4c1595"

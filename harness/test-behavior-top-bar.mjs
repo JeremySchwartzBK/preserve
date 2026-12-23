@@ -1,0 +1,44 @@
+// A header the live page holds at the top of the window all the way down (it takes a class on the first scroll and
+// sticks from then on) and the copy lets scroll away. Every picture the check takes is lined up on the part itself,
+// so such a copy read as matching (Escale Designs, Shopify working set, seen by eye 2026-12-22). The check now looks,
+// at two depths, for a bar held across the window's top on the live page and in the copy.
+// Usage: node test-behavior-top-bar.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+process.env.PRESERVE_PLATFORM = 'shopify';
+const { serve } = await import('./gate.mjs');
+const { launch } = await import('./lib.mjs');
+const { probeBehavior, compareBehavior } = await import('./behavior.mjs');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-topbar-'));
+// held: 1 the header sticks once scrolled, 0 it never does; short: a page under three screens.
+const html = (held, short) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;font:20px sans-serif}
+#hd{height:70px;background:#fff;border-bottom:1px solid #ccc;position:relative;z-index:3}#hd.stuck{position:sticky;top:0}
+section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
+<div id="hd"><a href="/">Store</a></div>
+<section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
+<script>${held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
+const browser = await launch();
+try {
+  const probe = (name, isCopy) => probeBehavior(browser, `${base}/${name}/${isCopy ? 'desktop' : 'index'}.html`, 'desktop', { isCopy });
+  const live = await probe('live', false), good = await probe('good', true), lost = await probe('lost', true);
+  assert.ok(!live.error && !good.error && !lost.error, 'the probes run: ' + [live.error, good.error, lost.error]);
+  assert.equal(live.top.held, true, 'the live header is held at both depths: ' + JSON.stringify(live.top));
+  assert.equal(live.top.h, 71);
+  assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-not-held'], [], 'a copy that holds it passes');
+  assert.equal(compareBehavior(live, lost, 'desktop')['top-bar-not-held'].length, 1, 'a copy that lets it go is found: ' + JSON.stringify(lost.top));
+  assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-not-held'], [], 'a bar only the copy holds is not this finding');
+  // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
+  assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
+  assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
+  assert.deepEqual(compareBehavior(live, lost, 'desktop')['top-bar-stays'], [], 'nor one only the live page holds');
+  process.env.PRESERVE_OFF = 'topBarStays'; assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
+  const ls = await probe('liveshort', false), cs = await probe('lostshort', true);
+  assert.deepEqual(compareBehavior(ls, cs, 'desktop')['top-bar-not-held'], [], 'a page too short to look twice is left alone');
+  process.env.PRESERVE_OFF = 'topBarHeld';
+  const l2 = await probe('live', false); assert.equal(l2.top, undefined, 'rule off: not looked for');
+  assert.deepEqual(compareBehavior(l2, lost, 'desktop')['top-bar-not-held'], []);
+  console.log('top bar held: ok');
+} finally { await browser.close(); srv.close(); }
+process.exit(0);

@@ -1,0 +1,69 @@
+---
+import Base from '../layouts/Base.astro';
+import PreserveForm from '../components/PreserveForm.astro';
+import AuditForm from '../components/AuditForm.astro';
+import LiveDemo from '../components/LiveDemo.astro';
+import Faq from '../components/Faq.astro';
+import faq from '../data/faq.json';
+// The live Preserve shown on the home page. Set to { id: '<8-letter id>', name: '<site address>' } to show one;
+// null hides the whole section (Coulson PC taken off 2026-12-23, Jeremy will supply a replacement).
+const demo: { id: string; name: string } | null = null;
+---
+<Base>
+  <section class="hero">
+    <div class="wrap">
+      <h1>Keep the sites you design, exactly as they launched.</h1>
+      <p class="lede">Create an interactive replica of any site you’ve worked on, and then embed it in your portfolio or share directly with prospective clients or employers.</p>
+      <PreserveForm id="hero" />
+      <p class="alt">Preserves are free to capture. Pay only when you’re ready to make your Preserve live.</p>
+    </div>
+  </section>
+
+  {demo && (
+  <section class="band">
+    <div class="wrap">
+      <h2>Not a screenshot. The real page.</h2>
+      <p class="lede">Scroll it, open the menu, watch it move. This is a Preserve, live on this page.</p>
+      <div style="margin-top:28px"><LiveDemo id={demo.id} name={demo.name} /></div>
+    </div>
+  </section>
+  )}
+
+  <section>
+    <div class="wrap">
+      <h2>Your work, as you made it</h2>
+      <div class="points">
+        <div><h3>It works, not just looks</h3><p>Menus, galleries, video and motion all work, on phone and desktop.</p></div>
+        <div><h3>It never changes</h3><p>Once you accept a Preserve, it stays as it was, even if the site is redesigned or taken down.</p></div>
+        <div><h3>It shows your thinking</h3><p>Add Tour Stops that explain your choices, and credit your Team and Tools.</p></div>
+        <div><h3>It fits your portfolio</h3><p>Share a link, or embed it on your own site with a Desktop or Phone code.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="audit">
+    <div class="wrap split">
+      <div>
+        <h2>Is your portfolio still showing what you built?</h2>
+        <p class="lede">Give us your portfolio’s address. We’ll check each project against its live site and email you what has changed since launch.</p>
+        <p><a href="/audit/">How the audit works</a></p>
+      </div>
+      <AuditForm id="home" />
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap text">
+      <h2>Questions</h2>
+      <Faq items={faq.filter((q) => q.home)} />
+      <p style="margin-top:20px"><a href="/faq/">All questions</a> · <a href="/help/">Help Center</a></p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Preserve your first page</h2>
+      <PreserveForm id="foot" />
+    </div>
+  </section>
+</Base>

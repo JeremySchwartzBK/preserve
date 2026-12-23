@@ -37,12 +37,18 @@ assert.deepEqual(await opts('heading'), ['Standard (Newsreader)', 'Another free 
 await page.fill('#burl', 'fieldandferro.example'); await page.click('#bread'); await sleep(4500);
 assert.deepEqual(await opts('heading'), ['Standard (Newsreader)', 'Fraunces, from your site', 'Another free font'], 'a free font on the site is offered');
 assert.deepEqual(await opts('body'), ['Standard (Inter)', 'Founders Grotesk, your site’s own font files', 'Hanken Grotesk, the closest free font to Founders Grotesk', 'Another free font'], 'the studio\'s own font and its closest free font');
+const shown = (role) => page.evaluate((r) => { const x = document.querySelector(`[data-bf="${r}"]`); return x.options[x.selectedIndex].textContent.trim(); }, role);
+// After an import the menus start on the site's fonts: a free one as it is, the studio's own files' closest free font.
+await sleep(700);
+assert.match(await shown('heading'), /^Fraunces/, 'the import picks the site\'s free font');
+assert.match(await shown('body'), /^Hanken Grotesk/, 'and the closest free font to the studio\'s own');
+assert.equal(`${(await saved())?.heading?.family} / ${(await saved())?.body?.family}`, 'Fraunces / Hanken Grotesk', 'and saves them');
 await pick('heading', 'Fraunces');
 await pick('body', 'Founders Grotesk');
 assert.match(await text(), /I have the rights to use Founders Grotesk on the web/, 'its own font asks for its word');
 await sleep(700);
 assert.equal((await saved())?.heading?.family, 'Fraunces', 'a pick saves by itself');
-assert.equal((await saved())?.body, undefined, 'but not the studio\'s own font without its word');
+assert.equal((await saved())?.body?.family, 'Hanken Grotesk', 'but not the studio\'s own font without its word');
 await page.click('#bapply'); await sleep(500);
 assert.match(await text(), /Confirm you have the rights to use Founders Grotesk/, 'and Apply says why');
 assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('preserve-demo-v6')).studio.brand?.applied ?? null), null, 'nothing applied');
@@ -61,10 +67,12 @@ await pick('heading', 'Standard'); await sleep(700);
 assert.equal((await saved()).heading, undefined, 'back to standard');
 // A heading font from Adobe Fonts, with no Adobe connection: says how, and won't save.
 await page.fill('#burl', 'adobe-studio.example'); await page.click('#bread'); await sleep(4500);
+assert.match(await shown('heading'), /^Playfair Display/, 'with no Adobe connection the import picks the closest free font');
+await sleep(700);
 await pick('heading', 'freight-display-pro');
 assert.match(await text(), /freight-display-pro comes from Adobe Fonts\. Connect Adobe Fonts to use it, or use Playfair Display instead/, 'an Adobe font without a connection says how');
 await sleep(700);
-assert.equal((await saved()).heading, undefined, 'and isn\'t saved');
+assert.equal((await saved()).heading?.family, 'Playfair Display', 'and isn\'t saved');
 await page.click('#bapply'); await sleep(500);
 assert.match(await text(), /Connect Adobe Fonts first/, 'and Apply says how');
 assert.deepEqual(errors, [], 'nothing threw');

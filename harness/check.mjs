@@ -5,7 +5,9 @@ import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
 
@@ -302,7 +304,11 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
           const drag = async (still = false) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
-            const before = await shot(g.i);
+            // A still gallery is looked at once its picture has stopped changing, before the drag and after it: tiles
+            // that fade a label in under the pointer were still fading out 200 ms after the pointer left, so a plain grid
+            // read as "drags" on the live page and held a good copy (spot check 3, 2026-12-17, gap row 250).
+            const rest = async () => { let q = await shot(g.i); for (let k = 0; k < 8 && q; k++) { await sleep(300); const q1 = await shot(g.i); if (!q1 || !moved(q, q1)) return q1 || q; q = q1; } return q; };
+            const before = r.autoplay ? await shot(g.i) : await rest();
             // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
             // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
             // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
@@ -324,7 +330,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             // Instagram grid, 2026-12-03), so focus and any selection are cleared first, as for the arrow below.
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
             if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
-            const after = await shot(g.i);
+            const after = r.autoplay ? await shot(g.i) : await rest();
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
@@ -378,7 +384,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // marquees and its product animations; on any site it never looked below the third screen. Every screen is now
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
-const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
+const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 // Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by
@@ -414,6 +420,11 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
   return out;
 }
 
+// A Vimeo or YouTube film in the provider's own player (live) or our box that starts it (copy: build.mjs
+// embedFilms / EMBED_SCRIPT, data-pv-bgvideo): the copy's player never starts while our checks look (__pvStill) and
+// the provider may or may not play in our browser, so whether it moves says nothing about the copy. Left out of the
+// parts watched for moving by themselves, as galleries are (Minnie Bird's franchise film, 2026-12-21).
+const FILM_SEL = '[data-pv-embed], [data-pv-bgvideo], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
@@ -441,8 +452,27 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // while is not the page's own entrance: girlfriend.com's Klaviyo form, 2026-12-13). Looked up once per part, once
         // it is laid out (not yet shown, it has no box to place it by).
         if (e.__pvPin === undefined && e.offsetParent) { e.__pvPin = false; for (let a = e.offsetParent; a; a = a.offsetParent) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
+        // A drawing (svg and what is in it) has no such chain to ask: its holders are walked instead. A badge of words
+        // in a circle, pinned to the window's corner and turning as the page scrolls, read as a part that "slides in"
+        // on six screens of Escale Designs' live phone page and held a copy that had lost nothing (2026-12-22).
+        if (e.__pvPin === undefined && !(e instanceof HTMLElement)) { e.__pvPin = false; for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(a).position)) { e.__pvPin = true; break; } }
         if (e.__pvPin) continue;
-        let pa = ''; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); if (q.content && q.content !== 'none') pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; }
+        // (Whether such a drawn edge can change gradually at all: with no transition and no animation of its own, a
+        // change of it happens in one instant. See "boot" below.)
+        // (Nor a small mark over a picture's frame, there until the picture has arrived: a lazy loader's spinner. Twenty-four
+        // of them going away read as parts "drawn in" on New York Cares, whose copy, its pictures simply there, had lost
+        // nothing: custom-built sites, round 2, 2026-12-22.)
+        const frame = e.tagName === 'IMG' || (e.getElementsByTagName('img').length + e.getElementsByTagName('video').length + e.getElementsByTagName('iframe').length === 1);
+        // (Nor any mark over such a frame while its picture is still on its way, whatever its size: over a small
+        // picture, the 48 by 48 faces in New York Cares' community cards, the spinner covers most of it and was read as
+        // six parts "drawn in" again: custom-built sites, round 4, 2026-12-23.)
+        const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2); })();
+        let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16)) continue;
+          // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
+          // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
+          // "drawn in": Kidznbaby's menu row, 2026-12-22.)
+          if (q.content && q.content !== 'none' && !(q.opacity === '0' || /^matrix\((0, [^)]*|[^,]+, [^,]+, [^,]+, 0, [^)]*)\)$/.test(q.transform) || parseFloat(q.width) === 0 || parseFloat(q.height) === 0)) { pa += q.transform + '/' + (isNaN(parseFloat(q.width)) ? q.width : Math.round(parseFloat(q.width) / 2) * 2) + '/' + q.opacity + '/' + q.clipPath + ';'; if (q.animationName !== 'none' || q.transitionDuration.split(',').some((d) => parseFloat(d) > 0)) paStill = false; } }
         e.__pvLk = e.__pvLk || ('k' + Math.random().toString(36).slice(2));
         // Its own move (a transform, or top / left set): a part pushed down by a picture loading above it has none.
         // A transform that moves nothing is none: a site's script writes one on the children of a part it moves, and
@@ -454,7 +484,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
         const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath]);
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath, paStill,
+          // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
+          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -470,10 +502,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0))}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
+    // How long after the first look the second was taken (the page's own timer, late on a busy machine).
+    const earlyGap = own.length > 1 ? await page.evaluate(() => (window.__pvA0t || [])[1] - (window.__pvA0t || [])[0]).catch(() => Infinity) : Infinity;
     // The earliest look a part is in.
     const A0 = new Map(); for (const M of early) for (const [k, v] of M) if (!A0.has(k)) A0.set(k, v);
     await page.waitForLoadState('load', { timeout: 90000 }).catch(() => {});
@@ -514,14 +548,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     }).catch(() => []);
     const overVideo = new Set();
     const watch = async () => {
-      const blocks = await page.evaluate((gSel) => {
+      const blocks = await page.evaluate(([gSel, fSel]) => {
         for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if ((p === 'fixed' || p === 'sticky') && !e.dataset.pvHid) { e.dataset.pvHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }
         const sel = '[id^="block-"],[data-block-id]';
         // A block that can't be seen (inside a closed menu, or a fixed part hidden just above) shows whatever is behind
         // it, and so does one laid over most of a gallery: on Memor a closed menu's links, and on phones three lines of
         // text, sat over the home page's slideshow and were judged by its pictures (2026-11-29). The galleries
         // themselves have their own check.
-        const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const gal = [...document.querySelectorAll(gSel + ',' + fSel)].map((g) => g.getBoundingClientRect());
         const overGallery = (r) => r.width * r.height > 0 && gal.some((g) => Math.max(0, Math.min(r.right, g.right) - Math.max(r.left, g.left)) * Math.max(0, Math.min(r.bottom, g.bottom) - Math.max(r.top, g.top)) > 0.5 * r.width * r.height);
         return [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && !b.matches(gSel) && !b.querySelector(gSel) && !b.closest('[data-pv-hid]') && b.checkVisibility({ visibilityProperty: true })).map((b) => {
           const r = b.getBoundingClientRect();
@@ -529,7 +563,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
           return x1 - x0 < 16 || y1 - y0 < 16 ? null : { at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
         }).filter(Boolean);
-      }, GALLERY_SEL);
+      }, [GALLERY_SEL, FILM_SEL]);
       // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
       // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
       // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
@@ -547,11 +581,21 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
         }
         return out;
-      }, [GALLERY_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
+      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
-      const shots = [];
+      // And a fourth just after the middle one, MOTION_ALT_MS later, for a second path through the same span: a part
+      // that changes on a steady beat is back as it was whenever a gap holds a whole number of its beats, and with
+      // the time a picture takes on a busy machine that happened by chance. A blink every 300 ms then read as still,
+      // on the live page or in the copy, in about one check in three (2026-12-22). Both paths still need a change in
+      // each of their two halves, so a part that changes once (an entrance) does not count.
+      const shots = []; let alt = null;
       // In the window's own units, like the blocks' boxes (a phone's picture is otherwise three times as wide).
-      for (let k = 0; k < 3; k++) { if (k) await sleep(MOTION_GAP_MS); shots.push(PNG.sync.read(await page.screenshot({ scale: 'css' }))); }
+      for (let k = 0; k < 3; k++) {
+        if (k) await sleep(k === 2 ? Math.max(0, MOTION_GAP_MS - MOTION_ALT_MS) : MOTION_GAP_MS);
+        shots.push(PNG.sync.read(await page.screenshot({ scale: 'css' })));
+        if (k === 1) { await sleep(MOTION_ALT_MS); alt = PNG.sync.read(await page.screenshot({ scale: 'css' })); }
+      }
+      const paths = (bl) => Math.max(Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl)), Math.min(changedIn(shots[0], alt, bl), changedIn(alt, shots[2], bl)));
       const changedIn = (a, b, bl) => {
         let changed = 0;
         for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 2) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 2) {
@@ -580,13 +624,36 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
       for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
       for (const bl of cells) {
-        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
         const prev = out[bl.key];
         if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
       }
+      // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
+      // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
+      // opens, so every look catches the same stop: on BetterPet's phone page the left quarter of the picture, which
+      // differs between most stops, hardly did between those two, twice, and the copy was held as frozen there
+      // (2026-12-22). Where the round is seen going in any cell its parts cover, all the cells they cover count.
+      if (isCopy) {
+        const round = await page.evaluate(() => (document.documentElement.hasAttribute('data-pv-tparts') ? [...document.querySelectorAll('[data-pv-tp]')].map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2) : [])).catch(() => []);
+        const over = round.length ? cells.filter((bl) => round.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h)) : [];
+        if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+      }
+      // The same for a slideshow the copy turns by itself (our players: data-pv-swiper with autoplay, data-pv-gal with
+      // auto): which cells a turn changes depends on the slides it goes between. Four quotes of different lengths
+      // turned every four seconds on Penti's phone page, in the copy exactly as on the live page; the row under the
+      // short ones changes only when the long one comes or goes, the look at the copy fell between two short ones,
+      // and the copy was held as frozen there (2026-12-23). Slideshow by slideshow: where one is seen turning in any
+      // cell it covers, all the cells it covers count. PRESERVE_OFF=selfPlayCells
+      if (isCopy && !ruleOff('selfPlayCells')) {
+        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].filter((e) => { try { const c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); return !!(c && (c.autoplay || c.auto)); } catch { return false; } }).map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
+        for (const m of shows) {
+          const over = cells.filter((bl) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h);
+          if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+        }
+      }
       for (const bl of blocks) {
-        const frac = Math.min(changedIn(shots[0], shots[1], bl), changedIn(shots[1], shots[2], bl));
+        const frac = paths(bl);
         const id = bl.at.blockId, prev = out[id];
         if (!prev || frac > prev.frac) out[id] = { moving: frac >= MOTION_MIN, frac: +frac.toFixed(3), at: bl.at };
       }
@@ -613,18 +680,42 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (!A.size) continue;
       const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
-      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // An edge a part draws itself (::before / ::after) is the same edge when all that differs is a width a fiftieth
+      // off or less: the live page grew a scrollbar a moment after it opened, a header's backdrop went from 1440 to
+      // 1426 px wide, and the header read as "drawn in", which the copy, with nothing to wait for, could not match
+      // (Alias Mae, its last finding, Shopify working set 2026-12-22). PRESERVE_OFF=edgeWidthNoise
+      const edgeSame = (x, y) => { if (x === y) return true; if (ruleOff('edgeWidthNoise')) return false; const A = x.split(';'), B = y.split(';'); if (A.length !== B.length) return false;
+        return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || !edgeSame(a[3], b[3]) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
       // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
       // sideways as their section passes, right in the copy and held as lost, 2026-12-12). Asked only when something
       // seems to have come in, so most screens are not scrolled twice.
-      if (!i) for (const [k, b] of B) { const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
+      // A part that differs only in the very first look, and stands as it settles a moment later, was not brought in:
+      // the page was still putting itself together (a theme's script switching a class on as it starts, and with it
+      // the header's backdrop and the lines under its links, all at once and before anything could be seen). That is
+      // not an opening animation, and a copy that opens as the page settles has lost nothing: Kidznbaby's header was
+      // held as "drawn in" on both layouts (Shopify round 4, 2026-12-22). Only where the second look came promptly,
+      // so an animation of ordinary length would still be under way in it.
+      const boot = (k, b) => early.length > 1 && earlyGap < 250 && early[1].has(k) && changed(early[0].get(k), b) && !early.slice(1).some((m) => changed(m.get(k), b));
+      // The same switch can come later than the second look: on the live page the theme's script ran 0.6 s after the
+      // content was ready, the copy has nothing to wait for, and the header was held as "drawn in" again (Kidznbaby,
+      // rerun on a busy machine, 2026-12-22). Where all that differs is an edge the part draws itself (::before /
+      // ::after) and that edge has no transition and no animation in either look, the change took one instant
+      // whenever it came: nothing was drawn in.
+      // The same for a part that is see-through and then not (a menu row the theme shows once its script has run):
+      // no transition, no animation, nothing written on it by a script, so it appeared in one instant.
+      const edgeOnly = (a, b) => !!a && !!b && !slid(a, b) && !(a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])) && (a[3] === b[3] || (a[7] === true && b[7] === true)) && (Math.abs(a[2] - b[2]) <= 0.3 || (a[8] === true && b[8] === true));
+      const snap = (k, b) => early.some((m) => changed(m.get(k), b)) && early.every((m) => !m.has(k) || !changed(m.get(k), b) || edgeOnly(m.get(k), b));
+      if (!i) for (const [k, b] of B) { if (!ruleOff('bootSnap') && snap(k, b)) { A.set(k, b); continue; }
+        if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
-      const linked = new Set();
+      const linked = new Set(); let dipped = false;
       if (cand.length) {
         // On the first screen the page is at its top, so there the quarter screen is down and back up.
         const q = Math.round(vh / 4) * (i ? 1 : -1);
+        if (!i) dipped = true;
         // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
         // had moved made every such part seem to stay put.
         const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
@@ -643,6 +734,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const seems = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && !linked.has(k) && !beside(b)).map(([k]) => k);
       const selfMoving = new Set();
       if (seems.length) for (let t = 0; t < 2; t++) { await sleep(1600); const D = await looks(0.3); for (const k of seems) if (D.has(k) && changed(C.get(k) || B.get(k), D.get(k))) selfMoving.add(k); ahead = D; }
+      // That quarter screen down and back on the first screen is our own scroll, and it brings in whatever waits just
+      // below the window: a part that came in then met the next screen already in place, and since the detour is only
+      // taken when the first screen has something to ask about, the live page and the copy could differ in nothing but
+      // that. Spence's tab headings, 92 px below a phone's first screen, were held as an entrance the copy had lost
+      // while the copy played it exactly as the live page does (Shopify working set, 2026-12-22). Such a part goes on
+      // to the next screen as it stood before the detour. Not Squarespace until a site check there. PRESERVE_OFF=dipKeepsAhead
+      if (dipped && otherPlatform() && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
+      if (process.env.PV_DEBUG_ENT_SEL) { const ks = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.__pvLk).filter(Boolean), process.env.PV_DEBUG_ENT_SEL).catch(() => []); for (const k of ks) console.log('ENTSEL screen', i, JSON.stringify({ a: A.get(k), b: B.get(k), c: C.get(k), linked: linked.has(k), self: selfMoving.has(k), beside: B.has(k) && beside(B.get(k)), cand: cand.includes(k) })); }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
@@ -765,6 +864,28 @@ export async function countBrokenImages() {
 // Pictures with room on the page and no file to draw. A picture that names its files only in "srcset" and loads
 // lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
 // is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
+// Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
+// Runs in the page: true when the window cannot scroll (overflow hidden or clip reaches it from <html>, or from
+// <body> when <html> leaves it alone) although the page is at least 300 px taller than the window.
+// Pictures on show that stand where a component full of the site's page links stood: the link count of each.
+export function picturedLinks() {
+  return [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 20 && r.height > 8 && s.visibility !== 'hidden' && s.display !== 'none'; }).map((e) => +e.getAttribute('data-pv-still-links'));
+}
+export function lockedPage() {
+  const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
+  const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
+  return lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300;
+}
+export function emptyPage() {
+  const b = document.body; if (!b) return true;
+  if ((b.innerText || '').trim()) return false;
+  const big = (e) => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; };
+  for (const e of b.querySelectorAll('img,video,canvas,svg,iframe,object,embed,input,textarea,select,button')) if (big(e)) return false;
+  let n = 0;
+  for (const e of b.querySelectorAll('*')) { if (++n > 3000) return false; const s = getComputedStyle(e); if ((s.backgroundImage !== 'none' || !/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor)) && big(e)) return false; }
+  return true;
+}
+
 export function blankImages() {
   return [...document.images].filter((i) => {
     const r = i.getBoundingClientRect();
@@ -772,6 +893,83 @@ export function blankImages() {
     const named = i.getAttribute('srcset') || (i.parentElement?.tagName === 'PICTURE' && i.parentElement.querySelector('source[srcset]'));
     return !(named && i.loading === 'lazy' && !i.complete);
   });
+}
+
+// The phone menu, tapped as a visitor would: whether it opens. On the copy (check) and, when it does not open there,
+// on the live page too (probePhoneMenu): a button named for a menu that shows nothing when tapped on the live page
+// either is the page as it stands, not a miss of ours (a Webflow site whose labelled button at the foot of the
+// screen opens nothing; held as "burger menu does not open", never-seen round, 2026-12-22).
+async function tapPhoneMenu(page) {
+  const out = {};
+  // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
+  // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
+  // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
+  // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
+  // counts, after any that can be tapped: a layer left over the button is a real break.
+  const markMenuButton = (closing) => page.evaluate((closing) => {
+    // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
+    const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
+      || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
+    const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
+    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
+    const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
+    const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
+    const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
+    const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
+    // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
+    // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
+    // held for a menu that opens fine (Webflow round 1, 2026-12-10): it comes after any button up top.
+    const upTop = (e) => !!e.closest('header,nav,[role="banner"],[role="navigation"]') || e.getBoundingClientRect().top < innerHeight * 0.25;
+    const rank = (e) => (tappable(e) ? 0 : 4) + (closing ? (closer(e) ? 0 : 1) : (upTop(e) ? 0 : 2) + (sq.includes(e) ? 0 : 1));
+    const e = all.sort((a, b) => rank(a) - rank(b))[0];
+    document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
+    if (!e) return false;
+    e.setAttribute('data-pv-menu-btn', '1'); return true;
+  }, closing);
+  const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
+  if (!(await markMenuButton(false))) return { state: 'n/a', markMenuButton, tap };
+  const btn = page.locator('[data-pv-menu-btn]').first();
+  // Which pinned parts already cover a good part of the screen, so a menu panel that comes in with the tap shows as new.
+  const shown = (mark) => { let fresh = false; const W = (window.__pvWasShown ||= new WeakSet()); for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && !/^(fixed|sticky)$/.test(getComputedStyle(f).position)) f = f.parentElement; if (mark) { W.add(e); if (f) e.setAttribute('data-pv-shown', ''); } else if (f ? !e.hasAttribute('data-pv-shown') : (!W.has(e) && (e.closest('nav,header,[role="navigation"],[role="banner"],[role="dialog"]') || e.querySelectorAll('a[href]').length >= 3))) fresh = true; } return fresh; };
+  // Or a panel of the site's menu that wasn't showing at all before the tap and now covers that much, pinned or not:
+  // Webflow's menu drops out of a bar that scrolls away with the page, so nothing about it is pinned, and Doftek
+  // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
+  // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
+  await page.evaluate(shown, true);
+  // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
+  // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
+  // fine for a visitor, 2026-11-18).
+  await tap(btn, 3000);
+  await sleep(1000);
+  out.mobileMenu = await page.evaluate(() => {
+    // Squarespace 7.1 marks the header or body with menu-open; 7.0 templates with is-mobile-overlay-active (One Mag).
+    if (/menu-open|menu--open|open-menu|mobile-overlay-active/.test(document.body.className + ' ' + (document.querySelector('header')?.className || ''))) return 'pass';
+    const m = document.querySelector('.header-menu, [class*="mobile-menu"], [class*="menu-overlay"]');
+    if (!m) return 'fail';
+    const s = getComputedStyle(m); const r = m.getBoundingClientRect();
+    return s.visibility !== 'hidden' && +s.opacity > 0.5 && r.height > 100 ? 'pass' : 'fail';
+  });
+  // Any other menu by what it does: a phone menu covers a good part of the screen when it opens.
+  if (out.mobileMenu === 'fail') {
+    // A pinned panel covering at least a quarter of the screen that wasn't there before the tap (Lantern's menu slides
+    // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
+    // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
+    if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
+  }
+  return { state: out.mobileMenu, btn, markMenuButton, tap };
+}
+
+export async function probePhoneMenu(browser, url) {
+  const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true });
+  await ctx.addInitScript(ANCHOR);
+  const page = await ctx.newPage();
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await hideOverlays(page).catch(() => {});
+    return (await tapPhoneMenu(page)).state;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+  finally { await ctx.close(); }
 }
 
 export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
@@ -810,17 +1008,60 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const hidden = await page.evaluate(() => [document.documentElement, document.body].some((e) => { const s = e && getComputedStyle(e); return s && (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05); })).catch(() => false);
     if (hidden) out.loadError = 'the page stays hidden: nothing on it shows';
   }
+  // Nor a copy with nothing on its page: a store's script emptied our browser's window during capture, an empty page
+  // was saved, the live page's reference pictures were taken empty too, blank matched blank, and the copy came out
+  // "ready" (thestonefly.com, Shopify held-back stores, 2026-12-22). No words and nothing drawn is not a copy.
+  if (isCopy && !out.loadError) {
+    const empty = await page.evaluate(emptyPage).catch(() => false);
+    if (empty) out.loadError = 'the copy shows an empty page: no words and no pictures';
+  }
+  // Nor a copy a visitor cannot scroll: a pop-up's lock saved on <html> or <body> (overflow hidden for the window)
+  // while the page runs on below it. Every probe here scrolls by script, which a lock does not stop, so Girlfriend
+  // Collective's copy, held at its first screen for anyone with a wheel or a finger, came out "ready" (Shopify round 4,
+  // seen by eye 2026-12-22). Other platforms for now, until a look over stored Squarespace copies.
+  if (isCopy && !out.loadError && otherPlatform() && !ruleOff('copyScrolls')) {
+    const locked = await page.evaluate(lockedPage).catch(() => false);
+    if (locked) out.loadError = 'the copy cannot be scrolled: the page is locked at its first screen';
+  }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
+  if (ruleOff('overlaySeeThrough')) await page.evaluate(() => { window.__pvNoSeeThrough = 1; }).catch(() => {});
+  if (ruleOff('overlayEmptyHolder')) await page.evaluate(() => { window.__pvNoEmptyHolder = 1; }).catch(() => {});
   out.overlaysVisible = await page.evaluate((sels) => {
     const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
     const named = [...document.querySelectorAll(sels.join(','))].filter(vis).map((e) => e.className.toString().slice(0, 40));
     // Pinned layers owner code builds again when the page opens (steady.mjs restart: data-pv-fixed-ids on its script).
     const built = new Set([...document.querySelectorAll('script[data-pv-fixed-ids]')].flatMap((x) => x.getAttribute('data-pv-fixed-ids').split(' ')));
-    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; const r = e.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
+    // Not one that cannot be seen or touched: inside a see-through holder (opacity is not handed down in the element's
+    // own style, so the test above passes it) and letting taps through. The backdrop of a site's own closed window,
+    // the same on the live page, held myUbiquity's copy (clean test of never-seen Webflow sites, 2026-12-23).
+    // PRESERVE_OFF=overlaySeeThrough (window.__pvNoSeeThrough)
+    const unseen = (e) => { if (window.__pvNoSeeThrough || getComputedStyle(e).pointerEvents !== 'none') return false; for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) if (+getComputedStyle(a).opacity <= 0.05) return true; return false; };
+    // An empty holder covers only what its parts paint: a pinned box that lets taps through and paints nothing itself
+    // (no fill, picture, edge or blur) is measured by the largest part inside it that shows something in the window.
+    // A site's own closed menu drawer, a window-sized clear holder whose panel is parked beside the window, the same
+    // on the live page, held myUbiquity's copy once the drawer was kept (2026-12-23).
+    // PRESERVE_OFF=overlayEmptyHolder (window.__pvNoEmptyHolder)
+    const onWin = (r) => Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const paints = (e, s) => !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(s.backgroundColor) || s.backgroundImage !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth) > 0 || s.boxShadow !== 'none'
+      || /^(img|video|canvas|svg|iframe|picture|input|textarea|select|button)$/i.test(e.tagName) || [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+    const emptyHolder = (e, s) => !window.__pvNoEmptyHolder && s.pointerEvents === 'none' && !paints(e, s);
+    const shownIn = (e) => { let m = 0, n = 0; for (const c of e.querySelectorAll('*')) { if (++n > 1500) return Infinity; const cs = getComputedStyle(c); if (!vis(c) || !paints(c, cs)) continue;
+      let seen = true; for (let a = c.parentElement; a && a !== e; a = a.parentElement) { const as = getComputedStyle(a); if (as.display === 'none' || as.visibility === 'hidden' && cs.visibility !== 'visible' || +as.opacity <= 0.05) { seen = false; break; } }
+      if (seen) m = Math.max(m, onWin(c.getBoundingClientRect())); } return m; };
+    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e) || unseen(e)) return false; const r = e.getBoundingClientRect();
+      if (emptyHolder(e, s) && shownIn(e) <= innerWidth * innerHeight * 0.3) return false;
+      // (The share of the window it covers: a cart or quick-view drawer parked beside the window, slid out with a transform until it is opened, covers none of it. Gaia Baby's three drawers held its copy, Shopify round 4, 2026-12-22.)
+      const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      return on > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
     return [...named, ...big].slice(0, 5);
   }, OVERLAY_SELECTORS);
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
+  // A picture standing where a component full of the site's page links stood (export-static.mjs notes the count).
+  if (isCopy && otherPlatform() && !ruleOff('picturedLinks')) {
+    out.picturedLinks = await page.evaluate(picturedLinks);
+    if (out.picturedLinks.length) spot('links-saved-as-picture', await page.evaluate(() => [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => e.getBoundingClientRect().width > 20).slice(0, 3).map((e) => window.__preserveAnchor(e))));
+  }
   await page.screenshot({ path: `${shotPrefix}-${profileName}.png` });
   // Squarespace video can't play in the capture browser (no H.264), so the live reference shows a blank or an error
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
@@ -844,6 +1085,10 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
   // And parts an endless animation keeps moving (lib.mjs ENDLESS_MOTION_RECTS).
   out.videoMask.push(...await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => []));
+  // And rows the copy's player keeps drifting (lib.mjs DRIFT_STRIP_RECTS).
+  if (!ruleOff('driftLeftOut')) out.videoMask.push(...await page.evaluate(DRIFT_STRIP_RECTS).catch(() => []));
+  // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
+  out.videoMask.push(...await page.evaluate(TIMED_PART_RECTS).catch(() => []));
   const stuck = stuckList.length;
   out.stuckInvisible = stuck; out.stuckSamples = stuckList.slice(0, 4);
   // Faces the page actually drew with, once scrolled through (a browser loads a face only when text needs it), so the
@@ -880,68 +1125,16 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
-    // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
-    // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
-    // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
-    // counts, after any that can be tapped: a layer left over the button is a real break.
-    const markMenuButton = (closing) => page.evaluate((closing) => {
-      // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
-      const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
-        || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
-      const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
-      const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
-      const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
-      const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
-      const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
-      const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
-      // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
-      // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
-      // held for a menu that opens fine (Webflow round 1, 2026-12-10): it comes after any button up top.
-      const upTop = (e) => !!e.closest('header,nav,[role="banner"],[role="navigation"]') || e.getBoundingClientRect().top < innerHeight * 0.25;
-      const rank = (e) => (tappable(e) ? 0 : 4) + (closing ? (closer(e) ? 0 : 1) : (upTop(e) ? 0 : 2) + (sq.includes(e) ? 0 : 1));
-      const e = all.sort((a, b) => rank(a) - rank(b))[0];
-      document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
-      if (!e) return false;
-      e.setAttribute('data-pv-menu-btn', '1'); return true;
-    }, closing);
-    const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
-    if (await markMenuButton(false)) {
-      const btn = page.locator('[data-pv-menu-btn]').first();
-      // Which pinned parts already cover a good part of the screen, so a menu panel that comes in with the tap shows as new.
-      const shown = (mark) => { let fresh = false; const W = (window.__pvWasShown ||= new WeakSet()); for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.5) continue; const r = e.getBoundingClientRect(); const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0); if (w <= 0 || h <= 0 || w * h < 0.25 * innerWidth * innerHeight) continue; let f = e; while (f && !/^(fixed|sticky)$/.test(getComputedStyle(f).position)) f = f.parentElement; if (mark) { W.add(e); if (f) e.setAttribute('data-pv-shown', ''); } else if (f ? !e.hasAttribute('data-pv-shown') : (!W.has(e) && (e.closest('nav,header,[role="navigation"],[role="banner"],[role="dialog"]') || e.querySelectorAll('a[href]').length >= 3))) fresh = true; } return fresh; };
-      // Or a panel of the site's menu that wasn't showing at all before the tap and now covers that much, pinned or not:
-      // Webflow's menu drops out of a bar that scrolls away with the page, so nothing about it is pinned, and Doftek
-      // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
-      // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
-      await page.evaluate(shown, true);
-      // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
-      // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
-      // fine for a visitor, 2026-11-18).
-      await tap(btn, 3000);
-      await sleep(1000);
-      out.mobileMenu = await page.evaluate(() => {
-        // Squarespace 7.1 marks the header or body with menu-open; 7.0 templates with is-mobile-overlay-active (One Mag).
-        if (/menu-open|menu--open|open-menu|mobile-overlay-active/.test(document.body.className + ' ' + (document.querySelector('header')?.className || ''))) return 'pass';
-        const m = document.querySelector('.header-menu, [class*="mobile-menu"], [class*="menu-overlay"]');
-        if (!m) return 'fail';
-        const s = getComputedStyle(m); const r = m.getBoundingClientRect();
-        return s.visibility !== 'hidden' && +s.opacity > 0.5 && r.height > 100 ? 'pass' : 'fail';
-      });
-      // Any other menu by what it does: a phone menu covers a good part of the screen when it opens.
-      if (out.mobileMenu === 'fail') {
-        // A pinned panel covering at least a quarter of the screen that wasn't there before the tap (Lantern's menu slides
-        // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
-        // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
-        if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
-      }
+    const { state, btn, markMenuButton, tap } = await tapPhoneMenu(page);
+    out.mobileMenu = state;
+    if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
       // Closed again with the button a visitor would press now: the same one, or the close button the open menu shows.
       if (await markMenuButton(true)) await tap(page.locator('[data-pv-menu-btn]').first(), 2000);
       await sleep(600);
       await page.evaluate(() => document.querySelectorAll('[data-pv-menu-btn], [data-pv-shown]').forEach((x) => { x.removeAttribute('data-pv-menu-btn'); x.removeAttribute('data-pv-shown'); }));
-    } else out.mobileMenu = 'n/a';
+    }
   } else {
     const folder = page.locator('.header-nav-folder-title').filter({ visible: true }).first();
     if (await folder.count()) {
@@ -980,17 +1173,19 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // Replica notice on a navigation link (copies only).
   if (isCopy) {
     // A page link a visitor can actually tap: on screen once scrolled to, not covered by anything, outside menus.
-    const marked = await page.evaluate(async () => {
+    const marked = await page.evaluate(async (skipOpeners) => {
       for (const a of document.querySelectorAll('a[href]')) {
         const h = a.getAttribute('href') || '';
-        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header')) continue;
+        // (Not a link that opens a recorded part of the page: a header's search link inside its own <modal-trigger>
+        // brings up the search bar in the copy as on the live page, with no note to show; Tenn Travel, 2026-12-22.)
+        if (!/^(\/[^/]|https?:)/.test(h) || h === '/' || a.matches('[data-folder-id]') || a.closest('.header-menu, nav, header') || (skipOpeners && a.closest('[data-pv-at]'))) continue;
         a.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 150));
         const r = a.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (hit && (hit === a || a.contains(hit))) { a.setAttribute('data-preserve-probe', ''); return h.slice(0, 80); }
       }
       return null;
-    });
+    }, !ruleOff('noteNotOnOpeners'));
     out.replicaProbe = marked;
     if (marked) {
       // Links inside moving rows (drifting testimonials, marquees) can slide out from under the pointer, so a miss is
@@ -998,8 +1193,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       const before = page.url();
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
-        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {});
+        // (The note on a link that might have a stand-in comes a third of a second after the tap, later on a busy
+        // machine: looked for over a second and a half, not once at half a second; Buzzclear's cart icon, 2026-12-22.)
+        let seen = 0; for (let k = 0; k < 6 && !seen && page.url() === before; k++) { await sleep(250); seen = await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count().catch(() => 0); }
+        if (page.url() === before && seen) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';

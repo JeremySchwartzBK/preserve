@@ -400,4 +400,79 @@ update brand_audit set asks_today = 30, state = 'done';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails($$select request_brand_audit('studio.com')$$, 'too-many');
 reset role;
+-- Starting with just an email (schema-email-start.sql).
+update email_settings set per_ip_day = 2; alter table studio alter column page_limit set default 5;
+set role anon;
+select t.fails($$select start_by_email('new@designer.co', 'https://email-site.com/', '{}', 'ip1')$$, 'permission denied');
+reset role;
+set role preserve_runner;
+select t.fails($$select start_by_email('not an email', 'https://email-site.com/', '{}', 'ip1')$$, 'bad-email');
+select t.fails($$select start_by_email('x@printer.local', 'https://email-site.com/', '{}', 'ip1')$$, 'bad-email');
+select t.fails($$select start_by_email('new@designer.co', 'http://localhost/', '{}', 'ip1')$$, 'bad-url');
+create temp table st1 as select start_by_email(' New@Designer.co ', 'https://email-site.com/', array['https://email-site.com/about'], 'ip1') r;
+reset role;
+grant select on st1 to public;
+select t.is((select pending_email from studio s join copy c on c.studio_id = s.id where c.id = (select r->>'copy' from st1)), 'new@designer.co', 'email start: a guest studio holds it');
+select t.is((select page_count from copy where id = (select r->>'copy' from st1)), 2, 'email start: inner pages kept');
+select t.is((select count(*) from copy_job where copy_id = (select r->>'copy' from st1)), 1::bigint, 'email start: the job is queued at once');
+set role preserve_runner;
+-- One at a time for an address, and the network address cap.
+select t.fails($$select start_by_email('new@designer.co', 'https://email-site-2.com/', '{}', 'ip9')$$, 'email-busy');
+select start_by_email('other@designer.co', 'https://email-site-2.com/', '{}', 'ip1');
+select t.fails($$select start_by_email('third@designer.co', 'https://email-site-3.com/', '{}', 'ip1')$$, 'ip-limit');
+reset role;
+-- An address that has an account starts in that account's studio.
+set role preserve_runner;
+create temp table st2 as select start_by_email('bob@example.com', 'https://bob-email-site.com/', '{}', 'ip2') r;
+reset role;
+grant select on st2 to public;
+select t.is((select studio_id from copy where id = (select r->>'copy' from st2)), (select studio_id from studio_member m join person p on p.id = m.person_id where p.email = 'bob@example.com'), 'email start: existing account gets it');
+-- The waiting page, by token only.
+set role anon;
+select t.is((select start_status((select r->>'token' from st1)) ->> 'email'), 'new@designer.co', 'waiting page: the address');
+select t.is((select start_status((select r->>'token' from st1)) -> 'job' ->> 'state'), 'queued', 'waiting page: progress');
+select t.fails($$select start_status('nope')$$, 'not-found');
+select t.fails($$select * from email_start$$, 'permission denied');
+-- Wrong address: change it; the guest studio follows.
+select change_start_email((select r->>'token' from st1), 'new2@designer.co');
+reset role;
+select t.is((select pending_email from studio s join copy c on c.studio_id = s.id where c.id = (select r->>'copy' from st1)), 'new2@designer.co', 'changed address: new guest studio');
+select t.is((select count(*) from studio where pending_email = 'new@designer.co'), 0::bigint, 'changed address: the empty guest studio goes');
+-- Nothing to send until the ready email is turned on; then the first review sends once.
+update copy set status = 'review' where id = (select r->>'copy' from st1);
+select t.is((select count(*) from ready_email_outbox()), 0::bigint, 'ready email: off by default');
+update email_settings set ready_emails_from = now() - interval '1 hour';
+select t.is((select email || ' ' || needs_account from ready_email_outbox()), 'new2@designer.co true', 'ready email: guest needs an account first');
+select t.is((select count(*) from ready_email_outbox() where email like '%example.com'), 0::bigint, 'ready email: test accounts skipped');
+-- First sign-in with that address: the guest studio becomes theirs.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000e1', 'new2@designer.co', '{"name":"Nia"}');
+select t.is((select s.pending_email is null and s.name = 'Nia''s studio' from studio s join copy c on c.studio_id = s.id where c.id = (select r->>'copy' from st1)), true, 'sign-in adopts the guest studio');
+select t.is((select count(*) from studio_member where person_id = '00000000-0000-0000-0000-0000000000e1'), 1::bigint, 'one studio for the new person');
+select t.is((select email || ' ' || needs_account from ready_email_outbox() where copy_id = (select r->>'copy' from st1)), 'new2@designer.co false', 'ready email: now to the account');
+select mark_ready_emailed((select r->>'copy' from st1));
+select t.is((select count(*) from ready_email_outbox() where copy_id = (select r->>'copy' from st1)), 0::bigint, 'ready email: sent once');
+set role anon;
+select t.fails($$select change_start_email((select r->>'token' from st1), 'x@designer.co')$$, 'already-sent');
+reset role;
+update email_settings set paused = true;
+set role preserve_runner;
+select t.fails($$select start_by_email('z@designer.co', 'https://email-site-9.com/', '{}', 'ip7')$$, 'starts-paused');
+reset role;
+-- An email for each refinement that finishes (schema-refine-email.sql): off until turned on, the newest round only,
+-- once, never while our team has the Preserve.
+insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
+  ((select r->>'copy' from st1), 2, 'https://x.com/', 'needs-review', 2, now() - interval '5 minutes');
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: off by default');
+update email_settings set refine_emails_from = now() - interval '1 hour';
+select t.is((select kind || ' ' || round || ' ' || email from refine_email_outbox()), 'ready 1 new2@designer.co', 'refine email: round 1 ready');
+update copy set manual_review_at = now() where id = (select r->>'copy' from st1);
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: not while our team has it');
+update copy set manual_review_at = null where id = (select r->>'copy' from st1);
+select mark_refine_emailed((select job_id from refine_email_outbox()));
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: sent once');
+insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
+  ((select r->>'copy' from st1), 3, 'https://x.com/', 'failed', 3, now() - interval '1 minute');
+select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
+update email_settings set refine_emails_from = null;
+update email_settings set paused = false, ready_emails_from = null;
 \echo database rules: all checks pass

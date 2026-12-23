@@ -4,8 +4,9 @@
 // Images are written at every size the page lists (srcset), as WebP (all current browsers; no per-request negotiation).
 // Pages are served extensionless (/site/mobile): Pages redirects *.html, which would cost a round trip.
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
+import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -16,7 +17,10 @@ import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, owne
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
+import { ruleOff } from './rules.mjs';
+import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
+import { animationData, playerSource } from './lottie.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
 const [siteDir, site, outRoot] = process.argv.slice(2);
@@ -237,17 +241,9 @@ async function embedStills(layout, pageUrl) {
   await page.goto(pageUrl, { waitUntil: 'load', timeout: 60000 }).catch(() => {});
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
-  const firstScreen = await page.evaluate(() => [...document.images].map((img, i) => {
-    const r = img.getBoundingClientRect();
-    const vis = r.width > 1 && r.height > 1 && r.top < innerHeight && r.bottom > 0 && r.left < innerWidth && r.right > 0;
-    if (!vis || !img.currentSrc) return null;
-    // Smallest srcset candidate that covers the displayed size at this pixel density (cropped images need more width).
-    const need = r.width * Math.min(devicePixelRatio, 2) * Math.max(1, (img.naturalWidth / img.naturalHeight) / (r.width / r.height) || 1);
-    const cands = (img.getAttribute('srcset') || '').split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),(?=\S)/).map((c) => c.trim().split(/\s+/)).filter((c) => /w$/.test(c[1] || '')).map((c) => ({ u: c[0], w: parseInt(c[1]) })).sort((a, b) => a.w - b.w);
-    const pick = cands.find((c) => c.w >= need) || cands.at(-1);
-    const cur = new URL(pick ? pick.u : img.currentSrc, location.href);
-    return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
-  }).filter(Boolean));
+  const firstScreen = await page.evaluate(firstScreenImages);
+  // The ones sized by the picture itself keep the note that sizes them (first-screen.mjs ownSizedPictures).
+  if (!ruleOff('ownSizedPictures')) { const own = new Set(await page.evaluate(ownSizedPictures, firstScreen).catch(() => [])); for (const f of firstScreen) if (own.has(f.i)) f.own = true; }
   const out = [];
   out.firstScreen = firstScreen;
   // Frames our own scripts add while the page runs (the background video player, build.mjs BGVIDEO_SCRIPT) aren't in
@@ -276,6 +272,15 @@ async function embedStills(layout, pageUrl) {
     const blocked = unstyled || /verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(text.slice(0, 2000));
     // A sign-up form we couldn't show as it looked: what it asks for, so the copy can draw a plain stand-in in the
     // page's own font and button colours at the same size (Jeremy's call for colorizemusic, 2026-11-13).
+    // A YouTube or Vimeo player that says it will not play here (its owner lets it play on the site's own address
+    // only; wepropel.org's film, 2026-12-22): the same words would greet every visitor of the copy.
+    // The words are the player's that the copy starts over the saved frame once it is in view (build.mjs EMBED_SCRIPT).
+    const played = await (await (await f.evaluateHandle((el) => el.closest('[data-pv-embed]')?.querySelector('iframe[data-pv-runtime]') || null).catch(() => null))?.asElement()?.contentFrame().catch(() => null))?.evaluate(() => document.body?.innerText || '').catch(() => '') || '';
+    const refused = !ruleOff('embedRefused') && playerRefuses(`${text.slice(0, 2000)} ${played.slice(0, 2000)}`);
+    // A frame laid over its box (the providers' own embed code: a box kept in shape by padding, the frame absolute
+    // inside it). What stands in for it lies over the box the same way; in the flow it made the box twice as tall.
+    const fill = box && !ruleOff('embedFill') ? await f.evaluate(fillsItsBox).catch(() => false) : false;
+    if (process.env.PV_DEBUG_EMB) console.log("emb frame", src.slice(0, 90), JSON.stringify(text.slice(0, 120)), JSON.stringify(played.slice(0, 120)), { refused, fill, blocked });
     const form = blocked && box ? await formOutline(f, page, src, text) : null;
     if (form) { out.push({ src, file: null, form, w: Math.round(box.width), h: Math.round(box.height) }); continue; }
     const shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
@@ -283,18 +288,20 @@ async function embedStills(layout, pageUrl) {
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
     // still with our play button (gap row 130).
-    const emb = (blocked || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
-    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height) : null;
+    const emb = (blocked || refused || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
+    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused, ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
-      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true }); continue;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
     }
-    if (!shot || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0) }); continue; }
+    // A frame held out of the flow that drew nothing: its empty box stays out of the flow (embed-still.mjs heldOutOfFlow).
+    const pin = (!shot || refused || st.max - st.min < 12) && box && !fill && !ruleOff('blankOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
+    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}), ...(pin ? { pin } : {}) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
-    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height) });
+    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}) });
   }
   await browser.close();
   return out;
@@ -322,6 +329,9 @@ async function firstScreenBudget($, layout) {
       // Animated pictures stay WebP: AVIF here keeps no motion and writes every frame one under another as one tall
       // picture, which showed as all of the frames stacked (potted plant's animated letters, 2026-11-10).
       if (((await sharp(webp).metadata()).pages || 1) > 1) throw new Error('animated');
+      // A picture that keeps its note and its one listed file (sized by itself, see below) is shown from that list,
+      // not from src: it stays as it is, and its preload line still names the file it shows.
+      if ($(el).attr('srcset')) throw new Error('listed');
       const out = await sharp(webp).avif({ quality: 60, effort: 3 }).toBuffer();
       if (out.length < webp.length * 0.9) {
         const name = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12) + '.avif';
@@ -397,6 +407,25 @@ for (const r of (fs.existsSync(gf) ? JSON.parse(fs.readFileSync(gf, 'utf8')).rec
 }
 fs.writeFileSync(path.join(siteDir, 'fonts-review.json'), JSON.stringify(fontReview, null, 1));
 
+const lottieMemo = new Map();
+function lottieFile(c) {
+  if (!lottieMemo.has(c.src)) lottieMemo.set(c.src, (async () => {
+    // By now the address may already name the file's copy beside the page (a/…): every saved address in the page is
+    // rewritten on the way. Pictures an animation names beside itself can only be found from the saved address.
+    const get = async (u) => { const r = await fetch(u, { headers: { 'accept-encoding': 'identity' } }).catch(() => null); return r && r.ok ? Buffer.from(await r.arrayBuffer()) : null; };
+    const saved = c.src.startsWith(`/${VARIANT}/`), beside = /^a\/[\w.-]+$/.test(c.src) && fs.existsSync(path.join(assetDir, c.src.slice(2)));
+    const buf = saved ? await get(base + c.src) : beside ? fs.readFileSync(path.join(assetDir, c.src.slice(2))) : null; if (!buf) return null;
+    const data = await animationData(buf, async (rel) => (saved ? get(new URL(rel, base + c.src).href) : null));
+    if (!data) return null;
+    const text = JSON.stringify(data), id = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12);
+    const player = 'lottie-player-5.js';
+    if (!fs.existsSync(path.join(assetDir, player))) { const src = playerSource(); fs.writeFileSync(path.join(assetDir, player), src); bytes += src.length; }
+    if (!fs.existsSync(path.join(assetDir, id + '.lottie.js'))) { fs.writeFileSync(path.join(assetDir, id + '.lottie.js'), `__pvLottie(${JSON.stringify(id)},${text});`); bytes += text.length; }
+    return { id, f: `a/${id}.lottie.js`, p: `a/${player}` };
+  })());
+  return lottieMemo.get(c.src).then((k) => (k ? { ...k, loop: c.loop === 0 ? 0 : 1, dir: c.dir === -1 ? -1 : 1, ...(c.dur > 0 ? { dur: +c.dur } : {}) } : null));
+}
+
 for (const layout of ['desktop', 'mobile']) {
   const pageUrl = `${base}/${VARIANT}/${layout}.html`;
   const $ = cheerio.load(fs.readFileSync(path.join(siteDir, 'variants', VARIANT, `${layout}.html`), 'utf8'));
@@ -410,7 +439,10 @@ for (const layout of ['desktop', 'mobile']) {
   const hero = fs0.slice().sort((a, b) => b.area - a.area)[0];
   for (const f of fs0) {
     const el = $(imgs[f.i]);
-    el.attr('src', `${base}${f.current}`).removeAttr('srcset').removeAttr('sizes').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
+    el.attr('src', `${base}${f.current}`).removeAttr('srcset').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
+    // A picture sized by itself keeps its note, with the one file listed at the width the page gave for it: the
+    // browser then counts it as wide as the note says, as on the live page, at any window width.
+    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else el.removeAttr('sizes');
     if (f === hero) el.attr('fetchpriority', 'high');
   }
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);
@@ -421,8 +453,9 @@ for (const layout of ['desktop', 'mobile']) {
     const s = shots[i]; if (!s) return;
     stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
     if (!s.file && s.form && s.h) return $(el).replaceWith(formStandIn(s));
-    if (!s.file) return $(el).replaceWith(s.h ? `<div class="preserve-embed-blank" style="width:100%;max-width:${s.w}px;height:${s.h}px"></div>` : '');
-    $(el).replaceWith(`<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h};cursor:pointer" data-preserve-replica="1">`);
+    // A player that refuses to play anywhere but on the site's own address is not started in the copy: its still stays.
+    if (s.refused) $(el).closest('[data-pv-embed]').removeAttr('data-pv-embed').removeAttr('data-pv-embed-auto');
+    $(el).replaceWith(stillHtml(s));
   });
   // Squarespace native video (video blocks and section backgrounds). Its player needs Squarespace's scripts, so the
   // copy's <video> was left empty. Point it at the files video.mjs saved (WebM first, then MP4, poster = first frame)
@@ -460,6 +493,21 @@ for (const layout of ['desktop', 'mobile']) {
     $(el).find('.plyr').removeClass('plyr--error');
     videosWired++;
   }
+  // A silent film a Mux player starts by itself (video.mjs findMuxFilms): the files saved from its stream take the
+  // player's place, as a plain film that starts, loops and stays silent as the player's preview does. Without them
+  // (a signed stream, one the converter could not read) the player stays the still below. Harvey's previews were
+  // stills (custom-built sites, round 4, 2026-12-23).
+  if (!ruleOff('muxFilms')) {
+    let saved = null;
+    const has = (u) => { if (!saved) { try { saved = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200 && e.type === 'video-file').map(([k]) => k)); } catch { saved = new Set(); } } return saved.has(u); };
+    for (const el of $(MUX_SEL).toArray()) {
+      const id = $(el).attr('playback-id') || '', mb = muxBase(id);
+      if (!findMuxFilms($.html(el)).length || !has(videoUrl(mb, vidW, 'mp4'))) continue;
+      const vb = mb.replace(/^https?:\/\//, `/${VARIANT}/x/`), file = (ext) => `${base}${vb}preserve-${vidW}.${ext}`;
+      $(el).replaceWith(`<video autoplay muted${$(el).is('[loop]') ? ' loop' : ''} playsinline webkit-playsinline preload="none" data-pv-defer poster="${file('jpg')}" style="display:block;width:100%;height:100%;object-fit:cover"><source data-pv-src="${file('webm')}" type="video/webm"><source data-pv-src="${file('mp4')}" type="video/mp4"></video>`);
+      videosWired++; stills.push({ layout, src: 'mux film', replaced: true });
+    }
+  }
   // Web-component widgets photographed during capture (see capture.mjs shadowStills): the picture takes their place.
   for (const el of $('[data-preserve-still]').toArray()) {
     const f = path.join(siteDir, 'stills', $(el).attr('data-preserve-still'));
@@ -474,8 +522,13 @@ for (const layout of ['desktop', 'mobile']) {
     // A block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills) keeps its own box, so it stays
     // where the layout puts it and pins, tour stops and credits still find it; only what's inside is replaced.
     if ($(el).is('[data-preserve-pin-still]')) { $(el).removeAttr('data-preserve-still').removeAttr('data-preserve-pin-still').empty().append(pic); stills.push({ layout, src: 'pinned block', replaced: true }); continue; }
-    $(el).replaceWith(pic);
-    stills.push({ layout, src: 'web component', replaced: true });
+    // A component whose own content is the site's page links (a menu) is noted on the picture that takes its place,
+    // for the check: a picture of a menu opens nothing, reacts to nothing and does not reflow, and a copy with its
+    // menu saved that way was passed as ready (Cranks and Coffee, Shopify working set, 2026-12-22).
+    const links = pageLinksIn($, el);
+    const noted = links >= 3 ? pic.replace('<img ', `<img data-pv-still-links="${links}" `) : pic;
+    $(el).replaceWith(noted);
+    stills.push({ layout, src: 'web component', replaced: true, ...(links >= 3 ? { links } : {}) });
   }
   // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
   // round lies over the box and plays on; what was inside keeps its room but is not shown.
@@ -544,7 +597,8 @@ for (const layout of ['desktop', 'mobile']) {
       if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
-      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');
     }
@@ -600,6 +654,14 @@ for (const layout of ['desktop', 'mobile']) {
   if (Object.keys(ownerFetched).length) $('#preserve-fetch').before(`<script id="preserve-files">window.__pvFiles=${JSON.stringify(ownerFetched)}</script>`);
   const pics = await ownerPictures($('script[data-pv-owner]').toArray().map((el) => $(el).html() || '').join('\n'));
   if (Object.keys(pics).length) $('head').prepend(IMG_MAP(pics));
+  // Drawings an animation player keeps redrawing (lottie.mjs): each one's data file becomes a script beside the page,
+  // with the player; a box whose file is not in the capture or is not an animation stays the still it was.
+  for (const el of $('[data-pv-lottie]').toArray()) {
+    let c = null; try { c = JSON.parse($(el).attr('data-pv-lottie')); } catch {}
+    const kept = c && typeof c.src === 'string' ? await lottieFile(c).catch(() => null) : null;
+    if (kept) $(el).attr('data-pv-lottie', JSON.stringify(kept)); else $(el).removeAttr('data-pv-lottie');
+  }
+  if (!$('[data-pv-lottie]').length) $('#preserve-lottie').remove();
   fs.writeFileSync(path.join(outRoot, site, `${layout}.html`), $.html());
 }
 
