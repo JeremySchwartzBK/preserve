@@ -25,7 +25,7 @@ export const PRESS_REACT = 0.05;     // share of the window that must change aft
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
-const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop))\b/i;
+const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));

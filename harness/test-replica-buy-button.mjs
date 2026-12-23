@@ -13,6 +13,7 @@ try {
     <button type="button" id="i" aria-label="Buy it now"><svg width="20" height="20"></svg></button>
     <button type="button" id="o" onclick="window.plain=1">Show sizes</button>
     <button type="button" id="c"><span>Choose options</span></button>
+    <button type="button" id="l"><span>Quick look</span></button>
     <button type="button" id="d" aria-controls="quick-buy-2"><span>Choose options</span></button>
     <button type="button" id="k" aria-controls="quick-buy-1" data-pv-at="7" onclick="window.kept=1"><span>Choose options</span></button>
     <span data-pv-actc="3"><button type="button" id="r" onclick="window.rec=1">Add to bag</button></span>
@@ -26,6 +27,8 @@ try {
   await p.click('#i'); assert.match(await note(), /Forms and checkout/, 'so does one named only by its label');
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#c'); assert.match(await note(), /Forms and checkout/, 'and one that opens a product\'s choices to buy it (Mackage, 2026-12-22)');
+  await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
+  await p.click('#l'); assert.match(await note(), /Forms and checkout/, 'and a product\'s quick look, which opens the same choices (Tilezone, 2026-12-23)');
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#k'); assert.equal(await p.evaluate(() => window.kept), 1, 'one whose drawer was recorded opens it'); assert.equal(await note(), '');
   await p.click('#d'); assert.match(await note(), /Forms and checkout/, 'one that names a drawer nothing recorded shows the note');
