@@ -254,9 +254,20 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (c.kind === 'dot' && dotOf[pk] && dotOf[pk] !== c) continue;
       const rk = c.kind === 'dot' && dotKey[pk] ? dotKey[pk] : c.key;
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > 1) continue;
-      const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`), p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
+      let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
       await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+      // Which dot is lit is asked again now, the moment before the press: a slideshow that moves on by itself has
+      // moved on since its dots were listed, minutes of other presses ago, on the live page and in the copy alike. The
+      // dot chosen then as "not lit" was the lit one by now, the press rightly did nothing, and the copy was held for
+      // a dot that works (WePropel again, 2026-12-23, once its dots were lit right). PRESERVE_OFF=dotLitNow
+      if (c.kind === 'dot' && dotOf[pk] && !ruleOff('dotLitNow')) {
+        const ns = found.filter((x) => x.kind === 'dot' && x.frame === c.frame && `${x.fkey}|${x.part}|dot` === pk).map((x) => x.n);
+        const n = await c.frame.evaluate((ns) => { for (const n of ns) { const e = document.querySelector(`[data-pv-ctl="${n}"]`); if (!e) continue;
+          const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
+          if (!on) return n; } return null; }, ns).catch(() => null);
+        if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
+      }
       const bb = await p.boundingBox().catch(() => null), vp = page.viewportSize();
       if (!bb) continue;
       const box = { x: Math.max(0, Math.round(bb.x)), y: Math.max(0, Math.round(bb.y)), w: Math.round(Math.min(bb.width, vp.width - Math.max(0, bb.x))), h: Math.round(Math.min(bb.height, vp.height - Math.max(0, bb.y))) };

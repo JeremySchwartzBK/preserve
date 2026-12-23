@@ -2,7 +2,8 @@
 // by itself stands on a later slide on the live page by the time the check reaches it; the copy, held still for the
 // check, stands on its first. Pressing the first dot then moved the live page and, rightly, nothing in the copy, and
 // the copy was held for a dot that works. The check now presses a dot that is not lit, on each page, and compares the
-// two under the part's first dot. Dead dots are still caught. Usage: node test-controls-dot-lit.mjs
+// two under the part's first dot. Dead dots are still caught. Which dot is lit is asked at the press, not at the
+// listing (2026-12-23). Usage: node test-controls-dot-lit.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,9 @@ import { probeControls, compareControls } from './controls.mjs';
 let failed = 0;
 const ok = (name, cond) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); if (!cond) failed++; };
 // "at" is the slide on show when the check arrives; "dead" dots do nothing.
-const row = ({ at = 0, dead = false, big = false } = {}) => `<!doctype html><html><head><style>
+// "moves": the row goes back to its first slide once its dots have been listed, the way a slideshow that turns by
+// itself is somewhere else by the time its dot is pressed.
+const row = ({ at = 0, dead = false, big = false, moves = false } = {}) => `<!doctype html><html><head><style>
 body{margin:0} section{padding:40px 0} .wrap{position:relative;width:900px;height:300px;margin:0 auto;overflow:hidden}
 .track{display:flex;transition:transform .3s} .slide{flex:0 0 900px;height:300px}
 .dots{position:absolute;right:10px;top:100px} .dot{display:block;width:14px;height:14px;margin:8px;border-radius:50%;background:#999} .dot.is-active{background:#000;width:34px;border-radius:7px}${big ? ' .dot{width:26px;height:26px}' : ''}
@@ -21,9 +24,9 @@ body{margin:0} section{padding:40px 0} .wrap{position:relative;width:900px;heigh
 <div class="slide" style="background:#c33"></div><div class="slide" style="background:#3c3"></div><div class="slide" style="background:#33c"></div></div>
 <div class="dots">${[1, 2, 3].map((n) => `<span class="dot" role="button" aria-label="Go to slide ${n}"></span>`).join('')}</div></div></section>
 <script>var t=document.querySelector('.track'),d=[].slice.call(document.querySelectorAll('.dot'));function go(n){t.style.transform='translateX('+(-900*n)+'px)';d.forEach(function(b,i){b.classList.toggle('is-active',i===n)})}
-go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}</script></body></html>`;
+go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}${moves ? 'new MutationObserver(function(m,o){o.disconnect();setTimeout(function(){go(0)},100)}).observe(d[0],{attributes:true,attributeFilter:["data-pv-ctl"]});' : ''}</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
-const pages = { live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }) };
+const pages = { live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }), moved: row({ at: 2, moves: true }) };
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -44,6 +47,12 @@ try {
   delete process.env.PRESERVE_OFF;
   const dead = await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true });
   ok('dots that do nothing are still caught', compareControls(live, dead, 'desktop')['control-does-nothing'].length > 0);
+  // (2026-12-23) The copy's slideshow has moved on between the listing of its dots and the press.
+  const moved = await probeControls(b, `${base}/moved/desktop`, 'desktop', { isCopy: true });
+  ok('a copy whose slideshow moved on after its dots were listed is not held: the dot not lit at the press is pressed', !compareControls(live, moved, 'desktop')['control-does-nothing'].length);
+  process.env.PRESERVE_OFF = 'dotLitNow';
+  const movedOld = await probeControls(b, `${base}/moved/desktop`, 'desktop', { isCopy: true });
+  ok('with that switch off the dot chosen at the listing is pressed, lit by then, and the working copy is held', compareControls(live, movedOld, 'desktop')['control-does-nothing'].length > 0);
   process.env.PRESERVE_OFF = 'dotNotLit';
   const liveOld = await probeControls(b, `${base}/later/desktop`, 'desktop'), copyOld = await probeControls(b, `${base}/first/desktop`, 'desktop', { isCopy: true });
   ok('with the switch off the first dot is pressed whatever is lit, and the working copy is held as before', compareControls(liveOld, copyOld, 'desktop')['control-does-nothing'].length > 0);
