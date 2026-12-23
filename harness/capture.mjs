@@ -4501,7 +4501,10 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal]) => {
+  // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
+  // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
+  const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
   // A part the site draws afresh whenever the window changes size (an Instagram grid whose app replaces its whole
   // holder, the px sizes written on it worked out anew each time) is another element at every width, and no element
   // was seen at more than one: the grid kept the 1270 px it had at the capture width in a window 1024 wide, where the
@@ -4551,7 +4554,8 @@ const WS_SNAP = ([ownsPad, redrawn]) => {
     // running off its edge (found by the go-live check and on a second site, 2026-12-16).
     if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
     const o = {};
-    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--')) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    const gm = e.style && e.style.length ? galMoves(e) : false;
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
@@ -4780,7 +4784,11 @@ export async function widthSizes(page, prof) {
   // window's edge is on nothing: the page is told it left, and no part counts as pointed at.
   if (prof !== 'mobile' && otherPlatform() && !ruleOff('widthsPointerParked')) { await parkPointer(page, 0, 0); await sleep(400); }
   const ownsPad = await page.evaluate(() => !!document.querySelector('header')).catch(() => false);
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn')]);
+  // Where a slideshow that plays by itself stands is not tabled by width: Little Big Bikes' row of review cards moves
+  // on every five seconds, so each width visited found it somewhere else, "translateX(-2790px)" was written down for
+  // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
+  // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn')]);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
