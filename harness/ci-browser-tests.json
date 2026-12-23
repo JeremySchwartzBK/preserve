@@ -463,5 +463,6 @@
   {"name": "Words and pictures a site changes on a timer, round and round, go round in the copy", "file": "test-timed-parts.mjs", "secs": 30},
   {"name": "A headline word changed by code from the site's header code box keeps changing in the copy", "file": "test-owner-head-code-rotating-word.mjs", "secs": 40},
   {"name": "A hero that fades between photos by changing two pictures' files shows every photo in the copy", "file": "test-timed-parts-photos.mjs", "secs": 60},
-  {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60}
+  {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60},
+  {"name": "A slideshow that plays by itself goes back a whole slide on its back arrow, with the fade the site uses for going back", "file": "test-gallery-auto-back.mjs", "secs": 90}
 ]
