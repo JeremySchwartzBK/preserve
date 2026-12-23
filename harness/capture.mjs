@@ -1734,7 +1734,7 @@ export async function scrollReveals(page) {
       // <motion-list>, each card hidden until its row is in view, then faded up one after another) were simply there
       // in the copy, thirteen entrances the check held as lost (Shopify working set, 2026-12-22). Whether it ever
       // changes is for the watch below to say. Not Squarespace until a site check there. PRESERVE_OFF=revealHiddenToo
-      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) < 0.01 && r.width >= 40 && r.height >= 40 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
+      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) <= 0.02 && r.width >= 40 && r.height >= 16 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
       // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
       // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
       const g = e.closest('[data-pv-gal]'); let inRow = false;
