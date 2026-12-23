@@ -4259,7 +4259,15 @@ export function markBlockHovers() {
     // The pose the block rests in (its own settings: turned a little, larger, hidden until hovered). Squarespace's rule
     // builds it from properties its script registers, so in the copy the rule fell apart and the block showed plain:
     // Air Skydiving Club's four pictures, hidden until the pointer is over them, showed all the time (2026-12-03).
-    const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+    // The block's settings as they stand at this window's width: Squarespace keeps what a narrower layout changes (a shift
+    // of 20px on phones) beside the main ones, under the breakpoint's name, and the phone copy rested where the desktop
+    // one does (an arrow drawn over a circle sat beside it, 2026-12-23).
+    const R = ((j) => { const R = JSON.parse(JSON.stringify(j.transforms || {}));
+      if (window.__pvNoRestBreakpoints) return R;
+      for (const b of j.websitesBreakpoints || []) { const o = b && b.maxWidth && (j.breakpointOverrides || {})[b.id], T = o && o.transforms;
+        if (!T || !matchMedia(`(max-width: ${b.maxWidth})`).matches) continue;
+        for (const k of Object.keys(T)) R[k] = T[k] && typeof T[k] === 'object' && T[k].value === undefined ? { ...(R[k] || {}), ...T[k] } : T[k]; }
+      return R; })(j), rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
     const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
     if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
       el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
@@ -4343,7 +4351,15 @@ export function markBlockAppears() {
     // each animation's turn and shift to the resting ones and multiplies sizes and fades, from properties its script
     // registers, so in the copy the block rested plain (gap 109, 2026-12-03). The appear then plays into this pose.
     if (!el.hasAttribute('data-pv-view') && !el.hasAttribute('data-pv-rest')) {
-      const R = j.transforms || {}, rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
+      // The block's settings as they stand at this window's width: Squarespace keeps what a narrower layout changes (a shift
+    // of 20px on phones) beside the main ones, under the breakpoint's name, and the phone copy rested where the desktop
+    // one does (an arrow drawn over a circle sat beside it, 2026-12-23).
+    const R = ((j) => { const R = JSON.parse(JSON.stringify(j.transforms || {}));
+      if (window.__pvNoRestBreakpoints) return R;
+      for (const b of j.websitesBreakpoints || []) { const o = b && b.maxWidth && (j.breakpointOverrides || {})[b.id], T = o && o.transforms;
+        if (!T || !matchMedia(`(max-width: ${b.maxWidth})`).matches) continue;
+        for (const k of Object.keys(T)) R[k] = T[k] && typeof T[k] === 'object' && T[k].value === undefined ? { ...(R[k] || {}), ...T[k] } : T[k]; }
+      return R; })(j), rr = v(R.rotation && R.rotation.z, 0), rsx = v(R.scale && R.scale.x, 100) / 100, rsy = v(R.scale && R.scale.y, 100) / 100, ro = v(R.opacity, 100) / 100;
       const rtx = `${v(R.offset && R.offset.x, 0)}${u(R.offset && R.offset.x, 'px')}`, rty = `${v(R.offset && R.offset.y, 0)}${u(R.offset && R.offset.y, 'px')}`;
       if (rr || rsx !== 1 || rsy !== 1 || ro !== 1 || parseFloat(rtx) || parseFloat(rty)) {
         el.style.setProperty('--pv-rr', `${rr}deg`); el.style.setProperty('--pv-rs', `${rsx} ${rsy}`); el.style.setProperty('--pv-ro', String(ro));
@@ -6132,6 +6148,7 @@ export async function capture(url, outDir) {
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
+    if (ruleOff('restBreakpoints')) await page.evaluate(() => { window.__pvNoRestBreakpoints = 1; }).catch(() => {});
     if (!ruleOff('blockHovers')) (info.blockHovers ||= {})[prof] = await page.evaluate(markBlockHovers).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('blockAppears')) (info.blockAppears ||= {})[prof] = await page.evaluate(markBlockAppears).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Squarespace pads the first section (and the menu overlay) by the header's height, in pixels, for the width it

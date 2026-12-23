@@ -24,7 +24,7 @@ import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
-import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
+import { loadPins, loadAllPins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
@@ -263,7 +263,7 @@ try {
     }
     await finish();
     // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
-    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); }
+    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); if (p.verdict.info?.pins) p.verdict.info.pins = pressesNeedAFix(p.verdict.info.pins, mine); }
     for (const p of pages) await forPage(p, async () => {
       // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
       if (p.verdict.reasons?.some((r) => r.spots?.length)) {
