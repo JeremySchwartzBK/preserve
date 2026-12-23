@@ -353,6 +353,12 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // The row is laid out again whenever its own box changes width, not only when the window does: a window made narrower
 // can report the new size before the page has settled (Woonhero's slides came out 1017 wide in a 1024 box after
 // 1440 to 1024, "breaks on resize"; Shopify round 3), and a box can change width with no window resize at all.
+// The room a row gives its slides is its box without the space the site keeps clear at its two sides (padding), as
+// Swiper counts it: a row inset 72 on each side laid its cards out over the whole box, each 47 wider than live, and
+// stopped at the wrong place (Capital Group's news and timeline rows, 2026-12-23). Whole numbers of the padding only,
+// as Swiper reads them (24.96 counts as 24). window.__pvSwPadOut before the script gives the old count.
+// On a row that shows a part of a card more (3.05 across), the last stop lies between two cards: the card after it
+// is the one named as showing, as Swiper names it, so the dots and the counter have one to follow.
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
@@ -383,7 +389,8 @@ var sh=e.querySelector('.swiper-slide-shadow');SL[i-a0]={p:+(m[1]||m[2]||0),t:m[
 if(!okS)return}
 function look(k){if(SL[k])return SL[k];var ks=Object.keys(SL).map(Number),b=ks[0];ks.forEach(function(x){if(Math.abs(x-k)<Math.abs(b-k))b=x});return SL[b]}
 var still=fade||stack;
-var W0=sw.clientWidth,w0=sl[0].getBoundingClientRect().width;
+function cw(){var w=sw.clientWidth;if(window.__pvSwPadOut)return w;var cs=getComputedStyle(sw);return Math.max(0,w-(parseInt(cs.paddingLeft,10)||0)-(parseInt(cs.paddingRight,10)||0))}
+var W0=cw(),w0=sl[0].getBoundingClientRect().width;
 var gap=cfg.gap!=null?cfg.gap:(parseFloat(sl[0].style.marginRight)||0);
 var spv=still?1:typeof cfg.spv==='number'?cfg.spv:Math.max(1,Math.round((W0+gap)/(w0+gap)));
 var auto=!still&&cfg.spv===null;
@@ -401,7 +408,7 @@ var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),t
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
-function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-sw.clientWidth)}
+function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-cw())}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
 function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
@@ -412,28 +419,28 @@ if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginR
 // columns), and takes it again when one of them changes size: a picture that had not loaded when the row was first
 // laid out left the whole row as short as its text (Mini Mad Things' four columns, 89 px for 404, 2026-12-23).
 function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,Math.round(spv)||1);
-for(var i=0;i<k;i++){var e=sl[loop?(cur+i)%n:cur+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
+for(var i=0;i<k;i++){var c0=Math.floor(cur),e=sl[loop?(c0+i)%n:c0+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
 if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
-function draw(anim){if(gone())return;bpNow();var W=V?sw.clientHeight:sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
+function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(-i*sw1)+'px)'+L.t;e.style.zIndex=L.z;if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
-setOn(e,i===cur,tS,'swiper-slide-active')});
-var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
+setOn(e,i===ac,tS,'swiper-slide-active')});
+var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
-if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
-var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
+if(frac){var fn=String(ri(ac)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
+var on=ri(ac)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
 // A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's
 // width in the time the site gave a slide, and each slide that has left on one side comes round again on the other,
 // so the row never ends. Laid out afresh with the row (a new window width keeps the place it had reached). Left as
 // a still row where the slides cannot fill the row while one of them comes round.
 function flowLay(){var k=FA[0]&&FA[0].effect?FA[0].effect.getComputedTiming().progress||0:0;FA.forEach(function(a){a.cancel()});FA=[];
 if(!cfg.flow||still||V||reduce||window.__pvStill||!wr.animate)return;
-var x0=sl[0].offsetLeft,l=sl[n-1],P=l.offsetLeft+l.offsetWidth-x0+gap,W=sw.clientWidth,ok=P>0;
+var x0=sl[0].offsetLeft,l=sl[n-1],P=l.offsetLeft+l.offsetWidth-x0+gap,W=cw(),ok=P>0;
 sl.forEach(function(e){if(P-e.offsetWidth-gap<W-1)ok=false});if(!ok)return;
 var T={duration:Math.max(1,speed)*n,iterations:Infinity,easing:'linear',direction:cfg.flow.rev?'reverse':'normal'};
 FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate3d('+(-P)+'px,0px,0px)'}],T));
@@ -454,7 +461,7 @@ dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())retu
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
-if(!still){var W=sw.clientWidth,sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
+if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);

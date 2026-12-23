@@ -18,6 +18,7 @@ import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
 import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
 import { loadMore } from './load-more.mjs';
+import { swiperOwnArrows } from './swiper-arrows.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -488,6 +489,11 @@ export function snapshotDom() {
     const sid = swiperNo++, nav = w.navigation || {};
     const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
+    // Arrows of the site's own that were seen asking this row for its next or previous slide while the page ran
+    // (swiper-arrows.mjs), where Swiper itself was handed none that shows.
+    { const k = el.getAttribute('data-pv-sw-k'); if (k != null) for (const [w2, name] of [['next', 'data-pv-swiper-next'], ['prev', 'data-pv-swiper-prev']]) {
+        const e = document.querySelector(`[data-pv-sw-${w2}-of="${k}"]`), h = document.querySelector(`[${name}="${sid}"]`);
+        if (e && !(h && h.getClientRects().length)) { if (h) h.removeAttribute(name); e.setAttribute(name, sid); } } }
     // Arrows the site drives itself instead of handing them to Swiper (an add-on's reviews row: a "Next" and a
     // "Previous" button beside the slides) are found the way our slider script finds them, a few boxes up from the
     // row and never past a second row, and marked too. Unmarked, the script still found them but nothing knew how one
@@ -6242,6 +6248,8 @@ export async function capture(url, outDir) {
     // tried ("not under the pointer"), so the copy's could not be dragged (Webflow, 2026-12-23). Other platforms only
     // for now. PRESERVE_OFF=promosLate
     const latePromos = async () => { if (!otherPlatform() || ruleOff('promosLate')) return; const n = await page.evaluate(markPromos).catch(() => 0); if (n) { info.promos = (info.promos || 0) + n; (info.promosLate ||= {})[prof] = ((info.promosLate || {})[prof] || 0) + n; await sleep(300); } };
+    // A site's own arrows for a Swiper row are tied to their row before any recorder presses them (swiper-arrows.mjs).
+    if (otherPlatform() && !ruleOff('swiperOwnArrows')) { const sa = await swiperOwnArrows(page); if (sa && (sa.error || sa.length)) (info.swiperArrows ||= {})[prof] = sa; }
     await latePromos();
     // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
     // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round
