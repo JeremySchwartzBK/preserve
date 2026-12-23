@@ -1486,8 +1486,12 @@ arm()})();</script>`;
 // Sets of parts that step between places and pause there (capture.mjs steppingSets, data-pv-cycle): every T ms each
 // child moves to the next place, sliding over d ms. A child starts from the place nearest where it was saved, so a copy
 // saved mid-step still opens on a rest. Not with reduced motion.
+// A part that goes round from one end of a row out of sight to the other, also out of sight, jumps there instead of
+// sliding back across the frame: AvroKO's hero row of eight photos, each placed a frame's width apart, slid its last
+// photo back over the whole row every time the row came round (Jeremy's review, 2026-12-23). One that is in sight at
+// either end still slides (ramp.com's fan of cards). PRESERVE_OFF=cycleWrapJump
 const CYCLE_SCRIPT = `<script id="preserve-cycle">(function(){
-var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,wrapJump=${!ruleOff('cycleWrapJump')};
 [].forEach.call(document.querySelectorAll('[data-pv-cycle]'),function(p){var c;try{c=JSON.parse(p.getAttribute('data-pv-cycle'))}catch(x){return}
 if(!c||!c.places||!c.m||!(c.T>0))return;var K=[].slice.call(p.children).filter(function(e){return e.hasAttribute('data-pv-cyc')}),n=c.places.length;if(K.length!==n)return;
 var at=K.map(function(e){return +e.getAttribute('data-pv-cyc')});
@@ -1496,7 +1500,9 @@ if(c.places[0].t){var used={},near=K.map(function(e){var a=xy(getComputedStyle(e
 var map={t:'transform',o:'opacity',vis:'visibility',z:'z-index'};
 function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',slide?'transform '+c.d+'ms cubic-bezier(.3,0,.2,1),opacity '+c.d+'ms ease':'none','important');for(var k in q)s.setProperty(map[k],q[k],'important')}
 K.forEach(function(e,i){put(e,at[i],false)});if(still)return;
-setInterval(function(){if(document.hidden)return;K.forEach(function(e,i){at[i]=c.m[at[i]];put(e,at[i],true)})},c.T);
+var clip=function(){for(var a=p;a&&a!==document.body;a=a.parentElement){var s=getComputedStyle(a);if(s.overflowX!=='visible'||s.overflowY!=='visible'||s.clipPath!=='none')return a.getBoundingClientRect()}return p.getBoundingClientRect()};
+var off=function(r,C){return r.right<=C.left+1||r.left>=C.right-1||r.bottom<=C.top+1||r.top>=C.bottom-1};
+setInterval(function(){if(document.hidden)return;var C=clip();K.forEach(function(e,i){var j=c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(c.places[at[i]].t),w=xy(c.places[j].t),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})},c.T);
 });
 })();</script>`;
 

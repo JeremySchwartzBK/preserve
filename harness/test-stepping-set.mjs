@@ -41,5 +41,16 @@ function put(){C.forEach(function(c,i){var q=P[(i+k)%5];c.style.transition='tran
 put();setInterval(function(){k++;put()},1300)</script></body>`);
 assert.equal(await steppingSets(q, { perScreenMs: 2800 }), 0, 'slides of a carousel the slider script plays are not marked as a stepping set');
 assert.equal(await q.evaluate(() => document.querySelectorAll('[data-pv-cycle],[data-pv-cyc]').length), 0, 'and carry no marks');
+// A row that goes round out of sight: the photo leaving at the left, out of the frame, comes back in at the right,
+// also out of the frame, by a jump, not a slide back across the whole row (AvroKO's hero, 2026-12-23).
+const r = await b.newPage({ viewport: { width: 900, height: 600 } });
+const places = [-200, 0, 200, 400, 600].map((x) => ({ t: `matrix(1, 0, 0, 1, ${x}, 0)` }));
+await r.setContent(`<!doctype html><body style="margin:0"><div style="width:200px;height:150px;overflow:hidden;margin:50px"><div id="row" style="position:relative;height:150px" data-pv-cycle='${JSON.stringify({ places, m: [4, 0, 1, 2, 3], T: 500, d: 300, keys: ['t'] })}'>
+${[0, 1, 2, 3, 4].map((i) => `<div data-pv-cyc="${i}" style="position:absolute;left:0;top:0;width:200px;height:150px;background:hsl(${i * 70},60%,50%);transform:matrix(1, 0, 0, 1, ${places[i].t.match(/(-?\d+), 0\)$/)[1]}, 0)">${i}</div>`).join('')}</div></div>` + CYCLE_SCRIPT);
+await r.waitForTimeout(650);
+const tr = await r.evaluate(() => [...document.querySelectorAll('[data-pv-cyc]')].map((e) => [Math.round(new DOMMatrix(e.style.transform).m41), e.style.transition.startsWith('none')]));
+const wrapped = tr.find(([x]) => x === 600), others = tr.filter(([x]) => x !== 600);
+assert.ok(wrapped && wrapped[1], 'the photo that goes round out of sight jumps: ' + JSON.stringify(tr));
+assert.ok(others.every(([, j]) => !j), 'the others slide: ' + JSON.stringify(tr));
 await b.close();
 console.log('stepping set: ok');
