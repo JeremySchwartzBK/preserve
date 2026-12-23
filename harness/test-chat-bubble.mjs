@@ -1,0 +1,39 @@
+// A chat service's bubble is an overlay, on sites that aren't Squarespace (WePropel, a never-seen Webflow site,
+// 2026-12-23): a small box pinned in a lower corner, above everything, with only the service's frame in it. It came up
+// some seconds in, so the live pictures lacked it and the copy had it, over the slideshow's dots; the copy was held for
+// dots that work. Marked like any other overlay: left out of the copy, hidden in the live pictures. A pinned film in a
+// corner, the site's own pinned button, a frame in the middle of the window, a low layer and a Squarespace page are
+// left alone. Usage: node test-chat-bubble.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { markPromos } from './lib.mjs';
+
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+const page = async (html, { off = false, width = 1440 } = {}) => {
+  const p = await browser.newPage({ viewport: { width, height: 810 } });
+  await p.setContent(`<!doctype html><style>body{margin:0}</style><main>${'<p>Story</p>'.repeat(60)}</main>${html}`);
+  if (off) await p.evaluate(() => { window.__pvNoChat = 1; });
+  await p.evaluate(markPromos);
+  const ids = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id));
+  await p.close();
+  return ids;
+};
+const frame = (src = 'about:blank') => `<iframe src="${src}" style="width:100%;height:100%;border:0"></iframe>`;
+const box = (id, css, inner) => `<div id="${id}" style="position:fixed;${css}">${inner}</div>`;
+const corner = 'right:166px;bottom:96px;width:350px;height:197px;z-index:2147483000';
+
+assert.deepEqual(await page(box('chat', corner, frame())), ['chat'], 'a bubble in the lower right corner');
+assert.deepEqual(await page(box('chat', 'left:20px;bottom:20px;width:64px;height:64px;z-index:999999', frame())), ['chat'], 'a round launcher in the lower left corner');
+assert.deepEqual(await page(box('chat', 'right:12px;bottom:12px;width:300px;height:160px;z-index:2147483000', frame()), { width: 390 }), ['chat'], 'the bubble on a phone');
+assert.deepEqual(await page(`<iframe id="chat" src="about:blank" style="position:fixed;right:20px;bottom:20px;width:80px;height:80px;border:0;z-index:2147483647"></iframe>`), ['chat'], 'a frame pinned by itself');
+assert.deepEqual(await page(box('chat', corner, frame()), { off: true }), [], 'with the switch off it stays');
+assert.deepEqual(await page(box('film', corner, frame('https://player.vimeo.com/video/1'))), [], 'a film pinned in the corner is the site\'s');
+assert.deepEqual(await page(box('cta', corner, `<a href="/book">Book a call</a>${frame()}`)), [], 'a pinned box with a link of the page\'s own');
+assert.deepEqual(await page(box('mid', 'left:545px;bottom:96px;width:350px;height:197px;z-index:2147483000', frame())), [], 'a frame in the middle of the window');
+assert.deepEqual(await page(box('bar', 'left:0;right:0;bottom:0;height:90px;z-index:2147483000', frame())), [], 'a strip across the whole bottom');
+assert.deepEqual(await page(box('top', 'right:20px;top:20px;width:350px;height:197px;z-index:2147483000', frame())), [], 'a frame in an upper corner');
+assert.deepEqual(await page(box('low', 'right:166px;bottom:96px;width:350px;height:197px;z-index:20', frame())), [], 'a low layer');
+assert.deepEqual(await page(box('big', 'right:0;bottom:0;width:900px;height:600px;z-index:2147483000', frame())), [], 'a box over a fifth of the window');
+assert.deepEqual(await page(`<div class="sqs-layout"></div>${box('chat', corner, frame())}`), [], 'a Squarespace page is left as it was');
+await browser.close();
+console.log('chat bubble: ok');

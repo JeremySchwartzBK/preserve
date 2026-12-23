@@ -385,6 +385,7 @@
   {"name": "A pinned header built from plain boxes is not dropped as an offer", "file": "test-promos-not-header.mjs", "secs": 30},
   {"name": "A pop-up over a separate backdrop is dropped with its backdrop", "file": "test-promos-backdrop.mjs", "secs": 30},
   {"name": "A site's own closeable notice bar at the top is closed and left out", "file": "test-notice-bar.mjs", "secs": 3},
+  {"name": "A chat service's bubble pinned in a lower corner is left out", "file": "test-chat-bubble.mjs", "secs": 20},
   {"name": "A consent app's leftover cookie-settings buttons are left out", "file": "test-cookie-toggle.mjs", "secs": 4},
   {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 40},
   {"name": "A self-moving row moves the name of the slide it stands on", "file": "test-scrollers-here.mjs", "secs": 35},

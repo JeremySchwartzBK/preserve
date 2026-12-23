@@ -716,6 +716,29 @@ export function markPromos() {
     t = t.replace(/\s+/g, ' ').trim();
     if (t && t.length < 2000 && COOKIES.test(t) && CONSENT.test(t) && root.querySelector('button,[role="button"],a')) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
+  // A chat service's bubble: a small box an add-on pins in a lower corner of the window, above everything, with
+  // nothing in it but the service's own frame. It is no part of the design, it comes up when it likes (Landbot's
+  // "proactive" message on WePropel showed some seconds in, so the live pictures lacked it and the copy had it), and
+  // pinned over the page it takes the presses meant for what is under it: the copy was held for slideshow dots that
+  // work, covered by the bubble (2026-12-23). Known by shape, not by name: pinned, under a fifth of the window, in a
+  // lower corner, a very high layer, no words or pictures of the page's own, only frames, and none of them a film,
+  // a map or a music player. Not on Squarespace until a site check there. PRESERVE_OFF=chatBubble (the capture sets
+  // window.__pvNoChat, so the copy keeps the bubble as before)
+  if (!SQS && !window.__pvNoChat) for (const f of document.querySelectorAll('iframe')) {
+    let e = null; for (let a = f.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
+    if (!e && getComputedStyle(f).position === 'fixed') e = f;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const s = getComputedStyle(e), r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (s.display === 'none' || s.visibility === 'hidden' || area < 900 || area > innerWidth * innerHeight * 0.2 || !(+s.zIndex >= 10000)) continue;
+    // In a lower corner: its middle in the lower part of the window, one side near a side of the window and the
+    // other not (a strip across the whole bottom is something else).
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    const frames = e === f ? [f] : [...e.querySelectorAll('iframe')];
+    if (frames.some((x) => /youtube|youtu\.be|vimeo|wistia|loom\.com|google\.[a-z.]+\/maps|maps\.google|spotify|soundcloud|mapbox/i.test(x.getAttribute('src') || ''))) continue;
+    if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
   // every press at capture (Shopify round 1). Its own attribute is the one place that can hide it.
