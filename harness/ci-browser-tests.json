@@ -6,6 +6,7 @@
   {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
   {"name": "Entrance animations that have ended stay ended in the own-styles photos (Labaton top bar)", "file": "test-own-css-entrance-ended.mjs", "secs": 60},
   {"name": "A lazy loader's spinner over a picture going away is not an entrance (New York Cares)", "file": "test-motion-loader-mark.mjs", "secs": 90},
+  {"name": "An opening a motion library plays (end look written on, animation taken away) is kept (Hadrian)", "file": "test-intro-commit.mjs", "secs": 60},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 60},

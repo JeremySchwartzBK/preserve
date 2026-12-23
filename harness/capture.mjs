@@ -1918,6 +1918,18 @@ export const INTRO_INIT = () => {
   let scrolled = -1e9; addEventListener('scroll', () => { scrolled = document.timeline.currentTime; }, { passive: true, capture: true });
   const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
   const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+  // Whether a part stands at the end of an animation it was seen with: each property of its last frame as it is now.
+  const atEnd = (e, rec) => {
+    const c = getComputedStyle(e), f = rec.k[rec.k.length - 1]; let any = false;
+    for (const p of P) {
+      if (f[p] == null) continue; any = true;
+      if (p === 'transform') { try { const A = new DOMMatrix(c.transform === 'none' ? '' : c.transform), B = new DOMMatrix(f[p] === 'none' ? '' : f[p]); if (['a', 'b', 'c', 'd', 'e', 'f'].some((k) => Math.abs(A[k] - B[k]) > (k === 'e' || k === 'f' ? 0.5 : 0.01))) return false; } catch { return false; } continue; }
+      const x = parseFloat(c[p]), y = parseFloat(f[p]);
+      if (!isNaN(x) && !isNaN(y) && String(f[p]).trim() === String(y) + (String(f[p]).trim().endsWith('px') ? 'px' : '')) { if (Math.abs(x - y) > 0.01) return false; continue; }
+      if (String(c[p]).replace(/\s+/g, '') !== String(f[p]).replace(/\s+/g, '')) return false;
+    }
+    return any;
+  };
   document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
     // (observe() gives nothing back: the watcher is kept first and then set watching, so it can be stopped. Kept as
     // what observe() returned, it never stopped, and every page logged an error once the opening had been followed:
@@ -1936,7 +1948,10 @@ export const INTRO_INIT = () => {
       const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
       // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
       // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
-      a.addEventListener('cancel', () => { rec.cut = 1; });
+      // Not so where it was taken away only once it had run to its end (a motion library writes the end look on the
+      // part and then takes its animation away: Hadrian's opening words, 2026-12-23).
+      a.finished.then(() => { rec.fin = 1; }, () => {});
+      a.addEventListener('cancel', () => { if (!rec.fin) rec.cut = 1; });
       const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push(rec);
       l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
     }
@@ -1947,7 +1962,14 @@ export const INTRO_INIT = () => {
       // its load): a part that follows the scroll is restyled by that, and its opening is still an opening (The
       // Creator Accountant's cards, 2026-12-22).
       // Noted apart, and forgiven only for a part that turns out to follow the scroll itself.
-      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e)[now - scrolled > 1500 ? 'again' : 'againS'] = 1; continue; }
+      // (Nor where it was only given its end look to keep, as above.)
+      // Nor a restyle while its own animation still runs, nor one that leaves its look as it was (Hadrian's opening
+      // words: their colour stepped through while they rose).
+      if (R.by.has(e)) {
+        const l = R.by.get(e), lk = lookOf(e).join('|'), runs = l.at + Math.max(...l.a.map((x) => (x.dl || 0) + (x.d || 0) * (x.n || 1)));
+        if (now - l.at > 250 && now > runs + 250 && lk !== l.lk && !l.a.some((x) => atEnd(e, x))) l[now - scrolled > 1500 ? 'again' : 'againS'] = 1;
+        l.lk = lk; continue;
+      }
       if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
       tracks.set(e, { t0: now - 16, f: [[now - 16, e.__pvIn0 || lookOf(e)], [now, lookOf(e)]], last: now, k: '' });
     }
