@@ -1888,6 +1888,16 @@ v.forEach(function(x){x.muted=true;io.observe(x)});
 })();</script>`;
 
 
+// A play button beside one film (capture.mjs markPlayButtons, data-pv-vplay on the button, data-pv-vbtn on the film):
+// a press starts the film, the next stops it. Not on Squarespace copies (capture marks none there).
+export const PLAYBTN_SCRIPT = `<script id="preserve-play-buttons">(function(){
+[].forEach.call(document.querySelectorAll('[data-pv-vplay]'),function(b){
+var h=b,v=null;for(var i=0;i<3&&h.parentElement&&!v;i++){h=h.parentElement;v=h.querySelector('video[data-pv-vbtn]')}
+if(!v)return;
+b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();try{if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){})}else v.pause()}catch(_){}},true);
+});
+})();</script>`;
+
 // A film a visitor starts by its play button (capture.mjs posterFilms): the part as it stood before the press is
 // marked data-pv-film with its button data-pv-film-b; the part as it stood after, film and all, waits hidden beside it
 // (data-pv-film-on). A press of the button swaps the two and starts the film. Other platforms (capture marks none on
@@ -2924,6 +2934,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
+      if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);

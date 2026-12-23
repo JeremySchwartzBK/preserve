@@ -371,6 +371,32 @@ export function restoreMarks(keepNew = true) {
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
 }
+// A play button that stands beside one film (a card with a silent film and a small round "Play media" button: the
+// site's script starts and stops the film on a press). Our presses leave such buttons alone, the script is gone, and
+// in the copy the press did nothing: eight of them on Mini Mad Things' phone page (Shopify working set, 2026-12-23).
+// The button is marked data-pv-vplay and its film data-pv-vbtn for the copy's stand-in (build.mjs PLAYBTN_SCRIPT),
+// which starts and stops the film. Only a button whose own words say play, not one a recorded press already
+// answers, with exactly one film in the nearest holder that has any (three levels up at most), a film with an
+// address that does not start by itself and shows no controls of its own. Returns the films' addresses, fetched
+// where the capture has not seen them. Not on Squarespace until a site check. PRESERVE_OFF=playButtonFilms
+export function markPlayButtons() {
+  const out = [];
+  const says = (b) => /^\s*play\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
+  for (const b of document.querySelectorAll('button, [role="button"]')) {
+    if (b.hasAttribute('data-pv-at') || b.hasAttribute('data-pv-film-b') || b.closest('[data-pv-film],[data-pv-film-on]') || !says(b)) continue;
+    let h = b, vs = [];
+    for (let i = 0; i < 3 && h.parentElement && !vs.length; i++) { h = h.parentElement; vs = [...h.querySelectorAll('video')]; }
+    if (vs.length !== 1) continue;
+    const v = vs[0];
+    if (v.controls || v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
+    let u; try { u = new URL(src, location.href); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    b.setAttribute('data-pv-vplay', ''); v.setAttribute('data-pv-vbtn', ''); v.setAttribute('playsinline', '');
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  return out;
+}
 // A film a loader empties while it is out of the window: the loader takes the film's address off the element when it
 // leaves the window and puts it back when it returns, keeping it in "data-src" meanwhile (an Instagram feed app's row
 // of twenty short films). The page is saved with most of them out of the window, so each was an empty box in the
@@ -6404,6 +6430,7 @@ export async function capture(url, outDir) {
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
