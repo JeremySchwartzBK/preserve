@@ -27,7 +27,9 @@ const run = async (off) => {
 const r = await run();
 if (process.env.SHOW) console.log(JSON.stringify(r).slice(0, 1500));
 for (const [l, x] of Object.entries(r.layouts)) { assert.ok(!x.error, `${l}: ${x.error}`); assert.ok((x.diffPct ?? 0) < 0.5, `${l}: the photos agree with the entrance at its end (${JSON.stringify(x).slice(0, 200)})`); }
-const was = await run('ownCssPhotoResize');
+// Both rules off: an entrance that has ended is also kept ended in these photos (ownCssEndedStay), and either rule
+// alone keeps this card shown.
+const was = await run('ownCssPhotoResize,ownCssEndedStay');
 assert.ok(Object.values(was.layouts).some((x) => (x.diffPct || 0) > 5), `without the rule the card starting over makes the photos differ (${Object.values(was.layouts).map((x) => x.diffPct)})`);
 delete process.env.PRESERVE_OFF;
 console.log('own css photo resize: ok');
