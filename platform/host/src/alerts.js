@@ -1,6 +1,9 @@
-// Alerts for the team (Jeremy, 2026-11-11: by email). Every 15 minutes the host looks for four things nobody would
+import { health } from './ai-health.js';
+
+// Alerts for the team (Jeremy, 2026-11-11: by email). Every 15 minutes the host looks for five things nobody would
 // otherwise notice: a copy job that failed on our side, a job running far longer than usual (Jeremy, 2026-12-22: the
-// app then tells the person we're looking into it), a queue that is backing up, and a runner that won't start.
+// app then tells the person we're looking into it), a queue that is backing up, a runner that won't start, and the
+// runtime AI not answering (Jeremy, 2026-12-23: an exhausted AI allowance went unnoticed for two and a half days).
 // One email covers whatever it finds; nothing found, nothing sent. Off until the secrets RESEND_API_KEY, ALERT_TO and
 // ALERT_FROM are set on the host (the mail service needs a sending domain first).
 
@@ -9,6 +12,8 @@ export const NOT_OURS = ['not-supported', 'not-squarespace', 'page-unreachable',
 export const WINDOW_MIN = 15;      // how often the check runs, and how far back it looks for failures
 export const QUEUE_MAX_MIN = 15;   // a job waiting longer than this means the queue is backing up
 export const SLOW_MIN = 60;        // minutes per page past which a job is running long (the app says so at 55, app.js LONG_MIN)
+export const AI_HOURS = 24;        // how far back the AI check looks for work that called the AI
+export const AI_REPEAT_MIN = 360;  // while the AI stays down, say so again this often
 
 // One read-only query. The numbers and names in it are the constants above, never anything a person typed.
 export const STATE_SQL = `select
@@ -23,12 +28,28 @@ export const STATE_SQL = `select
       and j.started_at > now() - make_interval(mins => ${SLOW_MIN} * greatest(c.page_count, 1) + ${WINDOW_MIN})) as slow,
   (select count(*)::int from copy_job where state = 'queued') as queued,
   (select coalesce(extract(epoch from now() - min(queued_at)) / 60, 0)::int from copy_job where state = 'queued') as oldest_min,
-  (select count(*)::int from copy_job where state = 'working' and lease_until >= now()) as working`;
+  (select count(*)::int from copy_job where state = 'working' and lease_until >= now()) as working,
+  (select coalesce(jsonb_agg(jsonb_build_object('at', finished_at, 'vetted', verdict->'info'->'vetted', 'autoFix', verdict->'info'->'autoFix') order by finished_at), '[]'::jsonb)
+    from copy_job where finished_at > now() - interval '${AI_HOURS} hours' and (verdict->'info' ? 'vetted' or verdict->'info' ? 'autoFix')) as ai_jobs,
+  (select coalesce(jsonb_agg(jsonb_build_object('at', finished_at, 'state', state, 'error', error) order by finished_at), '[]'::jsonb)
+    from tour_draft where finished_at > now() - interval '${AI_HOURS} hours') as ai_drafts`;
 export const readState = async (db) => (await db.unsafe(STATE_SQL))[0];
 
+// The AI check's verdict when it is worth an email: just after the AI stopped answering, then every AI_REPEAT_MIN while
+// it stays down. null otherwise (answering, nothing called it, or already said recently).
+export function aiDown(state, now = Date.now()) {
+  if (!state.ai_jobs && !state.ai_drafts) return null;
+  const h = health(state.ai_jobs || [], state.ai_drafts || []);
+  if (h.state !== 'down') return null;
+  const since = (now - Date.parse(h.failedSince)) / 60000;
+  return since >= 0 && since % AI_REPEAT_MIN < WINDOW_MIN ? h : null;
+}
+
 // What to say, or null when all is well. state: readState's row; wakeError: why the runner didn't answer, if it didn't.
-export function alertFor(state, wakeError = null) {
+export function alertFor(state, wakeError = null, now = Date.now()) {
   const parts = [];
+  const ai = aiDown(state, now);
+  if (ai) parts.push(`${ai.text}\nCopies are still being made, but without AI fixing, AI checks or AI Tour drafts. For a usage limit or credit error: raise the limit or add credit in the Claude Console.`);
   const failed = state.failed || [];
   if (failed.length) {
     parts.push(`${failed.length} copy job${failed.length === 1 ? '' : 's'} failed on our side in the last ${WINDOW_MIN} minutes:\n` +
@@ -44,7 +65,7 @@ export function alertFor(state, wakeError = null) {
   }
   if (wakeError) parts.push(`The runner did not start when asked: ${String(wakeError).slice(0, 300)}`);
   if (!parts.length) return null;
-  const what = [failed.length && 'failed jobs', slow.length && 'running long', state.oldest_min > QUEUE_MAX_MIN && 'queue backing up', wakeError && 'runner not starting'].filter(Boolean).join(', ');
+  const what = [ai && 'AI not answering', failed.length && 'failed jobs', slow.length && 'running long', state.oldest_min > QUEUE_MAX_MIN && 'queue backing up', wakeError && 'runner not starting'].filter(Boolean).join(', ');
   return { subject: `Preserve alert: ${what}`, text: parts.join('\n\n') + '\n' };
 }
 
