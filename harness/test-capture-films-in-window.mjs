@@ -28,6 +28,18 @@ try {
   assert.equal(await on(), 'v0,v1,v2', 'the films in the window play');
   await c.evaluate(() => { document.querySelector('.row').scrollLeft = 700; }); await sleep(400);
   assert.equal(await on(), 'v2,v3,v4', 'and the ones the row brings in, while those that left stop');
+  // A row of silent looping films with their addresses on them, of which the site played some: the rest play in the
+  // window too, and their files are asked for. Films with controls, with sound, or fewer than three of a kind are left.
+  const mk = async (like) => {
+    const q = await b.newPage({ viewport: { width: 1000, height: 700 } });
+    await q.setContent(`<!doctype html><div class="row">${[0, 1, 2, 3].map((i) => `<div class="cell"><video id="w${i}" class="clip" preload="none" loop muted${i === 1 ? ' data-pv-played autoplay' : ''}${i === 3 ? ' controls' : ''}><source src="https://films.example/w${i}.mp4"></video></div>`).join('')}</div>
+      <p><video id="pair0" class="duo" loop muted src="https://films.example/p0.mp4" data-pv-played autoplay></video><video id="pair1" class="duo" loop muted src="https://films.example/p1.mp4"></video></p>`);
+    const urls = await q.evaluate(fillEmptiedVideos, like);
+    const marks = await q.evaluate(() => [...document.querySelectorAll('video')].filter((v) => v.hasAttribute('data-pv-vio')).map((v) => v.id).join(','));
+    await q.close(); return [marks, urls.join(',')];
+  };
+  assert.deepEqual(await mk(true), ['w0,w2', 'https://films.example/w0.mp4,https://films.example/w2.mp4'], 'the unplayed films of a played row play in the window and are fetched');
+  assert.deepEqual(await mk(false), ['', ''], 'rule off: left still');
   console.log('films in window: ok');
 } finally { await b.close(); }
 process.exit(0);
