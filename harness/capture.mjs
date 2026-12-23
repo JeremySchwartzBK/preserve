@@ -34,10 +34,81 @@ export function markPlayedVideos() {
     // An "autoplay" the site's code wrote is not enough by itself: its "muted" is only a setting in the browser, not
     // written in the page, and a browser won't start a film with sound by itself; and the code can take both away
     // again (billow.so, a Framer site: the clouds film behind the last call to action stood still in the copy).
-    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played')) continue;
+    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vhov')) continue;
     v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
     v.setAttribute('data-pv-played', ''); n++;
+  }
+  return n;
+}
+
+// A silent film that stands still until the pointer is on it: a row of product films, each playing only under the
+// pointer and stopping when it leaves (Mini Mad Things' "shoppable videos", nine films, 2026-12-23). Each carries an
+// "autoplay" of its own that the site's code holds back, and our own pointer passes had played them, so in the copy
+// all nine played at once from the start. Each kind of film (same class and parent class) that is shown, silent and
+// standing still with the pointer off the page is tried once: the pointer goes to its middle, and away again. One
+// that plays under the pointer and stops when it leaves is marked data-pv-vhov="1" with all its kind; the copy's
+// script (build.mjs VHOV_SCRIPT) does the same, and the film has no "autoplay" in the copy. At most four kinds are tried. The page is left scrolled where it was. Not on Squarespace until a site
+// check. Returns how many films were marked.
+export async function hoverVideos(page) {
+  const kinds = await page.evaluate(() => {
+    const kind = (v) => v.className + '|' + (v.parentElement ? v.parentElement.className : '');
+    const seen = new Map(); let i = 0;
+    for (const v of document.querySelectorAll('video')) {
+      const r = v.getBoundingClientRect(), cs = getComputedStyle(v);
+      if (!v.paused || !(v.muted || v.volume === 0) || v.controls || r.width < 60 || r.height < 60 || cs.visibility === 'hidden' || +cs.opacity < 0.05 || v.closest('[data-pv-promo]')) continue;
+      const k = kind(v); if (seen.has(k)) continue; if (seen.size >= 4) break;
+      v.setAttribute('data-pv-vhov-try', String(i)); seen.set(k, i++);
+    }
+    return i;
+  }).catch(() => 0);
+  if (!kinds) return 0;
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  let marked = 0;
+  for (let i = 0; i < kinds; i++) {
+    const at = await page.evaluate(async (i) => {
+      const v = document.querySelector('video[data-pv-vhov-try="' + i + '"]'); if (!v) return null;
+      v.scrollIntoView({ block: 'center', inline: 'center' }); await new Promise((r) => setTimeout(r, 500));
+      const r = v.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!v.paused || x < 2 || y < 2 || x > innerWidth - 2 || y > innerHeight - 2) return null;
+      return { x, y };
+    }, i).catch(() => null);
+    if (!at) continue;
+    await page.mouse.move(at.x, at.y, { steps: 4 }).catch(() => {});
+    const plays = await page.evaluate(async (i) => { const v = document.querySelector('video[data-pv-vhov-try="' + i + '"]'); for (let ms = 0; ms < 1800 && v.paused; ms += 150) await new Promise((r) => setTimeout(r, 150)); return !v.paused; }, i).catch(() => false);
+    await parkPointer(page, -1, -1);
+    if (!plays) continue;
+    marked += await page.evaluate(async (i) => {
+      const v = document.querySelector('video[data-pv-vhov-try="' + i + '"]');
+      for (let ms = 0; ms < 1200 && !v.paused; ms += 150) await new Promise((r) => setTimeout(r, 150));
+      // One that plays on with the pointer gone may be a film that starts once it is in the window, a moment after we
+      // brought it there: left to the rules for those.
+      if (!v.paused) return 0;
+      const mode = '1', kind = (x) => x.className + '|' + (x.parentElement ? x.parentElement.className : ''), k = kind(v); let n = 0;
+      for (const x of document.querySelectorAll('video')) if (kind(x) === k && (x.muted || x.volume === 0)) { x.setAttribute('data-pv-vhov', mode); n++; }
+      return n;
+    }, i).catch(() => 0);
+  }
+  await page.evaluate((y0) => { for (const v of document.querySelectorAll('video[data-pv-vhov-try]')) v.removeAttribute('data-pv-vhov-try'); scrollTo(0, y0); }, y0).catch(() => {});
+  return marked;
+}
+// What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
+export function settleHoverVideos() {
+  let n = 0;
+  for (const v of document.querySelectorAll('video[data-pv-vhov]')) {
+    v.removeAttribute('autoplay'); v.removeAttribute('data-pv-played'); v.removeAttribute('data-pv-vio'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+    if (v.loop) v.setAttribute('loop', '');
+    if (!v.getAttribute('poster') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+    n++;
+  }
+  // The same films where there is no pointer (a phone): the site's code holds them still for good. A film with an
+  // "autoplay" of its own that is fully loaded, has never played and stands at its start was stopped by the page
+  // before the browser could start it; with the site's code gone the browser would start it in the copy. Its
+  // "autoplay" is taken off (data-pv-vheld).
+  for (const v of document.querySelectorAll('video[autoplay]:not([data-pv-vhov]):not([data-pv-played]):not([data-pv-vio])')) {
+    if (!v.paused || v.readyState < 4 || v.__pvSeenPlay || (v.played && v.played.length) || v.currentTime > 0 || v.ended) continue;
+    const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
   return n;
 }
@@ -59,7 +130,7 @@ export async function visitSilentVideos(page) {
     const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
     for (const v of document.querySelectorAll('video')) {
       if (seen >= 12 || performance.now() - t0 > 30000) break;
-      if (!(v.muted || v.volume === 0)) continue;
+      if (!(v.muted || v.volume === 0) || v.hasAttribute('data-pv-vhov')) continue;
       if (v.hasAttribute('autoplay') || (v.played && v.played.length)) continue;
       const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
       seen++; v.scrollIntoView({ block: 'center' });
@@ -4726,7 +4797,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
           // film at 1024 stood still: the site's code starts it, and the saved version had no autoplay of its own).
           const va = [c, ...c.querySelectorAll('video')].filter((y) => y.tagName === 'VIDEO'), vb = [x.c, ...x.c.querySelectorAll('video')].filter((y) => y.tagName === 'VIDEO');
           va.forEach((y, j) => {
-            if (!vb[j] || !(y.muted || y.volume === 0) || !(y.autoplay || !y.paused || (y.played && y.played.length) || y.hasAttribute('data-pv-played'))) return;
+            if (!vb[j] || vb[j].hasAttribute('data-pv-vhov') || !(y.muted || y.volume === 0) || !(y.autoplay || !y.paused || (y.played && y.played.length) || y.hasAttribute('data-pv-played'))) return;
             for (const n of ['autoplay', 'muted', 'playsinline', 'data-pv-played']) vb[j].setAttribute(n, '');
             if (y.loop) vb[j].setAttribute('loop', '');
           });
@@ -5818,6 +5889,7 @@ export async function capture(url, outDir) {
     const y0 = await page.evaluate(() => scrollY);
     // Rows the browser itself scrolls sideways, whose arrows, mouse drag and timer were the site's own code
     // (scrollers.mjs). Every platform but Squarespace for now: turned on for every platform once a Squarespace site check is run.
+    if (otherPlatform() && !ruleOff('hoverVideos')) { const hv = await hoverVideos(page).catch(() => 0); if (hv) (info.hoverVideos ||= {})[prof] = hv; }
     if (otherPlatform() && !ruleOff('playedVideos')) { await visitSilentVideos(page); (info.playedVideos ||= {})[prof] = await page.evaluate(markPlayedVideos).catch(() => 0); }
     if (!ruleOff('restartedVideos')) (info.restartedVideos ||= {})[prof] = await markRestartedVideos(page);
     // On every platform: a hand-built strip on a Squarespace page followed a mouse pull on the live site and not in
@@ -5985,6 +6057,7 @@ export async function capture(url, outDir) {
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }

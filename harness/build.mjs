@@ -1822,6 +1822,20 @@ var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
 })();</script>`;
 
+// Films that play only under the pointer (capture.mjs hoverVideos, data-pv-vhov): each plays, silently, while the
+// pointer is on it, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+export const VHOV_SCRIPT = `<script id="preserve-vhov">(function(){
+var v=[].slice.call(document.querySelectorAll('video[data-pv-vhov]'));if(!v.length)return;
+v.forEach(function(x){x.muted=true;try{x.pause()}catch(_){}});
+var q=0,px=-1,py=-1;
+function set(){q=0;v.forEach(function(x){var r=x.getBoundingClientRect(),on=px>=r.left&&px<=r.right&&py>=r.top&&py<=r.bottom&&r.width>0;
+try{if(on){if(x.paused){var p=x.play();if(p&&p.catch)p.catch(function(){})}}else if(!x.paused)x.pause()}catch(_){}})}
+function at(e){px=e.clientX;py=e.clientY;if(!q)q=requestAnimationFrame(set)}
+addEventListener('mousemove',at,{passive:true});addEventListener('mouseover',at,{passive:true});
+document.documentElement.addEventListener('mouseleave',function(){px=py=-1;if(!q)q=requestAnimationFrame(set)});
+addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(set)},{passive:true});
+})();</script>`;
+
 // Films a loader plays only while they are in the window (capture.mjs fillEmptiedVideos, data-pv-vio): each plays,
 // silently, while a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
 export const VIO_SCRIPT = `<script id="preserve-vio">(function(){
@@ -2828,6 +2842,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
+      if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
