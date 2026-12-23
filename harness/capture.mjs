@@ -887,7 +887,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1359,7 +1359,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const rows = new Map();
         for (const e of block.querySelectorAll('button,[role="button"],[role="tab"]')) {
           // Never one that could leave the page or send something: a link to elsewhere, a form's button.
-          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          // (A button inside a slide is not a picker. One that is itself among the parts that change is: a dot that
+          // wears "active" for its slide. Primitive's seven hero dots were passed over as "moving parts" and did
+          // nothing in the copy, Shopify working set 2026-12-23. Not Squarespace until a site check.)
+          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => (!foundCtl || els[i] !== e) && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
           rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
         }
         // (Or one per slide of the round, where the round joins at a later state: SoccerMaxx's hero, fourteen slides
@@ -1368,8 +1371,6 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // a site check there. PRESERVE_OFF=picksPerRound)
         const round = pickRound && res.join ? states.length - res.join : 0;
         const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total || v.length === round));
-        if (picks) {
-          const x0 = scrollX, y0 = scrollY, at = [];
           // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
           // slides change (a class some element drops again, like "active", in the order they were recorded), when no
           // other matches as well. Classes that
@@ -1381,10 +1382,39 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
             const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
             return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
+        if (picks) {
+          const x0 = scrollX, y0 = scrollY, at = [];
           for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
           const b0 = picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          scrollTo(x0, y0);
+        }
+        // Its arrows, where nothing names them: a pair of buttons in one holder, neither a picker nor inside a slide
+        // (Primitive's hero and product rows: "button.arrow.left" and "button.arrow.right" with no words and no
+        // label, on a slideshow the capture had stepped with the keys; both did nothing in the copy, Shopify working
+        // set 2026-12-23). Each is pressed on the live page and the slide it brings up says which it is: the one that
+        // brings up the second slide is "next", and the other must take it back. Only where the slideshow was
+        // stepped by keys or by dragging and has no arrows of its own. Not Squarespace until a site check.
+        // PRESERVE_OFF=galleryFoundControls
+        if (foundCtl && !nexts.length && !prevs.length && !auto && !inst && states.length >= 2 && (keys || drags)) {
+          const pairs = new Map();
+          for (const e of block.querySelectorAll('button,[role="button"]')) {
+            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+            pairs.set(e.parentElement, [...(pairs.get(e.parentElement) || []), e]);
+          }
+          const x0 = scrollX, y0 = scrollY, n = states.length, press = async (b) => { b.click(); await sleep(700); return which(await settle()); };
+          for (const pair of pairs.values()) {
+            if (pair.length !== 2 || pair[0].tagName !== pair[1].tagName) continue;
+            const [A, B] = pair; let nx = null, pv = null;
+            const a1 = await press(A);
+            if (a1 === 1) { if (await press(B) === 0) { nx = A; pv = B; } }
+            else if (a1 === n - 1 && n > 2) { if (await press(B) === 0) { nx = B; pv = A; } }
+            else if (a1 === 0) { if (await press(B) === 1 && await press(A) === 0) { nx = B; pv = A; } }
+            if (nx) { nexts.push(nx); prevs.push(pv); res.found = (res.found || 0) + 1; break; }
+            // Neither: whatever it did is undone as far as we can, and the pair is left alone.
+            if (which(await settle()) !== 0) { home(); break; }
+          }
           scrollTo(x0, y0);
         }
       }
@@ -1524,7 +1554,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
