@@ -17,7 +17,7 @@ import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, owne
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot, playerRefuses, fillsItsBox, stillHtml } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
 import { animationData, playerSource } from './lottie.mjs';
 import { lighterPng } from './png-lighter.mjs';
@@ -294,7 +294,9 @@ async function embedStills(layout, pageUrl) {
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
       out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
     }
-    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue; }
+    // A frame held out of the flow that drew nothing: its empty box stays out of the flow (embed-still.mjs heldOutOfFlow).
+    const pin = (!shot || refused || st.max - st.min < 12) && box && !fill && !ruleOff('blankOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
+    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}), ...(pin ? { pin } : {}) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
