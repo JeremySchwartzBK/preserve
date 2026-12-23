@@ -1800,6 +1800,15 @@ var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
 })();</script>`;
 
+// Films a loader plays only while they are in the window (capture.mjs fillEmptiedVideos, data-pv-vio): each plays,
+// silently, while a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+export const VIO_SCRIPT = `<script id="preserve-vio">(function(){
+var v=[].slice.call(document.querySelectorAll('video[data-pv-vio]'));if(!v.length||!window.IntersectionObserver)return;
+var io=new IntersectionObserver(function(es){es.forEach(function(e){var x=e.target;try{if(e.isIntersecting){x.muted=true;var p=x.play();if(p&&p.catch)p.catch(function(){})}else x.pause()}catch(_){}})},{threshold:0.25});
+v.forEach(function(x){x.muted=true;io.observe(x)});
+})();</script>`;
+
+
 // Parts held by the window that turn with the way the page is moving (capture.mjs scrollDirection, data-pv-dir): a
 // header that slides away on the way down and back on the way up. Going down past the noted depth plays the recorded
 // "down" movement and holds its end; going up plays the "up" movement and then lets the part be as saved. At rest
@@ -2766,6 +2775,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
+      if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.

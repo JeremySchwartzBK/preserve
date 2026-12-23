@@ -46,6 +46,13 @@ try {
   await page.evaluate(() => { const v = document.querySelector('video'), w = document.createElement('video'); v.replaceWith(w); });
   await page.evaluate(restoreMarks);
   assert.equal(await page.evaluate(() => { const v = document.querySelector('video'); return ['data-pv-played', 'autoplay', 'muted', 'playsinline'].every((a) => v.hasAttribute(a)); }), true, 'the film plays by itself again');
+  // A class the old element had when noted, lost before the site threw it away, and set on the new one (an Instagram
+  // row's app takes "scrollable" off the old row as it empties it and sets it on the new one): it stays.
+  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div id="app"><div class="row seen scrollable"><ul class="track" data-pv-scr="1"><li>a</li></ul></div></div>'); });
+  await page.evaluate(noteMarks);
+  await page.evaluate(() => { const old = document.querySelector('#app .row'); old.classList.remove('scrollable'); old.remove(); document.getElementById('app').innerHTML = '<div class="row scrollable fresh"><ul class="track"><li>a</li></ul></div>'; });
+  await page.evaluate(restoreMarks);
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('#app .row').className, document.querySelector('#app .track').getAttribute('data-pv-scr')]), ['row seen scrollable', '1'], 'the old look, plus the class the site moved over; a class new to the part is not taken');
   console.log('capture keep marks: ok');
 } finally { await browser.close(); }
 process.exit(0);

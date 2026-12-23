@@ -227,11 +227,15 @@ export function noteMarks() {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
     return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', lab: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
   };
-  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
+  // (And the classes of each marked part and of what holds it, as they stand now: restoreMarks tells by them what the
+  // site took off an element before throwing it away.)
+  const C = window.__pvMarkCls = new Map();
+  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) { L.push(note(e)); for (let x = e; x && x !== document.body && !C.has(x); x = x.parentElement) C.set(x, x.getAttribute('class') || ''); }
   return L.length;
 }
-export function restoreMarks() {
+export function restoreMarks(keepNew = true) {
   const L = window.__pvMarks || []; delete window.__pvMarks;
+  const C0 = window.__pvMarkCls || new Map(); delete window.__pvMarkCls;
   let gone = 0, back = 0;
   const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
   // The part the site drew again comes back with the look it had, not only our marks: its new elements start from the
@@ -243,7 +247,14 @@ export function restoreMarks() {
   const same = (a, b) => a.tagName === b.tagName && firstCls(a.getAttribute('class') || '') === firstCls(b.getAttribute('class') || '');
   const walk = (o, n) => {
     if (!same(o, n)) return;
-    for (const a of ['class', 'style']) { const v = o.getAttribute(a); if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
+    // (A class the old element had when the marks were noted, lost before the site threw it away, and that the new
+    // one carries, is the site's own word about the part and stays: an Instagram row's app takes "…--scrollable" off
+    // the old row as it empties it and sets it on the new one once the posts are in; with the old one's classes
+    // written over the new, the row's arrows stayed see-through in the copy. Little Cup Coffee, Shopify working set
+    // 2026-12-22. PRESERVE_OFF=redrawKeepsNew, passed in as keepNew.)
+    for (const a of ['class', 'style']) { let v = o.getAttribute(a);
+      if (a === 'class' && keepNew && C0.has(o)) { const have = (v || '').split(/\s+/).filter(Boolean), nw = (n.getAttribute('class') || '').split(/\s+/), add = C0.get(o).split(/\s+/).filter((c) => c && !have.includes(c) && nw.includes(c)); if (add.length) v = [...have, ...add].join(' '); }
+      if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
     if (o.children.length === n.children.length) for (let i = 0; i < o.children.length; i++) walk(o.children[i], n.children[i]);
   };
   for (const m of L) {
@@ -298,6 +309,19 @@ export function fillEmptiedVideos() {
     v.setAttribute('src', u.href); v.setAttribute('data-pv-vsrc', '');
     if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
     if (!out.includes(u.href)) out.push(u.href);
+  }
+  // Such a loader plays whichever of its films are in the window and stops the rest, so "the ones the site played"
+  // are only those that happened to be in the window when we looked: the row, back at its start when saved, then
+  // showed three still films where the live page plays three, and three playing ones off to the side (Little Cup
+  // Coffee again, "a video that plays on the live page doesn't"). Where one of a loader's films was played silently,
+  // all its like (same tag, class and parent class) play while they are in the window: marked data-pv-vio for the
+  // copy's script (build.mjs VIO_SCRIPT), without an "autoplay" that would start ten films at once.
+  const kind = (v) => v.className + '|' + (v.parentElement ? v.parentElement.className : '');
+  const played = new Map(); for (const v of document.querySelectorAll('video[data-src][data-pv-played]')) if (!played.has(kind(v))) played.set(kind(v), v);
+  if (played.size) for (const v of document.querySelectorAll('video[data-src]')) {
+    const like = played.get(kind(v)); if (!like) continue;
+    v.setAttribute('data-pv-vio', ''); v.removeAttribute('autoplay'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+    if (like.loop) v.setAttribute('loop', ''); if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
   }
   return out;
 }
@@ -1900,6 +1924,18 @@ export const INTRO_INIT = () => {
   let scrolled = -1e9; addEventListener('scroll', () => { scrolled = document.timeline.currentTime; }, { passive: true, capture: true });
   const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
   const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+  // Whether a part stands at the end of an animation it was seen with: each property of its last frame as it is now.
+  const atEnd = (e, rec) => {
+    const c = getComputedStyle(e), f = rec.k[rec.k.length - 1]; let any = false;
+    for (const p of P) {
+      if (f[p] == null) continue; any = true;
+      if (p === 'transform') { try { const A = new DOMMatrix(c.transform === 'none' ? '' : c.transform), B = new DOMMatrix(f[p] === 'none' ? '' : f[p]); if (['a', 'b', 'c', 'd', 'e', 'f'].some((k) => Math.abs(A[k] - B[k]) > (k === 'e' || k === 'f' ? 0.5 : 0.01))) return false; } catch { return false; } continue; }
+      const x = parseFloat(c[p]), y = parseFloat(f[p]);
+      if (!isNaN(x) && !isNaN(y) && String(f[p]).trim() === String(y) + (String(f[p]).trim().endsWith('px') ? 'px' : '')) { if (Math.abs(x - y) > 0.01) return false; continue; }
+      if (String(c[p]).replace(/\s+/g, '') !== String(f[p]).replace(/\s+/g, '')) return false;
+    }
+    return any;
+  };
   document.addEventListener('DOMContentLoaded', () => { t0 = document.timeline.currentTime;
     // (observe() gives nothing back: the watcher is kept first and then set watching, so it can be stopped. Kept as
     // what observe() returned, it never stopped, and every page logged an error once the opening had been followed:
@@ -1918,7 +1954,10 @@ export const INTRO_INIT = () => {
       const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
       // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
       // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
-      a.addEventListener('cancel', () => { rec.cut = 1; });
+      // Not so where it was taken away only once it had run to its end (a motion library writes the end look on the
+      // part and then takes its animation away: Hadrian's opening words, 2026-12-23).
+      a.finished.then(() => { rec.fin = 1; }, () => {});
+      a.addEventListener('cancel', () => { if (!rec.fin) rec.cut = 1; });
       const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push(rec);
       l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
     }
@@ -1929,7 +1968,14 @@ export const INTRO_INIT = () => {
       // its load): a part that follows the scroll is restyled by that, and its opening is still an opening (The
       // Creator Accountant's cards, 2026-12-22).
       // Noted apart, and forgiven only for a part that turns out to follow the scroll itself.
-      if (R.by.has(e)) { if (now - R.by.get(e).at > 250) R.by.get(e)[now - scrolled > 1500 ? 'again' : 'againS'] = 1; continue; }
+      // (Nor where it was only given its end look to keep, as above.)
+      // Nor a restyle while its own animation still runs, nor one that leaves its look as it was (Hadrian's opening
+      // words: their colour stepped through while they rose).
+      if (R.by.has(e)) {
+        const l = R.by.get(e), lk = lookOf(e).join('|'), runs = l.at + Math.max(...l.a.map((x) => (x.dl || 0) + (x.d || 0) * (x.n || 1)));
+        if (now - l.at > 250 && now > runs + 250 && lk !== l.lk && !l.a.some((x) => atEnd(e, x))) l[now - scrolled > 1500 ? 'again' : 'againS'] = 1;
+        l.lk = lk; continue;
+      }
       if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
       tracks.set(e, { t0: now - 16, f: [[now - 16, e.__pvIn0 || lookOf(e)], [now, lookOf(e)]], last: now, k: '' });
     }
@@ -2677,7 +2723,10 @@ export async function scrollLinked(page) {
       if (pctBase) try {
         const tv = e.computedStyleMap().get('transform'), pc = (v) => (v && v.unit === 'percent' ? v.value : v && v.values ? [...v.values].reduce((t, x) => t + pc(x), 0) : 0);
         let px = 0, py = 0, ok = tv && tv.length > 0;
-        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else ok = false; }
+        // A turn of no angle and a scale of one beside the move change nothing ("translate3d(calc(-50% - 3px), …)
+        // rotate3d(1, 0, 0, 0deg) scale(1, 1)", how Vino Disco's theme writes it): the transform is still only moves.
+        const same = (c) => (c instanceof CSSRotate && c.angle && c.angle.value === 0) || (c instanceof CSSScale && [c.x, c.y, c.z].every((v) => v == null || v.value === 1));
+        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else if (!same(c)) ok = false; }
         if (ok && (px || py) && e.offsetWidth > 0 && e.offsetHeight > 0) e.setAttribute('data-pv-scroll-pc', [px, py, e.offsetWidth, e.offsetHeight].join(','));
       } catch {}
     }
@@ -2945,6 +2994,15 @@ export async function scrollSpy(page) {
   }, otherPlatform() && !ruleOff('spyAttributes'));
   const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
   const down = [], unsettled = new Set();
+  // The top is read as a visitor finds it coming back up the page, not as a jump from far below leaves it: Dawn's
+  // header keeps the names it took down the page when the page lands on the top in one jump, and lets go of them
+  // only when it is scrolled up to (Escale Designs: every reading, the top's included, said "sticky", so nothing
+  // changed down the page and nothing was recorded). Not Squarespace until a site check there.
+  // PRESERVE_OFF=spyTopFromBelow
+  // (In short steps at the end: that header lets go somewhere in the last few dozen pixels and does nothing at 0.)
+  const fromBelow = n > 0 && otherPlatform() && !ruleOff('spyTopFromBelow');
+  const toTop = async () => { for (const y of [vh, vh * 0.5, 240, 120, 60, 40, 20, 8, 2, 0]) { await page.evaluate((y) => scrollTo(0, y), Math.round(Math.min(y, H))); await sleep(110); } await sleep(200); };
+  if (fromBelow) await toTop();
   if (!n) down.push(await read());
   else for (const y of ys) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(200);
@@ -2952,14 +3010,37 @@ export async function scrollSpy(page) {
     down.push(s);
   }
   // Coming back up: the same class names at the same place, or it isn't tied to the scroll.
-  const once = new Set();
+  const once = new Set(), ups = [];
   for (let j = n ? down.length - 1 : -1; j >= 0; j -= 2) {
-    await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
+    if (fromBelow && ys[j] === 0) await toTop(); else { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200); }
     const s = (await settle()) || (await read());
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+    ups.push([j, s]);
+  }
+  // A part can carry names that follow the place on the page beside one that follows the way the page last moved:
+  // Dawn's header section takes "shopify-section-header-sticky animate" once the page has left the top, whichever
+  // way it is going, and "shopify-section-header-hidden" by direction. Coming back up it read differently at every
+  // place, the whole part was set aside as not tied to the scroll, and the copy's menu bar, never told to stick, went
+  // away with the page where the live one stays (Escale Designs, Shopify working set, 2026-12-23). The names that
+  // differ between the two passes at the same place are the direction's (the direction recorder's business where
+  // they change how the part looks); with those left out of every reading, a part whose other names agree both
+  // ways is tied to the scroll after all. Not Squarespace until a site check there. PRESERVE_OFF=spyDirNames
+  let readAll = read;
+  if (once.size && otherPlatform() && !ruleOff('spyDirNames')) {
+    const tok = (c) => String(c).split(/\s+/).filter(Boolean), drop = new Map();
+    for (const [j, s] of ups) for (const i of once) { const a = new Set(tok(s.cls[i])), b = new Set(tok(down[j].cls[i])); for (const t of [...a, ...b]) if (a.has(t) !== b.has(t)) { if (!drop.has(i)) drop.set(i, new Set()); drop.get(i).add(t); } }
+    const strip = (b) => { b.cls = b.cls.map((c, i) => (drop.has(i) ? tok(c).filter((t) => !drop.get(i).has(t)).join(' ') : c)); return b; };
+    // Only where the names left over do change down the page, and agree both ways.
+    const back = [...drop.keys()].filter((i) => { const d = down.map((x) => strip({ cls: x.cls.slice() }).cls[i]); return d.some((x) => x !== d[0]) && ups.every(([j, s]) => strip({ cls: s.cls.slice() }).cls[i] === d[j]); });
+    if (back.length) {
+      for (const i of [...drop.keys()]) if (!back.includes(i)) drop.delete(i);
+      for (const x of down) strip(x);
+      for (const i of back) once.delete(i);
+      readAll = async () => strip(await read());
+    }
   }
   if (any) {
-    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read }) : { kept: 0 };
+    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read: readAll }) : { kept: 0 };
     await clean(); await sleep(400);
     return { targets: r.anchors || 0, changing: n, kept: r.kept, any: true };
   }
@@ -4244,7 +4325,7 @@ function afterCanvasStills() {
 // a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
-  const [n, kept] = await page.evaluate(async (keep) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker]) => {
     let i = 0; const kept = [];
     const tree = async (el) => {
       const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
@@ -4278,12 +4359,21 @@ export async function shadowStills(page, outDir, prof, info) {
       // <shopify-chat>, 900 px added to the page, first Shopify round 2026-12-09). Floating app widgets are left as
       // the empty elements they are without their scripts, like the chat and offer overlays the copy drops.
       if (!pinned && getComputedStyle(el).position === 'fixed') continue;
+      // Nor an empty element laid over its holder that says it shows nothing and takes no presses (Shopify's
+      // <storefront-view-event aria-hidden="true">, a marker over each product card that reports the card being
+      // seen): its photo was a photo of the card under it, and the picture, set in the card's flow, made every card
+      // of Glacier PC Gaming's product rows twice as tall (1,013 px for 507, Shopify working set, 2026-12-23). Not
+      // Squarespace until a site check there. PRESERVE_OFF=stillNotMarker
+      if (marker && !pinned && !el.shadowRoot && !el.children.length && !el.textContent.trim()) {
+        const cs = getComputedStyle(el);
+        if (cs.position === 'absolute' && (el.getAttribute('aria-hidden') === 'true' || cs.pointerEvents === 'none')) continue;
+      }
       const html = keep && !pinned ? await tree(el) : null;
       if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, keep);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
@@ -5609,7 +5699,7 @@ export async function capture(url, outDir) {
       info.errors.push(`${prof}: ${gaveUp}; captured again without presses`);
       noPress.add(prof); profs.push(prof); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); continue;
     }
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('drawnAnimations')) (info.drawnAnimations ||= {})[prof] = await drawnAnimations(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -5679,12 +5769,12 @@ export async function capture(url, outDir) {
     // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Last, as the tour of widths above redraws such a site's parts again: what it put in would be gone. Our marks are
     // put back before the other widths' parts go in, as these change where the page's parts sit among their siblings.
     if (!ruleOff('widthVariants') && prof !== 'mobile') {
       if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
-      (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+      (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     }
     // The site can draw its own parts again after this too (Framer, once more at the last change of width), taking a
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
@@ -5709,7 +5799,7 @@ export async function capture(url, outDir) {
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
-    if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
