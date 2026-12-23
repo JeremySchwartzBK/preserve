@@ -5634,6 +5634,8 @@ export async function capture(url, outDir) {
         for (const k of ['add', 'remove', 'toggle']) { const f = DOMTokenList.prototype[k]; DOMTokenList.prototype[k] = function (...a) { if (this === e.classList && (window.__pvDbgAll ? nst < 400 && performance.now() > window.__pvDbgAll : innerWidth !== 1440 && innerWidth > 800 && nst < 6)) { nst++; console.log('PVCLS stack ' + k + ' ' + a.join(',') + ' :: ' + new Error().stack.split('\n').slice(2, 7).map((l) => l.trim().slice(0, 140)).join(' < ')); } return f.apply(this, a); }; }
         new MutationObserver(() => { if (e.className === was) return; const a = new Set(was.split(/\s+/)), b = new Set(e.className.split(/\s+/)); console.log('PVCLS +' + [...b].filter((c) => !a.has(c)).join(',') + ' -' + [...a].filter((c) => !b.has(c)).join(',') + ' y' + Math.round(scrollY) + ' w' + innerWidth + ' hov' + (e.matches(':hover') ? 1 : 0)); was = e.className; }).observe(e, { attributes: true, attributeFilter: ['class'] }); }); }, [process.env.PV_DEBUG_CLS, +process.env.PV_DEBUG_CLS_STACKS || 0]);
     }
+    // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
+    if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
