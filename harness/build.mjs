@@ -1092,7 +1092,7 @@ export function openedFilms($) {
   let n = 0;
   $('iframe').each((_, el) => {
     const f = $(el);
-    if (f.closest('[data-pv-embed]').length || !f.parents('[data-pv-at]').toArray().some((a) => added.has($(a).attr('data-pv-at')))) return;
+    if (f.closest('[data-pv-embed]').length || !(added.has(String(f.attr('data-pv-at'))) || f.parents('[data-pv-at]').toArray().some((a) => added.has($(a).attr('data-pv-at'))))) return;
     const v = embedVideoId(`<iframe src="${(f.attr('src') || f.attr('data-src') || '').replace(/"/g, '')}">`); if (!v) return;
     const box = $('<div></div>').attr('data-pv-embed', JSON.stringify(v)).attr('data-pv-embed-auto', '').attr('style', 'position:relative;width:100%;height:100%;background:#000');
     for (const a of ['class', 'data-pv-at', 'id']) if (f.attr(a) != null) box.attr(a, f.attr(a));
