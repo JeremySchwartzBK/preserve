@@ -1715,7 +1715,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, lag, laid }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, lag, laid, grow }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1802,7 +1802,13 @@ export async function scrollReveals(page) {
     for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
     const nested = () => { for (const [t, l] of byT) { if (!(t instanceof Element) || t.hasAttribute('data-preserve-rv')) continue; const h = t.parentElement && t.parentElement.closest('[data-preserve-rv]'); if (!h || h.__pvLate || !l.some((a) => a.startTime == null || a.startTime > t0)) continue; join(t, true); } };
     const all = () => { index(); if (other) nested(); active = 0; for (const e of els) take(e); };
-    for (let y = step; y <= H + step; y += step) {
+    // To the page's end as it is now: a page that grows while it is scrolled (pictures fetched late, parts a script
+    // lays out as they come near) ended below where its height at the start said, and what comes in over that last
+    // stretch was never seen starting (The Creator Accountant's footer slides in at the bottom of a page that grew
+    // 650px on the way down, and was simply there in the copy; 2026-12-23). Up to three times the first height, for
+    // a page that never ends.
+    const bottom = () => (grow ? Math.min(Math.max(H, document.documentElement.scrollHeight - innerHeight), H * 3 + 3 * innerHeight) : H);
+    for (let y = step; y <= bottom() + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
       await frame(); all();
@@ -1824,7 +1830,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
