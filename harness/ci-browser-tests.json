@@ -142,6 +142,7 @@
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
   {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 30},
   {"name": "A carousel that only its arrows name is found and stepped", "file": "test-carousel-by-arrows.mjs", "secs": 30},
+  {"name": "An arrow whose shared class names both sides goes to the side its label says", "file": "test-gallery-arrow-both-sides.mjs", "secs": 60},
   {"name": "A reviews badge and a preview link are not read as previous arrows", "file": "test-controls-not-arrows.mjs", "secs": 10},
   {"name": "A slideshow pause button is not judged by pictures", "file": "test-controls-slideshow-pause.mjs", "secs": 8},
   {"name": "A part our own pointer moves left changed is put back before the page is saved", "file": "test-pointer-marks.mjs", "secs": 8},
