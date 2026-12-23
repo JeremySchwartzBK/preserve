@@ -58,7 +58,7 @@
     '.pt-hidden .pt-dot{opacity:0;pointer-events:none}',
     '.pt-small .pt-dot,.pt-small .pt-pill,.pt-small .pt-card{display:none!important}',
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
-    '.pt-card{position:absolute;left:0;top:0;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
+    '.pt-card{position:absolute;left:0;top:0;z-index:4;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
     '.pt-page{margin-left:auto;padding-left:8px;font-size:12px;color:#6c6878;white-space:nowrap}',
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
@@ -96,7 +96,9 @@
     '.pt-cta svg{flex:none;width:14px;height:14px}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
-    '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
+    // The pill, and the controls that take its place during a Tour, sit above the pins: a pin scrolling past passes
+    // behind it (Jeremy, 2026-12-23). Notes and the panel stay above the pill, as before.
+    '.pt-pill{position:fixed;left:12px;bottom:12px;z-index:3;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
     // Option A (Jeremy, 2026-12-05): the button says what it is, a little larger on a computer.
     '.pt-pill-big{font-size:15px;padding:11px 18px 11px 14px;gap:10px}',
     '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
@@ -123,7 +125,7 @@
     '.pt-card.pt-ping::after{content:"";position:absolute;inset:-1px;border:2px solid currentColor;border-radius:inherit;pointer-events:none;opacity:0;animation:pt-ping .9s cubic-bezier(.2,.6,.3,1) .15s 2}',
     '@keyframes pt-ping{0%{opacity:.9;inset:-1px;border-width:3px}100%{opacity:0;inset:-18px;border-width:1px}}',
     '@media (prefers-reduced-motion:reduce){.pt-card.pt-ping::after{animation:none}}',
-    '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
+    '.pt-panel{position:fixed;left:12px;bottom:62px;z-index:4;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
     '.pt-small .pt-panel{display:none!important}',
