@@ -30,11 +30,11 @@ export async function parkPointer(page, x = 1, y = 1) {
 // PRESERVE_OFF=pointerMarks
 export async function watchPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return;
-  await page.evaluate((moved) => {
+  await page.evaluate(([moved, openToo]) => {
     if (window.__pvPm) return;
     // orig: each part's classes before the first change of any kind; tok: the class names the page wrote on it while
     // answering the pointer; np: the names it wrote on it at any other time.
-    const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), on: 0, gen: 0 };
+    const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), op: new Map(), on: 0, gen: 0 };
     // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
     // before that turn does, and what it changes is not the pointer's doing).
     // Only a pointer that has itself moved counts. When the page scrolls beneath a resting pointer the browser also
@@ -52,14 +52,17 @@ export async function watchPointerMarks(page) {
     const seen = new Map();
     new MutationObserver((recs) => {
       for (const r of recs) {
+        // A fold-out the pointer opened (see unstickPointerMarks): how it stood first, and whether its last write
+        // came while the page was answering the pointer.
+        if (r.attributeName === 'open') { if (openToo && r.target.tagName === 'DETAILS') { const o = pm.op.get(r.target); if (o) o.last = pm.on > 0; else pm.op.set(r.target, { orig: r.oldValue != null, last: pm.on > 0 }); } continue; }
         const e = r.target, was = set(seen.has(e) ? seen.get(e) : r.oldValue), now = set(e.getAttribute('class'));
         if (!pm.orig.has(e)) pm.orig.set(e, r.oldValue);
         seen.set(e, e.getAttribute('class'));
         const into = pm.on > 0 ? pm.tok : pm.np; let m = into.get(e);
         for (const t of new Set([...was, ...now])) if (was.has(t) !== now.has(t)) { if (!m) into.set(e, m = new Set()); m.add(t); }
       }
-    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-  }, !ruleOff('pointerMoved')).catch(() => {});
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class', 'open'], attributeOldValue: true });
+  }, [!ruleOff('pointerMoved'), !ruleOff('pointerOpens')]).catch(() => {});
 }
 // Each class name the pointer's arrival wrote on a part goes back to how the part had it before anything changed. A
 // name it wrote that the page also wrote a moment later by a timer is the same switch finishing (Tenn Travel takes
@@ -79,7 +82,12 @@ export async function unstickPointerMarks(page) {
       if (ch && !e.getAttribute('class') && pm.orig.get(e) == null) e.removeAttribute('class');
       n += ch;
     }
-    pm.tok.clear(); pm.np.clear(); pm.orig.clear();
+    // The same for a fold-out (details) the pointer's arrival opened: a menu that opens under the pointer closes a
+    // beat after the pointer has gone, and a save that came first kept it open over the page (SoccerMaxx's "APPAREL"
+    // menu lay across the copy's hero and every screen below, 2026-12-23). One the page itself opened or shut last,
+    // by a timer or a press, is the page's own state. PRESERVE_OFF=pointerOpens
+    for (const [e, o] of pm.op) if (e.isConnected && o.last && e.hasAttribute('open') !== o.orig) { e.toggleAttribute('open', o.orig); n++; }
+    pm.tok.clear(); pm.np.clear(); pm.orig.clear(); pm.op.clear();
     return n;
   }).catch(() => 0);
 }
