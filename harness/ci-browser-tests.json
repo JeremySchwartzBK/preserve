@@ -473,6 +473,7 @@
   {"name": "A rotating box worked by a framework is taken out as the framework left it, so the page is not drawn again (Harvey)", "file": "test-swaps-framework.mjs", "secs": 25},
   {"name": "Slides and cards sized from the window keep their size through slide changes at every width", "file": "test-width-gallery.mjs", "secs": 60},
   {"name": "Owner code that waits for the page to be read runs in the copy", "file": "test-owner-late-ready.mjs", "secs": 10},
+  {"name": "Owner code that marks a part as set up sets it up again in the copy", "file": "test-owner-init-guard.mjs", "secs": 15},
   {"name": "No transform is written where the live page had none, so pinned parts stay pinned", "file": "test-scroll-fx-none.mjs", "secs": 5},
   {"name": "Our styles still apply on a site whose security policy refuses written styles (Boom Supersonic)", "file": "test-add-style-csp.mjs", "secs": 10},
   {"name": "Owner code kept in a page sees the page's whole look before it runs (a row measured at 0 wide looped for good)", "file": "test-atf-owner-code.mjs", "secs": 40},

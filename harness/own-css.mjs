@@ -1082,7 +1082,8 @@ export async function shots(base, layout, name) {
     // window for a moment) starts its animation again from the start, and the photo caught Labaton's top bar faded out
     // under the site's stylesheet but not under ours, whose replay of it had already finished: "own stylesheet
     // mismatch" over a stylesheet that was right (custom-built sites, round 2, 2026-12-22). Ended, they now take no time.
-    await page.evaluate(() => {
+    // PRESERVE_OFF=ownCssEndedStay
+    if (!ruleOff('ownCssEndedStay')) await page.evaluate(() => {
       for (const a of document.getAnimations()) {
         const t = a.effect && a.effect.getTiming && a.effect.getTiming(), e = a.effect && a.effect.target;
         if (!t || t.iterations === Infinity || a.playState !== 'finished' || !e || !e.style || !a.animationName) continue;
