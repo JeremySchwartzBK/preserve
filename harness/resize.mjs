@@ -57,6 +57,12 @@ export async function stitchedShot(page, file) {
     // its old place when asked, so each screen was pasted where the last one had been and the picture repeated parts.
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.min(y, Math.max(0, h - vh)));
     await sleep(350);
+    // An entrance the site plays each time a part comes into the window (a theme that fades its text in again at
+    // every arrival) is given time to end, up to a second and a half: at 350 ms the live page's headings were
+    // photographed half faded where the copy, whose entrances play once, showed them whole, and the two pages read
+    // as different down the page (Little Big Bikes, 12.5% at 1024 wide; Shopify working set, 2026-12-23). The copy
+    // is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=stitchWaitsEntrances
+    if (otherPlatform() && !ruleOff('stitchWaitsEntrances')) await page.evaluate(() => { const run = document.getAnimations().filter((a) => { try { const t = a.effect && a.effect.getComputedTiming(), e = a.effect && a.effect.target, r = e && e.getBoundingClientRect(); return a.playState === 'running' && t && isFinite(t.endTime) && t.endTime - (t.localTime || 0) < 4000 && r && r.bottom > 0 && r.top < innerHeight; } catch { return false; } }); return run.length ? Promise.race([Promise.all(run.map((a) => a.finished.catch(() => 0))), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => requestAnimationFrame(() => r(run.length)))) : 0; }).catch(() => 0);
     const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
