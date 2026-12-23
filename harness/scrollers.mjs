@@ -78,8 +78,8 @@ export function findScrollers(arg) {
 // Presses each likely arrow and reads which box moved and how far. Returns [{ box, button, dx, w, step, end }]: dx in
 // pixels, w the box's width, step the distance from one item to the next (0 when unknown), end when the press
 // reached the row's end (so dx may be shorter than a full press). Every box is put back where it was.
-export async function pressArrows(page, autos = []) {
-  return page.evaluate(async (autos) => {
+export async function pressArrows(page, autos = [], fromStart = false) {
+  return page.evaluate(async ([autos, fromStart]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
     const boxes = [...document.querySelectorAll('[data-pv-scq]')].sort((a, b) => a.getAttribute('data-pv-scq') - b.getAttribute('data-pv-scq'));
@@ -95,6 +95,11 @@ export async function pressArrows(page, autos = []) {
     const can = (b) => { const l = look(b); return l.visibility !== 'hidden' && l.display !== 'none' && l['pointer-events'] !== 'none' && !l.disabled && l['aria-disabled'] !== 'true'; };
     const stop = (e) => { if (e.target.closest?.('a[href]')) e.preventDefault(); };
     addEventListener('click', stop, true);
+    // A row an earlier step of the capture left at its far end is put at its start first (the copy opens there
+    // too): at the end its forward arrow has nothing to do and was never found. Little Cup Coffee's Instagram row
+    // kept its back arrow alone and the check held the copy for lost arrows (Shopify working set, 2026-12-23).
+    // Capture's passes on other platforms. PRESERVE_OFF=rowsFromStart
+    if (fromStart) { let any = false; boxes.forEach((e, i) => { const m = e.scrollWidth - e.clientWidth; if (!autos.includes(i) && m > 40 && e.scrollLeft >= m - 2 && getComputedStyle(e).direction !== 'rtl') { put(e, 0); e.dispatchEvent(new Event('scroll')); any = true; } }); if (any) await sleep(350); }
     const found = [], home = at(), looks = new Map(btns.map((b) => [b, { s: look(b) }]));
     // Its row is one in its own part of the page that set off as it was pressed (a slideshow elsewhere, or one
     // moving on its own timer a moment later, is not its doing). Read twice in the first moments and given a second
@@ -167,7 +172,7 @@ export async function pressArrows(page, autos = []) {
       boxes.forEach((e, i) => { if (Math.abs(e.scrollLeft - home[i]) > 1) put(e, home[i]); });
     }
     return found;
-  }, autos).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [autos, fromStart]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // How far a press moves, in the copy's terms: a whole number of items where it was one, else a part of the box's width.
@@ -252,7 +257,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       await page.mouse.move(-1, -1).catch(() => {});
       if (!moved) a.hold = 1;
     }
-    const found = await pressArrows(page, [...autos.keys()]);
+    const found = await pressArrows(page, [...autos.keys()], otherPlatform() && !ruleOff('rowsFromStart'));
     if (found.error) { res.error = found.error; }
     // Pulled along with the mouse held down (a real pointer: only the site's own code makes a mouse scroll a box).
     const drags = new Set();

@@ -29,5 +29,18 @@ try {
   const f = await run(QUICK.replace(' data-pv-at="5"', ''), [true, false]);
   assert.deepEqual([f.n, f.after], [0, ['quick']], 'asked for recorded ones only, a window with no recorded press is left alone');
   assert.equal((await run(QUICK.replace(' data-pv-at="5"', ''), [false, true])).n, 1, 'during the press pass, a freshly marked window that a control names is kept');
+  // A drawer a plain link opens (nothing names it), changed by a recorded press: kept during the press pass, with the
+  // rule off or outside the pass left marked.
+  assert.deepEqual([(await run(SIGNUP, [false, true, true])).n, (await run(SIGNUP, [false, true, true])).after], [1, []], 'a freshly marked layer that a recorded press changes is kept');
+  assert.deepEqual((await run(SIGNUP, [false, true, false])).after, ['signup'], 'left marked with the rule off');
+  assert.deepEqual((await run(SIGNUP.replace(' data-pv-at="5"', ''), [false, true, true])).after, ['signup'], 'a layer no press of ours changed stays marked');
+  // Once the presses are saved: the layer a saved press changes from a control outside it is kept; one changed only
+  // from inside itself (its own close button) stays marked.
+  const saved = async (t) => { const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await p.setContent(`<!doctype html><style>body{margin:0}</style><header style="height:60px">Shop <a href="#" data-pv-at="6">Menu</a></header><main><h1>New season</h1>${'<p>Four products and a story.</p>'.repeat(40)}</main>${SIGNUP.replace('<button aria-label="Close">', '<button aria-label="Close" data-pv-at="7">')}<script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["${t}"],"ch":{"5":{"c":[["active"],[]]}},"add":[],"u":{"again":true}}]</scr` + `ipt>`);
+    await p.evaluate(markPromos); const n = await p.evaluate(keepOwnLayers, [true, false, true]);
+    const after = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id).filter(Boolean)); await p.close(); return [n, after]; };
+  assert.deepEqual(await saved('6'), [1, []], 'a layer a saved press opens from a control outside it is kept');
+  assert.deepEqual(await saved('7'), [0, ['signup']], 'a layer changed only by its own close button stays marked');
   console.log('promos own layer: ok');
 } finally { await browser.close(); }

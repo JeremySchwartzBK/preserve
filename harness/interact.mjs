@@ -211,6 +211,8 @@ function changedIn(a, b, c, box) {
 export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
+  // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
+  if (otherPlatform() && !ruleOff('leftOpenNew')) await page.evaluate(() => { window.__pvBase = new WeakSet(document.body.querySelectorAll('*')); }).catch(() => {});
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   // Every platform but Squarespace: a marketing pop-up that takes itself out of the page at the first tap anywhere
   // (Klaviyo's sign-up form closes on a tap outside it) is not "part of the page" the press replaced. The first
@@ -764,7 +766,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (!SHOP || ruleOff('coveredLatePopup') || lateLooks >= 3) return false; lateLooks++;
     // (Not a window of the site's own that one of our presses left open: see keepOwnLayers.)
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoWas = 1; }).catch(() => {});
-    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true]).catch(() => 0)); if (n <= 0) return false;
+    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress')]).catch(() => 0)); if (n <= 0) return false;
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
   const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
@@ -1420,7 +1422,37 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
 
+  if (otherPlatform() && !ruleOff('leftOpenNew')) await page.mouse.move(-2, Math.round((page.viewportSize() || { height: 800 }).height / 2)).catch(() => {});
   await page.evaluate((y) => scrollTo(0, y), y0); await sleep(400);
+  // LEFT OVER: a layer an app framework drew during our presses and still shows once all of them are undone (none of
+  // ours: what we keep is out of the page until it goes back in hidden, below) is hidden where it is. A menu the
+  // framework draws while the pointer travels to its button is new to the page before the press starts, so the press
+  // never counted it as its own and nothing closed it: Harvey's Login menu was saved open over the desktop copy's
+  // header (custom-built sites, round 4, 2026-12-23). Looked for after the last scroll, with the
+  // pointer moved off the page first: that menu opens on hover, and the page scrolled back under the resting pointer
+  // opened it again after everything else was done. A layer is a part drawn over the page
+  // (placed absolutely or fixed, stacked 10 or higher), smaller than most of the window, with no film or drawing
+  // surface in it. Other platforms only.
+  if (otherPlatform() && !ruleOff('leftOpenNew')) {
+    await sleep(400);
+    const n = await page.evaluate(() => {
+      const base = window.__pvBase; if (!base) return 0;
+      const owned = (n) => { try { for (const k of Object.keys(n)) if ((k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) return true; } catch {} return false; };
+      const fresh = (e) => !base.has(e) && !(e.parentElement && !base.has(e.parentElement) && e.parentElement !== document.body);
+      let k = 0;
+      for (const e of document.body.querySelectorAll('*')) try {
+        if (base.has(e) || !fresh(e) || !owned(e) || e.closest('[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
+        const s = getComputedStyle(e); if (!/^(absolute|fixed)$/.test(s.position) || !(parseInt(s.zIndex, 10) >= 10)) continue;
+        // (Fading in still counts: under load the menu was at opacity 0 here, and fully in by the time the page was saved.)
+        if (!e.checkVisibility({ visibilityProperty: true })) continue;
+        const r = e.getBoundingClientRect(); if (r.width * r.height < 400 || r.width * r.height > innerWidth * innerHeight * 0.6) continue;
+        if (e.querySelector('video,canvas')) continue;
+        e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-leftopen', ''); k++;
+      } catch {}
+      return k;
+    }).catch(() => 0);
+    if (n) out.leftOpenNew = n;
+  }
   return out;
   }
 }

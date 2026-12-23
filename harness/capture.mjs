@@ -737,6 +737,8 @@ export async function recordGalleries(page, opts = {}) {
   // (On a phone, a sideways swipe the carousel doesn't claim is the browser's "back": Volatus' Webflow slider let it
   // through, the page went back to nothing mid-capture, and the phone copy was saved empty (second Webflow round,
   // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
+  // (One that came up after pop-ups were set aside, during the recording above, is set aside first: PRESERVE_OFF=promosLate.)
+  if (otherPlatform() && !ruleOff('promosLate')) await page.evaluate(markPromos).catch(() => 0);
   await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [OVERLAY_SELECTORS.join(','), otherPlatform()]).catch(() => {});
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
@@ -1937,7 +1939,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, lag, laid, grow }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2019,6 +2021,30 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', 'l' + late++); e.__pvTop = lt(e); e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvLate = 1; els.push(e);
       return true;
     };
+    // Parts the page sets to their start only as the page nears them (drawn or laid out late: Betterment's chart, whose
+    // bars and labels a script puts at nothing a screen ahead and then brings in, frame by frame, without the
+    // browser's own animations; custom-built sites, round 4, 2026-12-23): none was hidden when the list above was
+    // made, so none was watched, and the copy had the chart simply there. Every few steps, what lies just below the
+    // window and is hidden now joins the watch, as a part found at the start would. Other platforms only.
+    // PRESERVE_OFF=revealLateHidden
+    const flat = (v) => { if (v === 'none') return true; try { const m = new DOMMatrix(v); return Math.abs(Math.abs(m.a) - 1) < 0.01 && Math.abs(Math.abs(m.d) - 1) < 0.01 && Math.abs(m.b) < 0.01 && Math.abs(m.c) < 0.01 && Math.abs(m.e) < 1 && Math.abs(m.f) < 1; } catch { return false; } };
+    const really = (cs) => parseFloat(cs.opacity) < 0.99 || !flat(cs.transform) || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
+    let ahead = 0;
+    const lateHidden = () => {
+      if (!lateToo || ahead >= 200) return;
+      const vh = innerHeight;
+      for (const e of document.body.querySelectorAll('*')) {
+        if (ahead >= 200) break;
+        if (e.hasAttribute('data-preserve-rv') || e.querySelector('[data-preserve-rv]')) continue;
+        // (Inside a part already watched only when that part does not itself hide anything: a holder that merely carries a
+        // transform that moves nothing, as Betterment's chart row does, kept every bar and label inside it unwatched.)
+        { const a = e.parentElement && e.parentElement.closest('[data-preserve-rv]'); if (a && really(getComputedStyle(a))) continue; }
+        const r = e.getBoundingClientRect(); if (r.top < vh || r.top > vh * 1.6 || r.width < 8 || r.height < 8 || r.width > innerWidth * 0.9) continue;
+        // (A transform that moves nothing, or only mirrors the part, as pictures often are, is how it looks, not a start.)
+        const cs = getComputedStyle(e); if (!really(cs) || cs.visibility === 'hidden' || cs.position === 'fixed' || cs.position === 'sticky' || e.closest(own)) continue;
+        e.setAttribute('data-preserve-rv', 'h' + ahead++); e.__pvTop = lt(e); e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); els.push(e);
+      }
+    };
     const on = (ev) => { const e = ev.target; if (!e || e.nodeType !== 1) return; if (e.hasAttribute('data-preserve-rv')) { if (!e.__pvLate) take(e); } else if (ev.type === 'animationstart' && !ev.pseudoElement) join(e); };
     document.addEventListener('animationstart', on, true); document.addEventListener('transitionrun', on, true);
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
@@ -2036,6 +2062,7 @@ export async function scrollReveals(page) {
     const bottom = () => (grow ? Math.min(Math.max(H, document.documentElement.scrollHeight - innerHeight), H * 3 + 3 * innerHeight) : H);
     for (let y = step; y <= bottom() + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
+      if (lateToo && Math.round(y / step) % 6 === 0) lateHidden();
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
       await frame(); all();
       // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
@@ -2056,7 +2083,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -6051,6 +6078,12 @@ export async function capture(url, outDir) {
     // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
     if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
     if (prof !== 'mobile') await watchPointerMarks(page);
+    // Pop-ups that came up since they were set aside are set aside too, before the steps that press and drag: a
+    // cookie notice that shows five seconds after load covered the whole phone window while Teale's slideshow was
+    // tried ("not under the pointer"), so the copy's could not be dragged (Webflow, 2026-12-23). Other platforms only
+    // for now. PRESERVE_OFF=promosLate
+    const latePromos = async () => { if (!otherPlatform() || ruleOff('promosLate')) return; const n = await page.evaluate(markPromos).catch(() => 0); if (n) { info.promos = (info.promos || 0) + n; (info.promosLate ||= {})[prof] = ((info.promosLate || {})[prof] || 0) + n; await sleep(300); } };
+    await latePromos();
     // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
     // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round
     // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
@@ -6089,6 +6122,7 @@ export async function capture(url, outDir) {
     // however the end of the capture set it, a third of the first screen at other widths (Shopify working set,
     // 2026-12-23; see also interact.mjs, which begins with the pointer on nothing). PRESERVE_OFF=pressesFromRest
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pressesFromRest') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof + 'BeforePresses'] = un; }
+    await latePromos();
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
@@ -6204,7 +6238,7 @@ export async function capture(url, outDir) {
     // Names a scroll switch leaves out that the part carries only at the very top (scrollSpy, spyTopOnlyNames): off as the page is saved.
     // A window of the site's own that a recorded press of ours opens is not dropped as a marketing pop-up (see
     // keepOwnLayers). Not on Squarespace until a site check. PRESERVE_OFF=ownLayersKept
-    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
+    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false, !ruleOff('ownLayerByPress')]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-spyoff]')) { if (scrollY <= 2) for (const t of e.getAttribute('data-preserve-spyoff').split(' ')) e.classList.remove(t); e.removeAttribute('data-preserve-spyoff'); } }).catch(() => {});
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }

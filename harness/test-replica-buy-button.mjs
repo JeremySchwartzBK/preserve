@@ -16,6 +16,10 @@ try {
     <button type="button" id="l"><span>Quick look</span></button>
     <button type="button" id="d" aria-controls="quick-buy-2"><span>Choose options</span></button>
     <button type="button" id="k" aria-controls="quick-buy-1" data-pv-at="7" onclick="window.kept=1"><span>Choose options</span></button>
+    <button type="button" id="m" aria-controls="qb-shown" data-pv-at="8" onclick="document.querySelector('#qb-shown div').style.display='block'"><span>Choose options</span></button>
+    <button type="button" id="n" aria-controls="qb-empty" data-pv-at="9" data-pv-actc="" onclick="document.getElementById('qb-empty').setAttribute('open','')"><span>Choose options</span></button>
+    <div id="qb-shown"><div style="display:none;position:fixed;right:0;top:0;width:300px;height:300px;background:#eee">Sizes</div></div>
+    <div id="qb-empty" style="display:contents"><span></span></div>
     <span data-pv-actc="3"><button type="button" id="r" onclick="window.rec=1">Add to bag</button></span>
     ${REPLICA_SCRIPT}</body>`);
   const note = () => p.evaluate(() => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('|'));
@@ -32,5 +36,10 @@ try {
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#k'); assert.equal(await p.evaluate(() => window.kept), 1, 'one whose drawer was recorded opens it'); assert.equal(await note(), '');
   await p.click('#d'); assert.match(await note(), /Forms and checkout/, 'one that names a drawer nothing recorded shows the note');
+  // A recorded press whose window has nothing to show in the copy says so after all (Mackage's quick-buy window is
+  // drawn by its component's inner structure, which the copy lacks, 2026-12-23); one whose window shows stays quiet.
+  await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
+  await p.evaluate(() => document.getElementById('m').click()); await p.waitForTimeout(900); assert.equal(await note(), '', 'a recorded window that shows keeps the press to itself');
+  await p.evaluate(() => document.getElementById('n').click()); await p.waitForTimeout(900); assert.match(await note(), /Forms and checkout/, 'a recorded window with nothing to show gets the note');
   console.log('ok');
 } finally { await b.close(); }
