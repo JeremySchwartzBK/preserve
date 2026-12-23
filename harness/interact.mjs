@@ -353,7 +353,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -423,6 +423,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const says = [e.className && e.className.toString(), e.id, e.getAttribute('aria-label'), e.getAttribute('title'), (e.textContent || '').trim().slice(0, 40)].join(' ');
         const r = e.getBoundingClientRect(); if (!SAYS.test(says) || NOT.test(says) || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
         const was = list.length; add(e, 'c', 'own-scroll'); if (list.length > was) n++;
+      }
+    }
+    // A second kind with no stand-in: a button of the site builder's own that opens a window over the page (a form
+    // block set to show only a button, the form in a panel once it is pressed: the copy kept a button that did
+    // nothing; first-copy cause list, 2026-12-23). A few real buttons with words on them, pressed last and kept only if
+    // a window then lies over most of the page (below, "not a control that opens a window"). PRESERVE_OFF=pressOwnOpens
+    if (opens) {
+      const NOT = /prev|next|slide|carousel|gallery|drop|menu|nav|play|pause|mute|close|cart|search|accordion|toggle|burger|scroll|zoom|share|copy|add|quantity|variant/i; let n = 0;
+      for (const e of L.own || []) {
+        if (n >= 4) break;
+        if (!e.isConnected || !e.matches('button:not([type=submit]):not([aria-expanded]):not([aria-controls]),[role=button]:not([aria-expanded]):not([aria-controls])') || e.closest('a[href]') || e.querySelector('a[href],input,video,iframe')) continue;
+        const words = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60), says = [e.className && e.className.toString(), e.id, e.getAttribute('aria-label'), e.getAttribute('title'), words].join(' ');
+        if (!words || NOT.test(says)) continue;
+        const was = list.length; add(e, 'c', 'own-open'); if (list.length > was) n++;
       }
     }
     // Nested candidates on the same element tree with the same gesture: keep the outermost (one hover, one state).
@@ -495,7 +509,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       } else keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -861,6 +875,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
     if (went) { await sleep(300); await settle(); }
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
+    // (For a builder's own button: whether a window now lies over most of the page. A tap at most of the grid's spots
+    // lands on something new, held in place over the page.)
+    const overPage = c.why === 'own-open' && await page.evaluate(() => { const h0 = window.__pvHit0 || [], h1 = window.__pvHit1 || []; let n = 0; for (let k = 0; k < h1.length; k++) { const e = h1[k]; if (!e || e === h0[k] || (h0[k] && h0[k].contains(e))) continue; let fixed = false; for (let x = e; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') { fixed = true; break; } if (fixed) n++; } return n >= h1.length * 0.7; }).catch(() => false);
     // What is still changing two seconds on, with nothing pressing it, is a drawing that animates itself and happened
     // to start or pause around the press (AI Fringe's pulsing circles, a Lottie: its paths were taken for the click's
     // doing, the whole section became "a press", and the link inside it lost its "snapshot" note; first Webflow
@@ -940,13 +957,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
+    else if (c.why === 'own-open' && !overPage) { skip('not a control that opens a window'); }
     else if (tiedHit) { skip('changes a part tied to the scroll'); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && !went && c.why !== 'own-scroll' && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).

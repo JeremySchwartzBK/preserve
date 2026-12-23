@@ -340,6 +340,7 @@
   {"name": "Before holding for a phone menu, the same tap is tried on the live page", "file": "test-phone-menu-live-too.mjs", "secs": 30},
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A control that scrolls the page somewhere goes there in the copy", "file": "test-acts-press-scroll.mjs", "secs": 20},
+  {"name": "A button of the site builder's own that opens a form over the page opens it in the copy", "file": "test-acts-own-opens.mjs", "secs": 60},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
   {"name": "A page of hover cards does not crowd out the one press after them", "file": "test-acts-kinds-first.mjs", "secs": 120},
   {"name": "Parts inside a section that is hidden as a whole keep their entrances", "file": "test-reveal-inside-holder.mjs", "secs": 25},
