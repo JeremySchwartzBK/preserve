@@ -19,6 +19,7 @@
 // the new capture first (applyFix), and only writes a new one when that no longer applies or no longer matches.
 // Off unless PRESERVE_AI=on, PRESERVE_FIX=on and ANTHROPIC_API_KEY is set. Never throws.
 // Usage (by hand): node fix-pins.mjs <liveUrl> <copyDir> <pins.json> <outDir> [--max-turns N]
+import { ruleOff } from './rules.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -223,7 +224,7 @@ async function shot(pages, side, layout, width, target = 'pin', scrollY = 0, wai
 }
 
 // The model's turn loop for one pin. Returns { fix, matches, summary, turns, tokens, ms } or { error }.
-async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, known = [], log = () => {}, deadline = Infinity, maxUsd = Infinity }) {
+async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns = MAX_TURNS, known = [], log = () => {}, deadline = Infinity, maxUsd = Infinity, savedPages = [] }) {
   const t0 = Date.now();
   // The lookup is offered only when there is something to look up; then the copy can't be changed before it is used.
   const tools = known.length ? [...TOOLS.slice(0, -1), EARLIER_TOOL, TOOLS.at(-1)] : TOOLS, system = known.length ? SYSTEM.replace('\n- When it matches, or when', EARLIER_RULE + '\n- When it matches, or when') : SYSTEM;
@@ -269,7 +270,12 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
   try {
     { const c = await cmp(layout); for (const i of c.imgs) { before[i.w] = i.pct; boxBefore[i.w] = i.boxErr; } }
     const user = `Layout the pin was placed on: ${layout}. ${pin.block_id ? 'Block: ' + pin.block_id + '.' : 'It is about the page as a whole, not one block: `pin` is null in run_js, and "the pinned block" in screenshot and compare means the first screen; look further down with target viewport and scroll_y.'}\n${/^quality-check:/.test(pin.from || '') ? 'Our quality check flagged this spot (the person agreed it needs fixing; any note of theirs follows the dash)' : "The person's note"}: ${JSON.stringify(pin.body || '')}\n${pin.fix ? 'An earlier fix for this pin no longer applies to the new capture; it was: ' + JSON.stringify(pin.fix.summary || '') + '\n' : ''}${pin.fix_tries?.length ? 'Earlier rounds already tried to fix this and the attempt was not kept. Do not repeat these; look for a different cause or take a different approach (a new stand-in, different code, another element):\n' + pin.fix_tries.slice(-3).map((x, i) => `${i + 1}. ${x.summary || '(no summary)'}${x.why ? ' Not kept because ' + x.why + '.' : ''}${x.code ? '\n   Its code: ' + String(x.code).slice(0, 1500) : ''}`).join('\n') + '\n' : ''}Live page: ${liveUrl}`;
-    const messages = [{ role: 'user', content: user }];
+    // Pages of the same site saved in this Preserve are joined up after this step (link-pages.mjs), so here a link to
+    // one still shows the note. Said outright, so that note is not read as how the finished Preserve behaves
+    // (a refinement pin on three arrows, 2026-12-23, gap row 274).
+    const others = ruleOff('fixSavedPages') ? [] : savedPages.filter((u) => u && u !== liveUrl).slice(0, 8);
+    const more = others.length ? `\nThis Preserve also saves these pages of the site: ${others.join(', ')}. A link to one of them shows the "replica" note in the copy you are looking at only because the pages are joined up after this step; in the finished Preserve it opens the saved page, and a link to one category or filter of a saved page opens it showing those items. So when the note is about where such a link leads, don't change the link or call the note intended: finish and say the link is joined to its saved page in the step that follows.` : '';
+    const messages = [{ role: 'user', content: user + more }];
     let tokens = { in: 0, out: 0 }, turns = 0, done = null, outOfTime = false;
     // maxUsd: what this try may still spend. Checked before each turn, so a try goes over by one turn at most; the
     // first copy's limit was only looked at between tries, and one try took a copy to $2.11 against $1.50 (2026-12-18).
@@ -390,7 +396,7 @@ export function keepFixes(list, { copyDir, log = () => {} }) {
 // Applies each pin's fix to the copy in place. Pins with an earlier fix get it re-applied first; when it applies, the
 // pin keeps it (checked by this round's quality check, like any other change). Others get a new one. Never throws.
 // deadline: a clock time after which no attempt takes another turn (the first copy's own fixes have a time limit, autofix.mjs).
-export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown(), deadline = Infinity, maxUsd = Infinity }) {
+export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () => {}, client: given = null, known = loadKnown(), deadline = Infinity, maxUsd = Infinity, savedPages = [] }) {
   const out = [];
   // Every issue with a spot gets a genuine attempt, the person's pins and our own findings alike (Jeremy, 2026-12-03).
   const person = pins.filter((p) => p.block_id || p.body);
@@ -410,7 +416,7 @@ export async function fixPins(pins, { liveUrl, copyDir, dir, maxTurns, log = () 
         if (!client) client = new (await import('@anthropic-ai/sdk')).default({ timeout: 180_000, maxRetries: 2 });
         if (!browser) browser = await launch();
         const work = path.join(dir, `pin${n}`);
-        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, known, deadline, maxUsd, log: (m) => log(`pin ${n}: ${m}`) });
+        const r = await fixOne(client, browser, p, { liveUrl, copyDir, work, maxTurns, known, deadline, maxUsd, savedPages, log: (m) => log(`pin ${n}: ${m}`) });
         let putBack = 0;
         if (r.fix) { for (const f of FILES) fs.writeFileSync(path.join(copyDir, f), fs.readFileSync(path.join(work, f), 'utf8')); putBack = rescrub(copyDir, liveUrl); if (putBack) log(`pin ${n}: ${putBack} contact detail(s) the fix wrote were put back to placeholders`); }
         const { fix, ...rest0 } = r, rest = putBack ? { ...rest0, contactPutBack: putBack } : rest0;
