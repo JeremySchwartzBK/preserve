@@ -55,12 +55,18 @@ assert.equal(await page.inputValue('#u'), 'https://www.another-site.com/', 'fill
 
 // Can't start (the demo plan is full): New Preserve with the address and the reason.
 await page.evaluate(() => { location.hash = '#/'; }); await sleep(500);
-for (let i = 0; i < 30; i++) {
-  const r = await page.evaluate(() => window.__store?.create?.('https://filler' + Math.random().toString(36).slice(2, 7) + '.com/'));
-  if (!r || r.error) break;
-}
-await waiting({ url: 'https://www.full-plan.com/', pages: [], go: true });
-await page.reload({ waitUntil: 'load' }); await sleep(1500);
+// The demo's made-up Preserves finish (and leave the plan's count) about 23 seconds after they start. On a busy test
+// machine the one started at the top of this test finished between the plan being filled and the start below, which
+// then had room and went ahead: '#/' where '#/new' was due (2026-12-23, three runs). So the plan is filled only once
+// nothing is still being made, which leaves those 23 seconds for the few steps to the start.
+await page.waitForFunction(() => window.__store.copies().every((c) => c.status !== 'processing'), null, { timeout: 60000 }).catch(() => {});
+// Filled and the start left waiting in one step, so nothing but the reload stands between them.
+await page.evaluate(() => {
+  for (let i = 0; i < 30; i++) { const r = window.__store?.create?.('https://filler' + Math.random().toString(36).slice(2, 7) + '.com/'); if (!r || r.error) break; }
+  localStorage.setItem('preserve.start', JSON.stringify({ url: 'https://www.full-plan.com/', pages: [], go: true, t: Date.now() }));
+});
+// New Preserve opens once the start has been tried and refused, however long the machine takes over it.
+await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => location.hash === '#/new' && document.querySelector('#u')?.value === 'https://www.full-plan.com/' && /plan/i.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
 const full = await text();
 {
   assert.equal(await page.evaluate(() => location.hash), '#/new', 'New Preserve when it can\'t start');
