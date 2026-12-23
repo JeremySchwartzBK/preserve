@@ -1136,15 +1136,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // 2026-12-23). Live it stays pressed, the items shown; kept so, one way (the copy's press shows them and
         // nothing hides them again). Not when anything it added or changed lies over the page.
         if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && seen > 0.1 && c.k === 'c') {
-          const grows = await page.evaluate(() => {
+          const grows = await page.evaluate((i) => {
             const L = window.__pvLast; if (!L) return false;
             // (A list laid out by its own code can place its items "absolute" inside itself, Bridgewater's masonry
             // of news: only a part lifted over the page, fixed or sticky, counts.)
             const over = (e) => { for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
             const shown = L.fresh.filter((n) => n.isConnected && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
             const tall = shown.reduce((h, n) => h + n.getBoundingClientRect().height, 0);
-            return tall > 80 && shown.every((n) => !over(n)) && L.ch.every(([e]) => e === document.body || e === document.documentElement || !over(e));
-          }).catch(() => false);
+            // Or a part already in the page that the control names and now says it has opened (aria-controls,
+            // aria-expanded): Boom Supersonic's "+ 22 more" shows the rest of its open roles, there all along but hidden
+            // (round 4, 2026-12-23).
+            const me = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            const named = me && me.getAttribute('aria-expanded') === 'true' && me.getAttribute('aria-controls') ? document.getElementById(me.getAttribute('aria-controls')) : null;
+            const opened = !!named && named.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && named.getBoundingClientRect().height > 80 && !over(named) && !over(me);
+            return (tall > 80 || opened) && shown.every((n) => !over(n)) && L.ch.every(([e]) => e === document.body || e === document.documentElement || !over(e));
+          }, c.i).catch(() => false);
           if (grows) undo.grow = true;
         }
         if (undo.sib === undefined && !undo.again && !undo.esc && !undo.close && !undo.out && !undo.grow && seen > 0.1) { skip('opens over the page and does not close'); keep = false; }
