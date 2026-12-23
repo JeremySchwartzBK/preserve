@@ -34,7 +34,7 @@ export function markPlayedVideos() {
     // An "autoplay" the site's code wrote is not enough by itself: its "muted" is only a setting in the browser, not
     // written in the page, and a browser won't start a film with sound by itself; and the code can take both away
     // again (billow.so, a Framer site: the clouds film behind the last call to action stood still in the copy).
-    if (!v.played || !v.played.length || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played')) continue;
+    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played')) continue;
     v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
     v.setAttribute('data-pv-played', ''); n++;
@@ -46,19 +46,25 @@ export function markPlayedVideos() {
 // capture scrolls past faster than a visitor does. Each silent video that has not played and is shown is brought to
 // the middle of the window and waited on for up to three seconds, so the rule above finds it has played (Lindsay
 // Letters' second video, 5,300 px down the phone page: it plays for a visitor who reaches it and stood still in the
-// copy, "a video that plays on the live page doesn't play"; Shopify round 3, 2026-12-11). At most six videos; the
-// page is left scrolled where it was.
+// copy, "a video that plays on the live page doesn't play"; Shopify round 3, 2026-12-11). At most twelve videos and
+// thirty seconds; the page is left scrolled where it was.
+// Each is noted as played the moment it is seen playing, for the rule above: a site can take a film's file away again
+// once it is out of the window, and with it the browser's note of what it played. Boom Supersonic's story
+// (custom-built sites, round 3, 2026-12-23) has eight silent films, one to a screen, each started when it comes in
+// and emptied when it goes; none was marked, and all eight stood still in the copy.
 export async function visitSilentVideos(page) {
   return page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const y0 = scrollY; let n = 0, seen = 0;
+    const mark = (v) => { v.__pvSeenPlay = 1; };
+    const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
     for (const v of document.querySelectorAll('video')) {
-      if (seen >= 6) break;
-      if (v.hasAttribute('autoplay') || (v.played && v.played.length) || !(v.muted || v.volume === 0)) continue;
+      if (seen >= 12 || performance.now() - t0 > 30000) break;
+      if (!(v.muted || v.volume === 0)) continue;
+      if (v.hasAttribute('autoplay') || (v.played && v.played.length)) continue;
       const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
       seen++; v.scrollIntoView({ block: 'center' });
       for (let ms = 0; ms < 3000 && !v.played.length; ms += 250) await sleep(250);
-      if (v.played.length) n++;
+      if (v.played.length) { mark(v); n++; }
     }
     if (seen) scrollTo(0, y0);
     return n;
@@ -4958,6 +4964,17 @@ export const MARK_HEADER_H0 = async () => {
   }
 };
 
+// A response's file as bytes. A file answered with no content type comes back from the browser read as words, not
+// bytes: every byte past the first 128 turns into two or three (New York Cares' headline font, 2026-12-23: 41,984
+// bytes saved as 66,095, the copy's font was broken and its headline fell back to the browser's own serif). Such a
+// file, and one whose length is not what its server said with nothing compressed, is fetched again as bytes.
+export async function asBytes(page, r, body) {
+  const h = r.headers(), cl = +h['content-length'] || 0;
+  if (r.status() >= 300 || !((!h['content-type'] && /^(font|image|media|other)$/.test(r.request().resourceType())) || (cl && !h['content-encoding'] && body.length !== cl))) return body;
+  try { const a = await page.context().request.get(r.url(), { headers: { referer: page.url() }, timeout: 20000 }); if (a.ok()) { const b2 = await a.body(); if (!cl || b2.length === cl) return b2; } } catch {}
+  return body;
+}
+
 export async function canvasStills(page, outDir, prof, info) {
   // The canvas's own pixels (not a screenshot of the spot, which would take in text laid over it).
   const shots = await page.evaluate(() => {
@@ -5631,6 +5648,11 @@ export async function capture(url, outDir) {
     if (status >= 300 && status < 400) return;
     let body;
     try { body = await r.body(); } catch { return; }
+    // A file answered with no content type comes back from the browser read as words, not bytes: every byte past the
+    // first 128 turns into two or three (New York Cares' headline font, 2026-12-23: 41,984 bytes saved as 66,095, the
+    // copy's font was broken and its headline fell back to the browser's own serif). Such a file, and one whose
+    // length is not what its server said with nothing compressed, is fetched again as bytes.
+    body = await asBytes(page, r, body);
     const file = hash(u);
     fs.writeFileSync(path.join(outDir, 'raw', file), body);
     manifest[u] = { status, ct: r.headers()['content-type'] || '', file, size: body.length, type: r.request().resourceType() };
