@@ -225,7 +225,7 @@ export function noteMarks() {
   // (Also used by the press recorder for the parts it numbers while it runs: interact.mjs.)
   const note = window.__pvNote = (e) => {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
-    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
+    return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', lab: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
   };
   for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
   return L.length;
@@ -254,10 +254,23 @@ export function restoreMarks() {
   }
   for (const m of L) {
     if (m.e.isConnected) continue; gone++;
-    const x = at(m.path);
+    let x = at(m.path);
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
-    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) continue;
+    if (!x || x.tagName !== m.tag || firstCls(x.getAttribute('class') || '') !== firstCls(m.cls)) {
+      // Else, where the page was drawn again with its parts in other places, the one element anywhere of the same kind,
+      // with the same class names and the same label or words, that has no mark of ours yet. Altos Labs' page was drawn
+      // again after its menu links had switched pages in place and back: 17 of its 33 marks found nothing in their
+      // old places, its phone menu button among them, and the copy's menu did nothing (custom-built sites, round 2,
+      // 2026-12-22).
+      x = null;
+      if (m.lab || m.at.some(([n]) => n === 'data-pv-at')) {
+        const lab = (e) => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+        let c = []; try { c = [...document.getElementsByTagName(m.tag)].filter((e) => (e.getAttribute('class') || '') === m.cls && lab(e) === m.lab && ![...e.attributes].some((a) => a.name.startsWith('data-pv-'))); } catch {}
+        if (c.length === 1) x = c[0];
+      }
+      if (!x) continue;
+    }
     let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n)) { x.setAttribute(n, v); any = true; }
     if (any) back++;
   }
