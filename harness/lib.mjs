@@ -543,6 +543,9 @@ export function keepOwnLayers([recorded, fresh] = []) {
 }
 
 export function markPromos() {
+  // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
+  // site's header, not a pop-up, whatever else is in it (see where it is used).
+  const holdsSiteWays = (e) => !!(e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }));
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
   let n = 0;
@@ -609,6 +612,11 @@ export function markPromos() {
       const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
       if ((!overDrop(e) && hits < Math.max(4, 7 - (total - hits))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
+      // Nor the site's header with its phone menu open over the window: Primitive Skate's, built from plain boxes with
+      // no <nav>, took every tap while its menu stood open, was marked here, and the phone copy had no header at all
+      // (top-bar-not-held; Shopify working set, 2026-12-23). Not on Squarespace until a site check. PRESERVE_OFF is
+      // not readable in the page: the rule is part of holdsSiteWays.
+      if (!sqs && holdsSiteWays(e)) continue;
       const s = getComputedStyle(e);
       // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
       // window-sized layer within it): the taps above landed in it all the same. Consentmo's cookie sheet
@@ -710,7 +718,7 @@ export function markPromos() {
     // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
     // (Not the site's header, see below: Primitive Skate's phone header, with a sign-up field in its shut menu drawer,
     // was still dropped whole by this rule; Shopify working set, 2026-12-23.)
-    const siteHeader = () => !SQS && !!(e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }));
+    const siteHeader = () => !SQS && holdsSiteWays(e);
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn() && !siteHeader()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
