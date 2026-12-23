@@ -1841,13 +1841,17 @@ addEventListener('scroll',f,{passive:true});f()})();</script>`;
 // A section is found by its own number, not by its place among the marked ones: a carousel that copies a slide to loop
 // copies the mark with it, and counting places then put every later switch one section late (a dark section lost its
 // backdrop, 2026-12-22). Of two with one number the one not hidden from readers is the page's own.
+// A switch the live page reached only after some scrolling (its fourth number, the depth it was seen at, is above 0)
+// does not fire with the page at its very top. A store's header was see-through until the page passed its
+// announcement bar; with the bar dropped the section started at 0, the switch was "reached" at rest, and the copy
+// opened with a solid header (Yellowbox Shoes, 2026-12-23).
 const SPY_SCRIPT = `<script id="preserve-spy">(function(){
 var T=[];[].forEach.call(document.querySelectorAll('[data-pv-spyt]'),function(t){var k=+t.getAttribute('data-pv-spyt');if(!(k>=0))return;
 if(!T[k]||(T[k].closest('[aria-hidden="true"]')&&!t.closest('[aria-hidden="true"]')))T[k]=t});
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-spy]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-spy'))])}catch(x){}});
 if(!E.length)return;
 function set(){var y=scrollY,top=[],key=[];T.forEach(function(t,k){top[k]=t.getBoundingClientRect().top+y});
-E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=top[b[0]]+b[1]*innerHeight)s=b[2]});key.push(s.join(' '));
+E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[0]]!=null&&y>=Math.max(b[3]>0?1:0,top[b[0]]+b[1]*innerHeight))s=b[2]});key.push(s.join(' '));
 [0,1].forEach(function(w){c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(on!=w)return;var m=/^\\[([\\w-]+)=([\\w-]*)\\]$/.exec(x);if(!m){if(e.classList.contains(x)!==on)e.classList.toggle(x,on)}else if(on){if(e.getAttribute(m[1])!==m[2])e.setAttribute(m[1],m[2])}else if(e.getAttribute(m[1])===m[2])e.removeAttribute(m[1])})})});
 document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
 var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}

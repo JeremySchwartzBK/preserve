@@ -343,6 +343,7 @@
   {"name": "A strip the player drifts is not also carried by the site's own endless animation", "file": "test-ticker-drift-own-animation.mjs", "secs": 8},
   {"name": "A long gliding strip parks its waiting photos out of the window", "file": "test-strip-long-row-parked.mjs", "secs": 6},
   {"name": "A copied section marker does not push the scroll switches a section late", "file": "test-scroll-spy-copied-mark.mjs", "secs": 10},
+  {"name": "No scroll switch fires with the page at its very top", "file": "test-scroll-spy-top-rest.mjs", "secs": 10},
   {"name": "The check holds each section's plain backdrop colour to the live page's", "file": "test-section-backdrop.mjs", "secs": 60},
   {"name": "The check finds a header the live page holds at the top and the copy lets scroll away", "file": "test-behavior-top-bar.mjs", "secs": 90},
   {"name": "The scroll record is made with the pointer on nothing", "file": "test-scroll-linked-pointer-off.mjs", "secs": 10},
