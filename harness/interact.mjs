@@ -347,7 +347,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -457,7 +457,15 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         const said = m.map((x) => ['aria-current', 'aria-selected', 'aria-pressed'].some((a) => { const v = x.e.getAttribute(a); return v != null && v !== 'false'; }));
         if (extra.filter((n) => n > 0).length !== 1 && !(extra.every((n) => !n) && said.filter(Boolean).length === 1)) continue;
         for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
-    const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e)));
+    // Nor, for hovers, parts of one kind that a larger hover part holds two or more of: a row of product cards that
+    // listens for the pointer (to show its arrows) and cards that each listen too (to slide to their second picture)
+    // are a hover each, the row's and every card's. With only the row kept, its turn, pointer on its fourth card,
+    // recorded that card sliding as the row's doing (Cranks and Coffee, Shopify working set, 2026-12-23; see "hover
+    // belongs to a part inside" below). Not on Squarespace until a site check. PRESERVE_OFF=hoverInnerOwn
+    const kindH = (x) => x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), manyOf = new Map(), hin = new Set();
+    const many = (x, y) => { if (!inner || x.k !== 'h') return false; const key = kindH(x); let m = manyOf.get(y); if (!m) manyOf.set(y, m = new Map()); if (!m.has(key)) m.set(key, list.filter((z) => z.k === 'h' && z.e !== y.e && y.e.contains(z.e) && kindH(z) === key).length); if (m.get(key) < 2) return false; hin.add(x.e); return true; };
+    const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e) && !many(x, y)));
+    window.__pvHin = new Set(keep.filter((x) => hin.has(x.e)).map((x) => x.e));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
     // round, 2026-12-09). Every platform but Squarespace for now.
@@ -481,7 +489,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       } else keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -1014,6 +1022,26 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
             return { left: L.ch.length, lost: rest.length, added: L.fresh.length };
           }, c.i).catch(() => null);
           if (rep && rep.lost) { out.notUndone = (out.notUndone || 0) + rep.lost; if (!rep.left && !rep.added) { skip('hover changes elsewhere that do not undo'); keep = false; } }
+        }
+        // The pointer resting on a large part rests on whatever lies inside it there too. Where that is a part with
+        // a hover turn of its own, what changed inside it is its own hover's doing, not the large part's: Cranks and
+        // Coffee's product row listens for the pointer (to show its arrows) and so does each card (to slide to its
+        // second picture). The row's turn, with the pointer on its fourth card, recorded that card's pictures sliding
+        // on, from where the card's own turn had left them, and in the copy pointing anywhere at the row, its arrows
+        // included, slid the fourth card to its third picture and back to its second (Shopify working set,
+        // 2026-12-23). Such changes are left out of the large part's state; one with nothing left is not kept. The
+        // inner parts are the ones kept as hovers of their own above (two or more of a kind inside the large part),
+        // tried or not. Other platforms only. PRESERVE_OFF=hoverInnerOwn
+        if (keep && SHOP && !ruleOff('hoverInnerOwn')) {
+          const inn = await page.evaluate((i) => {
+            const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return null;
+            const inner = [...(window.__pvHin || [])].filter((e) => e.isConnected && e !== t && t.contains(e));
+            if (!inner.length) return null;
+            const own = (e) => inner.some((x) => x === e || x.contains(e)), n0 = L.ch.length + (L.sc || []).length;
+            L.ch = L.ch.filter((x) => !own(x[0])); if (L.sc) L.sc = L.sc.filter((x) => !own(x[0]));
+            return { lost: n0 - L.ch.length - (L.sc || []).length, left: L.ch.length + (L.sc || []).length + L.fresh.length };
+          }, c.i).catch(() => null);
+          if (inn && inn.lost && !inn.left) { skip('hover belongs to a part inside'); keep = false; }
         }
       }
       else {

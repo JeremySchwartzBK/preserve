@@ -407,6 +407,7 @@
   {"name": "A header that slides away inside a box the window holds is recorded with the scroll's direction", "file": "test-scroll-direction-inner.mjs", "secs": 30},
   {"name": "A hover a script plays frame by frame moves the same way in the copy, arriving and leaving", "file": "test-acts-hover-movement.mjs", "secs": 25},
   {"name": "A row that pointing at a card scrolls along does so in the copy", "file": "test-acts-hover-scrolls.mjs", "secs": 25},
+  {"name": "A row and its cards that both answer the pointer are a hover each", "file": "test-acts-hover-inner-own.mjs", "secs": 90},
   {"name": "A menu left open by the recorder's own short visit is closed before the next menu link is tried", "file": "test-acts-hover-stuck.mjs", "secs": 40},
   {"name": "A hover menu as tall as the window is recorded, not left out as one that never closes", "file": "test-acts-hover-tall-panel.mjs", "secs": 120},
   {"name": "A hover menu closes when the pointer moves on to the next link of its bar", "file": "test-acts-hover-next-link.mjs", "secs": 90},
