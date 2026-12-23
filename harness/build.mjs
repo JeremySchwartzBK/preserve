@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
-import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss } from './lib.mjs';
+import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss, UNHOLD_CSS } from './lib.mjs';
 export { wbandCss };
 import { ruleOff } from './rules.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
@@ -2696,6 +2696,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     playingState($);
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
+    // A page a smooth-scrolling library held in place, let go in the capture (lib.mjs unholdPage): let go here too.
+    if ($('html[data-pv-unheld]').length && $('[data-pv-held]').length) $('head').append(`<style id="pv-unhold">${UNHOLD_CSS}</style>`);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
     // inside the file point at the copy, and the browser then refuses the whole file: the copy came out with no
     // styles at all (Kelly Agency, Webflow round 0, 2026-12-09). The copy serves its own files; the fingerprint goes.

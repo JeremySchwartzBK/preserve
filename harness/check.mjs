@@ -878,7 +878,18 @@ export function picturedLinks() {
 export function lockedPage() {
   const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
   const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
-  return lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300;
+  if (lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300) return true;
+  // Or the whole page held in one box pinned to the window, which only the site's own smooth-scrolling code would
+  // move: the window has nothing to scroll, so the page above did not count it as locked, and AvroKO's copy, which
+  // could not be scrolled at all, was flagged only for a layer left over it (2026-12-23). PRESERVE_OFF=heldPageLocked
+  if (window.__pvNoHeldLock || Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 50) return false;
+  const words = (document.body.innerText || '').length; if (words < 200) return false;
+  for (const e of document.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+    if (getComputedStyle(e).position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < innerWidth * 0.8 || r.height < innerHeight + 300) continue;
+    if ((e.innerText || '').length >= words * 0.5) return true;
+  }
+  return false;
 }
 export function emptyPage() {
   const b = document.body; if (!b) return true;
@@ -1024,6 +1035,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // Collective's copy, held at its first screen for anyone with a wheel or a finger, came out "ready" (Shopify round 4,
   // seen by eye 2026-12-22). Other platforms for now, until a look over stored Squarespace copies.
   if (isCopy && !out.loadError && otherPlatform() && !ruleOff('copyScrolls')) {
+    if (ruleOff('heldPageLocked')) await page.evaluate(() => { window.__pvNoHeldLock = 1; }).catch(() => {});
     const locked = await page.evaluate(lockedPage).catch(() => false);
     if (locked) out.loadError = 'the copy cannot be scrolled: the page is locked at its first screen';
   }
