@@ -2761,8 +2761,14 @@ export async function scrollLinked(page) {
   const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
   const step = Math.max(100, Math.round(vh / 4));
   const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
-  const n = await page.evaluate(() => {
+  // Each one's size is noted on the way down, its largest: a part the page's code hides once its section is passed
+  // (Zipline's pinned "drone journey", set to display none at the end of its 10,800 px run, lines and all) had no
+  // size where the size was read, at the foot of the page, and was passed over; the copy showed several screens of
+  // empty background where live brings its lines in (custom-built sites, round 5, 2026-12-23). PRESERVE_OFF=scrollSizeSeen
+  const sizeSeen = !ruleOff('scrollSizeSeen');
+  const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); }
+  const n = await page.evaluate((sizeSeen) => {
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
     // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
@@ -2791,12 +2797,12 @@ export async function scrollLinked(page) {
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
-      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
+      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  });
+  }, sizeSeen);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
