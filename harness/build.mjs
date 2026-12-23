@@ -2435,6 +2435,28 @@ export const IMG_MAP = (m, VARIANT = 'frozen-opt') => (`<script id="preserve-img
 // the same library as cdnjs's copy, so the same rule. Nothing else on that host is a library.
 const LIB_HOSTS = /^(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|cdn\.prod\.website-files\.com)$/;
 const GSAP_KEYS = [['scrollTrigger', 'ScrollTrigger'], ['scrollTo', 'ScrollToPlugin'], ['motionPath', 'MotionPathPlugin'], ['drawSVG', 'DrawSVGPlugin'], ['morphSVG', 'MorphSVGPlugin'], ['scrambleText', 'ScrambleTextPlugin']];
+// A "prove you are human" box on a form (reCAPTCHA) does nothing on a copy, so its frame and its floating badge go.
+// But one that stood in the form as a box of its own held room there: taken out whole, the button under it moved up
+// and everything below the form with it (wepropel.org's newsletter form, Dec 23: the form came out 78 px shorter,
+// and the footer under it sat higher than on the live page). The room stays, as an empty box the size of the one the
+// box's own code had drawn (the size it wrote on the box around its frame); one with no such box, or one held off the
+// page, goes as before. Switch: PRESERVE_OFF=captchaSpace.
+export function keepCaptchaSpace($) {
+  $('.grecaptcha-badge').remove();
+  $('[class*="recaptcha"]').each((_, el) => {
+    const $el = $(el); if (!$el.parent().length || $el.parents('[class*="recaptcha"]').length) return;
+    let box = null;
+    if (!ruleOff('captchaSpace')) $el.find('div[style]').each((_, d) => {
+      if (box) return; const st = $(d).attr('style') || '';
+      if (/position\s*:\s*(fixed|absolute)|visibility\s*:\s*hidden|display\s*:\s*none/i.test(st) || !$(d).find('iframe[src*="recaptcha"]').length) return;
+      const w = /(?:^|;)\s*width\s*:\s*([\d.]+)px/i.exec(st), h = /(?:^|;)\s*height\s*:\s*([\d.]+)px/i.exec(st);
+      if (w && h && +w[1] >= 20 && +h[1] >= 20) box = [Math.round(+w[1]), Math.round(+h[1])];
+    });
+    if (box && !/position\s*:\s*(fixed|absolute)|display\s*:\s*none/i.test($el.attr('style') || '')) $el.empty().append(`<div data-pv-room="" aria-hidden="true" style="width:${box[0]}px;max-width:100%;height:${box[1]}px"></div>`);
+    else $el.remove();
+  });
+}
+
 const LIB_SKIP = /jquery|adaptive-background|recaptcha|\/gh\//i;
 const NOT_LIB = new Set(['if', 'for', 'while', 'switch', 'return', 'typeof', 'function', 'catch', 'new', 'await', 'async', 'case', 'else', 'try', 'void', 'delete', 'this', 'super', 'import', 'export', 'document', 'window', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'getComputedStyle', 'matchMedia', 'Element', 'HTMLElement', 'Node', 'NodeList', 'Image', 'Audio', 'FormData', 'scrollTo', 'scrollBy', 'innerWidth', 'innerHeight', 'scrollX', 'scrollY', 'pageYOffset', 'alert', 'screen', 'jQuery', 'Squarespace', 'Static', 'SQS']);
 // The names a library puts on the page, found by running it against a stand-in page that answers every question
@@ -2566,8 +2588,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // styles at all (Kelly Agency, Webflow round 0, 2026-12-09). The copy serves its own files; the fingerprint goes.
     $('link[integrity], script[integrity]').removeAttr('integrity');
     // Spam-protection and tracking frames (reCAPTCHA on forms etc.) do nothing on a copy and throw errors offline.
+    keepCaptchaSpace($);
     $('iframe').filter((_, el) => /recaptcha|doubleclick|facebook\.com\/tr|googletagmanager/.test($(el).attr('src') || '')).remove();
-    $('.grecaptcha-badge, [class*="recaptcha"]').remove();
     // Plugins we stand in for, noted before the page's scripts are dropped.
     const adaptiveBg = $('script[src*="adaptive-background"]').length ? (($('script:not([src])').map((_, el) => $(el).html()).get().join('\n').match(/adaptiveBackground\s*=\s*(\d+|true)/) || [])[1] || null) : null;
     // Scripts.
