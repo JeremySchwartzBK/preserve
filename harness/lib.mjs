@@ -396,7 +396,9 @@ export async function phoneRootClip(page) {
   const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
   const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
   if (!wide) return false;
-  await addStyle(page, 'html,body{overflow-x:clip}'); await sleep(300);
+  // (On <body> alone where the page's scrolling is set there: see build.mjs CLIP_CSS. PRESERVE_OFF=bodyFlow)
+  const bodyFlow = !ruleOff('bodyFlow') && await page.evaluate(() => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return h.overflowX === 'visible' && h.overflowY === 'visible' && (b.overflowX !== 'visible' || b.overflowY !== 'visible'); }).catch(() => false);
+  await addStyle(page, bodyFlow ? 'body{overflow-x:clip}' : 'html,body{overflow-x:clip}'); await sleep(300);
   return true;
 }
 
@@ -522,6 +524,24 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // Two kinds: a layer over the whole window that dims the page (a modal popup or age check), and a small fixed element
 // (under a fifth of the screen) outside the header with a close button and offer wording, e.g. a "GET 25% OFF" tab. Marked elements are removed from the copy and hidden in
 // the live reference screenshots, so the comparison ignores them too.
+// A window of the site's own that one of its controls opens is not a marketing pop-up, however much it looks like one
+// while it stands open: Mackage's "Choose options" window (a dialog over a dimmed page) was open from our own press
+// when pop-ups were looked for, was marked, and the copy dropped it, so the one button whose press we had recorded
+// did nothing at all (Shopify working set, 2026-12-23). A marked layer that a control on the page names as what it
+// controls (aria-controls, or a link to its id) loses the mark: with `recorded`, only where both carry a recorded
+// press; with `fresh`, only layers marked since the caller noted the earlier ones (__pvPromoWas). Returns how many.
+export function keepOwnLayers([recorded, fresh] = []) {
+  let n = 0;
+  for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
+    if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;
+    let by = []; try { by = [...document.querySelectorAll(`[aria-controls~="${CSS.escape(e.id)}"],a[href="#${CSS.escape(e.id)}"]`)]; } catch {}
+    by = by.filter((b) => !e.contains(b) && (!recorded || b.hasAttribute('data-pv-at')));
+    if (!by.length) continue;
+    e.removeAttribute('data-preserve-promo'); if (/display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); n++;
+  }
+  return n;
+}
+
 export function markPromos() {
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;

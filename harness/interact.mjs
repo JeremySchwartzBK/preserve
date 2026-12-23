@@ -80,7 +80,7 @@ export const LISTEN_INIT = `(() => {
   } catch (e) { /* as above */ }
 })();`;
 
-import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
+import { OVERLAY_SELECTORS, markPromos, keepOwnLayers, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
@@ -323,6 +323,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
   // code had reopened its menu after we put it back, the next press saw it open, and that open menu was taken for how
   // the page was, so the copy was saved with the menu open (Nov 29 showcase re-run).
+  // (Begun with the pointer on nothing: the step before can leave it resting on a part that looks different while
+  // pointed at, and that look would be taken for how the page was. Lobie's header is see-through over the hero until
+  // the pointer is on it; the pointer lay on it as the presses began, the first change seen was the header going
+  // clear again as the pointer left, so "solid" was put back just before the save and the copy's header was a cream
+  // band over the hero, at every width (Shopify working set, 2026-12-23). Other platforms. PRESERVE_OFF=pressesFromRest)
+  if (SHOP && prof !== 'mobile' && !ruleOff('pressesFromRest')) { await parkPointer(page); await sleep(400); }
   await page.evaluate(() => {
     if (window.__pvOrig) return;
     const M = window.__pvOrig = new Map();
@@ -724,7 +730,20 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     return null;
   }, i);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
-  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i));
+  // Every platform but Squarespace: a control still covered may be under a pop-up that opened after the pass began.
+  // Yellowbox Shoes' chat window (Re:amaze) opened over the whole phone page part way through: ten controls were
+  // "covered", the menu button among them, and the copy's phone menu did not open (Shopify working set, 2026-12-23).
+  // Pop-ups are looked for again (three times a pass at most), and one found goes out of the way like those found at
+  // the start. Not on Squarespace until a site check. PRESERVE_OFF=coveredLatePopup
+  let lateLooks = 0;
+  const latePopup = async () => {
+    if (!SHOP || ruleOff('coveredLatePopup') || lateLooks >= 3) return false; lateLooks++;
+    // (Not a window of the site's own that one of our presses left open: see keepOwnLayers.)
+    await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoWas = 1; }).catch(() => {});
+    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true]).catch(() => 0)); if (n <= 0) return false;
+    out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
+  };
+  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
   const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.click(); }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));

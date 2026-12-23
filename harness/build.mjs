@@ -2231,7 +2231,11 @@ document.addEventListener('pointerout',function(e){if(!e.relatedTarget){px=py=nu
 // Parts a site keeps unpainted until they come into view, painted in the copy the way they were when in view
 // (capture.mjs markShownInView).
 export const CV_CSS = '<style id="preserve-cv">[data-pv-cv="visible"]{content-visibility:visible!important}[data-pv-cv="auto"]{content-visibility:auto!important}</style>';
-const CLIP_CSS = '<style id="preserve-clip">html,body{overflow-x:clip}</style>';
+// (Where the page's own scrolling is set on <body> (capture.mjs noteBodyFlow marks the root), the clip goes on <body>
+// alone: any clip on the root would stop the body's setting reaching the window, the body would become a scrolling
+// box of its own that never scrolls, and a bar that sticks to the top would stick to that box and leave with the
+// page. Little Big Bikes, Primitive Skate and Aruwant lost their phone top bars that way, 2026-12-23.)
+export const CLIP_CSS = '<style id="preserve-clip">html:not([data-pv-bodyflow]),body{overflow-x:clip}</style>';
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
 
