@@ -195,7 +195,7 @@ async function finish() {
     const mine = kept.filter((k) => (k.page || '') === p.path);
     if (mine.length) { const r = await step('kept-fixes', () => keepFixes(mine, { copyDir: p.stage, log })); if (p.path === '') job.keptFixes = r; else (job.keptFixesPages ||= {})[p.path] = r; }
     if (loadAllPins().length) {
-      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log, savedPages: pages.map((q) => q.url) }));
       job.pinFixes.push(...fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed, ...(p.path ? { page: p.path } : {}) })));
     }
   });
@@ -275,7 +275,7 @@ try {
       // Before the person's first look, what the check found gets refinement's own fix, page-wide findings too
       // (autofix.mjs, Part C, Jeremy 2026-12-07, widened 2026-12-15). Fixed ones never reach review; the rest show as usual.
       if (!REFINING && autoFixOn() && p.verdict.reasons?.length) {
-        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
+        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log, savedPages: pages.map((q) => q.url) })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }
     });
