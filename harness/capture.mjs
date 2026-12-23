@@ -2144,6 +2144,16 @@ export function noteRest() {
 // during capture left body.ps-modal-lightbox-open, html and body overflow hidden, and the modal itself was dropped as
 // a popup, so the desktop copy could not scroll). Take off what was added to <html> and <body> since arrival, one
 // class or style at a time, keeping each removal that frees the page, until it scrolls again.
+// A page whose scrolling is set on <body> with nothing set on the root (body{overflow-x:hidden;overflow-y:scroll}, as
+// several store themes write it): the browser hands the body's setting to the window. The phone copy's sideways clip
+// on the root (build.mjs CLIP_CSS) ends that, and a sticky top bar then goes away with the page. The root is marked
+// so that the clip is written on <body> alone. -> whether it was marked.
+export function noteBodyFlow() {
+  const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
+  const on = h.overflowX === 'visible' && h.overflowY === 'visible' && (b.overflowX !== 'visible' || b.overflowY !== 'visible');
+  document.documentElement.toggleAttribute('data-pv-bodyflow', on);
+  return on;
+}
 export function unlockRoot() {
   // Whether the page itself can't scroll: a modal (a store's quick view, a lightbox) locks it with a class or style on
   // <html> or <body> while open.
@@ -5861,6 +5871,8 @@ export async function capture(url, outDir) {
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
+    // (After any lock is off: a locked page has its own settings on the root. Phone copies, other platforms. PRESERVE_OFF=bodyFlow)
+    if (prof === 'mobile' && otherPlatform() && !ruleOff('bodyFlow')) { const bf = await page.evaluate(noteBodyFlow).catch(() => false); if (bf) (info.bodyFlow ||= {})[prof] = 1; }
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);

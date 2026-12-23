@@ -396,7 +396,9 @@ export async function phoneRootClip(page) {
   const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
   const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
   if (!wide) return false;
-  await addStyle(page, 'html,body{overflow-x:clip}'); await sleep(300);
+  // (On <body> alone where the page's scrolling is set there: see build.mjs CLIP_CSS. PRESERVE_OFF=bodyFlow)
+  const bodyFlow = !ruleOff('bodyFlow') && await page.evaluate(() => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return h.overflowX === 'visible' && h.overflowY === 'visible' && (b.overflowX !== 'visible' || b.overflowY !== 'visible'); }).catch(() => false);
+  await addStyle(page, bodyFlow ? 'body{overflow-x:clip}' : 'html,body{overflow-x:clip}'); await sleep(300);
   return true;
 }
 

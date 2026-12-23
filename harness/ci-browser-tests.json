@@ -161,6 +161,7 @@
   {"name": "A copy saved locked at its first screen is not ready", "file": "test-check-locked-page.mjs", "secs": 5},
   {"name": "A store's own overhang on a phone is not a part cut off in the copy", "file": "test-layout-overhang-device.mjs", "secs": 20},
   {"name": "A phone page wider than the screen is captured and checked in the phone's own window", "file": "test-phone-root-clip.mjs", "secs": 5},
+  {"name": "A page that sets its scrolling on the body keeps its sticky top bar in the phone copy", "file": "test-clip-body-flow.mjs", "secs": 60},
   {"name": "Heights a theme measures into style variables are worked out again in the copy", "file": "test-measured-vars.mjs", "secs": 5},
   {"name": "A height a theme writes on a part from the window's height is written again in the copy", "file": "test-measured-heights.mjs", "secs": 5},
   {"name": "A header its site folds into a menu button as the window narrows folds in the copy", "file": "test-width-states.mjs", "secs": 12},
