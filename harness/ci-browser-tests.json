@@ -400,6 +400,7 @@
   {"name": "A page drawn by an app framework survives the hover and press tests", "file": "test-acts-framework-owned.mjs", "secs": 20},
   {"name": "A window a press opens is kept with what it held while open", "file": "test-acts-emptied.mjs", "secs": 20},
   {"name": "A film in a window a press opens waits for the window", "file": "test-acts-window-film.mjs", "secs": 20},
+  {"name": "A plain box the site named as a window's close control closes it", "file": "test-acts-close-box.mjs", "secs": 20},
   {"name": "A control that opens on hover is hovered first and not pressed", "file": "test-acts-hover-first.mjs", "secs": 20},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A menu that opens over a part playing by itself is still a press", "file": "test-acts-over-self-moving.mjs", "secs": 25},

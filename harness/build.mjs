@@ -1806,7 +1806,12 @@ document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u|
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
 // The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on
 // each press: Capstones, 2026-12-15); never the control that opened it.
-function shuts(d,t){var b=null;for(var e=t;e&&e.nodeType===1;e=e.parentNode)if(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'){b=e;break}
+function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.parentNode)if(/^(BUTTON|A)$/.test(e.tagName)||e.getAttribute('role')==='button'){b=e;break}
+// A plain box the site made its close control, named so in its class and nothing else (Capital Group's film window:
+// "close_modal", a div with a drawn x; found to close on Escape, so on a phone it could not be closed at all,
+// 2026-12-23): small, inside what the press changed. window.__pvNoShutBox before the script leaves these out.
+if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+if(byName)return !d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})&&inside(d,b);
 if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
 var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
