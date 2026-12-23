@@ -5002,8 +5002,8 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
   const vp = page.viewportSize(); if (!vp || prof === 'mobile') return 0;
   const W = vp.width, H = vp.height;
   // The kinds of children each parent holds, by tag and class names.
-  const look = (w) => page.evaluate(([w, first]) => {
-    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, at: {} };
+  const look = (w) => page.evaluate(([w, first, same]) => {
+    const V = window.__pvV ||= { els: [], paths: [], psig: [], base: [], seen: {}, at: {}, kid: new WeakMap() };
     const sig = (e) => e.tagName + '.' + String(e.getAttribute('class') || '').trim().split(/\s+/).sort().join('.');
     // A parent is found again by where it sits, not as the same element: the site may have drawn it again too.
     const kind = (e) => e.tagName + '.' + (String(e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
@@ -5021,6 +5021,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       for (const e of document.body.getElementsByTagName('*')) {
         const kids = [...e.children].filter((c) => !skip(c)); if (!kids.length) continue;
         V.els.push(e); V.paths.push(pathOf(e)); V.psig.push(sig(e)); V.base.push(new Set(kids.map(sig)));
+        if (same) for (const c of kids) V.kid.set(c, sig(c));
       }
       return 0;
     }
@@ -5034,7 +5035,11 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       const p = find(i); if (!p) return;
       // A wrapper drawn as only its children (display: contents, as Framer's per-width variants are) has no box of its own.
       const tall = (c) => getComputedStyle(c).display === 'contents' ? [...c.children].some(tall) : c.getBoundingClientRect().height >= 2;
-      const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(sig(c), c);
+      // The very element that was there when the step began is that part still, whatever class names the site's code
+      // gives it by the window's width (a reviews row named "large", "medium" or "small" by its own width, Girlfriend's
+      // Okendo carousel: taken for three parts, it was saved twice, and the one for wide windows in its narrowest
+      // state, one card across where the live store shows four). The width tables carry such names.
+      const now = new Map(); for (const c of p.children) if (!skip(c) && tall(c)) now.set(V.kid.get(c) || sig(c), c);
       at[i] = [...now.keys()];
       for (const [s, c] of now) if (!V.base[i].has(s)) {
         const k = i + ' ' + s, x = V.seen[k] ||= { i, s, c: null, after: null };
@@ -5055,7 +5060,7 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
       }
     });
     return n;
-  }, [w, w === W]);
+  }, [w, w === W, !ruleOff('variantSameElement')]);
   // At width w, is the kept part of key k there (gone: is this width's part of key k missing, with another width's
   // part in its parent's room)? Against what each parent holds back at this width ("end").
   const has = (w, k, gone) => page.evaluate(([w, k, gone]) => {

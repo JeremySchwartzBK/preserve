@@ -540,5 +540,6 @@
   {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30},
   {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60},
   {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25},
-  {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60}
+  {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
+  {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90}
 ]
