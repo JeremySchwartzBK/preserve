@@ -1696,7 +1696,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, lag }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1784,6 +1784,14 @@ export async function scrollReveals(page) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
       await frame(); all();
+      // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
+      // scroll on their own tick and draw the first frame on the next): past the three waits below, a step lasted two
+      // frames, the start was noticed a step or two late, and the copy began the entrance that much further up the
+      // window (myRipple's three columns: in by 10% of the window on the live page, by 14% in the copy, so a visitor
+      // who stopped in between saw them on the live page and an empty row in the copy; 2026-12-23). While a part not
+      // yet seen starting has its top in the lower half of the window, a step is given three more frames (for at most
+      // twenty steps a part: half a window of scrolling).
+      if (lag && !fresh && els.filter((e) => !e.__pvRv && !e.__pvTr && e.__pvTop < vh && e.__pvTop > vh * 0.5 && (e.__pvLagN = (e.__pvLagN || 0) + 1) <= 20).length) { await frame(); all(); if (!fresh) { await new Promise((r) => requestAnimationFrame(r)); all(); } }
       // Wait at this step while something on screen may still start, or while things are starting (a template that
       // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
       // to 1.5 s. What starts while the page stands still started from this step.
@@ -1794,7 +1802,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
