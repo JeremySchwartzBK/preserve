@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
-import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
@@ -2848,7 +2848,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async (inner) => {
+  const r = await page.evaluate(async ([inner, longer]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2904,6 +2904,14 @@ export async function scrollDirection(page) {
       up = await during(() => go(D, D - 100));
       dn = await during(() => go(D - 100, D));
     }
+    // A part that came back on the step up and did not leave again on the one step down: the site wants more of a
+    // move before it counts as "going down" (Acova's bar hides after a few steps of the wheel, not after one of
+    // 100 px; the copy's bar never left, Webflow round f5, 2026-12-23). Three steps further down, read the same way.
+    // PRESERVE_OFF=dirLongerDown
+    if (longer && D + 300 <= H && els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1 && key(dn[i]) !== Ld[i])) {
+      const dn2 = await during(() => go(D, D + 300));
+      els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) dn[i] = dn2[i]; });
+    }
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
@@ -2938,7 +2946,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, otherPlatform() && !ruleOff('dirInner'));
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown')]);
   return r;
 }
 
@@ -5659,10 +5667,14 @@ export async function capture(url, outDir) {
     if (u.startsWith('data:')) return;
     const status = r.status();
     // (A "busy" answer saved earlier gives way to a real one.)
-    if (manifest[u] && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
+    if (manifest[u] && !manifest[u].unread && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
     if (status >= 300 && status < 400) return;
     let body;
-    try { body = await r.body(); } catch { return; }
+    try { body = await r.body(); } catch {
+      // A film file the browser will not hand over is noted and fetched whole at the end (video.mjs noteUnreadMedia).
+      try { if (!ruleOff('mediaUnread')) noteUnreadMedia(outDir, manifest, u, { status, headers: r.headers(), type: r.request().resourceType() }, hash); } catch { /* the page went away */ }
+      return;
+    }
     // A file answered with no content type comes back from the browser read as words, not bytes: every byte past the
     // first 128 turns into two or three (New York Cares' headline font, 2026-12-23: 41,984 bytes saved as 66,095, the
     // copy's font was broken and its headline fell back to the browser's own serif). Such a file, and one whose
