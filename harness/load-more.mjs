@@ -73,9 +73,10 @@ function inPage(page) {
 
 // The stand-in. A press shows the next batch (each item gets back the style it had); after the last one the link takes
 // the look it ended in on the live page (gone, where the add-on took it away). A link whose items are not in the copy
-// is left alone.
+// is left alone. It listens at the window, ahead of everything on the page: the add-on's own code can still be in the
+// copy, takes the press at the document and stops it there (Salesboat: the stand-in on the link never heard it).
 export const MORE_SCRIPT = `<script id="preserve-more">(function(){[].forEach.call(document.querySelectorAll('[data-pv-more-btn]'),function(a){var c;try{c=JSON.parse(a.getAttribute('data-pv-more-btn'))}catch(e){return}
 var k=0;function batch(i){return document.querySelectorAll('[data-pv-more="'+c.id+':'+i+'"]')}if(!batch(0).length)return;
-a.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();if(k>=c.n)return;
+window.addEventListener('click',function(e){if(!e.target||!e.target.closest||e.target.closest('[data-pv-more-btn]')!==a)return;e.preventDefault();e.stopImmediatePropagation();if(k>=c.n)return;
 [].forEach.call(batch(k),function(n){var s=n.getAttribute('data-pv-more-s');if(s)n.setAttribute('style',s);else n.removeAttribute('style')});k++;
 if(k>=c.n&&c.end!=null)a.setAttribute('style',c.end)},true)})})();</script>`;

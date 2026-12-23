@@ -41,8 +41,9 @@ const st = (p) => p.evaluate(() => ({ H: document.documentElement.scrollHeight, 
 assert.deepEqual(await st(page), { H: H0, shown: 2, all: 8, more: 'block', sort: false }, 'saved as a visitor first finds it, the other link untouched');
 
 // The copy: the page as recorded, without the site's code, with the stand-in, and with the copy's guard on links that
-// lead out of it (which must let this link's press through to the stand-in).
-copy = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', REPLICA_SCRIPT + MORE_SCRIPT + '</body>');
+// lead out of it (which must let this link's press through to the stand-in). A leftover of the add-on is there too,
+// taking the press at the document and stopping it, as on Salesboat.
+copy = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, `<script>document.addEventListener('click', function (e) { if (e.target.closest('#more')) { e.preventDefault(); e.stopPropagation(); } }, true);</script>`).replace('</body>', REPLICA_SCRIPT + MORE_SCRIPT + '</body>');
 const c = await b.newPage({ viewport: { width: 1000, height: 700 } });
 await c.goto(url + 'copy/'); await c.waitForTimeout(200);
 assert.deepEqual(await st(c), { H: H0, shown: 2, all: 8, more: 'block', sort: false });
