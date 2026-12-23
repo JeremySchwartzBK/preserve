@@ -354,7 +354,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -476,7 +476,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         // aria-pressed on one of them alone): Opro Mouthguards' slideshow dots, where the dot of the slide that shows
         // changed nothing when pressed and stayed dead in the copy (2026-12-22).
         const said = m.map((x) => ['aria-current', 'aria-selected', 'aria-pressed'].some((a) => { const v = x.e.getAttribute(a); return v != null && v !== 'false'; }));
-        if (extra.filter((n) => n > 0).length !== 1 && !(extra.every((n) => !n) && said.filter(Boolean).length === 1)) continue;
+        // Or the one that is "on" carries one name where each of the others carries another, the same for all of
+        // them (three or more: "button--primary" on the tab that shows, "button--secondary" on the rest; Hikeep's
+        // product tabs on a phone, two of three left out as "does not close" and twenty seconds spent on each,
+        // 2026-12-23).
+        const sig = toks.map((t) => [...t].filter((c) => !common.includes(c)).sort().join(' ')), sigs = [...new Set(sig)];
+        const swap = swapSets && m.length >= 3 && sigs.length === 2 && sigs.every((x) => x && !/\s/.test(x)) && sigs.some((x) => sig.filter((y) => y === x).length === 1);
+        if (!swap && extra.filter((n) => n > 0).length !== 1 && !(extra.every((n) => !n) && said.filter(Boolean).length === 1)) continue;
         for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } }
     // Nor, for hovers, parts of one kind that a larger hover part holds two or more of: a row of product cards that
     // listens for the pointer (to show its arrows) and cards that each listen too (to slide to their second picture)
@@ -510,7 +516,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       } else keep.splice(maxCand); }
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember')]).catch(() => []);
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
