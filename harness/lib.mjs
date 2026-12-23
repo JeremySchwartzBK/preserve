@@ -542,8 +542,16 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // did nothing at all (Shopify working set, 2026-12-23). A marked layer that a control on the page names as what it
 // controls (aria-controls, or a link to its id) loses the mark: with `recorded`, only where both carry a recorded
 // press; with `fresh`, only layers marked since the caller noted the earlier ones (__pvPromoWas). Returns how many.
-export function keepOwnLayers([recorded, fresh] = []) {
+// With `byPress` (and `fresh`), a freshly marked layer that a recorded press of ours changes (data-pv-at) is the site's
+// own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
+// aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
+// menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
+export function keepOwnLayers([recorded, fresh, byPress] = []) {
   let n = 0;
+  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) {
+    if (e.__pvPromoWas) continue;
+    e.removeAttribute('data-preserve-promo'); if (/display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); n++;
+  }
   for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
     if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;
     let by = []; try { by = [...document.querySelectorAll(`[aria-controls~="${CSS.escape(e.id)}"],a[href="#${CSS.escape(e.id)}"]`)]; } catch {}

@@ -29,5 +29,10 @@ try {
   const f = await run(QUICK.replace(' data-pv-at="5"', ''), [true, false]);
   assert.deepEqual([f.n, f.after], [0, ['quick']], 'asked for recorded ones only, a window with no recorded press is left alone');
   assert.equal((await run(QUICK.replace(' data-pv-at="5"', ''), [false, true])).n, 1, 'during the press pass, a freshly marked window that a control names is kept');
+  // A drawer a plain link opens (nothing names it), changed by a recorded press: kept during the press pass, with the
+  // rule off or outside the pass left marked.
+  assert.deepEqual([(await run(SIGNUP, [false, true, true])).n, (await run(SIGNUP, [false, true, true])).after], [1, []], 'a freshly marked layer that a recorded press changes is kept');
+  assert.deepEqual((await run(SIGNUP, [false, true, false])).after, ['signup'], 'left marked with the rule off');
+  assert.deepEqual((await run(SIGNUP.replace(' data-pv-at="5"', ''), [false, true, true])).after, ['signup'], 'a layer no press of ours changed stays marked');
   console.log('promos own layer: ok');
 } finally { await browser.close(); }
