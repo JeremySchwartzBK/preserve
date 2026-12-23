@@ -85,9 +85,14 @@ const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolea
 const withBrowser = async (f) => { const b = await launch(); try { return await f(b); } finally { await b.close(); } };
 
 const SUB_MAX_APART = 25;
-async function liveSelfDiff(url, siteDir, lap = () => {}) {
+export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null) {
   const out = {};
-  const browser = await launch();
+  // The two layouts are looked at side by side, each in a browser of its own: one after the other they were a third
+  // of the whole check (seven and a half minutes of twenty-four a page, live runner, four days to 2026-12-23), and
+  // neither needs the other. Each keeps its own clock for the timings. PRESERVE_OFF=liveLooksTogether: one after the
+  // other in one browser, as before.
+  const together = !!addTime && !ruleOff('liveLooksTogether');
+  const browsers = [await launch()]; if (together) browsers.push(await launch());
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
   const settle = async (page) => {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -108,8 +113,8 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
   // measured without them, as before.
   const swaps = fontSwapsFor(siteDir);
   for (const f of ['desktop', 'mobile'].flatMap((p) => [`live-sub-${p}.png`, `live-sub-full-${p}.png`])) fs.rmSync(path.join(siteDir, f), { force: true });
-  try {
-    for (const prof of ['desktop', 'mobile']) {
+  const one = async (prof, browser, lap) => {
+    {
       const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
       const page = await ctx.newPage();
       try {
@@ -149,7 +154,13 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
         await sctx.close(); lap(`live ${prof}: in substitute fonts`);
       }
     }
-  } finally { await browser.close(); }
+  };
+  const ownLap = () => { let at = Date.now(); return (name) => { const now = Date.now(); if (name) addTime(name, (now - at) / 1000); at = now; }; };
+  try {
+    if (together) await Promise.all(['desktop', 'mobile'].map((prof, i) => one(prof, browsers[i], ownLap())));
+    else for (const prof of ['desktop', 'mobile']) await one(prof, browsers[0], lap);
+  } finally { for (const b of browsers) await b.close().catch(() => {}); }
+  if (together) lap(null);
   return out;
 }
 
@@ -378,7 +389,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
-  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
+  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap, (name, secs) => { timingParts[name] = +((timingParts[name] || 0) + secs).toFixed(1); });
   for (const prof of ['desktop', 'mobile']) if (info.liveSelfDiff[prof]?.error) warnings.push(`second look at the live page (${prof}): ${info.liveSelfDiff[prof].error}`);
   try {
     for (const prof of ['desktop', 'mobile']) {
