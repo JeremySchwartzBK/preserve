@@ -4,6 +4,7 @@
 // more care where they point (each pinned block is scrolled to and given time: slideshows, animations, late images),
 // and the quality check compares each pinned block with the live page, so each pin can say "looks fixed" or "still
 // different" after the round.
+import { ruleOff } from './rules.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sleep } from './lib.mjs';
@@ -133,5 +134,19 @@ export function trustCheckedFixes(pins, pinFixes = []) {
     if (p.how === 'tried-movement') return p;
     const f = pinFixes.find((x) => x.block_id === p.block_id && x.at === p.at)?.fixed;
     return f?.kept && f.matches ? { ...p, result: 'looks-fixed', how: 'fix-checked' } : p;
+  });
+}
+
+// A pin about what a press does (the person's words read as "menu-or-clicks", ai-pins.mjs) is not judged by still
+// pictures: the part looked the same as the live page before the round too, so the pictures said "looks fixed" for a
+// round that changed nothing (three arrows that all led to one page, 2026-12-23: the fix step wrote "no change was
+// made", and the review would have listed the pin as fixed). It counts as fixed only when its own fix was checked
+// against the live page and kept, or a movement test tried it.
+export function pressesNeedAFix(pins, pinFixes = []) {
+  if (!pins?.length || ruleOff('pinPressNeedsFix')) return pins;
+  return pins.map((p) => {
+    if ((p.from || 'person') !== 'person' || p.result !== 'looks-fixed' || p.how || p.ai?.kind !== 'menu-or-clicks') return p;
+    const f = pinFixes.find((x) => x.block_id === p.block_id && x.at === p.at)?.fixed;
+    return f?.kept ? p : { ...p, result: 'still-different', how: 'no-change' };
   });
 }

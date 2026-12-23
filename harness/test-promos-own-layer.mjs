@@ -43,4 +43,15 @@ try {
   assert.deepEqual(await saved('6'), [1, []], 'a layer a saved press opens from a control outside it is kept');
   assert.deepEqual(await saved('7'), [0, ['signup']], 'a layer changed only by its own close button stays marked');
   console.log('promos own layer: ok');
+  // A layer a press adds is kept hidden until that press (its own display in data-pv-hide). Losing the pop-up mark
+  // must not show it: Little Cup Coffee's first Instagram film window was saved open over the whole phone page.
+  {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await p.setContent(`<!doctype html><body><button aria-controls="film" data-pv-at="6">Open</button><div id="film" data-pv-at="5" data-pv-hide="" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0">Film</div>
+      <div id="menu" data-pv-at="7" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0">Menu</div><button aria-controls="menu" data-pv-at="8">Menu</button></body>`);
+    const n = await p.evaluate(keepOwnLayers, [true, false, true]);
+    const got = await p.evaluate(() => ['film', 'menu'].map((id) => [document.getElementById(id).hasAttribute('data-preserve-promo'), getComputedStyle(document.getElementById(id)).display]));
+    assert.equal(n, 2); assert.deepEqual(got, [[false, 'none'], [false, 'block']], 'the layer hidden until its press stays hidden; the other shows again: ' + JSON.stringify(got));
+    await p.close();
+  }
 } finally { await browser.close(); }

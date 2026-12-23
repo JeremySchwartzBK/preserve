@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as cheerio from 'cheerio';
+import { pageViews, viewQuery } from './page-views.mjs';
 
 // The same page whatever the trailing slash, case of the host, "www." or query string.
 const key = (u) => { const x = new URL(u); return x.hostname.replace(/^www\./, '').toLowerCase() + (x.pathname.replace(/\/+$/, '') || '/'); };
@@ -17,7 +18,8 @@ const key = (u) => { const x = new URL(u); return x.hostname.replace(/^www\./, '
 // Relative address from the page at `from` to the page at `to` (both copy paths), served as <path>/ by the viewer.
 export const relPath = (from, to) => '../'.repeat(from ? from.split('/').length : 0) + (to ? `${to}/` : '') || './';
 
-export function linkPages(pages) {
+// views: what page-views.mjs made (page path + '\n' + query -> number): such a link opens the page at that view.
+export function linkPages(pages, views = new Map()) {
   const byKey = new Map(pages.map((p) => [key(p.source_url), p]));
   let marked = 0;
   if (pages.length < 2) return { marked };
@@ -31,7 +33,9 @@ export function linkPages(pages) {
       if (!/^https?:$/.test(u.protocol)) return;
       const target = byKey.get(key(u.href));
       if (!target) return;
-      $(el).attr('href', (target === p && u.hash ? '' : relPath(p.path, target.path)) + u.hash).attr('data-pv-internal', '');
+      const view = u.hash ? null : views.get(target.path + '\n' + viewQuery(u.href));
+      if (view) $(el).attr('href', (target === p ? '' : relPath(p.path, target.path)) + '#pv-view=' + view).attr('data-pv-internal', '');
+      else $(el).attr('href', (target === p && u.hash ? '' : relPath(p.path, target.path)) + u.hash).attr('data-pv-internal', '');
       marked++;
     });
     fs.writeFileSync(file, $.html());
@@ -40,5 +44,8 @@ export function linkPages(pages) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  console.log(JSON.stringify(linkPages(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')))));
+  const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  let v = { views: new Map(), made: 0, tried: 0 };
+  try { v = await pageViews(pages); } catch (e) { console.error(`page views: ${String(e.message).split('\n')[0]}`); }
+  console.log(JSON.stringify({ ...linkPages(pages, v.views), views: v.made, viewsTried: v.tried }));
 }

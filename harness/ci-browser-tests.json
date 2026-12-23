@@ -60,6 +60,7 @@
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},
   {"name": "Animations the browser ties to the scroll play in the copy as on the live page", "file": "test-view-timeline.mjs", "secs": 22},
   {"name": "Blocks hidden or turned until hovered rest that way, and follow the pointer", "file": "test-block-rest.mjs", "secs": 5},
+  {"name": "A block rests where its phone settings put it, not where the desktop ones do", "file": "test-block-rest-breakpoint.mjs", "secs": 5},
   {"name": "A block with its own resting pose appears into that pose", "file": "test-appear-rest.mjs", "secs": 20},
   {"name": "Entrance animations start as soon as any of the element is on screen", "file": "test-build-entrance.mjs", "secs": 1},
   {"name": "The colour behind the page changes as you scroll, as Digital Moves' adaptive background does", "file": "test-build-adaptive-bg.mjs", "secs": 1},
@@ -380,6 +381,7 @@
   {"name": "A header that sticks by place and tucks by direction is recorded for its place", "file": "test-scroll-spy-direction-names.mjs", "secs": 60},
   {"name": "A name a theme writes on the page only at the very top is not saved on it for good", "file": "test-scroll-spy-top-only-name.mjs", "secs": 90},
   {"name": "A link with data-action never leaves the copy", "file": "test-replica-action-link.mjs", "secs": 15},
+  {"name": "A link to a saved page showing one category opens it with the same items showing", "file": "test-page-views.mjs", "secs": 8},
   {"name": "A link that only tells a plugin to open a window opens it in the copy, and it closes again", "file": "test-acts-script-link.mjs", "secs": 40},
   {"name": "A part a press moves elsewhere in the page (a phone menu lifted into a layer) is moved in the copy too, and put back", "file": "test-acts-moved-part.mjs", "secs": 60},
   {"name": "A button made of a link to nowhere that slides a panel in is pressed, kept and works in the copy", "file": "test-acts-bare-link.mjs", "secs": 40},
@@ -415,6 +417,8 @@
   {"name": "A video recorded as the first slice of its file is fetched whole", "file": "test-video-whole-file.mjs", "secs": 3},
   {"name": "A film file the browser will not hand over is fetched whole, not skipped", "file": "test-video-unread-media.mjs", "secs": 15},
   {"name": "A self-starting silent Mux film is saved from its stream as plain film files", "file": "test-video-mux.mjs", "secs": 20},
+  {"name": "A film streamed to the page in pieces is saved as plain files and plays in the copy", "file": "test-stream-video.mjs", "secs": 40},
+  {"name": "Own styles pass over class names the page already uses", "file": "test-own-css-names-free.mjs", "secs": 40},
   {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1},
   {"name": "A floating web-component widget isn't photographed into the page", "file": "test-capture-floating-widget.mjs", "secs": 4},
   {"name": "An unseen marker over a product card is not photographed", "file": "test-capture-unseen-marker.mjs", "secs": 30},
@@ -550,5 +554,8 @@
   {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60},
   {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30},
   {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60},
-  {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25}
+  {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25},
+  {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
+  {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90},
+  {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120}
 ]

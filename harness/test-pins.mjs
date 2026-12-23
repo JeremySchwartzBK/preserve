@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { comparePins, trustCheckedFixes } from './pins.mjs';
+import { comparePins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pins-'));
 const png = (name, colour) => sharp({ create: { width: 200, height: 120, channels: 3, background: colour } }).png().toFile(path.join(dir, name));
@@ -49,5 +49,22 @@ const judged = trustCheckedFixes([
 ]);
 assert.deepEqual(judged.map((p) => p.result), ['looks-fixed', 'still-different', 'still-different', 'not-found', 'still-different', 'still-different']);
 assert.equal(judged[0].how, 'fix-checked');
+
+// A pin about what a press does is not called fixed by still pictures: they matched before the round too (three arrows
+// that all led to one page read "looks fixed" after a round that changed nothing, 2026-12-23). Its own kept fix, or a
+// movement test, still counts; pins about the look and our own findings are left as they were.
+const click = { kind: 'menu-or-clicks' };
+const presses = pressesNeedAFix([
+  { block_id: 'a', at: '1', from: 'person', result: 'looks-fixed', diff: 0, ai: click },
+  { block_id: 'b', at: '1', from: 'person', result: 'looks-fixed', diff: 0, ai: click },
+  { block_id: 'c', at: '1', from: 'person', result: 'looks-fixed', how: 'fix-checked', ai: click },
+  { block_id: 'd', at: '1', from: 'person', result: 'looks-fixed', how: 'tried-movement', ai: click },
+  { block_id: 'e', at: '1', from: 'person', result: 'looks-fixed', diff: 0, ai: { kind: 'layout-or-size' } },
+  { block_id: 'f', at: '1', from: 'check', result: 'looks-fixed', ai: click },
+  { block_id: 'g', at: '1', from: 'person', result: 'not-found', ai: click },
+], [{ block_id: 'a', at: '1', fixed: { kept: false, why: 'no change was made' } }, { block_id: 'b', at: '1', fixed: { kept: true, matches: false } }]);
+assert.deepEqual(presses.map((p) => p.result), ['still-different', 'looks-fixed', 'looks-fixed', 'looks-fixed', 'looks-fixed', 'looks-fixed', 'not-found']);
+assert.equal(presses[0].how, 'no-change');
+assert.equal(pressesNeedAFix([{ block_id: 'a', at: '1', result: 'looks-fixed', ai: click }])[0].result, 'still-different', 'with no fix step at all, too');
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('pins: ok');

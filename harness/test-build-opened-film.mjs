@@ -21,6 +21,14 @@ assert.equal(box.length, 1); assert.equal(box.attr('data-pv-at'), '6'); assert.e
 assert.deepEqual(JSON.parse(box.attr('data-pv-embed')), { p: 'vimeo', id: '465523322' });
 assert.equal(box.attr('data-pv-embed-auto'), '');
 
+// A window that was on the page all along, where the press adds only the frame (Hikeep, Shopify, 2026-12-23).
+const $2 = cheerio.load(`<!doctype html><body><button data-pv-at="0">Play video</button>
+<div id="pop" style="display:none"><div id="in"><iframe data-pv-at="7" src="https://www.youtube.com/embed/k76cbAPwj8k?autoplay=1"></iframe></div></div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['0'], ch: {}, add: ['7'] }])}</script></body>`);
+assert.equal(openedFilms($2), 1, 'a frame that is itself what the press adds');
+assert.deepEqual(JSON.parse($2('#in > div').attr('data-pv-embed')), { p: 'youtube', id: 'k76cbAPwj8k' });
+assert.equal($2('#in > div').attr('data-pv-at'), '7');
+
 const b = await launch();
 try {
   const page = await b.newPage();

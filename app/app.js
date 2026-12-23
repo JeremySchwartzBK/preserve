@@ -2100,8 +2100,22 @@ let readyToken = null, guestLeft = false;
 })();
 async function readyArrival(t) {
   app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const was = store.me()?.email || null;
   const r = await store.readyLink(t);
-  if (r.copy) { location.hash = `#/copy/${r.copy}`; route(); return; }
+  if (r.copy) {
+    // Signed in as someone else before (Jeremy, 2026-12-23: another of his addresses): the link signs in as the
+    // email's owner. Wait until that account's Preserves are in, or the review would find nothing and fall back to
+    // the Dashboard, then say whose account this is now.
+    if (was) await new Promise((done) => {
+      const t0 = setTimeout(() => { off(); done(); }, 15000);
+      const off = store.onChange(() => { if (store.copy?.(r.copy)) { clearTimeout(t0); off(); done(); } });
+      if (store.copy?.(r.copy)) { clearTimeout(t0); off(); done(); }
+    });
+    location.hash = `#/copy/${r.copy}`; route();
+    const now = store.me()?.email;
+    if (was && now && now !== was) toast(`You’re now signed in as ${now}.`);
+    return;
+  }
   if (r.expired) return signIn({ email: r.email, note: 'That link has expired. We’ll email you a new one: it signs you in and takes you to your Preserve.' });
   signIn({ note: 'That link didn’t work. Sign in with your email to see your Preserve.' });
 }
@@ -2133,8 +2147,11 @@ function route() {
   if (store.ready && !store.ready()) { app.innerHTML = '<div class="signin"><div class="spin big"></div></div>'; return; }
   if (readyToken) {
     const t = readyToken; readyToken = null;
-    if (!store.me()) return readyArrival(t);
-    location.hash = `#/copy/${t.split('.')[0]}`;   // already signed in: straight to it
+    const id = t.split('.')[0];
+    // Already signed in to the account it belongs to: straight to it. Signed in to another account: the link signs in
+    // as the account the email went to.
+    if (!store.me() || !store.copy?.(id)) return readyArrival(t);
+    location.hash = `#/copy/${id}`;
   }
   if (!store.me()) {
     if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
