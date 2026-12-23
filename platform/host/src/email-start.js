@@ -168,3 +168,63 @@ export async function sendReadyEmails(env, sql, f = fetch) {
   }
   return rows.length;
 }
+
+// The refinement emails (schema-refine-email.sql), one for each round that finishes. Wording from the Preserve emails
+// doc, "Your refinement is ready" and "This refinement didn't finish"; Jeremy approves changes there. The issue lists
+// use review's own words, "Appear fixed" and "Do not appear fixed".
+function emailPage({ preview, hi, blocks, button, link, signoff }) {
+  const p = (t) => `<p style="margin:0 0 16px">${escHtml(t)}</p>`;
+  const body = blocks.map((b) => (Array.isArray(b)
+    ? `<ul style="margin:0 0 16px;padding-left:22px">${b.map((t) => `<li style="margin:0 0 6px">${escHtml(t)}</li>`).join('')}</ul>`
+    : p(b))).join('\n');
+  const lines = blocks.map((b, i) => (Array.isArray(b) ? b.map((t) => `- ${t}`).join('\n') : b) + (Array.isArray(blocks[i + 1]) ? '\n' : '\n\n')).join('');
+  const text = `${hi}\n\n${lines}${button ? `${button}: ${link}\n\n` : ''}${signoff.join('\n')}\n`;
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1d1d1b;font-size:16px;line-height:1.5">
+<div style="display:none;max-height:0;overflow:hidden">${escHtml(preview)}</div>
+<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:32px">
+${p(hi)}
+${body}
+${button ? `<p style="margin:24px 0"><a href="${escHtml(link)}" style="display:inline-block;background:#1d1d1b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">${escHtml(button)}</a></p>` : ''}
+<p style="margin:0">${signoff.map(escHtml).join('<br>')}</p>
+</div></body></html>`;
+  return { text, html };
+}
+
+export function refineEmail(row, link) {
+  const site = siteName(row), first = String(row.person_name || '').trim().split(/\s+/)[0];
+  const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
+  if (row.kind === 'failed') {
+    const subject = `Your refinement of ${site} didn’t finish`;
+    return { subject, ...emailPage({ preview: 'We’re investigating. No action needed.', hi, signoff: ['Sorry about this,', 'Jeremy'],
+      blocks: [`This refinement of ${site} didn’t finish and we’re investigating. We’ll email you as soon as it’s sorted. You don’t need to do anything.`] }) };
+  }
+  const fixed = row.fixed || [], open = row.open || [];
+  const blocks = [`We’ve finished the refinement of your Preserve of ${site}.`];
+  if (fixed.length) blocks.push('Appear fixed:', fixed);
+  if (open.length) blocks.push('Do not appear fixed:', open);
+  blocks.push(open.length
+    ? 'Take another look. If it’s right, press Accept Preserve. If something’s still off, mark it “Issue is not fixed” and press Request Manual Review, and our team will take it from there.'
+    : 'Take another look. If it’s right, press Accept Preserve.');
+  const preview = fixed.length || open.length ? `${fixed.length} appear fixed, ${open.length} still open. Take a look.` : 'Take a look on desktop and phone.';
+  return { subject: `Your refinement of ${site} is ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', 'Jeremy'] }) };
+}
+
+export async function sendRefineEmails(env, sql, f = fetch) {
+  const rows = await sql`select * from refine_email_outbox()`;
+  for (const row of rows) {
+    try {
+      const link = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, row.copy_id)}`;
+      const m = refineEmail(row, link);
+      const r = await f('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        // One email per round even if this runs twice before it's marked sent.
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `refine-${row.job_id}` },
+        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [row.email], subject: m.subject, text: m.text, html: m.html }),
+      });
+      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+      await sql`select mark_refine_emailed(${row.job_id})`;
+      console.log('refine email sent:', row.copy_id, row.round, row.kind);
+    } catch (e) { console.error('refine email not sent:', row.copy_id, e.message); }
+  }
+  return rows.length;
+}

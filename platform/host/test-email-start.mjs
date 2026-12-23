@@ -1,6 +1,6 @@
 // Starting with just an email and the ready email (src/email-start.js). Run: node test-email-start.mjs
 import assert from 'node:assert/strict';
-import { linkToken, readLinkToken, readyEmail, siteName, startByEmail, readyLink, sendReadyEmails, ipKey, LINK_DAYS } from './src/email-start.js';
+import { linkToken, readLinkToken, readyEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, ipKey, LINK_DAYS } from './src/email-start.js';
 
 const S = 'test-secret';
 const tok = await linkToken(S, 'k7f2qx9m', Date.UTC(2026, 11, 22));
@@ -60,4 +60,25 @@ assert.equal(sent[0].h['idempotency-key'], 'ready-k7f2qx9m'); assert.deepEqual(m
 marked.length = 0;
 await sendReadyEmails(env, outbox, async () => new Response('nope', { status: 500 }));
 assert.deepEqual(marked, [], 'not marked when the send fails');
+// The refinement emails: the round's issues in review's words; a round that stopped says so with no button.
+{
+  const row = { job_id: 'j-1', copy_id: 'k7f2qx9m', kind: 'ready', round: 1, email: 'a@b.co', person_name: 'Nia Long', title: 'Minaab', url: 'https://minaab.com', fixed: ['Logo too big'], open: ['<b>Menu</b> sticks'] };
+  const m = refineEmail(row, 'https://app.preserve.studio/?ready=x');
+  assert.equal(m.subject, 'Your refinement of Minaab is ready');
+  assert.match(m.text, /^Hi Nia,/); assert.match(m.text, /Appear fixed:\n- Logo too big/); assert.match(m.text, /Do not appear fixed:\n- <b>Menu<\/b> sticks/);
+  assert.match(m.html, /&lt;b&gt;Menu/, 'issues escaped'); assert.match(m.html, /1 appear fixed, 1 still open/);
+  const none = refineEmail({ ...row, fixed: [], open: [] }, 'l');
+  assert.doesNotMatch(none.text, /Appear fixed|not fixed/, 'no lists when the round worked on no pinned issue');
+  const failed = refineEmail({ ...row, kind: 'failed' }, 'l');
+  assert.equal(failed.subject, 'Your refinement of Minaab didn’t finish');
+  assert.match(failed.text, /investigating/); assert.doesNotMatch(failed.html, /Review your Preserve/);
+  const got = [], done = [];
+  const box = async (strings, ...vals) => (strings.join('?').includes('refine_email_outbox') ? [row] : (done.push(vals[0]), []));
+  await sendRefineEmails(env, box, async (u, o) => { got.push({ b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+  assert.equal(got.length, 1); assert.equal(got[0].h['idempotency-key'], 'refine-j-1'); assert.match(got[0].b.text, /\?ready=k7f2qx9m\./);
+  assert.deepEqual(done, ['j-1']);
+  done.length = 0;
+  await sendRefineEmails(env, box, async () => new Response('nope', { status: 500 }));
+  assert.deepEqual(done, [], 'refine: not marked when the send fails');
+}
 console.log('email start: all checks pass');
