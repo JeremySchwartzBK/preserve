@@ -2091,6 +2091,11 @@ export const INTRO_INIT = () => {
       const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
       if (k.length < 2) continue;
       const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
+      // Started while the page was being scrolled, or just after: the part answering the scroll, not opening. Noted,
+      // so a part that also follows the scroll keeps only its opening (Hadrian's opening words on a phone: the
+      // capture's first scroll sent them out and back, two more animations, and the opening was dropped with them;
+      // custom-built sites, round 4, 2026-12-23).
+      if (now - scrolled < 1500) rec.sc = 1;
       // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
       // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
       // Not so where it was taken away only once it had run to its end (a motion library writes the end look on the
@@ -2136,6 +2141,30 @@ export const INTRO_INIT = () => {
   document.addEventListener('DOMContentLoaded', () => { for (const e of document.body.getElementsByTagName('*')) if (first(e)) e.__pvIn0 = lookOf(e); }, { once: true });
 };
 
+// See the call: a silent film that starts itself has "muted" written in the page. -> films given it
+export function writeMuted() { let n = 0; for (const v of document.querySelectorAll('video[autoplay]')) if ((v.muted || v.defaultMuted) && !v.hasAttribute('muted')) { v.setAttribute('muted', ''); n++; } return n; }
+
+// A part given its opening stands at that opening's end when the page is saved. A part the site's script draws
+// again later (a framework redrawing the page as the capture tries other widths) comes back in its own start look and,
+// waiting to be scrolled to, may stay there: Hadrian's two buttons under the hero were saved unseen and moved down,
+// and since the copy's reveal script passes over a part that is unseen, the hero had no buttons at all (custom-built
+// sites, round 4, 2026-12-23). Its end look is written on it. Not on Squarespace until a site check there.
+// PRESERVE_OFF=openingsAtEnd -> parts set
+export function openingsAtEnd() {
+  let n = 0;
+  const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
+  for (const e of document.querySelectorAll('[data-pv-reveal]')) {
+    let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
+    if (!(c && c.f < 0 && c.a && c.a.length) || c.a.some((x) => x.pe)) continue;
+    const last = c.a[0].k[c.a[0].k.length - 1], cs = getComputedStyle(e);
+    const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, cs[p]) !== norm(p, last[p]));
+    if (!off.length) continue;
+    for (const p of off) e.style.setProperty(p.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), last[p]);
+    n++;
+  }
+  return n;
+}
+
 // The first screen's opening animations as seen by INTRO_INIT, marked for the reveal script: played at once, after the
 // same delay. Each must end on the part's look as saved.
 export async function markIntros(page) {
@@ -2156,7 +2185,7 @@ export async function markIntros(page) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
-      l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
+      l.a = l.a.filter((x) => !x.cut && !(x.sc && tiedToo && e.hasAttribute('data-pv-scroll') && l.a.some((y) => !y.sc && !y.cut))); if (!l.a.length) continue;
       if (l.again || (l.againS && !(tiedToo && e.hasAttribute('data-pv-scroll'))) || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-view]')) continue;
       // A part that also follows the scroll (cards that fly to their places as the page opens and then drift apart
       // as it is scrolled: The Creator Accountant, 2026-12-22; the copy had them simply there). Its own opening plays
@@ -6075,6 +6104,11 @@ export async function capture(url, outDir) {
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and
+    // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
+    // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
+    if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
