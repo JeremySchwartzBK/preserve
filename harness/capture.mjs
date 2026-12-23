@@ -2601,7 +2601,21 @@ export async function scrollLinked(page) {
     // Heavily smoothed ones creep the last little way for seconds (aPear's wall of project shots, a Webflow interaction
     // with smoothing: still a hair off after three seconds, so it read as moving by itself and was left frozen):
     // within half a pixel of the last look counts as settled, and a creep of under three is not a timer.
-    for (let t = 0; t < 20; t++) { await sleep(250); b = await read(); if (b.every((v, i) => same(v, a[i]) || close(v, a[i], 0.6, 0.003))) break; a = b; }
+    // (A piece already seen moving while the page stood still is not waited for again: one that never rests made
+    // every place take the full five seconds, the walk ran out of its four minutes part way down, and nothing on
+    // the page was kept as tied to the scroll; what followed then read places never sampled and the whole step
+    // ended in an error, on both layouts. ReqSuite's hero screens tilt as the page scrolls and stood flat in the
+    // copy; Webflow clean test, 2026-12-23. And one still changing at the end of the five seconds is moving by
+    // itself, however slowly: that page's badge turns a degree or two every quarter second, under what the look
+    // after counts as a timer, so it was never set aside. PRESERVE_OFF=scrollSkipRestless)
+    const restless = (i) => !ruleOff('scrollSkipRestless') && timed.has(i);
+    for (let t = 0; t < 20; t++) {
+      await sleep(250); b = await read();
+      const moved = b.map((v, i) => (restless(i) || same(v, a[i]) || close(v, a[i], 0.6, 0.003) ? -1 : i)).filter((i) => i >= 0);
+      if (!moved.length) break;
+      if (t === 19 && !ruleOff('scrollSkipRestless')) for (const i of moved) timed.add(i);
+      a = b;
+    }
     const c = await read(); await sleep(250); const d = await read();
     c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) timed.add(i); });
     samples.push(d);
@@ -2610,8 +2624,9 @@ export async function scrollLinked(page) {
   const once = new Set();
   for (let j = ys.length - 1; j >= 0; j -= 3) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(250);
+    if (!samples[j]) continue;  // the walk down stopped before this place
     let v = await read();
-    for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
+    for (let t = 0; t < 20; t++) { await sleep(250); const w = await read(); if (w.every((x, i) => (!ruleOff('scrollSkipRestless') && timed.has(i)) || same(x, v[i]) || close(x, v[i], 0.6, 0.003))) break; v = w; }
     // A smoothed piece stops a little short of its place, from below going down and from above coming up: the
     // further it travels, the more room it gets (a twentieth of its whole travel).
     // Only where it can be seen: a site's code that moves a picture in step with the scroll only while its section is in
