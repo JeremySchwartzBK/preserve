@@ -29,6 +29,11 @@ try {
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-not-held'], [], 'a copy that holds it passes');
   assert.equal(compareBehavior(live, lost, 'desktop')['top-bar-not-held'].length, 1, 'a copy that lets it go is found: ' + JSON.stringify(lost.top));
   assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-not-held'], [], 'a bar only the copy holds is not this finding');
+  // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
+  assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
+  assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
+  assert.deepEqual(compareBehavior(live, lost, 'desktop')['top-bar-stays'], [], 'nor one only the live page holds');
+  process.env.PRESERVE_OFF = 'topBarStays'; assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
   const ls = await probe('liveshort', false), cs = await probe('lostshort', true);
   assert.deepEqual(compareBehavior(ls, cs, 'desktop')['top-bar-not-held'], [], 'a page too short to look twice is left alone');
   process.env.PRESERVE_OFF = 'topBarHeld';

@@ -494,7 +494,7 @@ export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 // Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
 export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -532,5 +532,12 @@ export function compareBehavior(live, copy, layout) {
   }
   // A bar held across the window's top down the live page (at both depths looked at) that the copy holds at neither.
   if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
+  // The other way round: no bar is across the top at either depth on the live page, and one is at both in the copy.
+  // A header that slides away as the page goes down and comes back going up was never watched by the capture where
+  // the window takes hold of it only after the first scroll, and the copy's header stayed over the page all the way
+  // down; the check read the copy as matching (Lobie, seen by eye; Shopify working set, 2026-12-23). The check goes
+  // down the page, so a header that turns with the direction is away at both depths. With topBarHeld's platforms.
+  // PRESERVE_OFF=topBarStays
+  if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
   return lost;
 }
