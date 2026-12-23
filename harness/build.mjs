@@ -632,11 +632,17 @@ function out3(t){return 1-Math.pow(1-t,3)}
 // A strip that starts over (S.loop) does so before it moves, as the live page does: a press that would run past the
 // first copies begins from the matching place among them, so the pictures gliding in are the ones that stay, and their
 // own fade plays while they glide instead of as a blink after the strip has come to rest (Spartan's reel, 2026-12-16).
-function step(d){var to=lim((tgt!==null?tgt:Math.round(pos))+d*S.by);
+function move(dd){var to=lim((tgt!==null?tgt:Math.round(pos))+dd);
 if(S.inf&&S.loop){var c0=S.cur[0],sh=to<c0?S.loop:to>=c0+S.loop?-S.loop:0;if(sh){pos+=sh;to+=sh}}
 tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
+function step(d){move(d*S.by)}
 function bindS(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();step(d);auto()},true)})}
 bindS('data-pv-gal-next',1);bindS('data-pv-gal-prev',-1);
+// A strip's slide pickers (its dots): each goes to the place its slide was saved at, the short way round where the
+// strip goes round. They were marked and never wired here, so the dots of all three of Salesboat's slideshows did
+// nothing in the copy (Webflow working set, 2026-12-23). Off with window.__pvNoStripPick set before this script.
+if(cfg.pick&&!window.__pvNoStripPick)[].forEach.call(document.querySelectorAll('[data-pv-gal-pick^="'+cfg.id+':"]'),function(b){var k=cfg.pick[+b.getAttribute('data-pv-gal-pick').split(':')[1]];if(!(k>=0)||S.cur[k]==null)return;
+b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();var dd=S.cur[k]-(tgt!==null?tgt:Math.round(pos));if(S.inf){var M=S.loop||N;dd=((dd%M)+M)%M;if(dd>M/2)dd-=M}if(dd)move(dd);auto()},true)});
 var timer=null;function auto(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;timer=setTimeout(function tick(){if(!document.hidden&&!d0)step(1);timer=setTimeout(tick,cfg.auto)},cfg.auto)}
 var d0=null,drag=false;
 if(S.drag){g.addEventListener('pointerdown',function(e){if(e.button||(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]')))return;d0={x:e.clientX,y:e.clientY,on:false,p:pos};drag=false},true);
