@@ -39,7 +39,9 @@ EU_STREET = re.compile(r'\b(?:[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)er)\s+)?[\wÀ-ſ-
 NL_CITY = re.compile(r'\b\d{4}\s?[A-Z]{2}\s+[A-ZÀ-Þ][\wÀ-ſ-]+\b')
 EU_CITY = re.compile(r'\b(\d{4,5})\s+([A-ZÀ-Þ][\wÀ-ſ-]+)\b')
 # Left over after the rewrite: postcodes in a shape we don't place; reported so the quality check can hold the copy.
-FOREIGN = re.compile(r'\b(?:[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}|[A-Z]\d[A-Z]\s\d[A-Z]\d)\b'
+# (The British and Canadian shapes in capitals only, as they are written: "P2P 1x1 Promo Card", a picture's name,
+# held Bridgewater's copy as an address left in, custom-built sites, round 4, 2026-12-23.)
+FOREIGN = re.compile(r'(?-i:\b(?:[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}|[A-Z]\d[A-Z]\s\d[A-Z]\d)\b)'
                      r'|\b[\wÀ-ſ-]+(?:str\.|stra(?:ss|ß)e|weg|gasse|platz|laan|straat|gade|vej|rue|via|calle|avenida)\s*\d+[a-z]?\b'
                      r'|\b(?:rue|via|calle|avenida|avenue|boulevard)\s[\wÀ-ſ\' -]{2,40},?\s*\d{4,5}\b', re.I)
 # Map blocks carry the exact spot as coordinates; zero them so the copy can't place the business on a map.

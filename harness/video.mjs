@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
+import { ruleOff } from './rules.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 export const MAX_SECONDS = 60; // longer clips are cut; background loops are normally 10-30 s
@@ -21,6 +22,23 @@ export function findVideos(html) {
   const t = html.replace(/&quot;/g, '"').replace(/\\\//g, '/');
   for (const m of t.matchAll(/"alexandriaUrl"\s*:\s*"(https:\/\/video\.squarespace-cdn\.com\/[^"]+?\/)\{variant\}"/g)) out.add(m[1]);
   return [...out];
+}
+
+// Silent films a Mux player starts by itself (<mux-player>, <mux-video> with autoplay and muted: a looping preview
+// over a "Play video" button). The player draws its film inside its own shadow root from a stream, so the copy had
+// a still where Harvey's previews moved (custom-built sites, round 4, 2026-12-23). Its public stream is read from its
+// playback id and saved like a Squarespace one. Signed streams (a playback token) are left as stills. A film the
+// player waits to be pressed for stays a still too. -> [{ base, master }], base being the address the files go under.
+export const MUX_SEL = 'mux-player[playback-id],mux-video[playback-id]';
+export function muxBase(id) { return `https://stream.mux.com/${id}/`; }
+export function findMuxFilms(html) {
+  const out = new Map();
+  for (const m of html.matchAll(/<mux-(?:player|video)\b[^>]*>/g)) {
+    const tag = m[0], id = (/\splayback-id="([A-Za-z0-9]+)"/.exec(tag) || [])[1];
+    if (!id || /\s(playback-token|tokens)=/.test(tag) || !/\sautoplay(=|\s|>)/.test(tag) || !/\smuted(=|\s|>)/.test(tag)) continue;
+    out.set(muxBase(id), { base: muxBase(id), master: `https://stream.mux.com/${id}.m3u8` });
+  }
+  return [...out.values()];
 }
 
 // Video blocks meant to be clicked and watched: a video block (not a section background) whose own settings don't
@@ -46,7 +64,9 @@ export const videoUrl = (base, size, ext) => `${base}preserve-${size}.${ext}`;
 // ffmpeg runs at lower priority (nice) and without blocking: videos are converted while the browser is still recording
 // the page (startVideos), so a page with two long background videos no longer adds minutes at the end of the capture
 // (State of Sage, 2026-12-04: about 2 of its 9 minutes were two videos converted one after the other at the end).
-const ffAsync = (args) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', ...args], { timeout: 600000, maxBuffer: 1 << 20 }, (e, _o, stderr) => (e ? reject(Object.assign(e, { stderr })) : resolve())));
+// (Through the same web proxy as the browser, where there is one: ffmpeg reads http_proxy only.)
+const FF_ENV = process.env.http_proxy || !process.env.HTTPS_PROXY ? process.env : { ...process.env, http_proxy: process.env.HTTPS_PROXY };
+const ffAsync = (args) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', ...args], { timeout: 600000, maxBuffer: 1 << 20, env: FF_ENV }, (e, _o, stderr) => (e ? reject(Object.assign(e, { stderr })) : resolve())));
 const ff = ffAsync;
 
 // The poster shows until the video has streamed in, which on a phone can take seconds. Many clips open on a black
@@ -67,26 +87,27 @@ export async function poster(src, scale, jpg) {
 
 // One video: its stream joined into one file, then the four web versions and two posters. Returns the files made
 // (address, path on disk, type) and a report line; nothing is written to the copy yet.
-// `playlist`: the stream's own playlist address, for a stream that is not Squarespace's (streamVideos below): only its
-// stream lines are read (a playlist can also list still-frame streams), one that lists the pieces itself is the
-// stream, and so is a DASH list, which ffmpeg reads whole.
-async function convertVideo(base, request, tmp, watch = false, playlist = '') {
+// (A stream whose list is not at base + "playlist.m3u8" names it, masterUrl: a Mux one, or any stream a page plays
+// that is not Squarespace's (streamVideos below). Of such a list only the stream lines are read (it can also list
+// still-frame streams), one that lists the pieces itself is the stream, and so is a DASH list, which ffmpeg reads whole.)
+async function convertVideo(base, request, tmp, watch = false, masterUrl = base + 'playlist.m3u8') {
   const r = { base, ok: false, ...(watch ? { sound: true } : {}) };
   const files = [];
   try {
     const t0 = Date.now();
-    const pl = playlist || base + 'playlist.m3u8';
-    const dash = !!playlist && /\.mpd(\?|$)/i.test(playlist);
-    const master = dash ? '' : await (await request.get(pl, { timeout: 30000 })).text();
-    // Highest-resolution variant playlist.
-    let variants = [...master.matchAll(playlist ? /#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+)x(\d+)[^\n]*\n+([^#\s]\S*)/g : /RESOLUTION=(\d+)x(\d+)[^\n]*\n(\S+)/g)].map((m) => ({ w: +m[1], h: +m[2], url: new URL(m[3], pl).href })).sort((a, b) => b.w - a.w);
-    if (playlist && !variants.length && (dash || /#EXTINF/.test(master))) variants = [{ w: 0, h: 0, url: pl }];
+    const own = masterUrl !== base + 'playlist.m3u8';
+    const dash = own && /\.mpd(\?|$)/i.test(masterUrl);
+    const master = dash ? '' : await (await request.get(masterUrl, { timeout: 30000 })).text();
+    // Highest-resolution variant playlist (of a named list at most 1920 wide: we make 1280 at the most).
+    const all = [...master.matchAll(own ? /#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+)x(\d+)[^\n]*\n+([^#\s]\S*)/g : /RESOLUTION=(\d+)x(\d+)[^\n]*\n(\S+)/g)].map((m) => ({ w: +m[1], h: +m[2], url: new URL(m[3], masterUrl).href })).sort((a, b) => b.w - a.w);
+    let variants = own ? [...all.filter((v) => v.w <= 1920), ...all.filter((v) => v.w > 1920)] : all;
+    if (own && !variants.length && (dash || /#EXTINF/.test(master))) variants = [{ w: 0, h: 0, url: masterUrl }];
     if (!variants.length) throw new Error('no variants in playlist');
     fs.mkdirSync(tmp, { recursive: true });
     const src = path.join(tmp, hash(base) + '.mp4');
     // A video to watch takes its sound along: Squarespace serves it as its own stream beside the pictures.
     const audio = watch && (/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="([^"]+)"/.exec(master) || [])[1];
-    if (audio) await ff(['-i', variants[0].url, '-i', new URL(audio, pl).href, '-map', '0:v:0', '-map', '1:a:0', '-t', String(WATCH_MAX_SECONDS), '-c', 'copy', src]);
+    if (audio) await ff(['-i', variants[0].url, '-i', new URL(audio, masterUrl).href, '-map', '0:v:0', '-map', '1:a:0', '-t', String(WATCH_MAX_SECONDS), '-c', 'copy', src]);
     else await ff(['-i', variants[0].url, '-t', String(watch ? WATCH_MAX_SECONDS : MAX_SECONDS), '-c', 'copy', src]);
     if (watch) r.sound = !!audio;
     r.source = `${variants[0].w}x${variants[0].h}`;
@@ -120,6 +141,8 @@ const tmpDir = (outDir) => path.join(outDir, 'video-tmp');
 export function startVideos(outDir, html, request, started = new Map()) {
   const watch = watchVideos(html);
   for (const base of findVideos(html)) if (!started.has(base)) started.set(base, convertVideo(base, request, tmpDir(outDir), watch.has(base)));
+  // PRESERVE_OFF=muxFilms: Mux players stay stills, as before.
+  if (!ruleOff('muxFilms')) for (const f of findMuxFilms(html)) if (!started.has(f.base)) started.set(f.base, convertVideo(f.base, request, tmpDir(outDir), false, f.master));
   return started;
 }
 

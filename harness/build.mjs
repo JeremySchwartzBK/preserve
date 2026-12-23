@@ -33,6 +33,9 @@ const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSe
 // Cosmetics' sixteen, Detour Coffee, Shopify round 4, 2026-12-22). One with a recorded press of its own keeps it.
 // So does one that names a drawer it opens (aria-controls) when no press of it was recorded: nothing in the copy
 // opens that drawer (Mackage's "Choose options" on every product card but the first, 2026-12-22).
+// And where the recorded press of a buying button opens a window that has nothing to show in the copy, the note is
+// shown after all: Mackage's quick-buy window is drawn by its component's own inner structure, which the copy does
+// not have, so the one recorded "Choose options" opened nothing and said nothing (buy-button-no-note, 2026-12-23).
 // An arrow or dot one of our own players answers is left to it, wherever it sits: Horizon puts a product card's
 // picture arrows inside the card's link, so every press of one showed the "links are disabled" note and moved
 // nothing (mycedarandstone and two more Horizon stores, Shopify round 2).
@@ -45,10 +48,11 @@ document.addEventListener('click',function(e){if(e.target.closest&&e.target.clos
 if(!a){var b=e.target.closest&&e.target.closest('button,[role=button],input[type=button]');if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}}
 if(!a)return;
 if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
-if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]'))return;
-if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at')))return;
+if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]')){if(buy)shown(a);return}
+if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at'))){if(buy)shown(a);return}
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
+function shown(a){var id=a.getAttribute('aria-controls'),g=id&&document.getElementById(id);if(!g)return;setTimeout(function(){var q=g.querySelectorAll('*');for(var i=0;i<q.length&&i<400;i++){var r=q[i].getBoundingClientRect();if(r.width>40&&r.height>40&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth)return}toast(FORM)},500)}
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
 
@@ -1116,11 +1120,32 @@ export function embedFilms($) {
   });
   return n;
 }
+// A Wistia player (a box with "wistia_embed wistia_async_<id>" that Wistia's script fills): it is no frame, so the copy
+// kept its first picture and big play button, and a press did nothing (Guardian Direct's ten stories, custom-built
+// sites, round 4, 2026-12-23). Its box now starts Wistia's own player in a frame, like the films above: on a press, or
+// by itself once in view when the box asks for a silent start (autoPlay=true with muted=true or silentAutoPlay).
+// Other platforms only. PRESERVE_OFF=embedWistia
+export function wistiaFilms($) {
+  if (!otherPlatform() || ruleOff('embedWistia')) return 0;
+  let n = 0;
+  $('.wistia_embed').each((_, el) => {
+    const box = $(el), cls = box.attr('class') || '';
+    if (box.closest('[data-pv-embed],[data-pv-bgvideo]').length) return;
+    const id = (/(?:^|\s)wistia_async_([0-9a-z]{6,16})(?:\s|$)/.exec(cls) || [])[1]; if (!id) return;
+    const on = (k) => new RegExp(`(?:^|\\s)${k}=true(?:\\s|$)`).test(cls);
+    const auto = on('autoPlay') && (on('muted') || /(?:^|\s)silentAutoPlay=(true|allow)(?:\s|$)/.test(cls));
+    const l = /(?:^|\s)endVideoBehavior=loop(?:\s|$)/.test(cls);
+    box.attr('data-pv-embed', JSON.stringify({ p: 'wistia', id, ...(auto ? { m: 1, ...(l ? { l: 1 } : {}) } : {}) }));
+    if (auto) box.attr('data-pv-embed-auto', '');
+    n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
-if(c.p==='bunny'){if(!/^\\d+$/.test(c.lib||''))return;f.src='https:/'+'/iframe.mediadelivery.net/embed/'+c.lib+'/'+c.id+'?autoplay=true&preload=true&responsive=true'+(c.m?'&muted=true':'')+(c.l?'&loop=true':'')}else{
+if(c.p==='bunny'){if(!/^\\d+$/.test(c.lib||''))return;f.src='https:/'+'/iframe.mediadelivery.net/embed/'+c.lib+'/'+c.id+'?autoplay=true&preload=true&responsive=true'+(c.m?'&muted=true':'')+(c.l?'&loop=true':'')}else if(c.p==='wistia'){f.src='https:/'+'/fast.wistia.net/embed/iframe/'+c.id+'?autoPlay=true&playsinline=true'+(c.m?'&muted=true&silentAutoPlay=allow':'')+(c.l?'&endVideoBehavior=loop':'')}else{
 f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
 :'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
 if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1'}
@@ -2904,6 +2929,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       });
       if (!ruleOff('openedFilms')) openedFilms($);
       if (!ruleOff('embedFilms')) embedFilms($);
+      wistiaFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
