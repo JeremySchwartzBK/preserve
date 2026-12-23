@@ -260,8 +260,11 @@ export const store = {
     const { error } = await sb.from('copy_pin').update({ kind: 'tour', ...(f ? { body: f.body, meta: f.meta } : {}) }).eq('id', pid).eq('kind', 'tour-draft');
     if (error) alert(say(error)); await refresh(); return !error;
   },
-  async keepAllPins(id) {
-    const { error } = await sb.from('copy_pin').update({ kind: 'tour' }).eq('copy_id', id).eq('kind', 'tour-draft');
+  // stopsOnly: the Tour already has an intro card, so a suggested intro stays a suggestion (one intro per Tour).
+  async keepAllPins(id, { stopsOnly } = {}) {
+    let q = sb.from('copy_pin').update({ kind: 'tour' }).eq('copy_id', id).eq('kind', 'tour-draft');
+    if (stopsOnly) q = q.not('block_id', 'is', null);
+    const { error } = await q;
     if (error) alert(say(error)); await refresh(); return !error;
   },
   setPageLeftOut: (id, pid, out) => rpc('set_page_left_out', { cid: id, pid, left_out: !!out }).then(() => null, say),
