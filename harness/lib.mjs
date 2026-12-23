@@ -559,7 +559,11 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
 export function keepOwnLayers([recorded, fresh, byPress] = []) {
   let n = 0;
-  const keep = (e) => { e.removeAttribute('data-preserve-promo'); if (/display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); n++; };
+  // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
+  // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
+  // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)
+  const show = (e) => { if (!e.hasAttribute('data-pv-hide') && /display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); };
+  const keep = (e) => { e.removeAttribute('data-preserve-promo'); show(e); n++; };
   if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas) keep(e); }
   // And once the presses are saved (`recorded`): a marked layer that a saved press changes, pressed from a control
   // outside it (the menu button; never the layer's own close button), is that control's layer.
@@ -571,7 +575,7 @@ export function keepOwnLayers([recorded, fresh, byPress] = []) {
     let by = []; try { by = [...document.querySelectorAll(`[aria-controls~="${CSS.escape(e.id)}"],a[href="#${CSS.escape(e.id)}"]`)]; } catch {}
     by = by.filter((b) => !e.contains(b) && (!recorded || b.hasAttribute('data-pv-at')));
     if (!by.length) continue;
-    e.removeAttribute('data-preserve-promo'); if (/display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); n++;
+    keep(e);
   }
   return n;
 }
