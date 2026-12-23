@@ -124,14 +124,17 @@ export function settleHoverVideos() {
 // (custom-built sites, round 3, 2026-12-23) has eight silent films, one to a screen, each started when it comes in
 // and emptied when it goes; none was marked, and all eight stood still in the copy.
 export async function visitSilentVideos(page) {
-  return page.evaluate(async () => {
+  return page.evaluate(async (other) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const mark = (v) => { v.__pvSeenPlay = 1; };
     const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
     for (const v of document.querySelectorAll('video')) {
       if (seen >= 12 || performance.now() - t0 > 30000) break;
       if (!(v.muted || v.volume === 0) || v.hasAttribute('data-pv-vhov')) continue;
-      if (v.hasAttribute('autoplay') || (v.played && v.played.length)) continue;
+      // (One with an "autoplay" of its own that the page keeps still until it is in view counts too: Hadrian's factory
+      // film, 1,000 px down the desktop page, stood at its start when the capture ended, was taken for one the page
+      // holds for good, and stood still in the copy; custom-built sites, round 5, 2026-12-23. Other platforms only.)
+      if ((v.hasAttribute('autoplay') && !(other && v.paused && !v.currentTime)) || (v.played && v.played.length)) continue;
       const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
       seen++; v.scrollIntoView({ block: 'center' });
       for (let ms = 0; ms < 3000 && !v.played.length; ms += 250) await sleep(250);
@@ -139,7 +142,7 @@ export async function visitSilentVideos(page) {
     }
     if (seen) scrollTo(0, y0);
     return n;
-  }).catch(() => 0);
+  }, otherPlatform() && !ruleOff('heldFilmVisit')).catch(() => 0);
 }
 
 // A silent film that plays by itself and has no "loop" of its own can still go round on the live page: the site's code
