@@ -1152,6 +1152,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
             const inner = [...(window.__pvHin || [])].filter((e) => e.isConnected && e !== t && t.contains(e));
             if (!inner.length) return null;
             const own = (e) => inner.some((x) => x === e || x.contains(e)), n0 = L.ch.length + (L.sc || []).length;
+            // (Left out of the state, still put back with the rest: dropped without that, a menu the large part's
+            // turn had opened was opened again by our own undo of what followed, after the store had shut it, and
+            // SoccerMaxx's copy was saved with its Apparel menu open over every screen, 2026-12-23.)
+            L.rest = (L.rest || []).concat(L.ch.filter((x) => own(x[0])));
             L.ch = L.ch.filter((x) => !own(x[0])); if (L.sc) L.sc = L.sc.filter((x) => !own(x[0]));
             return { lost: n0 - L.ch.length - (L.sc || []).length, left: L.ch.length + (L.sc || []).length + L.fresh.length };
           }, c.i).catch(() => null);

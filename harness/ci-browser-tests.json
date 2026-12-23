@@ -462,6 +462,7 @@
   {"name": "A hover a script plays frame by frame moves the same way in the copy, arriving and leaving", "file": "test-acts-hover-movement.mjs", "secs": 25},
   {"name": "A row that pointing at a card scrolls along does so in the copy", "file": "test-acts-hover-scrolls.mjs", "secs": 25},
   {"name": "A row and its cards that both answer the pointer are a hover each", "file": "test-acts-hover-inner-own.mjs", "secs": 90},
+  {"name": "A menu opened during its holder's hover turn is not opened again by the undo", "file": "test-acts-hover-inner-undo.mjs", "secs": 60},
   {"name": "A menu left open by the recorder's own short visit is closed before the next menu link is tried", "file": "test-acts-hover-stuck.mjs", "secs": 40},
   {"name": "The presses begin with the pointer on nothing: a header that changes while pointed at is saved as a visitor finds it", "file": "test-acts-from-rest.mjs", "secs": 90},
   {"name": "A pop-up that opens during the press pass does not cost the page its controls", "file": "test-acts-late-popup.mjs", "secs": 120},
