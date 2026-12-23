@@ -300,7 +300,11 @@ export function compareControls(live, copy, prof) {
     }
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
-    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE)
+    // Where the live part itself shows bare background mid-move (a row of product cards on a plain backdrop), the
+    // share swings with the instant of each photo: Cranks and Coffee's row, moving alike on both pages, read 40% in
+    // the copy and 28% live and the copy was held (Shopify working set, 2026-12-23). The copy's share must then also
+    // be twice the live one. PRESERVE_OFF=gapTwice
+    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE && (ruleOff('gapTwice') || c.gap >= 2 * Math.max(0, l.gap)))
       lost['control-moves-differently'].push({ at, detail: `${prof}: after pressing ${l.kind} in ${where(k)}, ${Math.round(c.gap * 100)}% of the part shows bare background mid-move in the copy, ${Math.round(Math.max(0, l.gap) * 100)}% on the live page` });
     const ls = l.style || {}, cs = c.style || {};
     const thin = ls.strokeWidth > 0 && cs.strokeWidth > 0 && Math.abs(ls.strokeWidth - cs.strokeWidth) / ls.strokeWidth > 0.25;
