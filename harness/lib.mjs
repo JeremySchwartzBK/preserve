@@ -803,6 +803,24 @@ export function markPromos() {
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
+  // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
+  // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned
+  // box in a lower corner, in a very high layer, around a control that opens a dialog and is named for talking, with
+  // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
+    let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
+    if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
+    const r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (area < 400 || area > innerWidth * innerHeight * 0.08) continue;
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    let z = 0; for (let a = e; a && a !== document.documentElement; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0);
+    if (z < 1000 || e.querySelector('a[href],input,textarea,select,video,canvas')) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
   // A feedback service's tab: an add-on's own element put at the end of the page (a name with a dash, under <body>),
   // drawing a small control pinned to a side of the window inside its sealed part. New York Cares' live phone page
   // showed Usersnap's "Feedback" tab (<us-button>) on the right edge some visits and not others; the copy rightly had
