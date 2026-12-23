@@ -1015,6 +1015,11 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // (its window stood clear), so the press is the window's, and left out it did nothing in the copy (Capital
     // Group's "watch the film" button, 2026-12-23). PRESERVE_OFF=filmOpensWithPress
     const film = !!films0 && await page.evaluate(([was, seen]) => [...document.querySelectorAll('video')].some((v, k) => k < was.length && v.paused !== was[k] && (!seen || seen[k] !== false)), [films0, filmsSeen0]).catch(() => false);
+    // A film the press set going that could not be seen before it (the film in the window it opened) is noted,
+    // data-pv-fplay, here and once more before the press is undone (a film can take a moment to start): the copy's
+    // player starts it when the window shows. Noted while it plays, since the site's own closing stops it again.
+    const noteFplay = () => (films0 && filmsSeen0 && !film && !ruleOff('filmPlaysOnOpen') ? page.evaluate(([was, seen]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && was[k] && !v.paused) v.setAttribute('data-pv-fplay', ''); }), [films0, filmsSeen0]).catch(() => {}) : null);
+    await noteFplay();
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     // A press the site's own router has already taken to another page in place counts as one that leaves at once:
@@ -1181,6 +1186,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           // (The pointer leaves the other control before the look is compared: its tint under the pointer is not the page's state.)
           for (const j of sibs.slice(0, 4)) { const qj = await where(j); if (!qj) continue; await press(qj); await page.mouse.move(away.x, away.y, { steps: 3 }); if (await closed()) { undo.sib = j; setRest.set(grp.g, j); break; } }
         }
+        await noteFplay();
         if (undo.sib === undefined) {
         // (Not a second press for a script-only link's window: what is under that spot now is the window itself, and
         // a press there can follow a link in it or open the next one.)
