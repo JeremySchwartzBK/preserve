@@ -463,8 +463,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // of them going away read as parts "drawn in" on New York Cares, whose copy, its pictures simply there, had lost
         // nothing: custom-built sites, round 2, 2026-12-22.)
         const frame = e.tagName === 'IMG' || (e.getElementsByTagName('img').length + e.getElementsByTagName('video').length + e.getElementsByTagName('iframe').length === 1);
+        // (Nor any mark over such a frame while its picture is still on its way, whatever its size: over a small
+        // picture, the 48 by 48 faces in New York Cares' community cards, the spinner covers most of it and was read as
+        // six parts "drawn in" again: custom-built sites, round 4, 2026-12-23.)
+        const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2); })();
         let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
-          if (frame && parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16) continue;
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16)) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
