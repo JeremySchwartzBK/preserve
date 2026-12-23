@@ -213,6 +213,7 @@
   {"name": "A slideshow that fades between photos keeps the fade in the copy and plays it once", "file": "test-gallery-fade.mjs", "secs": 60},
   {"name": "A class the site switches on the page root on a timer is found, replayed and its dots answer", "file": "test-class-cycle.mjs", "secs": 90},
   {"name": "A slideshow that changes slide in stages fades both ways in the copy and skips no slide", "file": "test-gallery-stages.mjs", "secs": 120},
+  {"name": "A fade the site writes frame by frame is played, and gallery slides keep no entrance", "file": "test-gallery-staged-fade.mjs", "secs": 120},
   {"name": "Two galleries on one page: one's steps are not written as a look for the other's parts", "file": "test-own-css-gallery-apart.mjs", "secs": 150},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
   {"name": "An image block caption set to slide up waits until its picture is half on screen", "file": "test-card-reveal.mjs", "secs": 4},
