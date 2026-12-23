@@ -2359,6 +2359,29 @@ function settleTimedParts($) {
   return n || drop();
 }
 const WAITS_FOR_PAGE = /(?:jQuery|\$)\s*\(\s*document\s*\)\s*\.\s*ready\s*\(|(?:jQuery|\$)\s*\(\s*(?:async\s+)?function\b|addEventListener\(\s*['"](?:DOMContentLoaded|load)['"]/;
+// A mark the owner's code leaves on a part once it has set the part up, and looks for first so as not to set it up
+// twice (data-…-ready="1"). The page was saved after the code had run, mark and all, so in the copy the same code
+// found its mark, took the part as set up and left: a carousel that could not be dragged or moved by its arrows
+// (first-copy fix, 2026-12-22). The names are read from the kept code itself: a data attribute it both writes and
+// looks for, whose name ends in a word for "set up". The saved marks are taken off; the code puts them back.
+const GUARD_WORD = /(?:ready|init|inited|initiali[sz]ed|loaded|bound|setup|mounted|enhanced|processed)$/i;
+function initGuards(code) {
+  const names = new Set(), attr = (d) => 'data-' + d.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+  for (const m of code.matchAll(/(?:setAttribute|\.attr)\(\s*['"](data-[\w-]+)['"]\s*,/g)) names.add(m[1]);
+  for (const m of code.matchAll(/\.dataset\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)) names.add(attr(m[1]));
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [...names].filter((n) => {
+    if (!GUARD_WORD.test(n)) return false;
+    const camel = n.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    return new RegExp(`(?:getAttribute|hasAttribute)\\(\\s*['"]${esc(n)}['"]\\s*\\)|\\.attr\\(\\s*['"]${esc(n)}['"]\\s*\\)|\\[${esc(n)}[\\]=~^$*|]|\\.dataset\\.${esc(camel)}\\b(?!\\s*=(?!=))`).test(code);
+  });
+}
+function dropInitGuards($, code) {
+  if (ruleOff('ownerInitGuards')) return 0;
+  let n = 0;
+  for (const name of initGuards(code)) $(`[${name}]`).each((_, e) => { $(e).removeAttr(name); n++; });
+  return n;
+}
 function ownerScriptKind($, el, captured = CAPTURED) {
   if ($(el).attr('src')) return null;
   const type = ($(el).attr('type') || '').toLowerCase();
@@ -2557,7 +2580,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2594,6 +2617,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       const ok = !/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? ownerScriptKind($, el) : null;
       if (libs.has(el)) { if (outName !== 'mobile.html') report.scripts.push({ keep: true, kind: 'library the owner code uses', what: ($(el).attr('src') || '').slice(0, 140) }); $(el).attr('data-pv-ownlib', ''); return; }
       const c = (/ld\+json|application\/json|application\/x-preserve-acts/.test($(el).attr('type') || '') ? { keep: true, kind: 'data' } : ok === 'plain' ? { keep: true, kind: 'site owner code (self-contained)', what: ($(el).html() || '').trim().slice(0, 100) } : ok === 'jquery' ? { keep: true, kind: 'site owner code (uses jQuery)', what: ($(el).html() || '').trim().slice(0, 100) } : { keep: false, kind: 'all scripts dropped' });
+      if (/^site owner code/.test(c.kind || '')) { const g = dropInitGuards($, $(el).html() || ''); if (g) (report.ownerInitGuards ||= {})[outName] = ((report.ownerInitGuards || {})[outName] || 0) + g; }
       if (c.kind === 'site owner code (self-contained)') { $(el).html(ownerWrap($(el).html())).attr('data-pv-owner', String(owners++)); }
       // jQuery comes in after the page is read (deferred, so it never holds up the first screen), so code written for it
       // waits for that moment; by then the page is all there, as it was when the owner's code ran on the live site.
