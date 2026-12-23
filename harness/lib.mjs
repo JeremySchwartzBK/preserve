@@ -622,7 +622,13 @@ export function markPromos() {
       // (Trustoo's sign-up pop-up, which opens on the first scroll: it stayed in Eastern Coffee Roasters' copy on both
       // sizes and the phone menu under it never opened; measuring thread, 2026-12-11). Not on Squarespace until a site check.
       const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
-      if ((!overDrop(e) && hits < Math.max(4, 7 - (total - hits))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
+      // A sheet that asks the visitor to write something and can be closed (a chat service's message form, slid up
+      // from a lower corner) is a pop-up at five spots of nine: B1 Bank's chat form opened by itself during the capture
+      // and covered the phone copy from under the top bar to the bottom, six spots, one short (custom-built sites,
+      // round 4, 2026-12-23). Not on Squarespace until a site check there. PRESERVE_OFF=formSheets (the capture
+      // sets window.__pvNoFormSheets)
+      const sheet = !sqs && !window.__pvNoFormSheets && !!e.querySelector('input:not([type="hidden"]):not([type="search"]),textarea') && closer(e);
+      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       // Nor the site's header with its phone menu open over the window: Primitive Skate's, built from plain boxes with
       // no <nav>, took every tap while its menu stood open, was marked here, and the phone copy had no header at all
@@ -635,13 +641,17 @@ export function markPromos() {
       // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
       // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
       // Not on Squarespace until a site check there.
-      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
+      // A sheet's layer may be set by the box that holds it rather than by itself (B1 Bank's chat form: "auto" on the
+      // pinned box, the highest layer there is on its holder).
+      const lift = (x) => { let z = 0; for (let a = x; a && a !== document.body; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0); return z; };
+      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
       // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
       // page's 3,677. A page built inside one pinned box does not call itself a dialog. Not on Squarespace until a site check.
       const modal = !sqs && e.matches('dialog,[role="dialog"][aria-modal="true"]');
-      if (inside > Math.max(80, all * (modal ? 0.5 : 0.25))) continue;
+      // Such a sheet's phone field may carry a list of every country too (B1 Bank: 1,287 of the page's 2,220).
+      if (inside > Math.max(80, all * (modal ? 0.5 : sheet ? 0.6 : 0.25))) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++; if (overDrop(e)) dialogs++;
     }
