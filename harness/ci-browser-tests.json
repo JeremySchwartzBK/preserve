@@ -162,6 +162,7 @@
   {"name": "A class that only contains the word marquee does not hide a part from the entrance recorder", "file": "test-reveal-marquee-named.mjs", "secs": 40},
   {"name": "A header held only once the page has left the top still turns with the scroll direction", "file": "test-scroll-direction-held-later.mjs", "secs": 40},
   {"name": "A scroll switch is not tied to a part inside a header the window pins later", "file": "test-scroll-spy-held-later.mjs", "secs": 40},
+  {"name": "A row left at its far end is put at its start before its arrows are tried", "file": "test-scrollers-from-start.mjs", "secs": 30},
   {"name": "A timed slideshow that puts its pictures in as it plays is recorded once they are in", "file": "test-gallery-timed-builds.mjs", "secs": 60},
   {"name": "A row let go half way settles on the next item in the direction pulled", "file": "test-scroller-drag-settle.mjs", "secs": 8},
   {"name": "A row that goes round keeps both arrows and goes round in the copy", "file": "test-scroller-loop.mjs", "secs": 24},
