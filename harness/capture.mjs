@@ -2656,7 +2656,10 @@ export async function scrollLinked(page) {
       if (pctBase) try {
         const tv = e.computedStyleMap().get('transform'), pc = (v) => (v && v.unit === 'percent' ? v.value : v && v.values ? [...v.values].reduce((t, x) => t + pc(x), 0) : 0);
         let px = 0, py = 0, ok = tv && tv.length > 0;
-        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else ok = false; }
+        // A turn of no angle and a scale of one beside the move change nothing ("translate3d(calc(-50% - 3px), …)
+        // rotate3d(1, 0, 0, 0deg) scale(1, 1)", how Vino Disco's theme writes it): the transform is still only moves.
+        const same = (c) => (c instanceof CSSRotate && c.angle && c.angle.value === 0) || (c instanceof CSSScale && [c.x, c.y, c.z].every((v) => v == null || v.value === 1));
+        if (ok) for (const c of tv) { if (c instanceof CSSTranslate) { px += pc(c.x); py += pc(c.y); } else if (!same(c)) ok = false; }
         if (ok && (px || py) && e.offsetWidth > 0 && e.offsetHeight > 0) e.setAttribute('data-pv-scroll-pc', [px, py, e.offsetWidth, e.offsetHeight].join(','));
       } catch {}
     }

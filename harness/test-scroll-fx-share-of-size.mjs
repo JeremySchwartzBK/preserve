@@ -11,7 +11,7 @@ const { SCROLL_FX_SCRIPT } = await import('./build.mjs');
 const { scrollLinked } = await import('./capture.mjs');
 
 const live = `<!doctype html><style>body{margin:0}.gap{height:900px}.box{position:relative;height:400px}
-#pic{position:absolute;left:50%;top:50%;width:60vw;height:20vw;background:#36c;transform:translate(calc(-50% + var(--dx,0px)),calc(-50% + var(--dy,0px)))}</style>
+#pic{position:absolute;left:50%;top:50%;width:60vw;height:20vw;background:#36c;transform:translate3d(calc(-50% + var(--dx,0px)),calc(-50% + var(--dy,0px)),0) rotate3d(1,0,0,0deg) scale(1,1)}</style>
 <div class="gap"></div><div class="box"><div id="pic"></div></div><div class="gap"></div><div class="gap"></div>
 <script>addEventListener('scroll',function(){pic.style.setProperty('--dx',(scrollY/50)+'px');pic.style.setProperty('--dy',(scrollY/25)+'px')},{passive:true})</script>`;
 const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
