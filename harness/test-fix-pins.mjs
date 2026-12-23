@@ -202,6 +202,21 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   assert.ok(!r.fix, "nothing kept");
 }
 
+// 11. A try stops taking turns once it has spent what it was given: the first copy's cost limit was only looked at
+// between tries, and one try took a copy to $2.11 against $1.50 (2026-12-18). A turn of the scripted model costs
+// $0.000024, so with $0.00005 to spend it takes three turns of six and says why it stopped. With no limit it takes all.
+{
+  const copy11 = path.join(tmp, 'copy11'); fs.mkdirSync(copy11);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy11, f), page(200));
+  const look = () => [...Array(6)].map(() => [{ name: 'run_js', input: { side: 'copy', layout: 'desktop', body: 'return 1' } }]);
+  const [r] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy11, dir: path.join(tmp, 'w11'), client: fake(look()), maxUsd: 0.00005 });
+  assert.equal(r.fixed.turns, 3, `stops after the turn that passed the limit: ${r.fixed.turns}`);
+  assert.match(r.fixed.summary, /cost limit/, r.fixed.summary);
+  assert.ok(!r.fix, 'nothing kept');
+  const [free] = await fixPins([{ ...pin }], { liveUrl, copyDir: copy11, dir: path.join(tmp, 'w11b'), client: fake(look()) });
+  assert.equal(free.fixed.turns, 7, `with no limit the script runs to its end: ${free.fixed.turns}`);
+}
+
 live.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log('fix pins: ok');
 process.exit(0);
