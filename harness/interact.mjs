@@ -872,9 +872,27 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
     // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
+    // The pointer leaves the page before the next part is brought into view, and "far from it" is never a place on
+    // something the window carries along. A part in the middle of the window had its far place 45 px from the top,
+    // in the middle of a header that stays put: SoccerMaxx's hover menu ("APPAREL") opened under our resting pointer
+    // each time the page was scrolled, the recorder took the open menu for how the page stood, wrote it open again
+    // when undoing a later hover, and the copy was saved with the menu open over every screen (ten findings, Shopify,
+    // 2026-12-23). Other platforms, desktop. PRESERVE_OFF=awayClear
+    const clear = otherPlatform() && prof !== 'mobile' && !ruleOff('awayClear');
+    if (clear) { await parkPointer(page); await sleep(120); }
     const p = (await where(c.i)) || (c.why === 'script-link' ? { x: Math.round(vw / 2), y: Math.round(vh / 2), direct: c.i } : null); if (!p) { skip('covered or off screen'); continue; }
     // Somewhere far from it (not the top corner: that is often the header, with menus of its own).
-    const away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
+    let away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
+    if (clear) away = await page.evaluate(([p, a0, i]) => {
+      const me = document.querySelector(`[data-preserve-ic~="${i}"]`);
+      const held = (x, y) => { for (let e = document.elementFromPoint(x, y); e && e !== document.documentElement; e = e.parentElement) { const s = getComputedStyle(e).position; if (s === 'fixed' || s === 'sticky') return true; } return false; };
+      if (!held(a0.x, a0.y)) return a0;
+      for (const [x, y] of [[3, innerHeight / 2], [innerWidth - 3, innerHeight / 2], [innerWidth / 2, innerHeight - 3], [3, innerHeight - 3], [innerWidth - 3, innerHeight - 3]]) {
+        if (Math.hypot(x - p.x, y - p.y) < Math.min(innerWidth, innerHeight) * 0.3 || held(x, y)) continue;
+        const top = document.elementFromPoint(x, y); if (me && top && me.contains(top)) continue;
+        return { x: Math.round(x), y: Math.round(y) };
+      }
+      return a0; }, [p, away, c.i]).catch(() => away);
     if (c.k === 'h') await page.mouse.move(away.x, away.y);
     // A click with a mouse arrives over the element first. When a plugin opens something on hover too (a "Book now"
     // button that opens a panel on hover, and toggles it on click), the hover would open it and the click close it
