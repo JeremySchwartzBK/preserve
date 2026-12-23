@@ -547,5 +547,6 @@
   {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30},
   {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60},
   {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25},
-  {"name": "A sliding row's dots jump to their slide in the copy", "file": "test-strip-pickers.mjs", "secs": 30}
+  {"name": "A sliding row's dots jump to their slide in the copy", "file": "test-strip-pickers.mjs", "secs": 30},
+  {"name": "A load-more link that adds items to a list in place adds them in the copy", "file": "test-load-more.mjs", "secs": 20}
 ]

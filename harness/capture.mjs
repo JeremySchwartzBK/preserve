@@ -17,6 +17,7 @@ import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
 import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
+import { loadMore } from './load-more.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -6042,6 +6043,9 @@ export async function capture(url, outDir) {
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
+    // A "load more" link that adds items to a list in place is pressed through now, its items marked by batch and put
+    // out of view again, so every later step measures the page as a visitor first finds it (load-more.mjs).
+    if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});

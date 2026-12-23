@@ -13,6 +13,7 @@ export { wbandCss };
 import { ruleOff } from './rules.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
+import { MORE_SCRIPT } from './load-more.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -2927,6 +2928,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
       if ($('[data-pv-dismiss]').length && $('[data-pv-dismissed]').length) $('body').append(DISMISS_SCRIPT);
+      if ($('[data-pv-more-btn]').length && $('[data-pv-more]').length) $('body').append(MORE_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
       $('.sqs-video-wrapper[data-html], .ps-video-wrapper[data-html]').each((_, el) => {
         const v = embedVideoId($(el).attr('data-html'));
