@@ -986,9 +986,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
+    const filmOnly = film && !((s.n || s.added) && seen >= 0.08);
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
-    else if (film) { skip('starts or stops a film'); }
+    // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
+    // it as it opens, was skipped as a film's control, and the copy's menu did not open; custom-built sites, round 5,
+    // 2026-12-23. That is a menu, and stays one.)
+    else if (filmOnly) { skip('starts or stops a film'); }
     else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
     else if (c.why === 'own-open' && !overPage) { skip('not a control that opens a window'); }
     else if (tiedHit) { skip('changes a part tied to the scroll'); }
@@ -1005,7 +1009,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && !went && !film && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && !filmOnly && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
@@ -1277,7 +1281,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
     // The film is set going again by the site's own control first, so its marks stay the site's (see "film" above);
     // failing that, by hand.
-    if (film) {
+    if (filmOnly) {
       const q = await where(c.i); if (q) { await press(q); await sleep(500); await settle(); }
       await page.evaluate((was) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), films0).catch(() => {});
     }

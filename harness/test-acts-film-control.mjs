@@ -1,7 +1,8 @@
 // A film's own play / pause control is not pressed: the copy's films play by themselves, and a framework's swap of
 // the control's two marks could not be put back by hand. Altos Labs' hero pause button was kept with no way back,
 // and the copy showed both marks (custom-built sites, round 4, 2026-12-23). A press that turns out to stop or start a
-// film is left out too, and the film set going again. Other controls are pressed as before.
+// film is left out too, and the film set going again. Other controls are pressed as before, and so is a menu that
+// pauses the film behind it as it opens over the window (Boom Supersonic's phone menu, round 5, 2026-12-23).
 // Usage: node test-acts-film-control.mjs
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
@@ -14,11 +15,13 @@ const SITE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <button class="pp" aria-label="Pause video"><svg width="20" height="20"><rect width="6" height="20"/></svg></button>
 <button class="sneaky">Hero</button>
 <div class="gap"></div><button class="tog">Details</button><div class="panel">Details here</div><div class="gap"></div>
+<button class="burger" aria-label="Open menu">Menu</button><div class="menu" style="display:none;position:fixed;inset:0;background:#123;color:#fff;z-index:50"><a href="#a">About</a><a href="#b">Careers</a><button class="shut">Close</button></div>
 <script>var v=document.getElementById('v'),fake=false;Object.defineProperty(v,'paused',{get:function(){return fake}});
 document.querySelector('.pp').addEventListener('click',function(){fake=!fake;this.setAttribute('aria-label',fake?'Play video':'Pause video');this.firstChild.innerHTML=fake?'<path d="M0 0L20 10L0 20z"/>':'<rect width="6" height="20"/>'});
 v.play=function(){fake=false;return Promise.resolve()};v.pause=function(){fake=true};
 document.querySelector('.sneaky').addEventListener('click',function(){fake=!fake;this.textContent=fake?'Hero (stopped)':'Hero'});
-document.querySelector('.tog').addEventListener('click',function(){document.querySelector('.panel').classList.toggle('on')});</script></body></html>`;
+document.querySelector('.tog').addEventListener('click',function(){document.querySelector('.panel').classList.toggle('on')});
+var m=document.querySelector('.menu');document.querySelector('.burger').addEventListener('click',function(){m.style.display='block';fake=true});document.querySelector('.shut').addEventListener('click',function(){m.style.display='none';fake=false});</script></body></html>`;
 
 const browser = await launch();
 try {
@@ -32,6 +35,7 @@ try {
   assert.ok(!what.some((w) => /pp|sneaky/.test(w)), 'neither film control is kept: ' + JSON.stringify(what));
   assert.equal(rec.skipped['starts or stops a film'], 2, 'both are left out as film controls: ' + JSON.stringify(rec.skipped));
   assert.ok(what.some((w) => /tog/.test(w)), 'the other control is kept as before: ' + JSON.stringify(what));
+  assert.ok(what.some((w) => /burger/.test(w)), 'the menu that pauses the film as it opens is kept as a menu: ' + JSON.stringify(what));
   assert.equal(await page.evaluate(() => document.getElementById('v').paused), false, 'and the film is going again');
 } finally { await browser.close(); }
 console.log('acts-film-control: ok');
