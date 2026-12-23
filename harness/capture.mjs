@@ -741,11 +741,31 @@ async function swipeTests(page, out) {
       // the slides moved, the copy steps one slide per swipe, and the gallery is put back on its first slide.
       if (!r.strip.drag) {
         const reach = Math.max(120, box.w * 0.6), from = x0 + reach / 2;
+        // With a mouse, from a place with no words under it and with nothing selected: a press on words starts
+        // selecting them, and code that takes a quick sideways move for a swipe may ignore it while words are
+        // selected (Webflow's slider does: Tax Star's testimonials moved on under the mouse on the live page, but
+        // both swipes here began on the quote and read "no swipe", so the copy's did nothing; 2026-12-22). The row
+        // through the middle is tried first, then rows nearer the top and the bottom.
+        let ys = y0, xs = from, flick = 0;
+        if (!touch && !ruleOff('swipeOffWords')) { const at = await page.evaluate(([x0, w, y, top, h, vh, reach]) => {
+          const words = (x, y) => { const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null, n = r && r.startContainer;
+            if (!n || n.nodeType !== 3 || !n.nodeValue.trim()) return false;
+            const q = document.createRange(); q.selectNodeContents(n); return [...q.getClientRects()].some((c) => x >= c.left - 2 && x <= c.right + 2 && y >= c.top - 2 && y <= c.bottom + 2); };
+          // (And where the first quick move stays on one part: the same code drops a press whose pointer has left the
+          // part it began on before the move is seen.)
+          for (const one of [true, false]) for (const f of [0.5, 0.2, 0.8, 0.08, 0.92, 0.35, 0.65]) for (const fx of [0.3, 0.4, 0.2, 0.1, 0.45]) {
+            const yy = Math.max(10, Math.min(vh - 10, top + h * f)), xx = Math.min(x0 + w * fx, x0 + reach / 2), e = document.elementFromPoint(xx, yy);
+            if (!e || !window.__pvG.contains(e) || e.closest('a, button, input, textarea, select') || words(xx, yy)) continue;
+            if (one && (document.elementFromPoint(xx - 64, yy) !== e || words(xx - 64, yy))) continue;
+            return [xx, yy, one ? 60 : 0]; }
+          return null;
+        }, [x0, box.w, y0, b2.y, b2.h, box.vh, reach]).catch(() => null); if (at) [xs, ys, flick] = at; }
         const swipeOnce = async () => {
-          await sleep(300); const xsA = await page.evaluate(() => window.__pvXs());
-          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: y0 }] }); else { await page.mouse.move(from, y0); await page.mouse.down(); }
-          for (let k = 1; k <= 6; k++) { const x = from - reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
-          await upp(); await sleep(1300);
+          await sleep(300); if (!touch) await page.evaluate(() => { try { getSelection().removeAllRanges(); } catch {} }).catch(() => {});
+          const xsA = await page.evaluate(() => window.__pvXs());
+          if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: ys }] }); else { await page.mouse.move(xs, ys); await page.mouse.down(); if (flick) { await page.mouse.move(xs - flick, ys); await sleep(30); } }
+          for (let k = 1; k <= 6; k++) { const x = touch ? from - reach * k / 6 : xs - flick - (reach - flick) * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: ys }] }); else await page.mouse.move(x, ys); await sleep(30); }
+          await upp(); await sleep(1300); if (!touch) await page.evaluate(() => { try { getSelection().removeAllRanges(); } catch {} }).catch(() => {});
           const xsB = await page.evaluate(() => window.__pvXs());
           // Slide by slide: a reel shows each slide in the same place in turn, so the places on screen alone don't change.
           return xsB.some((x, j) => Math.abs(x - xsA[j]) > 40);
@@ -1716,7 +1736,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, laid }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, other, lag, laid }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -1807,6 +1827,14 @@ export async function scrollReveals(page) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
       await frame(); all();
+      // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
+      // scroll on their own tick and draw the first frame on the next): past the three waits below, a step lasted two
+      // frames, the start was noticed a step or two late, and the copy began the entrance that much further up the
+      // window (myRipple's three columns: in by 10% of the window on the live page, by 14% in the copy, so a visitor
+      // who stopped in between saw them on the live page and an empty row in the copy; 2026-12-23). While a part not
+      // yet seen starting has its top in the lower half of the window, a step is given three more frames (for at most
+      // twenty steps a part: half a window of scrolling).
+      if (lag && !fresh && els.filter((e) => !e.__pvRv && !e.__pvTr && e.__pvTop < vh && e.__pvTop > vh * 0.5 && (e.__pvLagN = (e.__pvLagN || 0) + 1) <= 20).length) { await frame(); all(); if (!fresh) { await new Promise((r) => requestAnimationFrame(r)); all(); } }
       // Wait at this step while something on screen may still start, or while things are starting (a template that
       // sets a whole gallery going tile by tile, some still below the window): each start buys a little more time, up
       // to 1.5 s. What starts while the page stands still started from this step.
@@ -1817,7 +1845,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), laid: otherPlatform() && !ruleOff('revealLaidTop') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2358,6 +2386,7 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -2613,10 +2642,16 @@ export async function scrollLinked(page) {
       // Or at another pace: the whole row passes while the page scrolls through the box around the sticky section,
       // however tall the page's code made that box (Eddie Rocket's: two panels pass in one window height of scrolling,
       // the box two windows tall at every window size). Kept as that rule ("p"), with the box's height in windows.
+      // Where the box's height is the site's own rule rather than a height its code wrote on it (AEO Conf's sessions
+      // row: a box of 300vh in the stylesheet), the copy has that rule too and no height is kept ("bh" 0): the row
+      // then passes through whatever room the box has at each window size, as live (kept as distances it was 28px
+      // out at a 1024-wide window and stopped short or ran past its end at any size but the saved one).
       const box = s.parentElement, room = box ? box.offsetHeight - s.offsetHeight : 0;
-      if (!box || room < 50 || between.length < 2 || !/^[\d.]+px$/.test(box.style.height)) return null;
+      if (!box || room < 50 || between.length < 2) return null;
+      const written = /^[\d.]+px$/.test(box.style.height);
+      if (!written && (box.style.height || window.__pvNoRuleBox || between.length < 3)) return null;
       if (between.some((t) => Math.abs(t[1] + max * Math.min(1, Math.max(0, t[0] / room))) > Math.max(6, max * 0.01))) return null;
-      return { p: 1, bh: Math.round(box.offsetHeight / innerHeight * 1000) / 1000 };
+      return { p: 1, bh: written ? Math.round(box.offsetHeight / innerHeight * 1000) / 1000 : 0 };
     };
     for (const i of keep) {
       const e = document.querySelector(`[data-preserve-sl="${i}"]`); if (!e) continue;

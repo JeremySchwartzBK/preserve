@@ -4,6 +4,8 @@
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 60},
   {"name": "A marked part drawn again somewhere else keeps its marks, by kind, class names and label (Altos Labs phone menu)", "file": "test-capture-keep-marks-moved.mjs", "secs": 10},
   {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
+  {"name": "Entrance animations that have ended stay ended in the own-styles photos (Labaton top bar)", "file": "test-own-css-entrance-ended.mjs", "secs": 60},
+  {"name": "A lazy loader's spinner over a picture going away is not an entrance (New York Cares)", "file": "test-motion-loader-mark.mjs", "secs": 90},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 60},
@@ -210,6 +212,7 @@
   {"name": "A slideshow that fades between photos keeps the fade in the copy and plays it once", "file": "test-gallery-fade.mjs", "secs": 60},
   {"name": "A class the site switches on the page root on a timer is found, replayed and its dots answer", "file": "test-class-cycle.mjs", "secs": 90},
   {"name": "A slideshow that changes slide in stages fades both ways in the copy and skips no slide", "file": "test-gallery-stages.mjs", "secs": 120},
+  {"name": "A slideshow that plays by itself goes back a whole slide on its back arrow, with the fade the site uses for going back", "file": "test-gallery-auto-back.mjs", "secs": 90},
   {"name": "Two galleries on one page: one's steps are not written as a look for the other's parts", "file": "test-own-css-gallery-apart.mjs", "secs": 150},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
   {"name": "An image block caption set to slide up waits until its picture is half on screen", "file": "test-card-reveal.mjs", "secs": 4},
@@ -464,5 +467,7 @@
   {"name": "A headline word changed by code from the site's header code box keeps changing in the copy", "file": "test-owner-head-code-rotating-word.mjs", "secs": 40},
   {"name": "A hero that fades between photos by changing two pictures' files shows every photo in the copy", "file": "test-timed-parts-photos.mjs", "secs": 60},
   {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 60},
-  {"name": "A slideshow that plays by itself goes back a whole slide on its back arrow, with the fade the site uses for going back", "file": "test-gallery-auto-back.mjs", "secs": 90}
+  {"name": "A sideways row that passes through a box sized by the site's own rules fits any window in the copy", "file": "test-htrack-rule-box.mjs", "secs": 60},
+  {"name": "A slideshow that moves on under a quick mouse swipe is seen as one when the test swipe would start on words", "file": "test-capture-swipe-off-words.mjs", "secs": 60},
+  {"name": "An entrance the site starts a few frames after the scroll begins in the copy where it begins live", "file": "test-reveal-answer-lag.mjs", "secs": 60}
 ]
