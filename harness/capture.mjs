@@ -2927,6 +2927,15 @@ export async function scrollSpy(page) {
   }, otherPlatform() && !ruleOff('spyAttributes'));
   const settle = async () => { let a = await read(); for (let t = 0; t < 8; t++) { await sleep(200); const b = await read(); if (b.cls.every((c, i) => c === a.cls[i])) return b; a = b; } return null; };
   const down = [], unsettled = new Set();
+  // The top is read as a visitor finds it coming back up the page, not as a jump from far below leaves it: Dawn's
+  // header keeps the names it took down the page when the page lands on the top in one jump, and lets go of them
+  // only when it is scrolled up to (Escale Designs: every reading, the top's included, said "sticky", so nothing
+  // changed down the page and nothing was recorded). Not Squarespace until a site check there.
+  // PRESERVE_OFF=spyTopFromBelow
+  // (In short steps at the end: that header lets go somewhere in the last few dozen pixels and does nothing at 0.)
+  const fromBelow = n > 0 && otherPlatform() && !ruleOff('spyTopFromBelow');
+  const toTop = async () => { for (const y of [vh, vh * 0.5, 240, 120, 60, 40, 20, 8, 2, 0]) { await page.evaluate((y) => scrollTo(0, y), Math.round(Math.min(y, H))); await sleep(110); } await sleep(200); };
+  if (fromBelow) await toTop();
   if (!n) down.push(await read());
   else for (const y of ys) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(200);
@@ -2934,14 +2943,37 @@ export async function scrollSpy(page) {
     down.push(s);
   }
   // Coming back up: the same class names at the same place, or it isn't tied to the scroll.
-  const once = new Set();
+  const once = new Set(), ups = [];
   for (let j = n ? down.length - 1 : -1; j >= 0; j -= 2) {
-    await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200);
+    if (fromBelow && ys[j] === 0) await toTop(); else { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(200); }
     const s = (await settle()) || (await read());
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
+    ups.push([j, s]);
+  }
+  // A part can carry names that follow the place on the page beside one that follows the way the page last moved:
+  // Dawn's header section takes "shopify-section-header-sticky animate" once the page has left the top, whichever
+  // way it is going, and "shopify-section-header-hidden" by direction. Coming back up it read differently at every
+  // place, the whole part was set aside as not tied to the scroll, and the copy's menu bar, never told to stick, went
+  // away with the page where the live one stays (Escale Designs, Shopify working set, 2026-12-23). The names that
+  // differ between the two passes at the same place are the direction's (the direction recorder's business where
+  // they change how the part looks); with those left out of every reading, a part whose other names agree both
+  // ways is tied to the scroll after all. Not Squarespace until a site check there. PRESERVE_OFF=spyDirNames
+  let readAll = read;
+  if (once.size && otherPlatform() && !ruleOff('spyDirNames')) {
+    const tok = (c) => String(c).split(/\s+/).filter(Boolean), drop = new Map();
+    for (const [j, s] of ups) for (const i of once) { const a = new Set(tok(s.cls[i])), b = new Set(tok(down[j].cls[i])); for (const t of [...a, ...b]) if (a.has(t) !== b.has(t)) { if (!drop.has(i)) drop.set(i, new Set()); drop.get(i).add(t); } }
+    const strip = (b) => { b.cls = b.cls.map((c, i) => (drop.has(i) ? tok(c).filter((t) => !drop.get(i).has(t)).join(' ') : c)); return b; };
+    // Only where the names left over do change down the page, and agree both ways.
+    const back = [...drop.keys()].filter((i) => { const d = down.map((x) => strip({ cls: x.cls.slice() }).cls[i]); return d.some((x) => x !== d[0]) && ups.every(([j, s]) => strip({ cls: s.cls.slice() }).cls[i] === d[j]); });
+    if (back.length) {
+      for (const i of [...drop.keys()]) if (!back.includes(i)) drop.delete(i);
+      for (const x of down) strip(x);
+      for (const i of back) once.delete(i);
+      readAll = async () => strip(await read());
+    }
   }
   if (any) {
-    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read }) : { kept: 0 };
+    const r = n ? await anySpy(page, { n, ys, down, unsettled, once, vh, read: readAll }) : { kept: 0 };
     await clean(); await sleep(400);
     return { targets: r.anchors || 0, changing: n, kept: r.kept, any: true };
   }
