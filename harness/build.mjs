@@ -2020,6 +2020,9 @@ export function splitText($) {
   });
   return n;
 }
+// A follower the site lets trail the pointer (data-pv-pointer "lag": seconds and easing, from the transition on the
+// property the site moves it by) trails it here too, and one that grows by its transform or gains a border over links
+// ("hov" sc, bd) does so here: Capital Group's circle stuck to the pointer rigidly and never grew (2026-12-23).
 const POINTER_SCRIPT = `<script id="preserve-pointer">(function(){
 if(!(window.matchMedia&&matchMedia('(hover: hover) and (pointer: fine)').matches))return;
 var css='';
@@ -2031,12 +2034,16 @@ var tv=el.style.transition,vv=el.style.visibility,base=null,on=false;el.style.tr
 var wr=c.wrap?el.parentElement:null,wo=wr&&wr.style.opacity,wt=wr&&wr.style.transform;
 function show(){if(on)return;on=true;if(wr){wr.style.transition='none';wr.style.opacity='1';wr.style.transform='none';wr.style.visibility='visible';el.style.position='absolute'}if(getComputedStyle(el).display==='none')el.style.display='block';el.style.visibility='visible';el.style.opacity='1'}
 function hide(){on=false;el.style.visibility='hidden';if(wr){wr.style.opacity=wo;wr.style.transform=wt}}
-var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null;
+var sx=function(){return c.pg?scrollX:0},sy=function(){return c.pg?scrollY:0},h=c.hov,over=null,lag=c.lag&&c.lag[0]>0?c.lag:null,lagOn=false,corr={},bt=el.style.transform||'';
 function look(o){if(!h||o===over)return;over=o;if(h.w!==h.lw||h.h!==h.lh){el.style.width=o?h.lw:h.w;el.style.height=o?h.lh:h.h}if(h.bg!==h.lbg)el.style.backgroundColor=o?h.lbg:h.bg;
-(h.add||[]).forEach(function(k){k=k.replace(/^sqsp?-/,'ps-').replace(/^tweak-/,'tw-');el.classList.toggle(k,o)})}
+(h.add||[]).forEach(function(k){k=k.replace(/^sqsp?-/,'ps-').replace(/^tweak-/,'tw-');el.classList.toggle(k,o)});
+if(h.sc)el.style.transform=bt+(o?' scale('+h.sc+')':'');if(h.bd)el.style.border=o?h.bd[1]:h.bd[0]}
 function place(e){show();if(!base){el.style.left='0px';el.style.top='0px';el.style.right='auto';el.style.bottom='auto';var r=el.getBoundingClientRect();base={x:r.left+sx(),y:r.top+sy()}}
 look(!!(e.target&&e.target.closest&&e.target.closest('a,button,[role="button"]')));el.style.left=((c.ax!=null?c.ax*e.clientX+c.bx:e.clientX+c.dx)+sx()-base.x)+'px';el.style.top=((c.ay!=null?c.ay*e.clientY+c.by:e.clientY+c.dy)+sy()-base.y)+'px';
-if(c.cx!=null){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}}
+if(c.cx!=null&&!lag){var q=el.getBoundingClientRect();el.style.left=(parseFloat(el.style.left)+e.clientX+c.cx-(q.left+q.width/2))+'px';el.style.top=(parseFloat(el.style.top)+e.clientY+c.cy-(q.top+q.height/2))+'px'}
+if(c.cx!=null&&lag){var ky=over?1:0,k2=corr[ky];if(!k2){var t0=el.style.transition;el.style.transition='none';var q2=el.getBoundingClientRect();k2=corr[ky]=[e.clientX+c.cx-(q2.left+q2.width/2),e.clientY+c.cy-(q2.top+q2.height/2)];el.style.left=(parseFloat(el.style.left)+k2[0])+'px';el.style.top=(parseFloat(el.style.top)+k2[1])+'px';void el.offsetWidth;el.style.transition=t0}
+else{el.style.left=(parseFloat(el.style.left)+k2[0])+'px';el.style.top=(parseFloat(el.style.top)+k2[1])+'px'}}
+if(lag&&!lagOn){lagOn=true;void el.offsetWidth;var tt=lag[0]+'s '+lag[1];el.style.transition='left '+tt+',top '+tt+',transform '+tt+',border-width '+tt}}
 var tgts=trig?trigs:[document],outs=trig?trigs:[document.documentElement];
 function first(e){tgts.forEach(function(g){g.removeEventListener('pointermove',first)});var r0=el.getBoundingClientRect(),x=e.clientX,y=e.clientY,t=e.target;
 setTimeout(function(){var r1=el.getBoundingClientRect();
