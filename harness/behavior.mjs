@@ -452,6 +452,24 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const where = () => page.evaluate((k) => { const r = document.querySelector(`[data-pv-unit="${k}"]`).getBoundingClientRect(); return { top: r.top, left: r.left }; }, k);
       let r2 = await where(), b = await shot(page);
       for (let k2 = 0; k2 < 2; k2++) { const r3b = await where(); if (Math.abs(r3b.top - r2.top) <= 0.5 && Math.abs(r3b.left - r2.left) <= 0.5) break; await sleep(700); r2 = await where(); b = await shot(page); }
+      // A section that changed is looked at once more with the page scrolled back to where the first picture was
+      // taken. What plays with the scroll looks as it did there again; what changes by itself, slower than the half
+      // second "idle" look catches, does not: a row of photos that slides on every three seconds changed between the
+      // two pictures on the live page in about half of all looks, read as "changes as the page scrolls on the live
+      // page, not in the copy", and three copies of one site were held for it in one evening, each right
+      // (2026-12-22). "back" is how far the section is from its first look once scrolled back. PRESERVE_OFF=scrollBack
+      let back = null;
+      if (!ruleOff('scrollBack')) {
+        const dy0 = Math.round(r2.top - r1.top), dx0 = Math.round(r2.left - r1.left), t0 = Math.max(0, Math.round(r1.top), -dy0), b0 = Math.min(vh, Math.round(r1.top + r1.h), vh - dy0);
+        const rc = { x: Math.max(0, Math.round(r1.left)), y: t0, w: Math.min(vw, Math.round(r1.w)), h: b0 - t0 };
+        if (rc.h >= 60 && rc.w >= 60 && changed(a, b, rc, dx0, dy0) >= SCROLL_REACT) {
+          await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y1); await sleep(800);
+          let r3c = await where(), a3 = await shot(page);
+          for (let k3 = 0; k3 < 2; k3++) { const q = await where(); if (Math.abs(q.top - r3c.top) <= 0.5 && Math.abs(q.left - r3c.left) <= 0.5) break; await sleep(700); r3c = await where(); a3 = await shot(page); }
+          const ddy = Math.round(r3c.top - r1.top), ddx = Math.round(r3c.left - r1.left), t3 = Math.max(0, Math.round(r1.top), -ddy), b3 = Math.min(vh, Math.round(r1.top + r1.h), vh - ddy);
+          if (b3 - t3 >= 60) back = r3(changed(a, a3, { x: rc.x, y: t3, w: rc.w, h: b3 - t3 }, ddx, ddy));
+        }
+      }
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) e.removeAttribute('data-pv-hid'); });
       if (isHead) await page.evaluate(() => { document.getElementById('pv-head-back')?.remove(); for (const e of document.querySelectorAll('[data-pv-bg]')) { const [v, pr] = e.dataset.pvBg.split('|'); e.style.removeProperty('background'); if (v) e.style.setProperty('background', v, pr); delete e.dataset.pvBg; } for (const e of document.querySelectorAll('[data-pv-back]')) { if (e.dataset.pvBack === '-') e.style.removeProperty('visibility'); else e.style.visibility = e.dataset.pvBack; delete e.dataset.pvBack; } });
       // The part of the section on screen both times, in the first screenshot's pixels.
@@ -459,7 +477,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const top = Math.max(0, Math.round(r1.top), -dy), bottom = Math.min(vh, Math.round(r1.top + r1.h), vh - dy);
       const rect = { x: Math.max(0, Math.round(r1.left)), y: top, w: Math.min(vw, Math.round(r1.w)), h: bottom - top };
       if (rect.h < 60 || rect.w < 60) continue;
-      out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)) };
+      out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)), ...(back != null ? { back } : {}) };
     }
     await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
@@ -498,6 +516,8 @@ export function compareBehavior(live, copy, layout) {
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
     const c = copy.scroll?.[k];
+    // (Not what did not go back to its first look with the page scrolled back: that changes by itself, see "back".)
+    if (s.back != null && s.back >= s.scrolled / 2) continue;
     if (s.idle < 0.01 && s.scrolled >= SCROLL_REACT && c && c.idle < 0.01 && c.scrolled < s.scrolled / 3) lost['scroll-effect-lost'].push({ at: at(k), detail: `${k} changes as the page scrolls on the live page (${Math.round(s.scrolled * 100)}%), not in the copy (${Math.round(c.scrolled * 100)}%)` });
   }
   // A section whose backdrop is one plain colour on both sides, and a clearly different one in the copy: a site that
