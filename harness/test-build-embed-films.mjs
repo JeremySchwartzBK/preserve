@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
 import { launch } from './lib.mjs';
-import { embedFilms, EMBED_SCRIPT } from './build.mjs';
+import { embedFilms, wistiaFilms, EMBED_SCRIPT } from './build.mjs';
 
 const $ = cheerio.load(`<!doctype html><body><input id="field">
 <div id="pad" style="height:1400px"></div>
@@ -64,6 +64,28 @@ try {
   await page.goto('http://copy.test/bunny'); await page.waitForTimeout(600);
   const bf = await frames('bun');
   assert.equal(bf.length, 1, 'starts by itself in view'); assert.equal(bf[0], 'https://iframe.mediadelivery.net/embed/580075/51c1116c-67bb-4452-b382-b25111ae903c?autoplay=true&preload=true&responsive=true&muted=true&loop=true');
+  // Wistia's player, on other platforms (Guardian Direct, 2026-12-23): its box starts Wistia's player in a frame.
+  const WIS = '<div id="wpad" style="height:1400px"></div><div id="wtap" style="position:relative;width:640px;height:360px"><div class="wistia_embed wistia_async_i8dwgmj3ei wistia_embed_initialized" style="width:100%;height:100%"><img class="preserve-embed-still" style="display:block;width:100%"></div></div>'
+    + '<div id="wauto" style="position:relative;width:640px;height:360px"><div class="wistia_embed wistia_async_abc123xyz autoPlay=true muted=true endVideoBehavior=loop" style="width:100%;height:100%"></div></div>';
+  const was2 = process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_PLATFORM;
+  assert.equal(wistiaFilms(cheerio.load(WIS)), 0, 'not on Squarespace yet');
+  process.env.PRESERVE_PLATFORM = 'any';
+  const $w = cheerio.load(`<!doctype html><body>${WIS}</body>`);
+  assert.equal(wistiaFilms($w), 2);
+  process.env.PRESERVE_OFF = 'embedWistia'; assert.equal(wistiaFilms(cheerio.load(WIS)), 0, 'PRESERVE_OFF=embedWistia leaves them'); delete process.env.PRESERVE_OFF;
+  if (was2 == null) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = was2;
+  assert.deepEqual(JSON.parse($w('#wtap .wistia_embed').attr('data-pv-embed')), { p: 'wistia', id: 'i8dwgmj3ei' });
+  assert.equal($w('#wauto .wistia_embed').attr('data-pv-embed-auto'), '', 'a silent self-starting one plays by itself');
+  await page.route('**/fast.wistia.net/**', (r) => r.fulfill({ contentType: 'text/html', body: '<body style="background:#132">film</body>' }));
+  await page.route('http://copy.test/wistia', (r) => r.fulfill({ contentType: 'text/html', body: $w.html().replace('</body>', EMBED_SCRIPT + '</body>') }));
+  await page.goto('http://copy.test/wistia'); await page.waitForTimeout(300);
+  const wf = (sel) => page.evaluate((s) => [...document.querySelectorAll(s + ' iframe[data-pv-runtime]')].map((f) => f.src), sel);
+  assert.deepEqual(await wf('#wtap'), [], 'waits for a press');
+  await page.evaluate(() => document.getElementById('wtap').scrollIntoView()); await page.waitForTimeout(200);
+  await page.click('#wtap .wistia_embed'); await page.waitForTimeout(300);
+  assert.deepEqual(await wf('#wtap'), ['https://fast.wistia.net/embed/iframe/i8dwgmj3ei?autoPlay=true&playsinline=true'], 'a press starts it with sound');
+  await page.evaluate(() => document.getElementById('wauto').scrollIntoView()); await page.waitForTimeout(600);
+  assert.deepEqual(await wf('#wauto'), ['https://fast.wistia.net/embed/iframe/abc123xyz?autoPlay=true&playsinline=true&muted=true&silentAutoPlay=allow&endVideoBehavior=loop'], 'the silent one starts by itself, looping');
 } finally { await b.close(); }
 console.log('build-embed-films: ok');
 process.exit(0);
