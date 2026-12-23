@@ -273,6 +273,7 @@
   {"name": "Words reaching into an empty spot are not a missing part", "file": "test-motion-blank-edge.mjs", "secs": 90},
   {"name": "A silent film the site starts again goes round in the copy", "file": "test-capture-restarted-video.mjs", "secs": 60},
   {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 60},
+  {"name": "A size another script of ours wrote back rounded still follows the window", "file": "test-width-sizes-rounded.mjs", "secs": 20},
   {"name": "Copies a reel makes in a wide window during the width tour are saved hidden", "file": "test-width-sizes-born.mjs", "secs": 40},
   {"name": "A class name a site script gives a part by window width follows the visitor's window", "file": "test-width-classes.mjs", "secs": 60},
   {"name": "What the pointer rests on is not taken for something that follows the window's width", "file": "test-width-pointer-parked.mjs", "secs": 20},
