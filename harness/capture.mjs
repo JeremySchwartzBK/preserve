@@ -1732,7 +1732,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -1744,7 +1744,26 @@ export async function scrollReveals(page) {
       // (A picture the browser has not fetched yet, far down the page, has no size until it is near the window: it is
       // still looked at. Branchspace's cubes slide in beside a heading and were simply there in the copy, 2026-12-22.)
       const unloaded = e.tagName === 'IMG' && !e.complete && e.loading === 'lazy';
-      const r = e.getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !unloaded)) continue;
+      // A part a script has taken out of the page (display none written on it, with a start pose) until the page is
+      // scrolled to it has no box at all: where it will stand is read from the box that holds it. A site's
+      // interactions put a picture in that way while a block of colour laid over it slides off (Teehee Dental's
+      // doctors and news pictures: in the copy the pictures were simply there, five entrances held as lost; Webflow
+      // clean test, 2026-12-23). What stands beside it in that box and is shown is looked at too: the block of colour
+      // is not hidden in any way before it leaves. Not Squarespace until a site check. PRESERVE_OFF=revealGoneToo
+      const gone = goneToo && e.style.display === 'none' && e.parentElement && e.parentElement !== document.body && ((e.style.transform && e.style.transform !== 'none') || (e.style.opacity !== '' && parseFloat(e.style.opacity) < 0.99));
+      if (e.hasAttribute('data-preserve-rv')) continue;
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && (gone || !unloaded))) continue;
+      if (gone) {
+        if (e.closest(own) || getComputedStyle(e.parentElement).display === 'none') continue;
+        e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
+        let n = 0;
+        for (const b of e.parentElement.children) {
+          if (n >= 3 || b === e || b.hasAttribute('data-preserve-rv') || /^(SCRIPT|STYLE|TEMPLATE)$/.test(b.tagName)) continue;
+          const q = b.getBoundingClientRect(), bc = getComputedStyle(b); if (q.width < 8 || q.height < 8 || bc.display === 'none' || bc.visibility === 'hidden') continue;
+          b.setAttribute('data-preserve-rv', String(k++)); n++;
+        }
+        continue;
+      }
       const cs = getComputedStyle(e);
       // Also a line or shape drawn in by its own pseudo-element (an underline that grows under a heading) or an SVG
       // path drawn by its stroke (a circle and arrow that draw themselves; BetterPet Pro, 2026-12-12).
@@ -1765,7 +1784,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
@@ -1814,6 +1833,9 @@ export async function scrollReveals(page) {
       if (e.__pvRv) return;
       // A picture not fetched when we began has no size, and a shift written as a share of its size comes to nothing:
       // its arriving is not its entrance. How it looks once it has arrived is where it starts from.
+      // Taken out of the page until now (see the candidates): how it looks in the first frame it is shown is where
+      // it starts from.
+      if (e.__pvGone) { if (getComputedStyle(e).display === 'none') return; e.__pvGone = false; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       if (e.__pvUnl) { if (!e.complete) return; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
       if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
@@ -1854,7 +1876,8 @@ export async function scrollReveals(page) {
     // One frame first: the clock read with the candidates can already be the next frame's, and what the first step
     // starts in that same frame would look as if it had started before we began.
     await frame();
-    for (const e of els) { e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
+    for (const e of els) { if (e.hasAttribute('data-preserve-rvg')) { e.removeAttribute('data-preserve-rvg'); e.__pvGone = true; }
+      e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
     const nested = () => { for (const [t, l] of byT) { if (!(t instanceof Element) || t.hasAttribute('data-preserve-rv')) continue; const h = t.parentElement && t.parentElement.closest('[data-preserve-rv]'); if (!h || h.__pvLate || !l.some((a) => a.startTime == null || a.startTime > t0)) continue; join(t, true); } };
     const all = () => { index(); if (other) nested(); active = 0; for (const e of els) take(e); };
     // To the page's end as it is now: a page that grows while it is scrolled (pictures fetched late, parts a script
@@ -1865,7 +1888,7 @@ export async function scrollReveals(page) {
     const bottom = () => (grow ? Math.min(Math.max(H, document.documentElement.scrollHeight - innerHeight), H * 3 + 3 * innerHeight) : H);
     for (let y = step; y <= bottom() + step; y += step) {
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
-      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e);
+      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
       await frame(); all();
       // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
       // scroll on their own tick and draw the first frame on the next): past the three waits below, a step lasted two
@@ -1886,7 +1909,7 @@ export async function scrollReveals(page) {
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
   }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd') });
-  if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => e.removeAttribute('data-preserve-rv'))); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
+  if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
   await sleep(1500);
@@ -1929,7 +1952,7 @@ export async function scrollReveals(page) {
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top + scrollY < innerHeight * first || e.closest(own) || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
       const o = JSON.parse(m.getAttribute('data-pv-reveal')); o.st = 0; e.setAttribute('data-pv-reveal', JSON.stringify(o)); spent++;
     }
-    for (const e of els) { e.removeAttribute('data-preserve-rv'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; }
+    for (const e of els) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; delete e.__pvGone; }
     return keep.length + spent;
   }, { own: c.own, first: c.first });
   await page.evaluate((y) => scrollTo(0, y), y0);
