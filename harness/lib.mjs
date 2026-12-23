@@ -30,32 +30,56 @@ export async function parkPointer(page, x = 1, y = 1) {
 // PRESERVE_OFF=pointerMarks
 export async function watchPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return;
-  await page.evaluate(() => {
+  await page.evaluate((moved) => {
     if (window.__pvPm) return;
-    const pm = window.__pvPm = { first: new Map(), last: new Map(), on: 0, gen: 0 };
+    // orig: each part's classes before the first change of any kind; tok: the class names the page wrote on it while
+    // answering the pointer; np: the names it wrote on it at any other time.
+    const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), on: 0, gen: 0 };
     // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
     // before that turn does, and what it changes is not the pointer's doing).
-    const arm = () => { const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0); };
+    // Only a pointer that has itself moved counts. When the page scrolls beneath a resting pointer the browser also
+    // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
+    // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
+    // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
+    let lx = null, ly = null;
+    const arm = (ev) => {
+      if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY; if (same) return; }
+      const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
+    };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'touchstart']) window.addEventListener(t, () => { pm.gen++; pm.on = 0; }, true);
+    const set = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const seen = new Map();
     new MutationObserver((recs) => {
       for (const r of recs) {
-        const e = r.target, now = e.getAttribute('class');
-        if (pm.on > 0) { if (!pm.first.has(e)) pm.first.set(e, r.oldValue); pm.last.set(e, now); }
+        const e = r.target, was = set(seen.has(e) ? seen.get(e) : r.oldValue), now = set(e.getAttribute('class'));
+        if (!pm.orig.has(e)) pm.orig.set(e, r.oldValue);
+        seen.set(e, e.getAttribute('class'));
+        const into = pm.on > 0 ? pm.tok : pm.np; let m = into.get(e);
+        for (const t of new Set([...was, ...now])) if (was.has(t) !== now.has(t)) { if (!m) into.set(e, m = new Set()); m.add(t); }
       }
     }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-  }).catch(() => {});
+  }, !ruleOff('pointerMoved')).catch(() => {});
 }
+// Each class name the pointer's arrival wrote on a part goes back to how the part had it before anything changed. A
+// name it wrote that the page also wrote a moment later by a timer is the same switch finishing (Tenn Travel takes
+// the old column's "active" off a beat after the pointer has moved on, so "as it was before the pointer's first
+// write" had no column lit at all and the hero was saved white, 2026-12-22). A part on which the page has changed
+// any other name since (a press of ours, a slideshow's own class) is the page's own state and is left alone.
 export async function unstickPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return 0;
   return page.evaluate(() => {
     const pm = window.__pvPm; if (!pm) return 0;
     let n = 0;
-    for (const [e, was] of pm.first) {
-      const now = e.getAttribute('class');
-      if (e.isConnected && now !== was && now === pm.last.get(e)) { if (was == null) e.removeAttribute('class'); else e.setAttribute('class', was); n++; }
+    for (const [e, toks] of pm.tok) {
+      if (!e.isConnected) continue;
+      const np = pm.np.get(e); if (np && [...np].some((t) => !toks.has(t))) continue;
+      const orig = new Set((pm.orig.get(e) || '').split(/\s+/).filter(Boolean)); let ch = 0;
+      for (const t of toks) if (e.classList.contains(t) !== orig.has(t)) { e.classList.toggle(t, orig.has(t)); ch = 1; }
+      if (ch && !e.getAttribute('class') && pm.orig.get(e) == null) e.removeAttribute('class');
+      n += ch;
     }
-    pm.first.clear(); pm.last.clear();
+    pm.tok.clear(); pm.np.clear(); pm.orig.clear();
     return n;
   }).catch(() => 0);
 }
@@ -230,8 +254,8 @@ export async function addStyle(page, css) {
 // recorded as a visitor sees it, the header was saved in its scrolled look and the lock itself was saved, since the
 // page was already locked when capture noted how it arrived). We set the pop-up aside, so its lock goes with it: while
 // a known or marked pop-up covers at least half the window, style properties on <html> and <body> that stop the
-// page scrolling are taken off, each one only if the page stays free without it. Classes are left alone (the site's
-// own). Watches the two style attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
+// page scrolling are taken off, each one only if the page stays free without it. Where no style property is the lock,
+// a single class that is. Watches the two style and class attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
 // sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
 export function unlockPromoLock(sel) {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
@@ -251,17 +275,30 @@ export function unlockPromoLock(sel) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
       if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
     }
+    // A lock that pins the body where the page stood (position fixed with top: -<how far down the page was>) leaves
+    // that "top" behind when only the pinning goes, and on a body the theme places itself the whole page is then
+    // drawn that far up: Little Big Bikes' theme locks with a class, "scroll-y-off", and writes top: -6895px beside
+    // it; with the class gone the capture's reference picture and the copy both opened on the footer, twelve findings
+    // where there had been two (Shopify held-back stores, 2026-12-22). The leftover goes too, and the page is put
+    // back where the lock had found it.
+    const back = () => { for (const e of [document.body, document.documentElement]) { const t = e.style.top; if (!/^-\d+(\.\d+)?px$/.test(t) || getComputedStyle(e).position === 'fixed') continue; e.style.removeProperty('top'); if (!e.getAttribute('style')) e.removeAttribute('style'); if (scrollY < 2) scrollTo(0, -parseFloat(t)); } };
     for (const [off] of undo) off();
-    if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
-    let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
-    return n;
+    if (!rootLocked()) { let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } } back(); return n; }
+    for (const [, on] of undo) on();
+    // The lock can be a class the pop-up's own code puts on <html> or <body> (Klaviyo's
+    // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
+    // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
+    for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
+    }
+    return 0;
   };
   const n = once();
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
     const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style'] });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'] });
   }
   return n;
 }
@@ -347,6 +384,22 @@ export async function passEntryScreens(page) {
   return passed;
 }
 
+// A phone page with something wider than the screen gets a wider layout window in the browser (Gaia Baby: one banner
+// picture 480 px wide made the window 481 by 1039 on a 390 by 844 phone): a pinned section a "window" tall is taller,
+// the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
+// page clips sideways at its root (build.mjs CLIP_CSS), so its window is the phone's. Capture and every look the
+// check takes at the live page give the live page the same clip first, so both are the same window; the check held
+// the copy for four differences that were only this (2026-12-22). Other platforms, phone-sized windows only.
+// PRESERVE_OFF=phoneRootClip. -> true when the clip was needed.
+export async function phoneRootClip(page) {
+  if (!otherPlatform() || ruleOff('phoneRootClip')) return false;
+  const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
+  const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
+  if (!wide) return false;
+  await addStyle(page, 'html,body{overflow-x:clip}'); await sleep(300);
+  return true;
+}
+
 // Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
 // window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
@@ -370,6 +423,7 @@ export async function hideOverlays(page) {
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
   await addStyle(page, OVERLAY_HIDE_CSS);
+  await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
 }
@@ -740,7 +794,22 @@ export function isBotWall() {
   const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required|not available in your (?:country|region|location)/i;
   const text = (document.body ? document.body.innerText || '' : '').trim();
   const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#blockify---container');
-  return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
+  if (text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400))) return true;
+  // The same refusal laid over a page that did load: a blocking app's solid, window-filling pinned layer with a few
+  // words saying we may not come in (Segafredo's store, Mida's "Access Denied ... restrictions that prevent you from
+  // accessing the site", saved as the whole desktop copy while the phone copy got the store; 2026-12-22).
+  const AWAY = /access (?:is |has been )?denied|prevent you from accessing|not available in your (?:country|region|location)|(?:site|store|page) is (?:blocked|restricted|not available) (?:in|for) your/i;
+  const W = innerWidth, H = innerHeight;
+  for (const e of document.elementsFromPoint(W / 2, H / 2)) {
+    if (e === document.body || e === document.documentElement) break;
+    const c = getComputedStyle(e); if (c.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < W * 0.95 || r.height < H * 0.95) continue;
+    const m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor), p = m ? m[1].split(/[ ,/]+/).map(Number) : [];
+    const solid = m && (p.length < 4 || p[3] >= 0.95) && +c.opacity >= 0.95;
+    const t = (e.innerText || '').trim();
+    if (solid && t.length < 400 && AWAY.test(t)) return true;
+  }
+  return false;
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
 // when the wall is still there: the caller must not save or compare what is on the page.

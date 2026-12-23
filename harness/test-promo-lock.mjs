@@ -48,5 +48,32 @@ try {
   await p.evaluate(popup); await p.evaluate(lock);
   await hideOverlays(p);
   assert.equal(await canScroll(p), true, 'the check sees the live page unlocked');
+  // The lock as a class of the pop-up's own (Klaviyo): the class goes when the pop-up is open, now or later, and the
+  // store's other classes stay; without a pop-up it stays.
+  const html2 = html.replace('<style>', '<style>.app-prevent-body-scrolling{overflow:hidden}').replace('<body>', '<body class="template-index light">');
+  const locked = (p) => p.evaluate(() => document.body.className);
+  await p.setContent(html2);
+  await p.evaluate(popup); await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling'));
+  assert.equal(await p.evaluate(unlockPromoLock, sel), 1, 'the lock class is taken off');
+  assert.equal((await locked(p)).split(/\s+/).sort().join(' '), 'light template-index', 'and only that class');
+  await p.setContent(html2);
+  await p.evaluate(unlockPromoLock, sel);
+  await p.evaluate(popup); await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling')); await p.waitForTimeout(100);
+  assert.ok(!/prevent/.test(await locked(p)), 'a later pop-up’s lock class is undone by itself');
+  await p.setContent(html2);
+  await p.evaluate(unlockPromoLock, sel);
+  await p.evaluate(() => document.body.classList.add('app-prevent-body-scrolling')); await p.waitForTimeout(100);
+  assert.ok(/prevent/.test(await locked(p)), 'a lock class without a pop-up is left alone');
+  // A lock that pins the body where the page stood (class: position fixed; inline top: -<scroll>px), on a body the
+  // theme places itself: with only the class gone the whole page was drawn that far up and both the reference picture
+  // and the copy opened on the footer (Little Big Bikes, 2026-12-22). The leftover goes and the page is back where
+  // the lock found it.
+  const html3 = html.replace('<style>', '<style>body{position:relative}.scroll-y-off{position:fixed!important;left:0;right:0;overflow:hidden}').replace('<body>', '<body class="template-index">');
+  await p.setContent(html3);
+  await p.evaluate(unlockPromoLock, sel);
+  await p.evaluate(() => scrollTo(0, 700)); await p.waitForTimeout(50);
+  await p.evaluate(popup); await p.evaluate(() => { const y = scrollY; document.body.style.top = -y + 'px'; document.body.classList.add('scroll-y-off'); }); await p.waitForTimeout(150);
+  const st = await p.evaluate(() => [document.body.className, document.body.style.top, Math.round(scrollY), Math.round(document.body.getBoundingClientRect().top + scrollY)]);
+  assert.deepEqual(st, ['template-index', '', 700, 0], 'the pin and its offset both go, the page stands where it stood: ' + JSON.stringify(st));
   console.log('ok');
 } finally { await b.close(); }
