@@ -2376,8 +2376,8 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips]) => {
-    const R = window.__pvIntro; if (!R) return 0; let n = 0;
+  return page.evaluate(([tiedToo, strips, afterLoader]) => {
+    const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
@@ -2413,10 +2413,23 @@ export async function markIntros(page) {
       const off = l.a[0].pe ? [] : Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]));
       if (off.length && !(tied && l.a.length === 1 && off.every(near))) continue;
       for (const p of off) last[p] = c[p];
-      e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
+      const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
+    }
+    // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
+    // the hero heading rises in) starts its first-screen openings when the screen lifts. The copy has no loading screen
+    // (it is gone by the time the page is saved), so those openings waited out its time on an empty hero while the
+    // header and the rest stood there (Webflow thread, 2026-12-23). Where most openings on the first screen start late
+    // (after a second), the late ones are brought forward together to start as the copy opens, keeping their stagger.
+    // PRESERVE_OFF=introAfterLoader
+    if (afterLoader && made.length) {
+      // (The loading screen's own parts, out of the page by now, are not counted; nor need every opening be late: a
+      // header detail that came in at once while the screen was up, as on capitalgroupdc.com, may stay as it was.)
+      const first = made.filter(([e]) => { const r = e.getBoundingClientRect(); return r.top + scrollY >= 0 && r.top + scrollY < innerHeight && r.width && r.height; });
+      const late = first.filter(([, r]) => (r.st || 0) > 1000), m = late.length ? Math.min(...late.map(([, r]) => r.st)) : 0;
+      if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
