@@ -15,7 +15,8 @@
 // A finding that was fixed is taken out of the verdict and kept under reason.autoFixed, and verdict.info.autoFix records
 // every attempt (what, kept or not, time, cost), so we can count how many fixes a Preserve typically gets.
 // Off unless PRESERVE_AUTOFIX=on (and the fix step itself is on: fix-pins.mjs fixEnabled). Never throws.
-import { fixPins, fixEnabled } from './fix-pins.mjs';
+import { fixPins, fixEnabled, usdOf } from './fix-pins.mjs';
+import { ruleOff } from './rules.mjs';
 
 // Tried first: the kinds people have always confirmed.
 export const CONFIDENT = new Set(['broken-images', 'drag-lost', 'dropdown-broken', 'gallery-does-not-autoplay']);
@@ -27,9 +28,7 @@ export const LIMITS = { findings: 10, ms: 15 * 60e3, usd: 1.5 };
 export const MIN_TRY_MS = 150e3;
 export const autoFixOn = () => process.env.PRESERVE_AUTOFIX === 'on' && fixEnabled();
 
-// List prices per million tokens for the fix step's model (as try-fix-pin.mjs): input $4, output $20, cache read $0.20,
-// cache write $5.
-export const usdOf = (t = {}) => ((t.in || 0) * 4 + (t.out || 0) * 20 + (t.cacheRead || 0) * 0.2 + (t.cacheWrite || 0) * 5) / 1e6;
+export { usdOf }; // list prices, kept with the fix step (fix-pins.mjs), which stops a try at what is left of the limit
 
 // What gets a try, as [finding, spot]: every finding about the look, one try per issue (the same kind on the same block
 // in the other layout is the same issue). A finding with no block of its own is about the page as a whole and gets one
@@ -68,7 +67,7 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
     const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(MIN_TRY_MS, (fixBy - Date.now()) / (todo.length - i))));
     const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
     let res;
-    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client }); }
+    try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client, ...(ruleOff('autoFixTryUsd') ? {} : { maxUsd: limits.usd - record.usd }) }); }
     catch (e) { res = { fixed: { error: String(e.message || e).split('\n')[0].slice(0, 200) } }; }
     const f = res?.fixed || {}, usd = usdOf(f.tokens);
     record.usd += usd;

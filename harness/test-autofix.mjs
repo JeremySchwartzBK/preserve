@@ -19,7 +19,7 @@ const tokens = { in: 20000, out: 4000, cacheRead: 100000, cacheWrite: 10000 };
 const keeps = new Set(['b1']);
 const calls = [];
 const fixer = async ([pin], opts) => {
-  calls.push({ pin, deadline: opts.deadline });
+  calls.push({ pin, deadline: opts.deadline, maxUsd: opts.maxUsd });
   return [keeps.has(pin.block_id)
     ? { ...pin, fix: { edits: [], adds: [{ file: 'desktop.html', css: 'x{}' }], summary: 'fixed' }, fixed: { kept: true, matches: true, summary: 'pictures pointed at saved files', tokens, turns: 6, ms: 1000 } }
     : { ...pin, fixed: { kept: false, matches: false, summary: 'menu script never ran', why: 'no change was made', tokens, turns: 4, ms: 900 } }];
@@ -72,6 +72,17 @@ calls.length = 0;
 { const v2 = await autoFix(verdict(), { liveUrl: 'x', copyDir: 'x', dir: '/tmp/x', fixer, force: true, limits: { findings: 5, ms: 60e3, usd: 0.01 } });
   assert.equal(calls.length, 1); assert.equal(v2.info.autoFix.skipped, 4);
   assert.ok(calls[0].deadline <= Date.now() + 60e3); }
+// Each try is handed what is left of the cost limit, so it stops inside the limit and not only at the next try
+// (one try took a copy to $2.11 against $1.50, 2026-12-18).
+calls.length = 0;
+{ const one = usdOf(tokens);
+  await autoFix(verdict(), { liveUrl: 'x', copyDir: 'x', dir: '/tmp/x', fixer, force: true, limits: { findings: 5, ms: 60e3, usd: one * 2.5 } });
+  assert.equal(calls.length, 3, 'tries go on while anything is left');
+  assert.deepEqual(calls.map((c) => +(c.maxUsd / one).toFixed(2)), [2.5, 1.5, 0.5], 'each try gets what is left');
+  process.env.PRESERVE_OFF = 'autoFixTryUsd'; calls.length = 0;
+  await autoFix(verdict(), { liveUrl: 'x', copyDir: 'x', dir: '/tmp/x', fixer, force: true, limits: { findings: 5, ms: 60e3, usd: one * 2.5 } });
+  delete process.env.PRESERVE_OFF;
+  assert.ok(calls.every((c) => c.maxUsd === undefined), 'switched off, a try is given no limit of its own'); }
 
 // Everything fixed: the copy no longer fails on them.
 keeps.add('b2');
