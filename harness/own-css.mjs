@@ -202,11 +202,81 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   return n;
 }
 
+// Text the site's code split into lines (GSAP SplitText, SplitType, Webflow's own text splitting) is saved as one
+// box a line, broken where the lines fell at the width the copy was made at. On the live page the code splits again
+// at every width; in the copy, where that code is not kept, the boxes stood as saved: in a narrower window each
+// line wrapped inside its own box ("Operating one of Western / Australia's / most strategically located /
+// processing / facilities", Gylden Resources, working set 2026-12-23; held as own-stylesheet-mismatch 23% at two
+// widths). Such texts are marked (data-pv-lines = the width the copy was made at) and RELINE_SCRIPT, in the copy,
+// lays the words out again whenever the window is another width: it asks the browser where the words break in a
+// box as wide as the text's, then moves the words between the line boxes, adding boxes like the last or taking
+// some away. At the width the copy was made at the saved lines are left as they are.
+// A text counts when every part in it is a span or div named as a line (a class word "line", "line1", "lines")
+// that holds words and nothing laid out as a block; a text of one line only where the name also says "split".
+// PRESERVE_OFF=reline
+const LINE_CLASS = /(^|[\s_-])line(s|\d+)?([\s_-]|$)/i;
+const INLINE_IN_LINE = new Set(['span', 'div', 'a', 'em', 'strong', 'b', 'i', 'u', 'mark', 'small', 'sup', 'sub', 'br', 'wbr', 'code', 'abbr']);
+export const RELINE_SCRIPT = `<script id="preserve-reline">(function(){
+if(window.__pvNoReline)return;
+var LN=/(^|[\\s_-])line(s|\\d+)?([\\s_-]|$)/i;
+function cn(e){var c=e.className;return String(c&&c.baseVal!=null?c.baseVal:c||'')}
+function ownText(e){for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&n.nodeValue.trim())return true;return false}
+function leaf(b){while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0])))b=b.children[0];return b}
+function boxes(p){return [].slice.call(p.children)}
+function units(p){var per=[],u=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3)n.nodeValue.split(/\\s+/).forEach(function(w){if(w){u.push(w);k++}});else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);k++}});per.push(k)});return{u:u,per:per}}
+function breaks(p,u){var w=p.offsetWidth;if(!w||!p.parentNode)return null;var cs=getComputedStyle(p);
+if(!/^(block|flex|grid|list-item|flow-root)$/.test(cs.display)){var q=p.parentNode,qs=getComputedStyle(q);w=q.clientWidth-(parseFloat(qs.paddingLeft)||0)-(parseFloat(qs.paddingRight)||0);if(!(w>0))return null}
+var pr=p.cloneNode(false);pr.removeAttribute('id');pr.removeAttribute('data-pv-lines');pr.removeAttribute('data-pv-reveal');pr.removeAttribute('data-pv-at');
+pr.style.cssText+=';position:absolute!important;visibility:hidden!important;pointer-events:none!important;left:0!important;top:0!important;box-sizing:border-box!important;height:auto!important;transform:none!important;animation:none!important;width:'+w+'px!important;max-width:none!important;min-width:0!important;display:block!important';
+var S=u.map(function(x){var s;if(typeof x==='string'){s=document.createElement('span');s.textContent=x}else{s=x.cloneNode(true);s.removeAttribute('id')}pr.appendChild(s);pr.appendChild(document.createTextNode(' '));return s});
+p.parentNode.insertBefore(pr,p.nextSibling);var g=[],last=null;S.forEach(function(s){var t=Math.round(s.getBoundingClientRect().top);if(last===null||Math.abs(t-last)>3){g.push(0);last=t}g[g.length-1]++});pr.remove();return g}
+function lay(p){var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,u);if(!g||!g.length)return;
+if(g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]}))return;
+var B=boxes(p);while(B.length<g.length){var c=B[B.length-1].cloneNode(true);c.removeAttribute('id');c.removeAttribute('data-pv-at');[].forEach.call(c.querySelectorAll('[id],[data-pv-at]'),function(e){e.removeAttribute('id');e.removeAttribute('data-pv-at')});p.appendChild(c);B.push(c)}
+while(B.length>g.length)B.pop().remove();
+var k=0;B.forEach(function(b,i){var l=leaf(b);while(l.firstChild)l.removeChild(l.firstChild);var t='';
+for(var j=0;j<g[i];j++,k++){var y=u[k];if(typeof y==='string')t+=(t?' ':'')+y;else{if(t){l.appendChild(document.createTextNode(t+' '));t=''}else if(l.firstChild)l.appendChild(document.createTextNode(' '));l.appendChild(y)}}
+if(t)l.appendChild(document.createTextNode((l.firstChild?' ':'')+t))});p.__pvRelined=1}
+var P=[].slice.call(document.querySelectorAll('[data-pv-lines]'));if(!P.length)return;
+function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
+run();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(run);
+var tm,lw=innerWidth;addEventListener('resize',function(){if(innerWidth===lw)return;lw=innerWidth;clearTimeout(tm);tm=setTimeout(run,120)});
+})();</script>`;
+// -> how many texts were marked; the script is put in once, ahead of the copy's entrance player where there is one.
+export function relineMark($, width) {
+  if (ruleOff('reline')) return 0;
+  let n = 0;
+  const isLine = (el) => el.type === 'tag' && /^(span|div)$/.test(el.name) && LINE_CLASS.test($(el).attr('class') || '') && $(el).text().trim();
+  $('body *').each((_, el) => {
+    const e = $(el); if (e.attr('data-pv-lines') != null) return;
+    const kids = e.children().toArray(); if (!kids.length || !kids.every(isLine)) return;
+    // One line alone only where its name also says it is split text ("gsap_split_line", "split-line"): a single box
+    // with "line" in its name is too often something else (a reviews add-on's "line-shortener", an icon).
+    if (kids.length === 1 && !/split/i.test($(kids[0]).attr('class') || '')) return;
+    if (e.contents().toArray().some((c) => c.type === 'text' && c.data.trim())) return;
+    if (isLine(el) && e.parent().children().toArray().every(isLine)) return;   // a line's own wrapper inside a split text
+    // Words only: nothing in a line that is laid out as its own block, no pictures, no controls.
+    if (kids.some((k) => $(k).find('*').toArray().some((d) => !INLINE_IN_LINE.has(d.name)))) return;
+    if (e.closest('[data-pv-lines],[data-pv-split],[data-pv-swiper],[data-pv-gal]').length) return;
+    e.attr('data-pv-lines', String(width)); n++;
+  });
+  if (n && !$('#preserve-reline').length) { const rv = $('#preserve-reveal'); if (rv.length) rv.first().before(RELINE_SCRIPT); else $('body').append(RELINE_SCRIPT); }
+  return n;
+}
+export function relineFile(file, layout, report) {
+  if (ruleOff('reline') || !fs.existsSync(file)) return 0;
+  const src = fs.readFileSync(file, 'utf8'); if (!LINE_CLASS.test(src)) return 0;
+  const $ = cheerio.load(src); const n = relineMark($, PROFILES[layout].context.viewport.width);
+  if (n) { fs.writeFileSync(file, $.html()); if (report) report.relined = (report.relined || 0) + n; }
+  return n;
+}
+
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
+  relineFile(file, layout, report);
   const src = fs.readFileSync(file, 'utf8');
   const $m = cheerio.load(src);
   const els = elements($m);
