@@ -2950,7 +2950,9 @@ export async function scrollLinked(page) {
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
   // (.pin-spacer), where it sits against that box is read instead, as the move a transform would make: the copy's
   // stand-in then holds it the same way.
-  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => {
+  // Each look is kept in its part's own slot (by its number), so a part the site took out leaves a gap, not a shift of
+  // every part after it onto its neighbour's slot.
+  const read0 = () => page.evaluate((n) => { const out = new Array(n).fill(null); [...document.querySelectorAll('[data-preserve-sl]')].forEach((e) => { const k = +e.getAttribute('data-preserve-sl'); if (k >= 0 && k < n) out[k] = ((e) => {
     const cs = getComputedStyle(e); let t = cs.transform;
     // A move written as "translate" rather than as a transform (words of a headline that drift apart as the page
     // scrolls): read as the move a transform would make, and taken off the piece when it is kept (below), since
@@ -3007,9 +3009,14 @@ export async function scrollLinked(page) {
         if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
           clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
     return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
-  }));
+  })(e); }); return out; }, n);
+  // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
+  // not moving while it is gone.
+  const lastSeen = []; const read = async () => { const r = await read0(); r.forEach((v, i) => { if (v) lastSeen[i] = v; else r[i] = lastSeen[i] || ['none', 1, 0, -1, -1, false, '']; }); return r; };
   const clipNear = (a, b, tol) => { if ((a || '') === (b || '')) return true; if (!a || !b) return false; const x = a.split(' ').map(Number), y = b.split(' ').map(Number); return x.every((v, i) => Math.abs(v - y[i]) < tol); };
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
+  // (A piece the site took out while the page was scrolled reads as missing there: Lucid Motors, Pluto, Sully and
+  // Base4bio lost every scroll effect to a crash on it, custom-built sites, rounds 4 and 5. It counts as changed.)
+  const same = (a, b) => !a || !b ? a === b : a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -3086,6 +3093,7 @@ export async function scrollLinked(page) {
   for (let i = 0; i < n; i++) {
     if (timed.has(i) || once.has(i)) continue;
     const vals = samples.map((s) => s[i]);
+    if (vals.some((v) => !v)) continue;
     if (vals.every((v) => same(v, vals[0]))) continue;
     keep.push(i);
   }
