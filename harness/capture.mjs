@@ -887,7 +887,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1071,7 +1071,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       let dwell = auto;
       if (!auto) {
         let last = await settle(); const t0 = performance.now(), seen = [];
-        while (performance.now() - t0 < watchMs) { await sleep(200); const s = snap(); if (!same(s, last)) { seen.push(performance.now()); last = await settle(); } }
+        // A change that follows another within a second and a half is a stage of the same change (the row slides,
+        // then its dots and slide attributes are set), not the next slide: taken as two, a slideshow that rests
+        // fifteen seconds on each slide was timed at a second and a half, its half-way state kept as a slide of its
+        // own, and the copy rested three seconds on one slide and eleven on the other (Premiata's hero, 2026-12-23).
+        // And with one change seen, the watch goes on until the next, up to half a minute, so the rest between two
+        // changes is measured and not the part of one that was left when the watch began. Not on Squarespace until
+        // a site check. PRESERVE_OFF=galleryStagedWatch
+        const note = async (s) => { const t = performance.now(), stage = stagedWatch && seen.length && t - seen[seen.length - 1] < 1500; if (!same(s, last)) { if (!stage) seen.push(t); last = await settle(); } };
+        while (performance.now() - t0 < watchMs) { await sleep(200); await note(snap()); }
+        if (stagedWatch && seen.length === 1) while (seen.length === 1 && performance.now() - seen[0] < 31000) { await sleep(200); await note(snap()); }
+        // The watch may end on a change: its later stages are let through before the first slide is noted.
+        if (stagedWatch && seen.length && performance.now() - seen[seen.length - 1] < 1600) await sleep(1600 - (performance.now() - seen[seen.length - 1]));
         for (let i = 1; i < seen.length; i++) dwell = Math.max(dwell, seen[i] - seen[i - 1]);
         if (seen.length >= 2) auto = Math.max(1500, Math.round((seen[1] - seen[0]) / 250) * 250);
         else if (seen.length === 1) auto = Math.max(2000, Math.round((seen[0] - t0) / 500) * 500);
@@ -1513,7 +1524,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
