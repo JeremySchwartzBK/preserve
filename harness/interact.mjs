@@ -1160,7 +1160,17 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           if (await open()) { const q = await where(c.i); if (q) { await press(q); await sleep(600); await settle(); } }
           if (await open()) { await press(away); await sleep(600); await settle(); }
         }
-        if (await open()) out.leftOpen = (out.leftOpen || 0) + 1;
+        // Still showing: hidden where it is (not taken out, the framework owns it). A press we did not keep left
+        // Gensler's page-wide dimming layer in the phone page, and the copy opened dimmed under it, the hero's words
+        // gone (custom-built sites, round 3, 2026-12-23).
+        if (await open()) {
+          out.leftOpen = (out.leftOpen || 0) + 1;
+          await page.evaluate(() => {
+            const owned = (n) => { try { for (const k of Object.keys(n)) if ((k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) return true; } catch {} return false; };
+            const L = window.__pvLast;
+            for (const n of (L ? L.added : [])) if (n.isConnected && owned(n) && n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) { n.style.setProperty('display', 'none', 'important'); n.setAttribute('data-pv-leftopen', ''); }
+          }).catch(() => {});
+        }
       }
     }
     // Sent back before our own undo, when the press already counts as leaving (above): putting the first page's parts
