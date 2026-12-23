@@ -4,6 +4,8 @@
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 60},
   {"name": "A marked part drawn again somewhere else keeps its marks, by kind, class names and label (Altos Labs phone menu)", "file": "test-capture-keep-marks-moved.mjs", "secs": 10},
   {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
+  {"name": "Entrance animations that have ended stay ended in the own-styles photos (Labaton top bar)", "file": "test-own-css-entrance-ended.mjs", "secs": 60},
+  {"name": "A lazy loader's spinner over a picture going away is not an entrance (New York Cares)", "file": "test-motion-loader-mark.mjs", "secs": 90},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
   {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 60},

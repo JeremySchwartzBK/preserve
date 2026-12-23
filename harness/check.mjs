@@ -459,7 +459,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         if (e.__pvPin) continue;
         // (Whether such a drawn edge can change gradually at all: with no transition and no animation of its own, a
         // change of it happens in one instant. See "boot" below.)
+        // (Nor a small mark over a picture's frame, there until the picture has arrived: a lazy loader's spinner. Twenty-four
+        // of them going away read as parts "drawn in" on New York Cares, whose copy, its pictures simply there, had lost
+        // nothing: custom-built sites, round 2, 2026-12-22.)
+        const frame = e.tagName === 'IMG' || (e.getElementsByTagName('img').length + e.getElementsByTagName('video').length + e.getElementsByTagName('iframe').length === 1);
         let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+          if (frame && parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
