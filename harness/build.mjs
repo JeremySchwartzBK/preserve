@@ -1526,6 +1526,11 @@ function fixSharedAdds($) {
 // player asks here (window.__pvWs) which values are ours, leaves those unscaled and hands the part back.
 // Class names and attributes keep the stricter rule: once switched by someone else they are theirs for good, since a
 // press may switch the same name the window does.
+// "A value we have had before" is read with a little room (a pixel and a half, or two parts in a hundred): our scroll
+// player writes a pinned part's width back rounded, 1351px for the 1350.41px the site wrote, and that near miss handed
+// the part over for good, so a copy opened wide and then narrowed kept the wide size on the pinned part (Acova, a
+// never-seen Webflow site, 2026-12-23: "12% differs when resized"). window.__pvWsExact = 1 before this script puts
+// the exact test back.
 export const WIDTH_SIZES_SCRIPT = `<script id="preserve-width-sizes">(function(){
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-ws]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-ws')),null])}catch(x){}});if(!L.length)return;
 var N=/-?\\d*\\.?\\d+(?:e-?\\d+)?/g;
@@ -1535,12 +1540,13 @@ if(a[2]||na.length!==nb.length||a[1].replace(N,'#')!==b[1].replace(N,'#'))return
 var t=(w-a[0])/(b[0]-a[0]),k=0;return a[1].replace(N,function(){var x=+na[k],y=+nb[k];k++;return String(+(x+(y-x)*t).toFixed(4))})}
 function get(e,p){var c=p.charAt(0);return (c==='.'?(e.classList.contains(p.slice(1))?'1':''):c==='?'?(e.hasAttribute(p.slice(1))?'1'+e.getAttribute(p.slice(1)):''):c==='@'?e.getAttribute(p.slice(1)):e.style.getPropertyValue(p))||''}
 function near(a,b){if(a.replace(N,'#').replace(/\\s+/g,'')!==b.replace(N,'#').replace(/\\s+/g,''))return false;var x=a.match(N)||[],y=b.match(N)||[];for(var i=0;i<x.length;i++)if(Math.abs(x[i]-y[i])>Math.max(1.5,Math.abs(x[i])*0.02)&&!(Math.abs(x[i])<5&&Math.abs(y[i])<5&&Math.abs(x[i]-y[i])<0.02))return false;return true}
-var W=0,busy=0;
+var W=0,busy=0,LOOSE=!window.__pvWsExact;
+function had(h,c){if(h.hasOwnProperty(c))return true;if(LOOSE)for(var x in h)if(x&&c&&near(c,x))return true;return false}
 function one(o){var e=o[0],T=o[1],own=o[2],w=W;
 if(!own){own=o[2]={};for(var q in T)if(q!=='~'){var c0=get(e,q),s0=val(T[q],T['~']||1440),st=q.charAt(0)!=='.'&&q.charAt(0)!=='?'&&q.charAt(0)!=='@';
 if(!near(c0,s0)){own[q]=0;continue}if(st){own[q]={h:{}};own[q].h[c0]=1;own[q].h[s0]=1}else{own[q]=1;if(q.charAt(0)!=='@')e.setAttribute('data-pv-wfit','')}}}
 for(var p in own){var c=get(e,p),k=own[p];if(!k)continue;
-if(k.h){if(!k.h.hasOwnProperty(c))continue}else if(k!==1&&c!==k[0]){own[p]=0;continue}
+if(k.h){if(!had(k.h,c))continue}else if(k!==1&&c!==k[0]){own[p]=0;continue}
 var v=val(T[p],w);
 if(c!==v){if(p.charAt(0)==='.')e.classList.toggle(p.slice(1),v==='1');else if(p.charAt(0)==='?'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v.slice(1))}else if(p.charAt(0)==='@'){if(v==='')e.removeAttribute(p.slice(1));else e.setAttribute(p.slice(1),v)}else if(v==='')e.style.removeProperty(p);else e.style.setProperty(p,v,e.style.getPropertyPriority(p))}
 if(k.h)k.h[get(e,p)]=1;else own[p]=[get(e,p)]}}
@@ -1621,6 +1627,11 @@ export function dropCarouselArrowActs($) {
 // the click changes after the hover): when the hover closes, that click state counts as closed too.
 // A part that covers the whole screen (a dimmed backdrop behind a panel) doesn't count as "still over it": the pointer
 // is always over a backdrop, so the hover would never close.
+// A close button that takes its own pinned box off the page (interact.mjs: data-pv-dismiss on the button,
+// data-pv-dismissed on the box): pressed in the copy, the box goes, as on the site. It stays gone until the page is
+// opened again, as there.
+const DISMISS_SCRIPT = `<script id="preserve-dismiss">document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-dismiss]');if(!b)return;var h=b.closest('[data-pv-dismissed]');if(!h)return;h.style.setProperty('display','none','important');e.preventDefault();e.stopPropagation()},true);</script>`;
+
 const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
@@ -2613,7 +2624,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -2836,6 +2847,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (lbs.length) { lbs.each((_, el) => $(el).attr('data-pv-lightbox-btn', $(el).attr('data-lightbox-theme') === 'light' ? 'light' : 'dark')); $('body').append(LIGHTBOX_SCRIPT); }
       if ($('img[data-pv-liquid]').length) $('body').append(LIQUID_SCRIPT);
       if ($('img[data-pv-refract]').length) $('body').append(REFRACT_SCRIPT);
+      if ($('[data-pv-dismiss]').length && $('[data-pv-dismissed]').length) $('body').append(DISMISS_SCRIPT);
       if ($('[data-pv-bgvideo]').length) $('body').append(BGVIDEO_SCRIPT);
       $('.sqs-video-wrapper[data-html], .ps-video-wrapper[data-html]').each((_, el) => {
         const v = embedVideoId($(el).attr('data-html'));

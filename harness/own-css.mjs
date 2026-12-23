@@ -33,6 +33,25 @@ export const HOLD_REAL_SWIPERS = () => {
   }
   return n;
 };
+// And it is put back on the slide it showed when the looks at rest were read, each time the window has been resized:
+// a real Swiper with settings per window width starts over when a width crosses one of them, on another slide than
+// before (wepropel.org's testimonials: on its third slide when the look at rest was read, on its first after the
+// other widths had been tried). Every look read after that carried the move as well: "with the menu open, dot 1 is lit
+// and dot 3 is not", and so for each state, and in the copy the dot of the slide on show was unlit while another was
+// lit for good. The first call notes where each one is; later calls put it back. Switch: PRESERVE_OFF=realSwiperPlace.
+export const REAL_SWIPERS_BACK = () => {
+  let n = 0;
+  for (const e of document.querySelectorAll('.swiper, .swiper-container, [data-pv-swiper]')) {
+    try {
+      const s = e.swiper; if (!s || typeof s.realIndex !== 'number') continue;
+      if (typeof e.__pvAt !== 'number') { e.__pvAt = s.realIndex; continue; }
+      if (s.realIndex === e.__pvAt) continue;
+      if (s.params && s.params.loop && typeof s.slideToLoop === 'function') s.slideToLoop(e.__pvAt, 0, false); else s.slideTo(e.__pvAt, 0, false);
+      n++;
+    } catch {}
+  }
+  return n;
+};
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -204,9 +223,24 @@ async function layoutCss(base, stage, layout, report) {
       window.__pvOwnerTimeout = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setTimeout(fn, ms, ...a); };
       window.__pvOwnerInterval = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setInterval(fn, ms, ...a); };
     });
+    // A copy the owner's code makes of a part of the page (a row of logos repeated to fill a strip that slides without
+    // end) is not that part: the number we know each part by (data-pz) was copied along with everything else, and the
+    // look read last under a number was the one kept, so a part took the look of its last copy. Securily's logo
+    // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
+    // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
+    // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
+    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // PRESERVE_OFF=pzNotCopied
+    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+      const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
+      const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
+      const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
+    const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
+    await swipersBack();
     await page.evaluate(() => document.fonts.ready);
     await sleep(500);
     const W = PROFILES[layout].context.viewport.width, H = PROFILES[layout].context.viewport.height;
@@ -280,7 +314,7 @@ async function layoutCss(base, stage, layout, report) {
         if (w >= hi) break;
       }
       bps.sort((a, b) => a - b);
-      await page.setViewportSize({ width: W, height: H }); await sleep(250);
+      await page.setViewportSize({ width: W, height: H }); await sleep(250); await swipersBack();
     }
     const ranges = [];
     let start = lo;
@@ -295,7 +329,7 @@ async function layoutCss(base, stage, layout, report) {
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
-      await page.setViewportSize({ width: w, height: H }); await sleep(250);
+      await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
       const now = await page.evaluate(() => window.__oc.capture());
       const d = diffAll(rest, now);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
@@ -303,7 +337,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
       if (Object.keys(di).length) inlineWidth.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, di });
     }
-    await page.setViewportSize({ width: W, height: H }); await sleep(250);
+    await page.setViewportSize({ width: W, height: H }); await sleep(250); await swipersBack();
     report.widths = ranges.map(([a, z]) => `${a}-${z}`);
 
     // Reduced motion (people who ask their system for less movement).

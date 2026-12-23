@@ -635,6 +635,19 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const over = round.length ? cells.filter((bl) => round.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h)) : [];
         if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
       }
+      // The same for a slideshow the copy turns by itself (our players: data-pv-swiper with autoplay, data-pv-gal with
+      // auto): which cells a turn changes depends on the slides it goes between. Four quotes of different lengths
+      // turned every four seconds on Penti's phone page, in the copy exactly as on the live page; the row under the
+      // short ones changes only when the long one comes or goes, the look at the copy fell between two short ones,
+      // and the copy was held as frozen there (2026-12-23). Slideshow by slideshow: where one is seen turning in any
+      // cell it covers, all the cells it covers count. PRESERVE_OFF=selfPlayCells
+      if (isCopy && !ruleOff('selfPlayCells')) {
+        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].filter((e) => { try { const c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); return !!(c && (c.autoplay || c.auto)); } catch { return false; } }).map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
+        for (const m of shows) {
+          const over = cells.filter((bl) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h);
+          if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+        }
+      }
       for (const bl of blocks) {
         const frac = paths(bl);
         const id = bl.at.blockId, prev = out[id];
@@ -1008,12 +1021,18 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
+  if (ruleOff('overlaySeeThrough')) await page.evaluate(() => { window.__pvNoSeeThrough = 1; }).catch(() => {});
   out.overlaysVisible = await page.evaluate((sels) => {
     const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
     const named = [...document.querySelectorAll(sels.join(','))].filter(vis).map((e) => e.className.toString().slice(0, 40));
     // Pinned layers owner code builds again when the page opens (steady.mjs restart: data-pv-fixed-ids on its script).
     const built = new Set([...document.querySelectorAll('script[data-pv-fixed-ids]')].flatMap((x) => x.getAttribute('data-pv-fixed-ids').split(' ')));
-    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; const r = e.getBoundingClientRect();
+    // Not one that cannot be seen or touched: inside a see-through holder (opacity is not handed down in the element's
+    // own style, so the test above passes it) and letting taps through. The backdrop of a site's own closed window,
+    // the same on the live page, held myUbiquity's copy (clean test of never-seen Webflow sites, 2026-12-23).
+    // PRESERVE_OFF=overlaySeeThrough (window.__pvNoSeeThrough)
+    const unseen = (e) => { if (window.__pvNoSeeThrough || getComputedStyle(e).pointerEvents !== 'none') return false; for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) if (+getComputedStyle(a).opacity <= 0.05) return true; return false; };
+    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e) || unseen(e)) return false; const r = e.getBoundingClientRect();
       // (The share of the window it covers: a cart or quick-view drawer parked beside the window, slid out with a transform until it is opened, covers none of it. Gaia Baby's three drawers held its copy, Shopify round 4, 2026-12-22.)
       const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
       return on > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
