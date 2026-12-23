@@ -406,6 +406,7 @@
   {"name": "A video recorded as the first slice of its file is fetched whole", "file": "test-video-whole-file.mjs", "secs": 3},
   {"name": "A film file the browser will not hand over is fetched whole, not skipped", "file": "test-video-unread-media.mjs", "secs": 15},
   {"name": "A film streamed to the page in pieces is saved as plain files and plays in the copy", "file": "test-stream-video.mjs", "secs": 40},
+  {"name": "Own styles pass over class names the page already uses", "file": "test-own-css-names-free.mjs", "secs": 40},
   {"name": "A video that plays on the live page and not in the copy is found", "file": "test-behavior-video-not-playing.mjs", "secs": 1},
   {"name": "A floating web-component widget isn't photographed into the page", "file": "test-capture-floating-widget.mjs", "secs": 4},
   {"name": "An unseen marker over a product card is not photographed", "file": "test-capture-unseen-marker.mjs", "secs": 30},
