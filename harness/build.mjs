@@ -42,7 +42,7 @@ const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSe
 export const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
 var SELF='[data-pv-gal],[data-pv-swiper],[data-pv-scr],[data-pv-tick],[data-pv-reveal],.slick-slider,.swiper,.flickity-enabled,.splide,.glide,.keen-slider';var t,LINK='You\\u2019re viewing a snapshot of how this page looks and feels. Links to other pages have been disabled.',FORM='You\\u2019re viewing a snapshot of how this page looks and feels. Forms and checkout have been disabled.';function toast(msg){if(!t){t=document.createElement('div');t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#111;color:#fff;font:500 14px/1.4 system-ui,sans-serif;padding:12px 18px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#111';t.style.color=dark?'#111':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
 document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-pv-scr-by],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-swiper-next],[data-pv-swiper-prev]'))return;var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');
-if(!a){var b=e.target.closest&&e.target.closest('button,[role=button],input[type=button]');if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}}
+if(!a){var b=e.target.closest&&e.target.closest('button,[role=button],input[type=button]');if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}}
 if(!a)return;
 if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
 if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]'))return;
@@ -403,6 +403,13 @@ function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:win
 b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2]}});
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
 if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginRight)e.style.marginRight=g+'px'})}}
+// A row whose height follows its slides takes the tallest of the slides it shows (several at once in a row of
+// columns), and takes it again when one of them changes size: a picture that had not loaded when the row was first
+// laid out left the whole row as short as its text (Mini Mad Things' four columns, 89 px for 404, 2026-12-23).
+function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,Math.round(spv)||1);
+for(var i=0;i<k;i++){var e=sl[loop?(cur+i)%n:cur+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
+if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
+if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
 function draw(anim){if(gone())return;bpNow();var W=V?sw.clientHeight:sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
@@ -412,7 +419,7 @@ setOn(e,i===cur,tS,'swiper-slide-active')});
 var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
-if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
+if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
 // A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's
@@ -1822,6 +1829,20 @@ var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()
 set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
 })();</script>`;
 
+// Films that play only under the pointer (capture.mjs hoverVideos, data-pv-vhov): each plays, silently, while the
+// pointer is on it, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+export const VHOV_SCRIPT = `<script id="preserve-vhov">(function(){
+var v=[].slice.call(document.querySelectorAll('video[data-pv-vhov]'));if(!v.length)return;
+v.forEach(function(x){x.muted=true;try{x.pause()}catch(_){}});
+var q=0,px=-1,py=-1;
+function set(){q=0;v.forEach(function(x){var r=x.getBoundingClientRect(),on=px>=r.left&&px<=r.right&&py>=r.top&&py<=r.bottom&&r.width>0;
+try{if(on){if(x.paused){var p=x.play();if(p&&p.catch)p.catch(function(){})}}else if(!x.paused)x.pause()}catch(_){}})}
+function at(e){px=e.clientX;py=e.clientY;if(!q)q=requestAnimationFrame(set)}
+addEventListener('mousemove',at,{passive:true});addEventListener('mouseover',at,{passive:true});
+document.documentElement.addEventListener('mouseleave',function(){px=py=-1;if(!q)q=requestAnimationFrame(set)});
+addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(set)},{passive:true});
+})();</script>`;
+
 // Films a loader plays only while they are in the window (capture.mjs fillEmptiedVideos, data-pv-vio): each plays,
 // silently, while a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
 export const VIO_SCRIPT = `<script id="preserve-vio">(function(){
@@ -2850,6 +2871,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
+      if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
