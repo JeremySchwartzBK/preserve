@@ -560,5 +560,7 @@
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
   {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90},
   {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120},
-  {"name": "A site's own unlabelled arrows are tied to their Swiper rows, and a padded row lays out as Swiper does", "file": "test-swiper-site-arrows.mjs", "secs": 60}
+  {"name": "A site's own unlabelled arrows are tied to their Swiper rows, and a padded row lays out as Swiper does", "file": "test-swiper-site-arrows.mjs", "secs": 60},
+  {"name": "A pointer circle that trails the pointer and grows over links does so in the copy", "file": "test-pointer-trail-grow.mjs", "secs": 60},
+  {"name": "A stylesheet link a kept script writes at run time asks for nothing", "file": "test-own-css-late-stylesheet.mjs", "secs": 10}
 ]

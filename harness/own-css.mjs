@@ -1260,7 +1260,28 @@ export async function ownCss(stage) {
   const DEAD = process.env.PRESERVE_PLATFORM === 'shopify' ? /\.(css|woff2?|ttf|otf|js|mjs)$/ : /\.(css|woff2?|ttf|otf)$/; // Shopify prototype: the theme's scripts too
   for (const f of fs.readdirSync(path.join(stage, 'a'))) if (DEAD.test(f) && !f.startsWith('alt-') && !html.includes(f)) { fs.rmSync(path.join(stage, 'a', f)); removed++; }
   report.removedFiles = removed;
+  if (!ruleOff('lateStylesheet')) { const n = lateStylesheetsOff(stage); if (n) report.lateStylesheets = n; }
   return report;
+}
+
+// A script the copy keeps can write a stylesheet link into the page as it runs (a library that adds its own
+// stylesheet from a public file store: `head.innerHTML += '<link rel="stylesheet" href="...">'`). The copy has one
+// stylesheet, ours, which already holds the look of everything on the page, and no file for that link to fetch; the
+// text alone had the copy held for "a stylesheet of the site's left" (Capital Group, a Wolf and Whale build,
+// 2026-12-23). In the script files beside the page, such a link is written as one that asks for nothing
+// (rel="preserve-off"): the script runs as before, the page it writes into is unchanged, no request is made.
+// -> how many links were changed. PRESERVE_OFF=lateStylesheet leaves the files alone.
+export function lateStylesheetsOff(stage) {
+  const dir = path.join(stage, 'a'); let n = 0;
+  if (!fs.existsSync(dir)) return 0;
+  for (const f of fs.readdirSync(dir)) {
+    if (!/\.m?js$/.test(f) || /\.b64\.js$/.test(f)) continue;
+    const file = path.join(dir, f), t = fs.readFileSync(file, 'utf8');
+    if (!/<link\b/i.test(t)) continue;
+    const out = t.replace(/(<link\b[^>]*?\brel=\\?["']?)stylesheet/gi, (m, pre) => { n++; return pre + 'preserve-off'; });
+    if (out !== t) fs.writeFileSync(file, out);
+  }
+  return n;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
