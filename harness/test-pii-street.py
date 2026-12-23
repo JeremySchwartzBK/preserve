@@ -15,4 +15,12 @@ for t in ['Landstr. Hauptstr. 13/3/36, 1030 Wien', 'Landstraßer Hauptstraße 13
 for t in ['Platz 1 von 20', 'Seit 2019 in Berlin', 'Unser Weg seit 1990', 'Teil 3/4 der Serie']:
     out, left = run(t)
     assert out == t and not left, (t, out, left)
+# A postcode shape in small letters is a name, not a postcode (Bridgewater's "P2P 1x1 Promo Card", 2026-12-23);
+# the real ones in capitals are still held.
+for t in ['P2P 1x1 Promo Card', 'P2P 16:9', 'Layout a1b 2c3']:
+    out, left = run(t)
+    assert out == t and not left, (t, out, left)
+for t in ['Visit us at M5V 3L9 Toronto', 'Office SW1A 1AA']:
+    out, left = run(t)
+    assert out != t or left, (t, out, left)
 print('pii street: ok')
