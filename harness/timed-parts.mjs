@@ -49,28 +49,34 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
     // (What it was before its first change: each of the two as it was before that one first changed.)
     const pic0 = (e, p) => JSON.stringify(['src' in p.a0 ? abs(p.a0.src) : abs(e.getAttribute('src')), 'alt' in p.a0 ? p.a0.alt : e.getAttribute('alt')]);
     let over = false;
+    // Whether a part is shown, as its own style attribute says (display): a slideshow library that shows one slide at a
+    // time by writing display on each (Foundation's Orbit on B1 Bank's hero, 2026-12-23: the copy stood on the slide
+    // the capture caught). Only a change of it counts; the rest of what the code writes there is motion.
+    const disp = (css) => { const d = document.createElement('div').style; d.cssText = css || ''; return d.display; };
     const note = (e, kind, old, attr) => {
       if (!ok(e)) return; if (kind === 't' && !wordy(e)) return; if (kind === 'p' && !plain(e)) return;
-      let p = P.get(e); if (!p) { if (P.size >= 60) { over = true; return; } P.set(e, p = { c0: null, t0: null, a0: {}, ev: [] }); }
+      if (kind === 'd') { const q = P.get(e), was = q && (q.d0 !== null || q.ev.some((x) => x[4] != null)) ? at(q, Infinity, 4) : disp(old); if (was === e.style.display) return; }
+      let p = P.get(e); if (!p) { if (P.size >= 60) { over = true; return; } P.set(e, p = { c0: null, t0: null, a0: {}, d0: null, ev: [] }); }
+      if (kind === 'd' && p.d0 === null && !p.ev.some((x) => x[4] != null)) p.d0 = disp(old);
       if (kind === 'p' && !(attr in p.a0)) p.a0[attr] = old;
       const now = performance.now(); if (!bursts.length || now - bursts[bursts.length - 1][1] > 200) bursts.push([now, now]); else bursts[bursts.length - 1][1] = now;
       if (kind === 'c' && p.c0 === null && !p.ev.some((x) => x[1] !== null)) p.c0 = String(old || '').trim().split(/\s+/).filter(Boolean).sort().join(' ');
       if (kind === 't' && p.t0 === null && !p.ev.some((x) => x[2] !== null)) p.t0 = old == null ? null : String(old);
-      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null];
-      if (last && last[0] === b) { for (const k of [1, 2, 3]) if (v[k] !== null) last[k] = v[k]; } else p.ev.push(v);
+      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null, kind === 'd' ? e.style.display : null];
+      if (last && last[0] === b) { for (const k of [1, 2, 3, 4]) if (v[k] !== null) last[k] = v[k]; } else p.ev.push(v);
     };
     const mo = new MutationObserver((ms) => { for (const m of ms) {
-      if (m.type === 'attributes') note(m.target, m.attributeName === 'class' ? 'c' : 'p', m.oldValue, m.attributeName);
+      if (m.type === 'attributes') note(m.target, m.attributeName === 'class' ? 'c' : m.attributeName === 'style' ? 'd' : 'p', m.oldValue, m.attributeName);
       else if (m.type === 'characterData') note(m.target.parentElement, 't', m.oldValue);
       else if (m.target.nodeType === 1) note(m.target, 't', [...m.removedNodes].length ? [...m.removedNodes].map((n) => n.textContent || '').join('') : null);
     } });
-    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], attributeOldValue: true, childList: true, characterData: true, characterDataOldValue: true });
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt', 'style'], attributeOldValue: true, childList: true, characterData: true, characterDataOldValue: true });
     // The page at each burst: every part's classes and words then. A part first seen later is read from what it was
     // before its first change.
-    const at = (p, b, k, e) => { let v = k === 1 ? p.c0 : k === 2 ? p.t0 : Object.keys(p.a0).length ? pic0(e, p) : null; for (const x of p.ev) { if (x[0] > b) break; if (x[k] !== null) v = x[k]; } return v; };
+    const at = (p, b, k, e) => { let v = k === 1 ? p.c0 : k === 2 ? p.t0 : k === 4 ? p.d0 : Object.keys(p.a0).length ? pic0(e, p) : null; for (const x of p.ev) { if (x[0] > b) break; if (x[k] !== null) v = x[k]; } return v; };
     // (A part that is something new every time, a clock or a counter, is no part of a round and is left out.)
-    const parts = () => [...P].filter(([e, p]) => e.isConnected && p.ev.length && new Set(p.ev.map((x) => x[1] + '\u0001' + x[2] + '\u0001' + x[3])).size <= 9);
-    const sig = (b) => parts().map(([e, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2) + '\u0001' + at(p, b, 3, e)).join('\u0002');
+    const parts = () => [...P].filter(([e, p]) => e.isConnected && p.ev.length && new Set(p.ev.map((x) => x[1] + '\u0001' + x[2] + '\u0001' + x[3] + '\u0001' + x[4])).size <= 9);
+    const sig = (b) => parts().map(([e, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2) + '\u0001' + at(p, b, 3, e) + '\u0001' + at(p, b, 4)).join('\u0002');
     // The page's stops: the bursts that left it other than it was (a burst of something left out changes nothing).
     const stops = () => { const Q = []; for (let b = 0; b < bursts.length; b++) { const g = sig(b); if (!Q.length || Q[Q.length - 1][0] !== g) Q.push([g, b]); } return Q; };
     // Once round and two stops more, each the same as a round before (as classCycles reads the root).
@@ -88,13 +94,29 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
     mo.disconnect();
     if (over) return { found: 0, why: 'too many parts change' };
     if (!hit) return { found: 0, why: bursts.length ? 'no round in ' + bursts.length + ' changes' : 'no change at rest' };
-    const [n, a, B] = hit, dt = []; for (let i = a; i < a + n; i++) dt.push(Math.round((bursts[B[i + 1]][0] - bursts[B[i]][0]) / 50) * 50);
+    let [n, a, B] = hit, dt = []; for (let i = a; i < a + n; i++) dt.push(Math.round((bursts[B[i + 1]][0] - bursts[B[i]][0]) / 50) * 50);
+    // A stop of a moment between two long ones is the change itself under way (B1 Bank's slides: half a second of
+    // both shown as one fades over the other, then ten seconds of one): its time goes to the stop it leads to, and the
+    // round is the long stops. Taken only where every long stop has one before it at most.
+    let cur2 = null;
+    if (dt.some((d) => d < 800) && dt.some((d) => d >= 800)) {
+      const keep = []; for (let i = 0; i < n; i++) if (dt[i] >= 800) keep.push(i);
+      const short = (i) => dt[(i + n) % n] < 800;
+      // (No two short stops in a row, and at least two long ones.)
+      if (keep.length >= 2 && !dt.some((d, i) => d < 800 && short(i + 1))) {
+        const curI = (B.length - 1 - a) % n, want = short(curI) ? (curI + 1) % n : curI;
+        cur2 = keep.indexOf(want);
+        dt = keep.map((i) => dt[i] + (short(i - 1) ? dt[(i - 1 + n) % n] : 0));
+        B = keep.map((i) => B[a + i]); a = 0; n = keep.length;
+      }
+    }
     if (dt.some((d) => d < 800 || d > 30000)) return { found: 0, why: 'stops of ' + dt.join(',') + ' ms' };
     // The stop the page is on now: the last one, counted from the round's first.
-    const cur = (B.length - 1 - a) % n;
+    const cur = cur2 != null && cur2 >= 0 ? cur2 : (B.length - 1 - a) % n;
     let k = 0, words = 0, pictures = 0;
     for (const [e, p] of parts()) {
-      const C = [], T = [], A = []; for (let i = 0; i < n; i++) { C.push((at(p, B[a + i], 1) ?? cls(e)).split(' ').filter(Boolean)); T.push(at(p, B[a + i], 2)); A.push(at(p, B[a + i], 3, e)); }
+      const C = [], T = [], A = [], D = []; for (let i = 0; i < n; i++) { C.push((at(p, B[a + i], 1) ?? cls(e)).split(' ').filter(Boolean)); T.push(at(p, B[a + i], 2)); A.push(at(p, B[a + i], 3, e)); D.push(at(p, B[a + i], 4)); }
+      const d = D.every((x) => x !== null) && new Set(D).size > 1 ? D : null;
       const all = new Set(C.flat()), v = [...all].filter((c) => !C.every((s) => s.includes(c)));
       const t = T.every((x) => x !== null) && new Set(T).size > 1 ? T : null;
       // The photos it goes through, each address once, and which one it has at each stop.
@@ -103,8 +125,8 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
         const L = A.map((x) => JSON.parse(x)), U = [...new Set(L.map((x) => x[0]))];
         if (U.length <= 8 && U.every((u) => /^https?:/.test(u))) { ph = { p: L.map((x) => U.indexOf(x[0])), al: L.map((x) => x[1]) }; U.forEach((u, j) => e.setAttribute('data-pv-tpsrc-' + j, u)); }
       }
-      if (!v.length && !t && !ph) continue;
-      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}) })); k++; if (t) words++; if (ph) pictures++;
+      if (!v.length && !t && !ph && !d) continue;
+      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}), ...(d ? { d } : {}) })); k++; if (t) words++; if (ph) pictures++;
     }
     if (!k) return { found: 0, why: 'nothing left to mark' };
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n, dt, cur }));
@@ -131,6 +153,7 @@ function src(e,p,k){return p.p[k]==null?null:e.getAttribute('data-pv-tpsrc-'+p.p
 function ahead(){var k=(cur+1)%n;P.forEach(function(q){if(q[1].p){var u=src(q[0],q[1],k);if(u&&!got[u]){got[u]=1;(new Image).src=u}}})}
 function set(k){cur=((k%n)+n)%n;P.forEach(function(q){var e=q[0],p=q[1];(p.v||[]).forEach(function(x){e.classList.toggle(x,p.s[cur].indexOf(x)>=0)});
 if(p.t&&p.t[cur]!=null&&e.textContent!==p.t[cur])e.textContent=p.t[cur];
+if(p.d&&p.d[cur]!=null)e.style.display=p.d[cur];
 if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
 if(cur===cur0)root.removeAttribute('data-pv-tps');else root.setAttribute('data-pv-tps',String(cur))}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}

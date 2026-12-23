@@ -2356,6 +2356,8 @@ function settleTimedParts($) {
     $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
+    // A part shown or hidden by its own style (a slide) is shown as at the saved stop.
+    if (Array.isArray(p.d) && typeof p.d[cur] === 'string') { const st = String($(e).attr('style') || '').replace(/(^|;)\s*display\s*:[^;]*/gi, '$1').replace(/^;+|;+$/g, '').trim(); const v = p.d[cur] ? 'display:' + p.d[cur] : ''; const out = [st, v].filter(Boolean).join(';'); if (out) $(e).attr('style', out); else $(e).removeAttr('style'); }
     // A picture gets the saved stop's photo (the capture's note of the photo it happened to show goes: export-static
     // would put that one back).
     if (Array.isArray(p.p)) { const u = $(e).attr('data-pv-tpsrc-' + p.p[cur]); if (u) { $(e).attr('src', u).removeAttr('data-preserve-current'); if (Array.isArray(p.al)) { if (p.al[cur] == null) $(e).removeAttr('alt'); else $(e).attr('alt', p.al[cur]); } } }
