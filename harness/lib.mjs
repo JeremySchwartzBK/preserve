@@ -41,9 +41,12 @@ export async function watchPointerMarks(page) {
     // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
     // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
     // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
-    let lx = null, ly = null;
+    let lx = null, ly = null, lt = 0;
     const arm = (ev) => {
-      if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY; if (same) return; }
+      if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY;
+        // One move reaches the page as several events at one place (over, enter, move); on a slow machine they can come
+        // a task apart, so those right behind a real move are that move still.
+        if (same && performance.now() - lt > 80) return; if (!same) lt = performance.now(); }
       const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
     };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
