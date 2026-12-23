@@ -17,6 +17,7 @@
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
 import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 
@@ -378,6 +379,31 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         e.setAttribute('data-pv-pinned', ''); n++;
       }
     }).catch(() => 0);
+    // A bar the window holds across its top down the page (a header that follows the scroll): looked for here and one
+    // screen further down, and counted only where it is held at both. No picture comparison sees one that scrolls
+    // away in the copy, since every picture here is lined up on the part itself: Escale Designs' copy lost the mark
+    // its header takes on the first scroll, the header left with the page, and the copy read as matching (Shopify
+    // working set, seen by eye 2026-12-22). Every platform but Squarespace until a site check there.
+    // PRESERVE_OFF=topBarHeld
+    if (otherPlatform() && !ruleOff('topBarHeld')) {
+      const bar = () => page.evaluate(() => {
+        let best = null;
+        for (const e of document.querySelectorAll('[data-pv-pinned]')) {
+          const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
+          const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+          if (r.top > 4 || r.bottom < 20 || r.width < innerWidth * 0.6 || r.height < 20 || r.height > innerHeight * 0.4) continue;
+          if (s.visibility === 'hidden' || +s.opacity < 0.5 || s.pointerEvents === 'none') continue;
+          if (!best || r.height > best[1]) best = [e, r.height];
+        }
+        return best ? { h: Math.round(best[1]), at: window.__preserveAnchor ? window.__preserveAnchor(best[0]) : null } : null;
+      }).catch(() => null);
+      const b1 = await bar();
+      await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
+      const b2 = await bar();
+      const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null };
+      await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
+    }
     for (const k of units) {
       const isHead = k === 'el:header';
       // Start with the section's top a little below the top of the screen (the header from the top of the page).
@@ -450,7 +476,7 @@ export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 // Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
 export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -484,5 +510,7 @@ export function compareBehavior(live, copy, layout) {
     // length the page-length check already speaks for.
     if (c && colourGap(l, c) > BACK_GAP && Math.min(l[3], c[3]) >= Math.max(l[3], c[3]) * 0.7) lost['section-backdrop-differs'].push({ at: at(k), detail: `${k} has a rgb(${l.slice(0, 3).join(', ')}) backdrop while it is in view on the live page, rgb(${c.slice(0, 3).join(', ')}) in the copy` });
   }
+  // A bar held across the window's top down the live page (at both depths looked at) that the copy holds at neither.
+  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
   return lost;
 }

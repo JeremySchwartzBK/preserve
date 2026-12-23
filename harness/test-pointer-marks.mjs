@@ -31,6 +31,18 @@ try {
   assert.equal(n, 2, 'two pictures put back: ' + n);
   assert.equal(tick, 't1', 'the page\'s own change is left alone');
   assert.equal(btn, 'over pressed', 'a part changed again by a press is left alone');
+  // A switch that finishes a beat later by a timer (the old column's mark comes off after the pointer has moved on):
+  // still put back as the page had it, not as it stood before the pointer's first write on each part.
+  const p2 = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await p2.setContent(`<body style="margin:0"><div style="display:flex;height:300px"><div class="col" style="flex:1"></div><div class="col" style="flex:1"></div><div class="col" style="flex:1"></div></div>
+    <i class="pic on"></i><i class="pic"></i><i class="pic"></i>
+    <script>const pics=[...document.querySelectorAll('.pic')];document.querySelectorAll('.col').forEach((c,i)=>c.addEventListener('mouseenter',()=>{pics[i].classList.add('on');setTimeout(()=>pics.forEach((p,k)=>{if(k!==i)p.classList.remove('on')}),60)}));</script></body>`);
+  await watchPointerMarks(p2);
+  for (const x of [750, 150, 450]) { await p2.mouse.move(x, 150, { steps: 2 }); await sleep(200); }
+  await p2.mouse.move(-1, -1); await sleep(200);
+  const on2 = () => p2.evaluate(() => [...document.querySelectorAll('.pic')].map((p) => +p.classList.contains('on')).join(''));
+  assert.equal(await on2(), '010'); await unstickPointerMarks(p2);
+  assert.equal(await on2(), '100', 'a switch finished by a timer is put back whole');
   process.env.PRESERVE_OFF = 'pointerMarks';
   await page.mouse.move(750, 150, { steps: 3 }); await parkPointer(page); await sleep(100);
   assert.equal(await unstickPointerMarks(page), 0); assert.equal((await look())[0], '001', 'rule off: left as the pointer left it');

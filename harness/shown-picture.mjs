@@ -42,3 +42,7 @@ export async function useShownPictures($, saved) {
   }
   return n;
 }
+
+// How many different pages of the site the links inside a part lead to (noted on the picture that takes the place
+// of a photographed component: export-static.mjs).
+export function pageLinksIn($, el) { return new Set($(el).find('a[href]').toArray().map((a) => $(a).attr('href')).filter((h) => /^\/(?!\/)./.test(h || ''))).size; }
