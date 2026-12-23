@@ -1,0 +1,44 @@
+// A menu an app framework draws while our pointer travels over its button, before the press of ours begins, and that
+// is still open once all presses are undone, is hidden where it is: no press counted it as its own, so nothing closed
+// it, and Harvey's Login menu was saved open over the desktop copy's header (custom-built sites, round 4, 2026-12-23).
+// A layer that was there from the start, and one the page's own code drew without a framework, stay as they are.
+// Usage: node test-acts-left-open-new.mjs
+import assert from 'node:assert/strict';
+import { launch, sleep } from './lib.mjs';
+import { LISTEN_INIT, recordInteractions } from './interact.mjs';
+
+process.env.PRESERVE_PLATFORM = process.env.PRESERVE_PLATFORM || 'any';
+const SITE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}
+header{position:relative;height:60px;background:#eee}.login{position:absolute;right:20px;top:10px}.wrap{position:relative}
+.menu{position:absolute;right:20px;top:60px;width:120px;height:100px;background:#111;color:#fff;z-index:10000}
+.badge{position:absolute;left:20px;top:80px;width:100px;height:40px;background:#c00;z-index:20}
+.gap{height:300px}.panel{display:none;height:200px;background:#cde}.panel.on{display:block}button{padding:10px}</style></head>
+<body><header><div class="wrap"><button class="login">Login</button></div></header><div class="badge" id="b0">Old</div>
+<div class="gap"></div><button class="tog">Details</button><div class="panel">Details here</div><div class="gap"></div><div class="gap"></div>
+<script>
+// (Drawn at the pointer's first move after a press: the press's own watch is over by then, as with Harvey's.)
+function own(e){e['__reactFiber$t']={};return e}
+var drawn=false,pressed=false;document.addEventListener('pointermove',function(ev){if(drawn||!pressed)return;drawn=true;
+var m=own(document.createElement('ul'));m.className='menu';m.textContent='US EU AU';document.querySelector('.wrap').appendChild(m);
+var x=document.createElement('div');x.className='badge';x.id='plain';x.style.top='130px';x.textContent='Plain';document.body.appendChild(x);});
+document.querySelector('.tog').addEventListener('click',function(){pressed=true;document.querySelector('.panel').classList.toggle('on')});
+</script></body></html>`;
+
+const browser = await launch();
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
+  await ctx.addInitScript(LISTEN_INIT);
+  const page = await ctx.newPage();
+  await page.goto('https://site.test/'); await sleep(500);
+  const rec = await recordInteractions(page, 'desktop');
+  const look = () => page.evaluate(() => ({ menu: !!document.querySelector('.menu') && document.querySelector('.menu').checkVisibility(), old: document.getElementById('b0').checkVisibility(), plain: !!document.getElementById('plain') && document.getElementById('plain').checkVisibility() }));
+  const l = await look();
+  assert.equal(await page.evaluate(() => !!document.querySelector('.menu')), true, 'the pointer drew the menu during the presses');
+  assert.equal(l.menu, false, 'the menu left open is hidden: ' + JSON.stringify(rec));
+  assert.equal(rec.leftOpenNew, 1, 'and counted');
+  assert.equal(l.old, true, 'a layer there from the start stays');
+  if (l.plain !== undefined && await page.evaluate(() => !!document.getElementById('plain'))) assert.equal(l.plain, true, 'one drawn without a framework stays');
+  assert.ok((rec.states || []).some((s) => /tog/.test(s.what)), 'other presses are kept as before');
+} finally { await browser.close(); }
+console.log('acts-left-open-new: ok');
