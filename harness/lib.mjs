@@ -1040,3 +1040,12 @@ export function lastWords(text) {
 // An address of a saved file named in owner code, quotes included: group 1 is the quote (with its backslash when the
 // code sits inside a string of its own), group 2 the address. export-static.mjs swaps group 2 for the copy's file.
 export const ownerRef = (variant) => new RegExp(`(\\\\?['"\`])(/${variant}/x/[^'"\`\\s\\\\]+)\\1`, 'g');
+// Rules for parts kept for other window widths (capture.mjs widthVariants): each shows only in its range of widths.
+export function wbandCss(bands) {
+  return [...new Set(bands)].map((b) => {
+    const [from, to] = b.split(','), sel = `[data-pv-wband="${b}"]`, out = [];
+    if (+from > 0) out.push(`@media (max-width:${+from - 0.02}px){${sel}{display:none!important}}`);
+    if (to !== '' && to !== undefined) out.push(`@media (min-width:${+to}px){${sel}{display:none!important}}`);
+    return out.join('');
+  }).join('');
+}
