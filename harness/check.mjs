@@ -1026,6 +1026,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
   if (ruleOff('overlaySeeThrough')) await page.evaluate(() => { window.__pvNoSeeThrough = 1; }).catch(() => {});
+  if (ruleOff('overlayEmptyHolder')) await page.evaluate(() => { window.__pvNoEmptyHolder = 1; }).catch(() => {});
   out.overlaysVisible = await page.evaluate((sels) => {
     const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
     const named = [...document.querySelectorAll(sels.join(','))].filter(vis).map((e) => e.className.toString().slice(0, 40));
@@ -1036,7 +1037,20 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     // the same on the live page, held myUbiquity's copy (clean test of never-seen Webflow sites, 2026-12-23).
     // PRESERVE_OFF=overlaySeeThrough (window.__pvNoSeeThrough)
     const unseen = (e) => { if (window.__pvNoSeeThrough || getComputedStyle(e).pointerEvents !== 'none') return false; for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) if (+getComputedStyle(a).opacity <= 0.05) return true; return false; };
+    // An empty holder covers only what its parts paint: a pinned box that lets taps through and paints nothing itself
+    // (no fill, picture, edge or blur) is measured by the largest part inside it that shows something in the window.
+    // A site's own closed menu drawer, a window-sized clear holder whose panel is parked beside the window, the same
+    // on the live page, held myUbiquity's copy once the drawer was kept (2026-12-23).
+    // PRESERVE_OFF=overlayEmptyHolder (window.__pvNoEmptyHolder)
+    const onWin = (r) => Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const paints = (e, s) => !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(s.backgroundColor) || s.backgroundImage !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth) > 0 || s.boxShadow !== 'none'
+      || /^(img|video|canvas|svg|iframe|picture|input|textarea|select|button)$/i.test(e.tagName) || [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+    const emptyHolder = (e, s) => !window.__pvNoEmptyHolder && s.pointerEvents === 'none' && !paints(e, s);
+    const shownIn = (e) => { let m = 0, n = 0; for (const c of e.querySelectorAll('*')) { if (++n > 1500) return Infinity; const cs = getComputedStyle(c); if (!vis(c) || !paints(c, cs)) continue;
+      let seen = true; for (let a = c.parentElement; a && a !== e; a = a.parentElement) { const as = getComputedStyle(a); if (as.display === 'none' || as.visibility === 'hidden' && cs.visibility !== 'visible' || +as.opacity <= 0.05) { seen = false; break; } }
+      if (seen) m = Math.max(m, onWin(c.getBoundingClientRect())); } return m; };
     const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e) || unseen(e)) return false; const r = e.getBoundingClientRect();
+      if (emptyHolder(e, s) && shownIn(e) <= innerWidth * innerHeight * 0.3) return false;
       // (The share of the window it covers: a cart or quick-view drawer parked beside the window, slid out with a transform until it is opened, covers none of it. Gaia Baby's three drawers held its copy, Shopify round 4, 2026-12-22.)
       const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
       return on > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));

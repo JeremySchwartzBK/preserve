@@ -2379,13 +2379,17 @@ function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
   const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
-  const cur = ((c.cur | 0) % c.n + c.n) % c.n; let n = 0;
+  // (More than one round on the page: c.more, each part saying which with g. One that is not a round is left out.)
+  const rounds = [c, ...(Array.isArray(c.more) ? c.more : [])].map((r) => (r && r.n > 1 && Array.isArray(r.dt) ? r : null));
+  let n = 0;
   // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
   // would be moved by two timers. The whole round is left to it.)
   if ($('[data-pv-tp]').filter((_, e) => $(e).closest('[data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack]').length > 0).length) return drop();
   $('[data-pv-tp]').each((_, e) => {
     let p = null; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch {}
-    if (!p || !Array.isArray(p.s) || p.s.length !== c.n) { $(e).removeAttr('data-pv-tp'); return; }
+    const r = p && rounds[p.g | 0];
+    if (!p || !r || !Array.isArray(p.s) || p.s.length !== r.n) { $(e).removeAttr('data-pv-tp'); return; }
+    const cur = ((r.cur | 0) % r.n + r.n) % r.n;
     // One driver for one part: a picture the round fades in every few seconds was also recorded as coming in when
     // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
     // (three of BetterPet's five pictures on phone).

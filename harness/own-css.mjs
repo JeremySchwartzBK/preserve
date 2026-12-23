@@ -738,23 +738,28 @@ async function layoutCss(base, stage, layout, report) {
     // data-pv-tps): the page at each stop other than the saved one, with that stop's class names and words on every
     // marked part, its look written as rules keyed on that stop.
     const tparts = ruleOff('timedParts') ? null : await page.evaluate(() => { try { return JSON.parse(document.documentElement.getAttribute('data-pv-tparts')); } catch { return null; } });
+    // (A page with more than one round, tparts.more: each round's parts carry its number, g, and its stop is named on
+    // an attribute of its own, data-pv-tps1 and so on; each is gone through with the others at their saved stops.)
     if (tparts && tparts.n > 1) {
-      let rules = 0, shown = 0; const cur = ((tparts.cur | 0) % tparts.n + tparts.n) % tparts.n;
-      const put = (k) => page.evaluate((k) => { for (const e of document.querySelectorAll('[data-pv-tp]')) { try { const p = JSON.parse(e.getAttribute('data-pv-tp')); if (!p.s || !p.s[k]) continue;
-        for (const x of p.v || []) e.classList.toggle(x, p.s[k].includes(x)); if (p.t && typeof p.t[k] === 'string' && !e.children.length && e.textContent !== p.t[k]) e.textContent = p.t[k]; } catch {} } }, k);
+      let rules = 0, shown = 0; const rounds = [tparts, ...(Array.isArray(tparts.more) ? tparts.more : [])].filter((r) => r && r.n > 1);
+      const put = (k, g) => page.evaluate(([k, g]) => { for (const e of document.querySelectorAll('[data-pv-tp]')) { try { const p = JSON.parse(e.getAttribute('data-pv-tp')); if (!p.s || !p.s[k] || (p.g | 0) !== g) continue;
+        for (const x of p.v || []) e.classList.toggle(x, p.s[k].includes(x)); if (p.t && typeof p.t[k] === 'string' && !e.children.length && e.textContent !== p.t[k]) e.textContent = p.t[k]; } catch {} } }, [k, g]);
       const drift = diffAll(rest, await capture());
       const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
-      for (let k = 0; k < tparts.n; k++) {
-        if (k === cur) continue;
-        await startObs(); await put(k); await sleep(60);
-        const ch = await endObs();
-        const d = diffAll(rest, await capture()); let any = false;
-        for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tps="${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; any = true; } }
-        if (any) shown++;
-        await revert(ch);
+      for (let g = 0; g < rounds.length; g++) {
+        const r = rounds[g], cur = ((r.cur | 0) % r.n + r.n) % r.n;
+        for (let k = 0; k < r.n; k++) {
+          if (k === cur) continue;
+          await startObs(); await put(k, g); await sleep(60);
+          const ch = await endObs();
+          const d = diffAll(rest, await capture()); let any = false;
+          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tps${g || ''}="${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; any = true; } }
+          if (any) shown++;
+          await revert(ch);
+        }
+        await put(cur, g);
       }
-      await put(cur);
-      report.states.timedParts = { stops: tparts.n, shown, rules };
+      report.states.timedParts = { stops: tparts.n, shown, rules, ...(rounds.length > 1 ? { rounds: rounds.length } : {}) };
     }
 
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
