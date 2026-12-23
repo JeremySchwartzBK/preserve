@@ -18,8 +18,8 @@ if (process.env.PV_T_CHILD) {
   const copy2 = { 'cell:1:1': { moving: true, frac: 0.03, at }, 'cell:1:2': { moving: false, frac: 0, at }, 'cell:1:3': { moving: false, frac: 0, at }, 'cell:5:0': { moving: false, frac: 0, at }, 'cell:2:2': { moving: false, frac: 0, at } };
   // A square under a film on the live page that the playing film only reaches into in the copy (the film sits a
   // little higher there) is not held; one the copy has no playing film near still is.
-  const live3 = { 'cell:2:0': { moving: true, frac: 0.106, overVideo: true, at }, 'cell:4:0': { moving: true, frac: 0.1, overVideo: true, at } };
-  const copy3 = { 'cell:2:0': { moving: false, frac: 0.002, byVideo: true, at }, 'cell:4:0': { moving: false, frac: 0, at } };
+  const live3 = { 'cell:2:0': { moving: true, frac: 0.106, overVideo: true, at }, 'cell:3:0': { moving: true, frac: 0.244, byVideo: true, at }, 'cell:4:0': { moving: true, frac: 0.1, overVideo: true, at } };
+  const copy3 = { 'cell:2:0': { moving: false, frac: 0.002, byVideo: true, at }, 'cell:3:0': { moving: false, frac: 0.004, byVideo: true, at }, 'cell:4:0': { moving: false, frac: 0, at } };
   console.log(JSON.stringify([heldStill(live, copy).map(([k]) => k), heldStill(live2, copy2).map(([k]) => k), heldStill(live3, copy3).map(([k]) => k)]));
   process.exit(0);
 }
@@ -29,5 +29,5 @@ assert.deepEqual(run('stillMeansStill')[0], ['a', 'b', 'c'], 'with the rule off 
 assert.deepEqual(run('')[1], ['cell:1:3', 'cell:5:0', 'cell:2:2'], 'the rim of something the copy moves next door is not held; the rest is');
 assert.deepEqual(run('edgeOfMotion')[1], ['cell:1:2', 'cell:1:3', 'cell:5:0', 'cell:2:2'], 'with that rule off it is held as before');
 assert.deepEqual(run('')[2], ['cell:4:0'], 'a square the playing film reaches into in the copy is not held; a film gone still is');
-assert.deepEqual(run('filmReachesIn')[2], ['cell:2:0', 'cell:4:0'], 'with that rule off it is held as before');
+assert.deepEqual(run('filmReachesIn')[2], ['cell:2:0', 'cell:3:0', 'cell:4:0'], 'with that rule off it is held as before');
 console.log('ok: only parts that really stay still are held as frozen');

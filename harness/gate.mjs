@@ -42,7 +42,8 @@ export const heldStill = (liveM, copyM) => {
   // above the header left out of the copy the film sat 49 px higher there and filled 47% of the square in place of
   // 64%, so the square did not count as "under a film", and the corner of the frame in it happened to be still
   // between the look's pictures (Mackage, phone, Shopify working set, 2026-12-23). PRESERVE_OFF=filmReachesIn
-  const film = (k, m) => !ruleOff('filmReachesIn') && !!m.overVideo && !!copyM[k].byVideo;
+  // (On the live page the film may itself only reach into the square: both are then partly under one playing film.)
+  const film = (k, m) => !ruleOff('filmReachesIn') && !!(m.overVideo || m.byVideo) && !!(copyM[k].byVideo || copyM[k].overVideo);
   return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m));
 };
 
