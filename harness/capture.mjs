@@ -2982,17 +2982,29 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer]) => {
+  const r = await page.evaluate(async ([inner, longer, later]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const els = [];
-    for (const e of document.querySelectorAll('body *')) {
+    const collect = () => { for (const e of document.querySelectorAll('body *')) {
       if (els.length >= 24) break;
       const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
       const b = e.getBoundingClientRect(); if (b.width < 40 || b.height < 12 || cs.display === 'none') continue;
-      if (els.some((x) => x.contains(e)) || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view], [data-pv-reveal]')) continue;
+      if (els.includes(e) || els.some((x) => x.contains(e)) || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view], [data-pv-reveal]')) continue;
       els.push(e);
+    } };
+    collect();
+    // A header the window only takes hold of once the page has left the top is looked for there too: a theme's
+    // header section lies in the page's flow at the top, is made sticky by a class the first scroll adds, and from
+    // then on slides away going down and back going up. Looked for at the top alone it was never watched, and the
+    // copy's header stayed over the page all the way down (Lobie, both layouts, a copy the check passed; Shopify
+    // working set, 2026-12-23). Not Squarespace until a site check there. PRESERVE_OFF=dirHeldLater
+    if (later) {
+      const y1 = Math.min(H, Math.round(innerHeight * 1.5));
+      for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await frame(); await frame(); }
+      await wait(500); collect();
+      scrollTo(0, 0); await wait(500);
     }
     if (!els.length) return { held: 0, kept: 0 };
     // And the part a held part is there to carry: some themes hold an outer box at the window's top and slide the
@@ -3034,6 +3046,15 @@ export async function scrollDirection(page) {
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
     // next slow one). What it looks like now is its going-down look: one more step up and down against that.
     if (inner && els.some((e, i) => key(up[i]) === Ld[i] && key(dn[i]) !== Ld[i] && dn[i].length > 1)) {
+      Ld = els.map((e) => lookOf(e).join('|'));
+      up = await during(() => go(D, D - 100));
+      dn = await during(() => go(D - 100, D));
+    }
+    // And a part that changed both ways but did not come back to quite the look the long way down left it with: the
+    // first step up gave it something it keeps from then on (Lobie's header slides away see-through the first time
+    // and gets its cream background on the first step up, which it keeps while away). One more round from the look
+    // it has now. With dirHeldLater.
+    if (later && els.some((e, i) => key(up[i]) !== Ld[i] && key(dn[i]) !== Ld[i] && key(dn[i]) !== key(up[i]) && up[i].length > 1 && dn[i].length > 1)) {
       Ld = els.map((e) => lookOf(e).join('|'));
       up = await during(() => go(D, D - 100));
       dn = await during(() => go(D - 100, D));
@@ -3080,7 +3101,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater')]);
   return r;
 }
 
