@@ -1870,11 +1870,21 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
     const vh = innerHeight, own = (siteHeader ? 'header:not(main header):not(article header):not(section header)' : 'header') + ', [data-pv-gal], .preFade, .preSlide, .preScale, .preClip, .preFlex, .sqs-block-marquee, [class*="marquee"], .gallery-slideshow, .user-items-list-carousel';
+    // A class name that only has the word in it does not make a part a marquee: a theme's product cards are
+    // "product-block--marquee-on-hover" (their name scrolls under the pointer), and every card of Aruwant's product
+    // rows was passed over as "ours", so the cards were simply there in the copy where the live ones fade up as the
+    // page reaches them (Shopify working set, 2026-12-23). The name counts when a class starts or ends with the word
+    // or something in the part runs without end. Not Squarespace until a site check. PRESERVE_OFF=marqueeNamed
+    const ownOf = (e, sel) => { const m = e.closest(sel); if (!m || !marqNamed) return m;
+      if (m.matches(sel.replace(', [class*="marquee"]', ''))) return m;
+      if ((m.getAttribute('class') || '').split(/\s+/).some((c) => /^marquee|marquee$/i.test(c))) return m;
+      let run = false; try { run = m.getAnimations({ subtree: true }).some((a) => a.effect && a.effect.getComputedTiming().iterations === Infinity); } catch {}
+      return run ? m : (m.parentElement ? ownOf(m.parentElement, sel) : null); };
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
@@ -1892,7 +1902,7 @@ export async function scrollReveals(page) {
       if (e.hasAttribute('data-preserve-rv')) continue;
       const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && (gone || !unloaded))) continue;
       if (gone) {
-        if (e.closest(own) || getComputedStyle(e.parentElement).display === 'none') continue;
+        if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
         let n = 0;
         for (const b of e.parentElement.children) {
@@ -1916,13 +1926,13 @@ export async function scrollReveals(page) {
       // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
       // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
       const g = e.closest('[data-pv-gal]'); let inRow = false;
-      if (g && hidToo && r.left >= -2 && r.right <= innerWidth + 2) { try { inRow = !(JSON.parse(g.getAttribute('data-pv-gal')).auto > 0) && !e.closest(own.replace(', [data-pv-gal]', '')); } catch {} }
-      if (!(hidden(cs) || pse || drawn) || vis0 || (e.closest(own) && !inRow)) continue;
+      if (g && hidToo && r.left >= -2 && r.right <= innerWidth + 2) { try { inRow = !(JSON.parse(g.getAttribute('data-pv-gal')).auto > 0) && !ownOf(e, own.replace(', [data-pv-gal]', '')); } catch {} }
+      if (!(hidden(cs) || pse || drawn) || vis0 || (ownOf(e, own) && !inRow)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
