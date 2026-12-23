@@ -2349,13 +2349,16 @@ export async function posterFilms(page, prof, { max = 12 } = {}) {
     await sleep(150);
     if (prof === 'mobile') await page.touchscreen.tap(at.x, at.y).catch(() => {}); else await page.mouse.click(at.x, at.y).catch(() => {});
     let got = null;
-    for (let t = 0; t < 12 && !got; t++) {
+    for (let t = 0; t < 12 && got === null; t++) {
       await sleep(250);
       got = await page.evaluate((k) => {
         const F = window.__pvFilm; if (!F) return null;
         const j = F.anc.findIndex((a) => [...a.querySelectorAll('video')].some((v) => !F.films.has(v) && (v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'))));
         if (j < 0) return null;
         const H = F.anc[j], C = F.clones[j], urls = [];
+        // Only a part that is this one film's own: where the film came up beside other play buttons or other kept
+        // films (a card's second button starting the film in the next column), copying the part would copy those too.
+        if (j > 2 || H.querySelector('[data-pv-film], [data-pv-film-on]') || [...H.querySelectorAll('[data-pv-film-b]')].some((x) => x !== F.b)) return 0;
         for (const v of H.querySelectorAll('video')) {
           if (F.films.has(v)) continue;
           const u = v.currentSrc || v.src || (v.querySelector('source[src]') || {}).src || '';
@@ -2373,6 +2376,7 @@ export async function posterFilms(page, prof, { max = 12 } = {}) {
         return urls;
       }, k).catch(() => null);
     }
+    if (got === 0) { await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); window.__pvFilm = null; }, k).catch(() => {}); continue; }
     if (got) { out.n++; for (const u of got) if (!out.urls.includes(u)) out.urls.push(u); }
     else {
       // Nothing of the kind came of it: whatever the press opened instead is closed the visitor's way.
