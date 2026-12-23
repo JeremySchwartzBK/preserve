@@ -944,6 +944,29 @@ export const ENDLESS_MOTION_RECTS = (only) => {
   return out;
 };
 
+// Where a row that the copy's own player keeps drifting sideways without rest shows (build.mjs GALLERY_SCRIPT, a strip
+// with "drift": a ticker the live page's code moved, so no animation of its styles shows it). Like a part an endless
+// animation moves, a photo catches it wherever it has got to, so picture comparisons leave it out (check.mjs
+// videoMask, own-css.mjs); that it moves as on the live page is for the motion check. Three such rows, a services
+// row and two rows of photos, made up nearly all of the 10.7% by which a copy that looked and moved like the live
+// page differed from it, and it was held on that alone (crreo.fr, Dec 23). The box is what shows of the row.
+export const DRIFT_STRIP_RECTS = () => {
+  const out = [];
+  for (const e of document.querySelectorAll('[data-pv-gal]')) {
+    try {
+      const c = JSON.parse(e.getAttribute('data-pv-gal')); if (!(c && c.strip && c.strip.drift)) continue;
+      const r = e.getBoundingClientRect(); let x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p); if (!/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) continue;
+        const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom);
+      }
+      x0 = Math.max(x0, 0); x1 = Math.min(x1, document.documentElement.clientWidth);
+      if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
+    } catch {}
+  }
+  return out;
+};
+
 // Blocks holding a picture that is itself animated (a GIF, an animated WebP): ids of the innermost blocks, as the motion
 // check names them. Such a picture moves by design, whatever moment two photos of it happen to catch: one that holds a
 // frame for a few seconds read as still on one look and moving on the next (Ken Edits, Jamesy World, Nov 28 re-run).
