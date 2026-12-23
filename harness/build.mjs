@@ -2279,17 +2279,21 @@ function openOnFirst($) {
 // Not on the list: its mouse cursors, which have no player of ours yet.
 const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
 // Does this code drive the round the capture recorded on parts of the page (timed-parts.mjs)? It names something
-// that changes in the round (a class name, or two of the words) and one of the parts it changes on (by a class the
-// part always carries, or its id).
+// that changes in the round (a class name, two of the words, or one of a picture's photos) and one of the parts it
+// changes on (by a class the part always carries, its id, or an attribute of the site's own that it carries: AEO
+// Conf's code finds its two pictures by "[data-hero-carousel-image]"; left in, it went on changing them under our
+// player, and under our stylesheet's reading of each stop).
 function drivesTimedParts($, t) {
   if (!$('html[data-pv-tparts]').length) return false;
   const q = (x) => !!x && (t.includes(`'${x}'`) || t.includes(`"${x}"`) || t.includes('`' + x + '`'));
   let hit = false;
   $('[data-pv-tp]').each((_, e) => {
     if (hit) return; let p; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch { return; }
-    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2) return;
+    const photos = Object.keys(e.attribs).filter((a) => /^data-pv-tpsrc-\d+$/.test(a)).map((a) => String(e.attribs[a]).split(/[?#]/)[0].split('/').pop()).filter((f) => f.length > 5);
+    if (!(p.v || []).some(q) && (p.t || []).filter(q).length < 2 && !photos.some((f) => t.includes(f))) return;
     const stable = ($(e).attr('class') || '').split(/\s+/).filter((c) => c && !(p.v || []).includes(c)), id = $(e).attr('id');
-    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id)))) hit = true;
+    const own = Object.keys(e.attribs).filter((a) => /^data-/.test(a) && !/^data-(pv|preserve|pz)(-|$)/.test(a));
+    if (stable.some((c) => t.includes('.' + c) || q(c)) || (id && (t.includes('#' + id) || q(id))) || own.some((a) => new RegExp('\\[\\s*' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[\\]=~|^$*]').test(t))) hit = true;
   });
   return hit;
 }
@@ -2299,7 +2303,7 @@ function drivesTimedParts($, t) {
 // of one stop over the picture of another).
 function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
-  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').removeAttr('data-pv-tp'); return 0; };
+  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
   const cur = ((c.cur | 0) % c.n + c.n) % c.n; let n = 0;
   // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
@@ -2314,6 +2318,9 @@ function settleTimedParts($) {
     $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
+    // A picture gets the saved stop's photo (the capture's note of the photo it happened to show goes: export-static
+    // would put that one back).
+    if (Array.isArray(p.p)) { const u = $(e).attr('data-pv-tpsrc-' + p.p[cur]); if (u) { $(e).attr('src', u).removeAttr('data-preserve-current'); if (Array.isArray(p.al)) { if (p.al[cur] == null) $(e).removeAttr('alt'); else $(e).attr('alt', p.al[cur]); } } }
     n++;
   });
   return n || drop();

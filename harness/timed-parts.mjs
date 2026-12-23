@@ -11,6 +11,13 @@
 // they change) and the root (data-pv-tparts: how many stops, how long each lasts, the stop the page was saved on).
 // build.mjs adds TPARTS_SCRIPT, which goes round the same way and names the stop on the root (data-pv-tps) for our own
 // stylesheet's rules (own-css.mjs writes each stop's look). Nothing here knows a platform: only what the page does.
+//
+// A picture whose file the code changes belongs to the round too. AEO Conf's first screen (Webflow, 2026-12-22) fades
+// between four photos through two pictures: every 5 s the code gives the hidden one the next photo (src and alt) and
+// moves "is-active" to it. By classes alone that round is two stops long and the copy went between two photos, or,
+// with the classes back where they began, showed one for good. The part carries each photo's address
+// (data-pv-tpsrc-0, -1, ...: export-static.mjs points them at the saved files) and, in data-pv-tp, which photo and
+// which alt text it has at each stop.
 
 // Inside these a player of ours, or the part's own kind, already moves things on a timer.
 export const TP_SKIP = 'svg, video, iframe, canvas, .swiper, .swiper-container, .w-slider, .slick-slider, .splide, .flickity-enabled, .glide, .keen-slider, .owl-carousel, [data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack], [aria-roledescription="carousel"]';
@@ -19,7 +26,7 @@ export function timedPartsArm(skip) {
   if (window.__pvTP) return;
   const tp = window.__pvTP = { t0: performance.now(), seen: new Map(), skip };
   tp.mo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!e || e === document.body || e === document.documentElement || tp.seen.size > 400) continue; tp.seen.set(e, (tp.seen.get(e) || 0) + 1); } });
-  tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true, characterData: true });
+  tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
 export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
@@ -34,29 +41,36 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
     const wordy = (e) => e.children.length === 0 && (e.textContent || '').length <= 120;
     const ok = (e) => e && e.isConnected && e !== document.body && e !== document.documentElement && !e.closest(SKIP) && !e.closest('[data-pv-promo], script, style, noscript, head');
     // What each part was before its first change and after each one, by burst (changes less than 200 ms apart).
-    const P = new Map(), bursts = [];   // part -> { c0, t0, ev: [[burst, c, t]] }
+    const P = new Map(), bursts = [];   // part -> { c0, t0, a0, ev: [[burst, c, t, picture]] }
+    // A picture's file and alt text count where the picture has one file (no srcset, no <picture> around it).
+    const plain = (e) => e.tagName === 'IMG' && !e.hasAttribute('srcset') && !e.closest('picture');
+    const abs = (u) => { try { return u ? new URL(u, document.baseURI).href : ''; } catch { return ''; } };
+    const pic = (e) => JSON.stringify([abs(e.getAttribute('src')), e.getAttribute('alt')]);
+    // (What it was before its first change: each of the two as it was before that one first changed.)
+    const pic0 = (e, p) => JSON.stringify(['src' in p.a0 ? abs(p.a0.src) : abs(e.getAttribute('src')), 'alt' in p.a0 ? p.a0.alt : e.getAttribute('alt')]);
     let over = false;
-    const note = (e, kind, old) => {
-      if (!ok(e)) return; if (kind === 't' && !wordy(e)) return;
-      let p = P.get(e); if (!p) { if (P.size >= 60) { over = true; return; } P.set(e, p = { c0: null, t0: null, ev: [] }); }
+    const note = (e, kind, old, attr) => {
+      if (!ok(e)) return; if (kind === 't' && !wordy(e)) return; if (kind === 'p' && !plain(e)) return;
+      let p = P.get(e); if (!p) { if (P.size >= 60) { over = true; return; } P.set(e, p = { c0: null, t0: null, a0: {}, ev: [] }); }
+      if (kind === 'p' && !(attr in p.a0)) p.a0[attr] = old;
       const now = performance.now(); if (!bursts.length || now - bursts[bursts.length - 1][1] > 200) bursts.push([now, now]); else bursts[bursts.length - 1][1] = now;
       if (kind === 'c' && p.c0 === null && !p.ev.some((x) => x[1] !== null)) p.c0 = String(old || '').trim().split(/\s+/).filter(Boolean).sort().join(' ');
       if (kind === 't' && p.t0 === null && !p.ev.some((x) => x[2] !== null)) p.t0 = old == null ? null : String(old);
-      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null];
-      if (last && last[0] === b) { if (v[1] !== null) last[1] = v[1]; if (v[2] !== null) last[2] = v[2]; } else p.ev.push(v);
+      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null];
+      if (last && last[0] === b) { for (const k of [1, 2, 3]) if (v[k] !== null) last[k] = v[k]; } else p.ev.push(v);
     };
     const mo = new MutationObserver((ms) => { for (const m of ms) {
-      if (m.type === 'attributes') note(m.target, 'c', m.oldValue);
+      if (m.type === 'attributes') note(m.target, m.attributeName === 'class' ? 'c' : 'p', m.oldValue, m.attributeName);
       else if (m.type === 'characterData') note(m.target.parentElement, 't', m.oldValue);
       else if (m.target.nodeType === 1) note(m.target, 't', [...m.removedNodes].length ? [...m.removedNodes].map((n) => n.textContent || '').join('') : null);
     } });
-    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true, childList: true, characterData: true, characterDataOldValue: true });
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], attributeOldValue: true, childList: true, characterData: true, characterDataOldValue: true });
     // The page at each burst: every part's classes and words then. A part first seen later is read from what it was
     // before its first change.
-    const at = (p, b, k) => { let v = k === 1 ? p.c0 : p.t0; for (const x of p.ev) { if (x[0] > b) break; if (x[k] !== null) v = x[k]; } return v; };
+    const at = (p, b, k, e) => { let v = k === 1 ? p.c0 : k === 2 ? p.t0 : Object.keys(p.a0).length ? pic0(e, p) : null; for (const x of p.ev) { if (x[0] > b) break; if (x[k] !== null) v = x[k]; } return v; };
     // (A part that is something new every time, a clock or a counter, is no part of a round and is left out.)
-    const parts = () => [...P].filter(([e, p]) => e.isConnected && p.ev.length && new Set(p.ev.map((x) => x[1] + '\u0001' + x[2])).size <= 9);
-    const sig = (b) => parts().map(([, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2)).join('\u0002');
+    const parts = () => [...P].filter(([e, p]) => e.isConnected && p.ev.length && new Set(p.ev.map((x) => x[1] + '\u0001' + x[2] + '\u0001' + x[3])).size <= 9);
+    const sig = (b) => parts().map(([e, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2) + '\u0001' + at(p, b, 3, e)).join('\u0002');
     // The page's stops: the bursts that left it other than it was (a burst of something left out changes nothing).
     const stops = () => { const Q = []; for (let b = 0; b < bursts.length; b++) { const g = sig(b); if (!Q.length || Q[Q.length - 1][0] !== g) Q.push([g, b]); } return Q; };
     // Once round and two stops more, each the same as a round before (as classCycles reads the root).
@@ -78,17 +92,23 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
     if (dt.some((d) => d < 800 || d > 30000)) return { found: 0, why: 'stops of ' + dt.join(',') + ' ms' };
     // The stop the page is on now: the last one, counted from the round's first.
     const cur = (B.length - 1 - a) % n;
-    let k = 0, words = 0;
+    let k = 0, words = 0, pictures = 0;
     for (const [e, p] of parts()) {
-      const C = [], T = []; for (let i = 0; i < n; i++) { C.push((at(p, B[a + i], 1) ?? cls(e)).split(' ').filter(Boolean)); T.push(at(p, B[a + i], 2)); }
+      const C = [], T = [], A = []; for (let i = 0; i < n; i++) { C.push((at(p, B[a + i], 1) ?? cls(e)).split(' ').filter(Boolean)); T.push(at(p, B[a + i], 2)); A.push(at(p, B[a + i], 3, e)); }
       const all = new Set(C.flat()), v = [...all].filter((c) => !C.every((s) => s.includes(c)));
       const t = T.every((x) => x !== null) && new Set(T).size > 1 ? T : null;
-      if (!v.length && !t) continue;
-      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}) })); k++; if (t) words++;
+      // The photos it goes through, each address once, and which one it has at each stop.
+      let ph = null;
+      if (A.every((x) => x !== null) && new Set(A).size > 1 && plain(e)) {
+        const L = A.map((x) => JSON.parse(x)), U = [...new Set(L.map((x) => x[0]))];
+        if (U.length <= 8 && U.every((u) => /^https?:/.test(u))) { ph = { p: L.map((x) => U.indexOf(x[0])), al: L.map((x) => x[1]) }; U.forEach((u, j) => e.setAttribute('data-pv-tpsrc-' + j, u)); }
+      }
+      if (!v.length && !t && !ph) continue;
+      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}) })); k++; if (t) words++; if (ph) pictures++;
     }
     if (!k) return { found: 0, why: 'nothing left to mark' };
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n, dt, cur }));
-    return { found: 1, stops: n, dt, parts: k, words, cur };
+    return { found: 1, stops: n, dt, parts: k, words, pictures, cur };
   }, [quietMs, maxMs, TP_SKIP]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
@@ -99,15 +119,19 @@ export const TIMED_PART_RECTS = () => document.documentElement.hasAttribute('dat
   const x0 = Math.max(0, r.left), x1 = Math.min(w, r.right); return { x: x0 + scrollX, y: r.top + scrollY, w: x1 - x0, h: r.height }; }).filter((m) => m.w > 2 && m.h > 2) : [];
 
 // Goes round as the site did: at each stop every marked part gets that stop's class names and words, and the root
-// names the stop (data-pv-tps; none on the stop the page was saved on, whose look is the page's own). Starts from the
-// saved stop. Stays put with reduced motion and while our own tools read the copy.
+// names the stop (data-pv-tps; none on the stop the page was saved on, whose look is the page's own). A picture gets
+// that stop's photo and alt text, and the next stop's photo is fetched a stop ahead so that it is there to fade in.
+// Starts from the saved stop. Stays put with reduced motion and while our own tools read the copy.
 export const TPARTS_SCRIPT = `<script id="preserve-tparts">(function(){
 var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var root=document.documentElement,c;try{c=JSON.parse(root.getAttribute('data-pv-tparts'))}catch(x){return}
 if(!c||!(c.n>1)||!c.dt)return;var P=[];[].forEach.call(document.querySelectorAll('[data-pv-tp]'),function(e){try{var p=JSON.parse(e.getAttribute('data-pv-tp'));if(p&&p.s&&p.s.length===c.n)P.push([e,p])}catch(x){}});
-if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null;
+if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null,got={};
+function src(e,p,k){return p.p[k]==null?null:e.getAttribute('data-pv-tpsrc-'+p.p[k])}
+function ahead(){var k=(cur+1)%n;P.forEach(function(q){if(q[1].p){var u=src(q[0],q[1],k);if(u&&!got[u]){got[u]=1;(new Image).src=u}}})}
 function set(k){cur=((k%n)+n)%n;P.forEach(function(q){var e=q[0],p=q[1];(p.v||[]).forEach(function(x){e.classList.toggle(x,p.s[cur].indexOf(x)>=0)});
-if(p.t&&p.t[cur]!=null&&e.textContent!==p.t[cur])e.textContent=p.t[cur]});
+if(p.t&&p.t[cur]!=null&&e.textContent!==p.t[cur])e.textContent=p.t[cur];
+if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
 if(cur===cur0)root.removeAttribute('data-pv-tps');else root.setAttribute('data-pv-tps',String(cur))}
-function arm(){clearTimeout(t);if(still||window.__pvStill)return;t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
+function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
 arm()})();</script>`;
