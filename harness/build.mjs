@@ -837,13 +837,15 @@ addEventListener('resize',function(){if(on)paint()})});
 // the page for a section already on screen when the page opens (a hero). Measured from its entry at the window's
 // bottom instead, a hero started half way through and moved at about half the live speed (Ballroom at the Reserve,
 // Dec 7: refinement's own fix, folded into the first copy).
+// A picture in an image block (b: 1 in its settings) is measured from its entry at the window's bottom wherever it
+// sits: live does so, and with the section's start a block near the top of the page opened shifted (2026-12-22).
 const PARALLAX_SCRIPT = `<script id="preserve-parallax">(function(){
 var L=[].slice.call(document.querySelectorAll('img[data-pv-parallax]')).map(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-parallax'))}catch(e){}
 var fx=c.fx==null?0.5:c.fx,fy=c.fy==null?0.5:c.fy;im.style.transformOrigin=(fx*100)+'% '+(fy*100)+'%';im.style.willChange='transform';
 var box=im.parentElement;if(box)box.style.overflow='hidden';return{im:im,c:c,fx:fx,fy:fy,box:box||im}});
 if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var r=o.box.getBoundingClientRect();
-var sy=scrollY||pageYOffset||0,s0=Math.max(0,r.top+sy-vh),s1=r.top+sy+r.height;
+var sy=scrollY||pageYOffset||0,s0=o.c.b?r.top+sy-vh:Math.max(0,r.top+sy-vh),s1=r.top+sy+r.height;
 var p=Math.min(1,Math.max(0,s1>s0?(sy-s0)/(s1-s0):0)),c=o.c,a=(c.a||0)*0.005,z0=(c.z0||0)*0.01,z1=(c.z1||0)*0.01;
 var k=Math.max(0.05,1-a-(z0+(z1-z0)*p)),t=(c.r||0)*Math.PI/180,ox=o.fx,oy=1-o.fy;
 var dx=Math.cos(t)*((1-ox)*-a+(ox*a-(1-ox)*-a)*p),dy=Math.sin(t)*((1-oy)*-a+(oy*a-(1-oy)*-a)*p);

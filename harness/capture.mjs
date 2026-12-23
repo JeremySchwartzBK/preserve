@@ -4216,7 +4216,7 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
   // the picture ripples slowly. Live draws it with WebGL, which a snapshot can't keep, so the copy showed a still photo
   // of one moment. Keep the picture itself, note the effect's settings (data-pv-liquid) and drop the drawing; our own
   // stand-in (build.mjs LIQUID_SCRIPT) redraws the ripple over the picture from those settings.
-  found.liquid = await page.evaluate(() => {
+  found.liquid = await page.evaluate((blockStart) => {
     let n = 0;
     const mark = (im, fx, box) => {
       // Film grain on an image block (Xanadu's wordmark, 2026-11-30): the clean picture, with our grain laid over its
@@ -4233,10 +4233,13 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       }
       // Parallax on an image block (Air Skydiving Club's opening picture, Dec 4): the same settings as a section's
       // (intensity, direction, zoom at start and end), so the section's script moves it (build.mjs PARALLAX_SCRIPT),
-      // measured against the picture's own frame.
+      // measured against the picture's own frame. A block's effect runs from where the block comes in at the window's
+      // bottom, also for a block that is on screen when the page opens (b: 1); a section's starts at the top of the
+      // page then. With the section's start, a block near the top opened shifted (a studio's arched portrait drawn
+      // larger and lower than live, first-copy fix 2026-12-22; a section hero checked the same day does start at the top).
       if (im && fx && fx.type === 'parallax' && box.classList.contains('imageEffectContainer')) {
         const f = (im.getAttribute('data-image-focal-point') || '0.5,0.5').split(',').map(Number);
-        im.setAttribute('data-pv-parallax', JSON.stringify({ a: +fx.intensity || 0, r: +fx.rotation || 0, z0: +fx.zoomStart || 0, z1: +fx.zoomEnd || 0, fx: Number.isFinite(f[0]) ? f[0] : 0.5, fy: Number.isFinite(f[1]) ? f[1] : 0.5 }));
+        im.setAttribute('data-pv-parallax', JSON.stringify({ a: +fx.intensity || 0, r: +fx.rotation || 0, z0: +fx.zoomStart || 0, z1: +fx.zoomEnd || 0, fx: Number.isFinite(f[0]) ? f[0] : 0.5, fy: Number.isFinite(f[1]) ? f[1] : 0.5, ...(blockStart ? { b: 1 } : {}) }));
         box.querySelectorAll('canvas').forEach((cv) => cv.remove());
         im.style.visibility = 'visible';
         n++;
@@ -4262,7 +4265,7 @@ export async function mediaBackgrounds(page, request, outDir, manifest) {
       mark(c.querySelector('img.background-image-fx'), fx, c);
     }
     return n;
-  }).catch(() => 0);
+  }, !ruleOff('blockParallaxStart')).catch(() => 0);
   // Off Squarespace the designer drops the provider's background player straight into a box (Brandworks' project
   // slideshow: sixteen Vimeo "background=1" frames, each filling its own box; Webflow round 2, 2026-12-10). The copy
   // showed white boxes. Such a frame, filling a box that holds nothing else, is a background video like any other.
