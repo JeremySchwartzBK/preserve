@@ -842,6 +842,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // one kind (a product's fourteen thumbnails) does not cost the page its one "scroll down" arrow.
     if (Date.now() - t0 > budgetMs && !(SHOP && !ruleOff('firstOfKind') && !triedKinds.has(kindOf(c)) && Date.now() - t0 < budgetMs + (overMs ?? budgetMs * 0.5))) { skip('out of time'); continue; }
     triedKinds.add(kindOf(c));
+    // A film's own play / pause or sound control is not pressed at all: the copy's films play by themselves, and a
+    // framework's own swap of its two marks can't be put back by hand (Altos Labs' hero, see "film" below). Known by
+    // what it says it does. Other platforms only. PRESERVE_OFF=filmControls
+    if (c.k === 'c' && otherPlatform() && !ruleOff('filmControls') && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e || !document.querySelector('video')) return false; const say = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.innerText || '')).trim(); return say.length < 40 && /\b(play|pause|mute|unmute|sound)\b/i.test(say); }, c.i).catch(() => false)) { skip('starts or stops a film'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
     // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
@@ -859,6 +863,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // What changes by itself, first, so it doesn't count.
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
+    const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
@@ -948,6 +953,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (aside) for (const [e, o] of [...M.at]) if (e.nodeType === 1 && e.matches('[data-pv-scroll]') && !e.matches('[data-pv-htrack]') && 'style' in o) { delete o.style; if (!Object.keys(o).length) M.at.delete(e); }
       for (const e of M.at.keys()) if (e.nodeType === 1 && e.matches('[data-pv-scroll],[data-pv-htrack]') && (!aside || e.matches('[data-pv-htrack]') || e.contains(t))) return true; return false; }, [c.i, SHOP && !ruleOff('tiedStyleAside')]).catch(() => false);
     const s = await stop(true);
+    // A press that starts or stops a film is the film's own control (a hero film's play / pause button): the copy's
+    // films play by themselves, and a stopped film can't be undone by hand. Altos Labs' pause button was kept with no
+    // way back, the page was saved paused, and the copy showed both its play and pause marks over the hero (custom-
+    // built sites, round 4, 2026-12-23). Left out, and the film set going again by the same control. Other platforms
+    // only. PRESERVE_OFF=filmControls
+    const film = !!films0 && await page.evaluate((was) => [...document.querySelectorAll('video')].some((v, k) => k < was.length && v.paused !== was[k]), films0).catch(() => false);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.
     // A press the site's own router has already taken to another page in place counts as one that leaves at once:
@@ -969,6 +980,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (went) out.goto = (out.goto || 0) + 1;
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
+    else if (film) { skip('starts or stops a film'); }
     else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
     else if (c.why === 'own-open' && !overPage) { skip('not a control that opens a window'); }
     else if (tiedHit) { skip('changes a part tied to the scroll'); }
@@ -985,7 +997,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && !went && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && !film && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
@@ -1255,6 +1267,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // running without end and froze the tab (custom-built sites, round 1, 2026-12-22). The router then draws the
     // first page itself, and our undo only puts back what is still ours to put back.
     if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+    // The film is set going again by the site's own control first, so its marks stay the site's (see "film" above);
+    // failing that, by hand.
+    if (film) {
+      const q = await where(c.i); if (q) { await press(q); await sleep(500); await settle(); }
+      await page.evaluate((was) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), films0).catch(() => {});
+    }
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
