@@ -19,6 +19,8 @@
 // (data-pv-tpsrc-0, -1, ...: export-static.mjs points them at the saved files) and, in data-pv-tp, which photo and
 // which alt text it has at each stop.
 
+import { ruleOff } from './rules.mjs';
+
 // Inside these a player of ours, or the part's own kind, already moves things on a timer.
 export const TP_SKIP = 'svg, video, iframe, canvas, .swiper, .swiper-container, .w-slider, .slick-slider, .splide, .flickity-enabled, .glide, .keen-slider, .owl-carousel, [data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack], [aria-roledescription="carousel"]';
 
@@ -29,8 +31,8 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
-  return page.evaluate(async ([quietMs, maxMs, SKIP]) => {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds') } = {}) {
+  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
     // Nothing changed twice since the page opened: no round to find.
@@ -62,7 +64,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
       const now = performance.now(); if (!bursts.length || now - bursts[bursts.length - 1][1] > 200) bursts.push([now, now]); else bursts[bursts.length - 1][1] = now;
       if (kind === 'c' && p.c0 === null && !p.ev.some((x) => x[1] !== null)) p.c0 = String(old || '').trim().split(/\s+/).filter(Boolean).sort().join(' ');
       if (kind === 't' && p.t0 === null && !p.ev.some((x) => x[2] !== null)) p.t0 = old == null ? null : String(old);
-      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null, kind === 'd' ? e.style.display : null];
+      const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null, kind === 'd' ? e.style.display : null, now];
       if (last && last[0] === b) { for (const k of [1, 2, 3, 4]) if (v[k] !== null) last[k] = v[k]; } else p.ev.push(v);
     };
     const mo = new MutationObserver((ms) => { for (const m of ms) {
@@ -76,25 +78,57 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
     const at = (p, b, k, e) => { let v = k === 1 ? p.c0 : k === 2 ? p.t0 : k === 4 ? p.d0 : Object.keys(p.a0).length ? pic0(e, p) : null; for (const x of p.ev) { if (x[0] > b) break; if (x[k] !== null) v = x[k]; } return v; };
     // (A part that is something new every time, a clock or a counter, is no part of a round and is left out.)
     const parts = () => [...P].filter(([e, p]) => e.isConnected && p.ev.length && new Set(p.ev.map((x) => x[1] + '\u0001' + x[2] + '\u0001' + x[3] + '\u0001' + x[4])).size <= 9);
-    const sig = (b) => parts().map(([e, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2) + '\u0001' + at(p, b, 3, e) + '\u0001' + at(p, b, 4)).join('\u0002');
+    // (G: the parts of one round, where the page has more than one; none: every part.)
+    const partsOf = (G) => (G ? parts().filter(([e]) => G.has(e)) : parts());
+    const sig = (b, L) => L.map(([e, p]) => at(p, b, 1) + '\u0001' + at(p, b, 2) + '\u0001' + at(p, b, 3, e) + '\u0001' + at(p, b, 4)).join('\u0002');
     // The page's stops: the bursts that left it other than it was (a burst of something left out changes nothing).
-    const stops = () => { const Q = []; for (let b = 0; b < bursts.length; b++) { const g = sig(b); if (!Q.length || Q[Q.length - 1][0] !== g) Q.push([g, b]); } return Q; };
+    const stops = (G) => { const L = partsOf(G), Q = []; if (!L.length) return Q; const g0 = G ? sig(-1, L) : null;
+      // (For one place's parts the first stop is the first burst that changed them, not the page's first burst.)
+      for (let b = 0; b < bursts.length; b++) { const g = sig(b, L); if (!Q.length ? g !== g0 : Q[Q.length - 1][0] !== g) Q.push([g, b]); } return Q; };
+    // When a burst began: for one place's parts, when the first of them changed in it (two clocks' changes can fall
+    // into one burst).
+    const when = (b, G) => { if (!G) return bursts[b][0]; let t = Infinity; for (const e of G) { const p = P.get(e); if (p) for (const x of p.ev) if (x[0] === b && x[5] < t) t = x[5]; } return t === Infinity ? bursts[b][0] : t; };
     // Once round and two stops more, each the same as a round before (as classCycles reads the root).
-    const round = () => { const Q = stops(), S = Q.map((x) => x[0]); if (S.length < 4) return null;
+    const round = (G) => { const Q = stops(G), S = Q.map((x) => x[0]); if (S.length < 4) return null;
       for (let n = 2; n <= 8; n++) { const a = S.length - n - 2; if (a < 0) return null; if (new Set(S.slice(a, a + n)).size !== n) continue;
         if (S[a + n] === S[a] && S[a + n + 1] === S[a + 1]) return [n, a, Q.map((x) => x[1])]; }
       return null; };
-    const t0 = performance.now(); let hit = null;
-    while (performance.now() - t0 < maxMs && bursts.length < 120 && !over) {
+    // Two rounds on one page, each on its own clock (My Ubiquity, Webflow round f5, 2026-12-23: the first screen
+    // changes its picture every 5 s and a list further down opens its next item every 10 s). Taken together they are
+    // one round of a minute or more that never comes back the same within the watch, so nothing was kept and the copy
+    // stood still in both places. Where the page as a whole shows no round, its parts are taken by the place they sit
+    // in (each child of the smallest part that holds them all) and each place is read for a round of its own.
+    // PRESERVE_OFF=timedRounds
+    const groups = () => { const L = parts().map((x) => x[0]); if (!several || L.length < 2) return [];
+      let lca = L[0].parentElement; while (lca && !L.every((e) => lca.contains(e))) lca = lca.parentElement; if (!lca) return [];
+      const M = new Map(); for (const e of L) { let k = e; while (k.parentElement && k.parentElement !== lca) k = k.parentElement; if (k.parentElement !== lca) return []; if (!M.has(k)) M.set(k, new Set()); M.get(k).add(e); }
+      return M.size >= 2 && M.size <= 6 ? [...M.values()] : []; };
+    const span = (h) => bursts[h[2][h[1] + h[0]]][0] - bursts[h[2][h[1]]][0];
+    const fits = (H, R) => R.every((r) => { const q = span(H) / Math.max(1, span(r)); return q > 0.9 && Math.abs(q - Math.round(q)) < 0.06 * Math.max(1, Math.round(q)); });
+    const t0 = performance.now(); let hit = null, multi = null, more = 0;
+    while (performance.now() - t0 < maxMs + more && bursts.length < 120 && !over) {
       await sleep(250);
       if (!bursts.length && performance.now() - t0 > quietMs) break;
       // (A burst still going is left to finish before the round is read.)
-      if (bursts.length && performance.now() - bursts[bursts.length - 1][1] > 300 && (hit = round())) break;
+      if (!(bursts.length && performance.now() - bursts[bursts.length - 1][1] > 300)) continue;
+      const H = round(), G = groups();
+      if (!G.length) { if ((hit = H)) break; continue; }
+      const R = G.map((g) => round(g));
+      // Every place has its round. They are one round where the page's is a whole number of each of theirs (a place
+      // may go round twice while another goes once); otherwise what looked like the page's round was two clocks
+      // falling together for a moment.
+      if (R.every(Boolean)) { if (H && fits(H, R)) hit = H; else multi = G.map((g, i) => [g, R[i]]); break; }
+      // One place has its round and another is still on its way round: a while longer for that one.
+      if (R.some(Boolean)) more = moreMs;
     }
     mo.disconnect();
     if (over) return { found: 0, why: 'too many parts change' };
-    if (!hit) return { found: 0, why: bursts.length ? 'no round in ' + bursts.length + ' changes' : 'no change at rest' };
-    let [n, a, B] = hit, dt = []; for (let i = a; i < a + n; i++) dt.push(Math.round((bursts[B[i + 1]][0] - bursts[B[i]][0]) / 50) * 50);
+    if (!hit && !multi) { const H = round(), some = groups().map((g) => [g, round(g)]).filter((x) => x[1]);
+      if (H && (!some.length || fits(H, some.map((x) => x[1])))) hit = H; else if (some.length) multi = some; else hit = H; }
+    if (!hit && !multi) return { found: 0, why: bursts.length ? 'no round in ' + bursts.length + ' changes' : 'no change at rest' };
+    // One round's parts marked: its number on each part (g) where it is not the first.
+    const mark = (hit, G, gi) => {
+    let [n, a, B] = hit, dt = []; for (let i = a; i < a + n; i++) dt.push(Math.round((when(B[i + 1], G) - when(B[i], G)) / 50) * 50);
     // A stop of a moment between two long ones is the change itself under way (B1 Bank's slides: half a second of
     // both shown as one fades over the other, then ten seconds of one): its time goes to the stop it leads to, and the
     // round is the long stops. Taken only where every long stop has one before it at most.
@@ -110,11 +144,11 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
         B = keep.map((i) => B[a + i]); a = 0; n = keep.length;
       }
     }
-    if (dt.some((d) => d < 800 || d > 30000)) return { found: 0, why: 'stops of ' + dt.join(',') + ' ms' };
+    if (dt.some((d) => d < 800 || d > 30000)) return { why: 'stops of ' + dt.join(',') + ' ms' };
     // The stop the page is on now: the last one, counted from the round's first.
     const cur = cur2 != null && cur2 >= 0 ? cur2 : (B.length - 1 - a) % n;
     let k = 0, words = 0, pictures = 0;
-    for (const [e, p] of parts()) {
+    for (const [e, p] of partsOf(G)) {
       const C = [], T = [], A = [], D = []; for (let i = 0; i < n; i++) { C.push((at(p, B[a + i], 1) ?? cls(e)).split(' ').filter(Boolean)); T.push(at(p, B[a + i], 2)); A.push(at(p, B[a + i], 3, e)); D.push(at(p, B[a + i], 4)); }
       const d = D.every((x) => x !== null) && new Set(D).size > 1 ? D : null;
       const all = new Set(C.flat()), v = [...all].filter((c) => !C.every((s) => s.includes(c)));
@@ -126,12 +160,18 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000 } = {}) {
         if (U.length <= 8 && U.every((u) => /^https?:/.test(u))) { ph = { p: L.map((x) => U.indexOf(x[0])), al: L.map((x) => x[1]) }; U.forEach((u, j) => e.setAttribute('data-pv-tpsrc-' + j, u)); }
       }
       if (!v.length && !t && !ph && !d) continue;
-      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}), ...(d ? { d } : {}) })); k++; if (t) words++; if (ph) pictures++;
+      e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}), ...(d ? { d } : {}), ...(gi ? { g: gi } : {}) })); k++; if (t) words++; if (ph) pictures++;
     }
-    if (!k) return { found: 0, why: 'nothing left to mark' };
-    document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n, dt, cur }));
-    return { found: 1, stops: n, dt, parts: k, words, pictures, cur };
-  }, [quietMs, maxMs, TP_SKIP]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!k) return { why: 'nothing left to mark' };
+    return { n, dt, cur, parts: k, words, pictures };
+    };
+    const done = []; let why = null;
+    for (const [G, h] of hit ? [[null, hit]] : multi) { const r = mark(h, G, done.length); if (r.n) done.push(r); else why = why || r.why; }
+    if (!done.length) return { found: 0, why };
+    const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
+    document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
+    return { found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
+  }, [quietMs, maxMs, TP_SKIP, several, moreMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has
@@ -144,17 +184,21 @@ export const TIMED_PART_RECTS = () => document.documentElement.hasAttribute('dat
 // names the stop (data-pv-tps; none on the stop the page was saved on, whose look is the page's own). A picture gets
 // that stop's photo and alt text, and the next stop's photo is fetched a stop ahead so that it is there to fade in.
 // Starts from the saved stop. Stays put with reduced motion and while our own tools read the copy.
+// A page with more than one round (data-pv-tparts.more; each part says which with g) gets a clock for each, and the
+// root names each round's stop on its own attribute (data-pv-tps1 for the second round, and so on).
 export const TPARTS_SCRIPT = `<script id="preserve-tparts">(function(){
 var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-var root=document.documentElement,c;try{c=JSON.parse(root.getAttribute('data-pv-tparts'))}catch(x){return}
-if(!c||!(c.n>1)||!c.dt)return;var P=[];[].forEach.call(document.querySelectorAll('[data-pv-tp]'),function(e){try{var p=JSON.parse(e.getAttribute('data-pv-tp'));if(p&&p.s&&p.s.length===c.n)P.push([e,p])}catch(x){}});
-if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null,got={};
+var root=document.documentElement,c0;try{c0=JSON.parse(root.getAttribute('data-pv-tparts'))}catch(x){return}
+if(!c0)return;var A=[];[].forEach.call(document.querySelectorAll('[data-pv-tp]'),function(e){try{var p=JSON.parse(e.getAttribute('data-pv-tp'));if(p&&p.s)A.push([e,p])}catch(x){}});
+function run(c,g){if(!c||!(c.n>1)||!c.dt)return;var P=A.filter(function(q){return (q[1].g|0)===g&&q[1].s.length===c.n});
+if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null,got={},name='data-pv-tps'+(g||'');
 function src(e,p,k){return p.p[k]==null?null:e.getAttribute('data-pv-tpsrc-'+p.p[k])}
 function ahead(){var k=(cur+1)%n;P.forEach(function(q){if(q[1].p){var u=src(q[0],q[1],k);if(u&&!got[u]){got[u]=1;(new Image).src=u}}})}
 function set(k){cur=((k%n)+n)%n;P.forEach(function(q){var e=q[0],p=q[1];(p.v||[]).forEach(function(x){e.classList.toggle(x,p.s[cur].indexOf(x)>=0)});
 if(p.t&&p.t[cur]!=null&&e.textContent!==p.t[cur])e.textContent=p.t[cur];
 if(p.d&&p.d[cur]!=null)e.style.display=p.d[cur];
 if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
-if(cur===cur0)root.removeAttribute('data-pv-tps');else root.setAttribute('data-pv-tps',String(cur))}
+if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur))}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
-arm()})();</script>`;
+arm()}
+run(c0,0);(c0.more||[]).forEach(function(c,i){run(c,i+1)})})();</script>`;
