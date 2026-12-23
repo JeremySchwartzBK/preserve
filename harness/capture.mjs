@@ -2659,7 +2659,7 @@ export async function scrollLinked(page) {
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples, pctBase]) => {
+  await page.evaluate(([keep, ys, samples, pctBase, noFlat]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -2746,6 +2746,13 @@ export async function scrollLinked(page) {
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
         pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
+      // A record that says the same at every place says nothing, and is not written: what differed down the page was
+      // something the record does not carry. Left on, it made the part "tied to the scroll": Primitive Skate's phone
+      // menu drawer carried one, so the menu button's press, which opens that drawer, was thrown out as changing a
+      // scroll-tied part, and the phone menu did not open in the copy (Shopify working set, 2026-12-23). Not where the
+      // record's other halves (the cut-down box, the hidden mark, a written translate) have something to say. Not on
+      // Squarespace until a site check. PRESERVE_OFF=scrollFlatDropped
+      if (noFlat && pts.length && pts.every((q) => q.slice(1).join('|') === pts[0].slice(1).join('|')) && !(samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) && !e.hasAttribute('data-preserve-slv') && !e.hasAttribute('data-preserve-slt') && !e.hasAttribute('data-preserve-sll')) continue;
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
       // What the box is cut down to at each place, where that changes down the page (read above); the stand-in cuts
       // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
@@ -2776,7 +2783,7 @@ export async function scrollLinked(page) {
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize')]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped')]);
   await sleep(600);
   return keep.length;
 }
