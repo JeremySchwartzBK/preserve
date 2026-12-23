@@ -59,6 +59,7 @@
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},
   {"name": "Animations the browser ties to the scroll play in the copy as on the live page", "file": "test-view-timeline.mjs", "secs": 22},
   {"name": "Blocks hidden or turned until hovered rest that way, and follow the pointer", "file": "test-block-rest.mjs", "secs": 5},
+  {"name": "A block rests where its phone settings put it, not where the desktop ones do", "file": "test-block-rest-breakpoint.mjs", "secs": 5},
   {"name": "A block with its own resting pose appears into that pose", "file": "test-appear-rest.mjs", "secs": 20},
   {"name": "Entrance animations start as soon as any of the element is on screen", "file": "test-build-entrance.mjs", "secs": 1},
   {"name": "The colour behind the page changes as you scroll, as Digital Moves' adaptive background does", "file": "test-build-adaptive-bg.mjs", "secs": 1},
