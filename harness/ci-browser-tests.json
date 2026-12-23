@@ -384,6 +384,7 @@
   {"name": "Tabs in a holder that names what they control are pressed one by one", "file": "test-acts-set-holder.mjs", "secs": 30},
   {"name": "Buttons of one kind with one that is on are recorded as tabs", "file": "test-acts-set-on-member.mjs", "secs": 20},
   {"name": "Tabs whose active button swaps one class name with the others are pressed as a set", "file": "test-acts-set-swap-member.mjs", "secs": 20},
+  {"name": "Tabs in a marked row of tabs are pressed as one set whatever their class names", "file": "test-acts-set-tablist.mjs", "secs": 30},
   {"name": "Buttons with one said to be on are a set", "file": "test-acts-set-said.mjs", "secs": 30},
   {"name": "Tabs that sit apart in the page are one set, and a hover tint does not stop the press", "file": "test-acts-set-apart.mjs", "secs": 45},
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 60},
@@ -547,6 +548,9 @@
   {"name": "A slanted part tied to the scroll keeps its slant in the copy", "file": "test-scroll-fx-skew.mjs", "secs": 30},
   {"name": "An entrance at the bottom of a page that grows while it is scrolled is kept", "file": "test-reveal-page-grows.mjs", "secs": 60},
   {"name": "A part taken out of the page until it is scrolled to, and the block of colour that slides off it, are kept as entrances", "file": "test-reveal-gone-until-scrolled.mjs", "secs": 25},
+  {"name": "A sliding row's dots jump to their slide in the copy", "file": "test-strip-pickers.mjs", "secs": 30},
+  {"name": "A load-more link that adds items to a list in place adds them in the copy", "file": "test-load-more.mjs", "secs": 20},
+  {"name": "Heavily smoothed fades tied to the scroll are kept; a one-time reveal is not", "file": "test-scroll-linked-eased-fade.mjs", "secs": 130},
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
   {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90},
   {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120}

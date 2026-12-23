@@ -17,6 +17,7 @@ import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
 import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
+import { loadMore } from './load-more.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -2938,7 +2939,7 @@ export async function scrollLinked(page) {
     samples.push(d);
   }
   // Coming back up: the same look at the same place, or it isn't tied to the scroll.
-  const once = new Set();
+  const once = new Set(); let again = 0;
   for (let j = ys.length - 1; j >= 0; j -= 3) {
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(250);
     if (!samples[j]) continue;  // the walk down stopped before this place
@@ -2949,12 +2950,32 @@ export async function scrollLinked(page) {
     // Only where it can be seen: a site's code that moves a picture in step with the scroll only while its section is in
     // view leaves it where it was once it has gone, so coming back it differs out of sight and was taken for a one-time
     // reveal (Modern Human HR's section pictures, 2026-12-14: saved far down their frames, so the frames showed blank).
-    v.forEach((x, i) => { const r = samples[j][i]; if (!x[5] || !r[5]) return; if (!same(x, r) && !close(x, r, Math.max(3, travel(i) * 0.05), 0.03)) once.add(i); });
+    // A smoothed fade stops short of its place too, a few hundredths from below going down and from above coming up,
+    // and the two readings then differ by more than the hundredth a look may: a fade gets the same twentieth of its
+    // whole travel (a blur a fifth of its own: under a pixel either way does not show), and a piece still off is read again for up to two seconds (twenty over the whole walk) before it
+    // is taken for a one-time reveal. Kintsugi Health's six collage photos fade and rise in step with the scroll (a
+    // Webflow interaction with smoothing): five of the six were kept in one run and two in the next, and the rest
+    // were saved unseen, at the start of their fade (Webflow working set, 2026-12-23). PRESERVE_OFF=scrollFadeEased
+    const eased = !ruleOff('scrollFadeEased');
+    // And where a piece is in the stretch of the page over which it changes, coming up it need not be where it was
+    // going down: an effect worked out from where the piece stands in the window moves the piece, which moves where
+    // it stands, so it runs later one way than the other (the same six photos: at one place 0.56 seen going down and
+    // 0.89 coming up, for good). There a reading anywhere between the piece's two ends passes. Above and below
+    // that stretch the looks must still match, which is what tells a one-time reveal: that one keeps its end look
+    // all the way back up.
+    const changing = (i) => [j - 1, j + 1].some((k) => samples[k] && !same(samples[k][i], samples[j][i]) && !close(samples[k][i], samples[j][i], 3, 0.03));
+    const between = (x, i) => { const o = samples.map((s) => s[i][1]); return x[1] >= Math.min(...o) - 0.03 && x[1] <= Math.max(...o) + 0.03; };
+    const off = (w) => w.map((x, i) => { const r = samples[j][i]; return !x[5] || !r[5] || same(x, r) || close(x, r, Math.max(3, travel(i) * 0.05), 0.03, eased ? Math.max(0.01, fade(i) * 0.05) : 0.01, eased ? Math.max(0.1, fade(i, 2) * 0.2) : 0.1) || (eased && changing(i) && between(x, i)) ? -1 : i; }).filter((i) => i >= 0 && !once.has(i));
+    let bad = off(v);
+    for (let t = 0; eased && bad.length && t < 8 && again < 80; t++, again++) { await sleep(250); bad = off(await read()); }
+    if (process.env.PV_DEBUG_SL && bad.length) console.log('scrollLinked once', ys[j], JSON.stringify(bad.map((i) => [i, samples[j][i].slice(0, 6), v[i].slice(0, 6)])).slice(0, 900));
+    for (const i of bad) once.add(i);
   }
   // Two transforms within a distance of each other: tp for the places that hold a move in pixels, tm for the rest.
   function near(m1, m2, tp = 3, tm = 0.03) { const nums = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 6 ? [n[0], n[1], 0, 0, n[2], n[3], 0, 0, 0, 0, 1, 0, n[4], n[5], 0, 1] : n; }, a = nums(m1), b = nums(m2); return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < ((a.length === 16 ? i >= 12 && i <= 14 : i >= a.length - 2) ? tp : tm)); }
   function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
-  function close(v, w, tp, tm) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < 0.01 && Math.abs((v[2] || 0) - (w[2] || 0)) < 0.1 && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp && clipNear(v[6], w[6], Math.max(0.3, tp / 5)); }
+  function fade(i, k = 1) { const o = samples.map((s) => s[i][k] || 0); return Math.max(...o) - Math.min(...o); }
+  function close(v, w, tp, tm, to = 0.01, tb = 0.1) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < to && Math.abs((v[2] || 0) - (w[2] || 0)) < tb && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp && clipNear(v[6], w[6], Math.max(0.3, tp / 5)); }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {
@@ -6164,6 +6185,9 @@ export async function capture(url, outDir) {
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
+    // A "load more" link that adds items to a list in place is pressed through now, its items marked by batch and put
+    // out of view again, so every later step measures the page as a visitor first finds it (load-more.mjs).
+    if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
