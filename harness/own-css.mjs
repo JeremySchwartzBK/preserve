@@ -223,6 +223,19 @@ async function layoutCss(base, stage, layout, report) {
       window.__pvOwnerTimeout = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setTimeout(fn, ms, ...a); };
       window.__pvOwnerInterval = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setInterval(fn, ms, ...a); };
     });
+    // A copy the owner's code makes of a part of the page (a row of logos repeated to fill a strip that slides without
+    // end) is not that part: the number we know each part by (data-pz) was copied along with everything else, and the
+    // look read last under a number was the one kept, so a part took the look of its last copy. Securily's logo
+    // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
+    // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
+    // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
+    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // PRESERVE_OFF=pzNotCopied
+    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+      const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
+      const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
+      const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
