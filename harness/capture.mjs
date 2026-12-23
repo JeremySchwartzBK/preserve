@@ -1709,15 +1709,21 @@ export async function markInViewStates(page) {
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
     for (let y = 0, i = 0; y < h && i < 60; y += Math.round(vh * 0.7), i++) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); await sample(); }
     await page.evaluate(() => scrollTo(0, 0)); await sleep(500); await sample();
-    return await page.evaluate(() => {
+    // The other way round too: a mark the part wears only while it is out of the window ("paused" on a strip of
+    // gliding words, taken off as it comes into view). Saved from the top of the page the strip kept "paused" for
+    // good and stood still in the copy (the scrolling text of Hikeep's and SoccerMaxx's phone pages; Shopify working
+    // set, 2026-12-23). Such a mark is noted to be taken off (x: class names, ax: attributes). PRESERVE_OFF=inViewOffMarks
+    return await page.evaluate((offToo) => {
       window.__pvIvMo.disconnect();
       let n = 0;
       for (const [e, o] of window.__pvIv) {
         if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
-        const a = {}, c = [];
-        for (const k in o) { const t = o[k]; if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
-        if (!c.length && !Object.keys(a).length) continue;
-        e.setAttribute('data-pv-iv', JSON.stringify({ a, c })); n++;
+        const a = {}, c = [], x = [], ax = [];
+        for (const k in o) { const t = o[k];
+          if (offToo && t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff) { if (k[0] === 'c') x.push(k.slice(2)); else ax.push(k.slice(2)); continue; }
+          if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
+        if (!c.length && !Object.keys(a).length && !x.length && !ax.length) continue;
+        e.setAttribute('data-pv-iv', JSON.stringify(x.length || ax.length ? { a, c, x, ax } : { a, c })); n++;
       }
       // Its like off to the side of the window (the cards further along a row, each with a carousel of its own, which
       // come into the window only when the row is swiped) are kept the same way.
@@ -1728,7 +1734,7 @@ export async function markInViewStates(page) {
       }
       delete window.__pvIv; delete window.__pvIvMo;
       return n;
-    });
+    }, !ruleOff('inViewOffMarks'));
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
