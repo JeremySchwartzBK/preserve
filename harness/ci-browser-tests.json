@@ -267,6 +267,7 @@
   {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
   {"name": "Account settings offers the site's fonts, their closest free fonts or any free font, and asks for the rights to the studio's own", "file": "test-app-brand-fonts.mjs", "secs": 30},
   {"name": "Dashboard link, View on accepted cards, typing kept through redraws, system fonts matched, the area bar can be dragged", "file": "test-app-small-changes.mjs", "secs": 25},
+  {"name": "The review's page tabs follow a link inside the Preserve; pins go on the page on screen", "file": "test-app-page-follow.mjs", "secs": 15},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},
   {"name": "Videos start converting early and are saved once", "file": "test-video-early.mjs", "secs": 10},
   {"name": "Freezing moving pictures doesn't wait on one that never loads", "file": "test-freeze-offscreen.mjs", "secs": 5},
