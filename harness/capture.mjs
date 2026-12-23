@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
 import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
-import { captureVideos, startVideos, wholeFiles, WHOLE_MAX_BYTES } from './video.mjs';
+import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
@@ -5627,10 +5627,14 @@ export async function capture(url, outDir) {
     if (u.startsWith('data:')) return;
     const status = r.status();
     // (A "busy" answer saved earlier gives way to a real one.)
-    if (manifest[u] && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
+    if (manifest[u] && !manifest[u].unread && !((manifest[u].status === 429 || (manifest[u].status >= 502 && manifest[u].status <= 504)) && status < 300)) return;
     if (status >= 300 && status < 400) return;
     let body;
-    try { body = await r.body(); } catch { return; }
+    try { body = await r.body(); } catch {
+      // A film file the browser will not hand over is noted and fetched whole at the end (video.mjs noteUnreadMedia).
+      try { if (!ruleOff('mediaUnread')) noteUnreadMedia(outDir, manifest, u, { status, headers: r.headers(), type: r.request().resourceType() }, hash); } catch { /* the page went away */ }
+      return;
+    }
     const file = hash(u);
     fs.writeFileSync(path.join(outDir, 'raw', file), body);
     manifest[u] = { status, ct: r.headers()['content-type'] || '', file, size: body.length, type: r.request().resourceType() };

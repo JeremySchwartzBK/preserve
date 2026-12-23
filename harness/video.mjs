@@ -143,6 +143,23 @@ export async function captureVideos(outDir, manifest, request, started = new Map
 // our other videos are (H.264, at most 1280 wide, sound kept, start-up data first), so a 20 MB banner doesn't cost a
 // visitor 20 MB; if that fails or doesn't come out smaller, the file is kept as it was.
 export const WHOLE_MAX_BYTES = 150e6, LIGHTEN_OVER_BYTES = 6e6;
+
+// A film or sound file whose bytes the browser would not hand over (a large file still coming in, or one it had
+// already let go of: "No data found for resource with given identifier"). It used to be skipped, so the copy's <video>
+// lost its address and showed its still picture for good: Poehland Media's hero film, 19 MB (Webflow round f5,
+// 2026-12-23). Noted here as a slice of nothing, so wholeFiles fetches the file itself at the end; if that fails the
+// note is taken away again and the copy is as before. Returns true when noted.
+export function noteUnreadMedia(outDir, manifest, u, { status, headers = {}, type = '' }, hash) {
+  const ct = headers['content-type'] || '';
+  if (manifest[u] || (status !== 200 && status !== 206)) return false;
+  if (type !== 'media' && !/^(video|audio)\//i.test(ct)) return false;
+  if (/mpegurl|mp2t|dash/i.test(ct)) return false;
+  const total = +((/\/(\d+)\s*$/.exec(headers['content-range'] || '') || [])[1] || 0) || (status === 200 ? +headers['content-length'] || 0 : 0);
+  const file = hash(u);
+  fs.writeFileSync(path.join(outDir, 'raw', file), '');
+  manifest[u] = { status: 206, ct, file, size: 0, type: 'media', partial: total || 1, unread: true };
+  return true;
+}
 export async function wholeFiles(outDir, manifest, request) {
   const report = [];
   const tmp = tmpDir(outDir) + '-whole';
@@ -151,7 +168,7 @@ export async function wholeFiles(outDir, manifest, request) {
     const r = { url: u, had: m.size, total: m.partial };
     report.push(r);
     // Pieces of a stream (HLS/DASH) are files of their own, never slices; and a file too big to keep is left alone.
-    if (/mpegurl|mp2t|dash/i.test(m.ct || '') || m.partial > WHOLE_MAX_BYTES) { r.skipped = true; continue; }
+    if (/mpegurl|mp2t|dash/i.test(m.ct || '') || m.partial > WHOLE_MAX_BYTES) { r.skipped = true; if (m.unread) { delete manifest[u]; fs.rmSync(path.join(outDir, 'raw', m.file), { force: true }); r.dropped = true; } continue; }
     try {
       const res = await request.get(u, { timeout: 180000 });
       if (res.status() !== 200) throw new Error('status ' + res.status());
@@ -171,8 +188,11 @@ export async function wholeFiles(outDir, manifest, request) {
       Object.assign(m, { status: 200, ct, size: body.length }); delete m.partial;
       // The addresses that redirected here hold copies of the entry (capture.mjs record).
       for (const o of Object.values(manifest)) if (o !== m && o.file === m.file && o.partial) { Object.assign(o, { status: 200, ct, size: body.length }); delete o.partial; }
-      r.ok = true; r.size = body.length;
-    } catch (e) { r.error = String(e.message || e).slice(0, 200); }
+      delete m.unread; r.ok = true; r.size = body.length;
+    } catch (e) {
+      r.error = String(e.message || e).slice(0, 200);
+      if (m.unread) { delete manifest[u]; fs.rmSync(path.join(outDir, 'raw', m.file), { force: true }); r.dropped = true; }
+    }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   return report;
