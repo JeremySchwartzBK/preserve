@@ -426,6 +426,7 @@
   {"name": "Layers the capture drops by how they behave are hidden in every look at the live page, the AI frames too", "file": "test-hide-overlays-marked.mjs", "secs": 60},
   {"name": "Scroll-state rules cover only what the switch changes", "file": "test-own-css-spy-drift.mjs", "secs": 20},
   {"name": "Films are left out of the photos that judge our own stylesheet", "file": "test-own-css-films-out.mjs", "secs": 40},
+  {"name": "The stylesheet photos show an entrance that starts over at its end", "file": "test-own-css-photo-resize.mjs", "secs": 90},
   {"name": "A pointer-following glow keeps its colours when they are hex names", "file": "test-capture-follow-colours.mjs", "secs": 90},
   {"name": "A strip the page lets visitors pull sideways with the mouse is recorded on every platform", "file": "test-capture-drag-strip.mjs", "secs": 150},
   {"name": "A film a press opens in its own window starts there and stops when the window closes", "file": "test-build-opened-film.mjs", "secs": 40},

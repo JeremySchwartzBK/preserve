@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import * as cheerio from 'cheerio';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle } from './lib.mjs';
+import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle, fullPageShot, otherPlatform } from './lib.mjs';
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -1059,9 +1059,16 @@ export async function shots(base, layout, name) {
     // (Back Bipoc's hover list, 2-4% apart between two photos of the same copy; gap row 128). Settled parts don't move.
     await addStyle(page, '*,*::before,*::after{transition:none!important}');
     await ready(); await sleep(300);
+    // On other platforms the photo is taken the way the check takes its own (lib.mjs fullPageShot): the browser tells
+    // the page its window changed as it takes a photo taller than the window, and an entrance that starts over on
+    // that message is taken to its end. Dash Brand's pictures (a one-second "lazyanimation" wipe) started over at each
+    // photo under the store's stylesheet and not under ours, so the first showed empty boxes where the second showed
+    // the pictures, 6.45% of the page, and a copy that was right was held (Shopify held-back stores, 2026-12-23).
+    // Not Squarespace until a site check there. PRESERVE_OFF=ownCssPhotoResize
+    const full = () => (otherPlatform() && !ruleOff('ownCssPhotoResize') ? fullPageShot(page) : page.screenshot({ fullPage: true }));
     // A full-page photo can itself make images reload; take it until two in a row agree.
-    let shot = await page.screenshot({ fullPage: true });
-    for (let k = 0; k < 3; k++) { await ready(); await sleep(500 + 500 * k); const again = await page.screenshot({ fullPage: true }); if (again.equals(shot)) break; shot = again; }
+    let shot = await full();
+    for (let k = 0; k < 3; k++) { await ready(); await sleep(500 + 500 * k); const again = await full(); if (again.equals(shot)) break; shot = again; }
     // Where parts that an endless animation keeps moving show (lib.mjs ENDLESS_MOTION_RECTS): left out of the comparison
     // of the two photos. Set back to their start they still need not sit alike: the part may be moved by the page's own
     // animation under one stylesheet and by our recorded replay of it under the other, and the two begin a hair apart.
@@ -1074,8 +1081,8 @@ export async function shots(base, layout, name) {
     for (const w of EXTRA_WIDTHS[layout]) {
       await page.setViewportSize({ width: w, height: H0 }); await sleep(400);
       await ready(); await sleep(300);
-      let s = await page.screenshot({ fullPage: true });
-      for (let k = 0; k < 2; k++) { await ready(); await sleep(500); const again = await page.screenshot({ fullPage: true }); if (again.equals(s)) break; s = again; }
+      let s = await full();
+      for (let k = 0; k < 2; k++) { await ready(); await sleep(500); const again = await full(); if (again.equals(s)) break; s = again; }
       out.widths[w] = s; out.masks[w] = await moving();
     }
     await page.setViewportSize({ width: W0, height: H0 }); await sleep(400);
