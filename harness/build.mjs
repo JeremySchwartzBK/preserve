@@ -1856,6 +1856,19 @@ v.forEach(function(x){x.muted=true;io.observe(x)});
 })();</script>`;
 
 
+// A film a visitor starts by its play button (capture.mjs posterFilms): the part as it stood before the press is
+// marked data-pv-film with its button data-pv-film-b; the part as it stood after, film and all, waits hidden beside it
+// (data-pv-film-on). A press of the button swaps the two and starts the film. Other platforms (capture marks none on
+// Squarespace).
+export const FILM_SCRIPT = `<script id="preserve-film">(function(){
+document.addEventListener('click',function(ev){var t=ev.target,b=t&&t.closest&&t.closest('[data-pv-film-b]');if(!b)return;
+var h=b.closest('[data-pv-film]');if(!h)return;var a=document.querySelector('[data-pv-film-on="'+h.getAttribute('data-pv-film')+'"]');if(!a)return;
+ev.preventDefault();ev.stopPropagation();h.style.setProperty('display','none','important');
+var d=a.getAttribute('data-pv-film-d');a.style.removeProperty('display');if(d)a.style.setProperty('display',d);
+var v=a.querySelectorAll('video[data-pv-film-v]');for(var i=0;i<v.length;i++){try{var p=v[i].play();if(p&&p.catch)p.catch(function(){})}catch(_){}}
+},true);
+})();</script>`;
+
 // Parts held by the window that turn with the way the page is moving (capture.mjs scrollDirection, data-pv-dir): a
 // header that slides away on the way down and back on the way up. Going down past the noted depth plays the recorded
 // "down" movement and holds its end; going up plays the "up" movement and then lets the part be as saved. At rest
@@ -2879,6 +2892,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
+      if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);

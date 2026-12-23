@@ -34,7 +34,7 @@ export function markPlayedVideos() {
     // An "autoplay" the site's code wrote is not enough by itself: its "muted" is only a setting in the browser, not
     // written in the page, and a browser won't start a film with sound by itself; and the code can take both away
     // again (billow.so, a Framer site: the clouds film behind the last call to action stood still in the copy).
-    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vhov')) continue;
+    if (!((v.played && v.played.length) || v.__pvSeenPlay) || !(v.muted || v.volume === 0) || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
     v.setAttribute('autoplay', ''); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
     v.setAttribute('data-pv-played', ''); n++;
@@ -2284,6 +2284,84 @@ export async function markIntros(page) {
     }
     return n;
   }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
+}
+// A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
+// button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
+// presses leave play buttons alone, so the copy kept the picture and a button that did nothing: Mini Mad Things' row
+// of nine product films read as "pressing play moves it on the live page, not in the copy" on every one (Shopify
+// working set, 2026-12-23). Each such button is pressed once here, late, when everything else has been recorded. Where
+// a film with an address then stands in the part that held the button, the part as it was before the press (taken as
+// a copy just before) goes back in the page in front of the part as it is now, which is kept hidden beside it with
+// its film stopped; the copy's script (build.mjs FILM_SCRIPT) swaps the two on a press of the button and starts the
+// film. Looked for only where the part says it holds a film in waiting: a custom element named for media or video,
+// or a template with a film in it, so a button that opens a window is not pressed here. Returns the films' addresses.
+// Not Squarespace until a site check there. PRESERVE_OFF=posterFilms
+export async function posterFilms(page, prof, { max = 12 } = {}) {
+  const out = { n: 0, urls: [], tried: 0 };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  const n = await page.evaluate((max) => {
+    const says = (e) => ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.children.length > 3 ? '' : (e.textContent || '').slice(0, 60)) + ' ' + (typeof e.className === 'string' ? e.className : '')).toLowerCase();
+    const waiting = (e) => { for (let n = e.parentElement, k = 0; n && n !== document.body && k < 4; n = n.parentElement, k++) { if (n.querySelector('video, iframe')) return null; if ((n.tagName.includes('-') && /media|video|film/i.test(n.tagName)) || [...n.querySelectorAll('template')].some((t) => t.content && t.content.querySelector('video'))) return n; } return null; };
+    const seen = new Set(); let k = 0;
+    for (const e of document.querySelectorAll('button, [role=button]')) {
+      if (k >= max) break;
+      const s = says(e); if (!/(^|[^a-z])play([^a-z]|$)/.test(s) || /pause|playlist/.test(s)) continue;
+      if (!e.getClientRects().length || e.closest('[data-preserve-promo], [data-pv-film], [data-pv-film-on]')) continue;
+      const r = e.getBoundingClientRect(); if (r.width < 12 || r.height < 12) continue;
+      const w = waiting(e); if (!w || seen.has(w)) continue; seen.add(w);
+      e.setAttribute('data-pv-film-b', String(k++));
+    }
+    return k;
+  }, max).catch(() => 0);
+  for (let k = 0; k < n; k++) {
+    const at = await page.evaluate((k) => {
+      const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (!b) return null;
+      b.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+      if (!top || !(b.contains(top) || top.contains(b)) || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return null;
+      const anc = []; for (let n = b.parentElement; n && n !== document.body && anc.length < 4; n = n.parentElement) anc.push(n);
+      window.__pvFilm = { b, anc, clones: anc.map((a) => a.cloneNode(true)), films: new Set(document.querySelectorAll('video')) };
+      return { x, y };
+    }, k).catch(() => null);
+    if (!at) { await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); }, k).catch(() => {}); continue; }
+    out.tried++;
+    await sleep(150);
+    if (prof === 'mobile') await page.touchscreen.tap(at.x, at.y).catch(() => {}); else await page.mouse.click(at.x, at.y).catch(() => {});
+    let got = null;
+    for (let t = 0; t < 12 && !got; t++) {
+      await sleep(250);
+      got = await page.evaluate((k) => {
+        const F = window.__pvFilm; if (!F) return null;
+        const j = F.anc.findIndex((a) => [...a.querySelectorAll('video')].some((v) => !F.films.has(v) && (v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'))));
+        if (j < 0) return null;
+        const H = F.anc[j], C = F.clones[j], urls = [];
+        for (const v of H.querySelectorAll('video')) {
+          if (F.films.has(v)) continue;
+          const u = v.currentSrc || v.src || (v.querySelector('source[src]') || {}).src || '';
+          try { v.pause(); v.currentTime = 0; } catch { /* as it is */ }
+          if (v.muted) v.setAttribute('muted', ''); if (v.loop) v.setAttribute('loop', ''); if (v.controls) v.setAttribute('controls', '');
+          v.removeAttribute('autoplay'); v.setAttribute('playsinline', ''); v.setAttribute('preload', 'metadata'); v.setAttribute('data-pv-film-v', '');
+          if (u && !v.getAttribute('src') && !v.querySelector('source[src]')) v.setAttribute('src', u);
+          if (/^https?:/.test(u)) urls.push(u);
+        }
+        F.b.removeAttribute('data-pv-film-b');
+        C.setAttribute('data-pv-film', String(k)); H.setAttribute('data-pv-film-on', String(k));
+        H.setAttribute('data-pv-film-d', H.style.getPropertyValue('display')); H.style.setProperty('display', 'none', 'important');
+        H.parentNode.insertBefore(C, H);
+        window.__pvFilm = null;
+        return urls;
+      }, k).catch(() => null);
+    }
+    if (got) { out.n++; for (const u of got) if (!out.urls.includes(u)) out.urls.push(u); }
+    else {
+      // Nothing of the kind came of it: whatever the press opened instead is closed the visitor's way.
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.evaluate((k) => { const b = document.querySelector(`[data-pv-film-b="${k}"]`); if (b) b.removeAttribute('data-pv-film-b'); window.__pvFilm = null; }, k).catch(() => {});
+      await sleep(300);
+    }
+  }
+  if (out.tried) { if (prof !== 'mobile') await parkPointer(page).catch(() => {}); await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y0).catch(() => {}); await sleep(300); }
+  return out;
 }
 
 // A row that moves on by itself is saved when it is back on its first slide. The copy's row always starts there, but
@@ -6192,6 +6270,7 @@ export async function capture(url, outDir) {
     // The site can draw its own parts again after this too (Framer, once more at the last change of width), taking a
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
     // here, put back just before the page is saved.
+    if (otherPlatform() && !ruleOff('posterFilms') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) { const pf = await posterFilms(page, prof).catch(() => null); if (pf && pf.tried) { (info.posterFilms ||= {})[prof] = { tried: pf.tried, kept: pf.n }; for (const u of pf.urls) emptied.add(u); } }
     const keepVariantMarks = !ruleOff('widthVariants') && !ruleOff('keepMarks') && prof !== 'mobile' && info.widthVariants?.[prof] > 0;
     if (keepVariantMarks) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
