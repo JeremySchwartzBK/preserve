@@ -436,7 +436,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const LOOK = (below) => {
+    const LOOK = ([below, replaced]) => {
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       // The one picture that fills this part, if that is what it holds.
       const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
@@ -467,7 +467,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // picture, the 48 by 48 faces in New York Cares' community cards, the spinner covers most of it and was read as
         // six parts "drawn in" again: custom-built sites, round 4, 2026-12-23.)
         const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2); })();
-        let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+        // (Nor any edge on a picture, film or frame itself: such a part draws none, whatever its styles say. A
+        // stylesheet that names one for every picture made each lazy picture's edge "appear" the
+        // moment the picture arrived, since it is passed over while loading, and two Instagram tiles read as "drawn
+        // in": Little Cup Coffee, Shopify working set, 2026-12-23. PRESERVE_OFF=replacedNoEdge)
+        const noEdge = replaced && /^(IMG|VIDEO|IFRAME|CANVAS)$/.test(e.tagName);
+        let pa = '', paStill = true; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
           if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16)) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
@@ -490,7 +495,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return [...m].map(([k, v]) => [k, v]);
     };
-    const looks = (below = 0) => page.evaluate(LOOK, below).then((a) => new Map(a)).catch(() => new Map());
+    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge')]).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
