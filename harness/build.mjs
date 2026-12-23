@@ -2274,7 +2274,9 @@ function loopInOrder($) {
 function openOnFirst($) {
   $('[data-pv-swiper]').each((_, sw) => {
     let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
-    if (!cfg.autoplay || $(sw).hasClass('swiper-vertical') || $(sw).attr('data-pv-states') !== undefined) return;
+    // An upright one our player plays ("vert") opens on its first slide like the others: the player starts there, and
+    // left on the slide it was saved on, the saved looks lit another dot than the player (wepropel.org, Dec 23).
+    if (!cfg.autoplay || ($(sw).hasClass('swiper-vertical') && !(cfg.vert && !ruleOff('openUprightFirst'))) || $(sw).attr('data-pv-states') !== undefined) return;
     const wr = $(sw).find('.swiper-wrapper, [data-pv-sw-w]').first(); if (!wr.length) return;
     const sl = wr.children('.swiper-slide, [data-pv-sw-s]').toArray(); if (sl.length < 2) return;
     const ri = (e, i) => { const v = $(e).attr('data-swiper-slide-index'); return v != null && v !== '' ? +v : i; };

@@ -903,7 +903,10 @@ export const ANIMATED_IMAGE_RECTS = async () => {
 // most of them and one look shows the film, the next a blank box or the still. The page's own video elements, an
 // embed given the provider's still (data-pv-embed), and a background video box: ours in the copy (data-pv-bgvideo),
 // the template's on the live page.
-export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
+// And the still of a film whose player will not play away from the site's own address (embed-still.mjs, data-pv-film):
+// the live page plays the film, or in the capture browser shows its player's empty box, where the copy shows the
+// still; a tenth of wepropel.org's page read as differing on that alone (Dec 23).
+export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-film], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 // Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
 // Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
 // comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
