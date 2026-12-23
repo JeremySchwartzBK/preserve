@@ -295,6 +295,19 @@ export function fillEmptiedVideos() {
     if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
     if (!out.includes(u.href)) out.push(u.href);
   }
+  // Such a loader plays whichever of its films are in the window and stops the rest, so "the ones the site played"
+  // are only those that happened to be in the window when we looked: the row, back at its start when saved, then
+  // showed three still films where the live page plays three, and three playing ones off to the side (Little Cup
+  // Coffee again, "a video that plays on the live page doesn't"). Where one of a loader's films was played silently,
+  // all its like (same tag, class and parent class) play while they are in the window: marked data-pv-vio for the
+  // copy's script (build.mjs VIO_SCRIPT), without an "autoplay" that would start ten films at once.
+  const kind = (v) => v.className + '|' + (v.parentElement ? v.parentElement.className : '');
+  const played = new Map(); for (const v of document.querySelectorAll('video[data-src][data-pv-played]')) if (!played.has(kind(v))) played.set(kind(v), v);
+  if (played.size) for (const v of document.querySelectorAll('video[data-src]')) {
+    const like = played.get(kind(v)); if (!like) continue;
+    v.setAttribute('data-pv-vio', ''); v.removeAttribute('autoplay'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+    if (like.loop) v.setAttribute('loop', ''); if ((v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
+  }
   return out;
 }
 // A rule a script adds to the page (insertRule; how styled-components and other CSS-in-JS tools write theirs) can
