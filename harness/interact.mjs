@@ -80,7 +80,7 @@ export const LISTEN_INIT = `(() => {
   } catch (e) { /* as above */ }
 })();`;
 
-import { OVERLAY_SELECTORS, markPromos, otherPlatform } from './lib.mjs';
+import { OVERLAY_SELECTORS, markPromos, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
@@ -323,6 +323,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // seen after this point, not from the press that happened to note it first: on One Mag's phone page the page's own
   // code had reopened its menu after we put it back, the next press saw it open, and that open menu was taken for how
   // the page was, so the copy was saved with the menu open (Nov 29 showcase re-run).
+  // (Begun with the pointer on nothing: the step before can leave it resting on a part that looks different while
+  // pointed at, and that look would be taken for how the page was. Lobie's header is see-through over the hero until
+  // the pointer is on it; the pointer lay on it as the presses began, the first change seen was the header going
+  // clear again as the pointer left, so "solid" was put back just before the save and the copy's header was a cream
+  // band over the hero, at every width (Shopify working set, 2026-12-23). Other platforms. PRESERVE_OFF=pressesFromRest)
+  if (SHOP && prof !== 'mobile' && !ruleOff('pressesFromRest')) { await parkPointer(page); await sleep(400); }
   await page.evaluate(() => {
     if (window.__pvOrig) return;
     const M = window.__pvOrig = new Map();
