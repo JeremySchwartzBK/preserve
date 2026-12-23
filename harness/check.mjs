@@ -631,8 +631,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        // (A cell a playing film reaches into without filling half of it is noted too: see gate.mjs heldStill.)
+        const byVideo = !onVideo && vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.2 * bl.w * bl.h);
         const prev = out[bl.key];
-        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}), ...(byVideo || prev?.byVideo ? { byVideo: true } : {}) };
+        else if (byVideo && !prev.byVideo) out[bl.key] = { ...prev, byVideo: true };
       }
       // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
       // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
