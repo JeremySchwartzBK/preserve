@@ -6,6 +6,7 @@
   {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 60},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 90},
+  {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 60},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 90},
   {"name": "Our own stylesheet's cascade", "file": "test-own-css-cascade.mjs", "secs": 57},
