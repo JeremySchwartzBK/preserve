@@ -223,14 +223,17 @@ function cn(e){var c=e.className;return String(c&&c.baseVal!=null?c.baseVal:c||'
 function ownText(e){for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&n.nodeValue.trim())return true;return false}
 function leaf(b){while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0])))b=b.children[0];return b}
 function boxes(p){return [].slice.call(p.children)}
-function units(p){var per=[],u=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3)n.nodeValue.split(/\\s+/).forEach(function(w){if(w){u.push(w);k++}});else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);k++}});per.push(k)});return{u:u,per:per}}
-function breaks(p,u){var w=p.offsetWidth;if(!w||!p.parentNode)return null;var cs=getComputedStyle(p);
-if(!/^(block|flex|grid|list-item|flow-root)$/.test(cs.display)){var q=p.parentNode,qs=getComputedStyle(q);w=q.clientWidth-(parseFloat(qs.paddingLeft)||0)-(parseFloat(qs.paddingRight)||0);if(!(w>0))return null}
-var pr=p.cloneNode(false);pr.removeAttribute('id');pr.removeAttribute('data-pv-lines');pr.removeAttribute('data-pv-reveal');pr.removeAttribute('data-pv-at');
-pr.style.cssText+=';position:absolute!important;visibility:hidden!important;pointer-events:none!important;left:0!important;top:0!important;box-sizing:border-box!important;height:auto!important;transform:none!important;animation:none!important;width:'+w+'px!important;max-width:none!important;min-width:0!important;display:block!important';
-var S=u.map(function(x){var s;if(typeof x==='string'){s=document.createElement('span');s.textContent=x}else{s=x.cloneNode(true);s.removeAttribute('id')}pr.appendChild(s);pr.appendChild(document.createTextNode(' '));return s});
-p.parentNode.insertBefore(pr,p.nextSibling);var g=[],last=null;S.forEach(function(s){var t=Math.round(s.getBoundingClientRect().top);if(last===null||Math.abs(t-last)>3){g.push(0);last=t}g[g.length-1]++});pr.remove();return g}
-function lay(p){var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,u);if(!g||!g.length)return;
+function chain(b){var l=[b];while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0]))){b=b.children[0];l.push(b)}return l}
+function units(p){var per=[],u=[],at=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);k++}});per.push(k)});return{u:u,per:per,at:at}}
+// Where the words break when nothing holds them in lines: the line boxes are laid out as plain running text for a
+// moment, in the text's own place (so its width is whatever the page gives it there), and each word's line is read.
+function breaks(p,x){var B=boxes(p),was=[],sp=[];
+B.forEach(function(b,i){chain(b).forEach(function(e){was.push([e,e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);e.style.setProperty('display','inline','important')});if(i){var t=document.createTextNode(' ');p.insertBefore(t,b);sp.push(t)}});
+var g=[],last=null,r=document.createRange();
+try{x.at.forEach(function(a){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
+var m=(q.top+q.bottom)/2;if(last===null||Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2)){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
+sp.forEach(function(t){t.remove()});was.forEach(function(w){if(w[1])w[0].style.setProperty('display',w[1],w[2]);else w[0].style.removeProperty('display')});return g}
+function lay(p){if(!p.offsetWidth)return;var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
 if(g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]}))return;
 var B=boxes(p);while(B.length<g.length){var c=B[B.length-1].cloneNode(true);c.removeAttribute('id');c.removeAttribute('data-pv-at');[].forEach.call(c.querySelectorAll('[id],[data-pv-at]'),function(e){e.removeAttribute('id');e.removeAttribute('data-pv-at')});p.appendChild(c);B.push(c)}
 while(B.length>g.length)B.pop().remove();
