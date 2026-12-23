@@ -227,11 +227,15 @@ export function noteMarks() {
     const path = []; for (let x = e; x && x !== document.body; x = x.parentElement) path.unshift(Array.prototype.indexOf.call(x.parentElement ? x.parentElement.children : [], x));
     return { e, path, tag: e.tagName, cls: e.getAttribute('class') || '', lab: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), at: [...e.attributes].filter((a) => a.name.startsWith('data-pv-')).map((a) => [a.name, a.value]) };
   };
-  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) L.push(note(e));
+  // (And the classes of each marked part and of what holds it, as they stand now: restoreMarks tells by them what the
+  // site took off an element before throwing it away.)
+  const C = window.__pvMarkCls = new Map();
+  for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) { L.push(note(e)); for (let x = e; x && x !== document.body && !C.has(x); x = x.parentElement) C.set(x, x.getAttribute('class') || ''); }
   return L.length;
 }
-export function restoreMarks() {
+export function restoreMarks(keepNew = true) {
   const L = window.__pvMarks || []; delete window.__pvMarks;
+  const C0 = window.__pvMarkCls || new Map(); delete window.__pvMarkCls;
   let gone = 0, back = 0;
   const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
   // The part the site drew again comes back with the look it had, not only our marks: its new elements start from the
@@ -243,7 +247,14 @@ export function restoreMarks() {
   const same = (a, b) => a.tagName === b.tagName && firstCls(a.getAttribute('class') || '') === firstCls(b.getAttribute('class') || '');
   const walk = (o, n) => {
     if (!same(o, n)) return;
-    for (const a of ['class', 'style']) { const v = o.getAttribute(a); if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
+    // (A class the old element had when the marks were noted, lost before the site threw it away, and that the new
+    // one carries, is the site's own word about the part and stays: an Instagram row's app takes "…--scrollable" off
+    // the old row as it empties it and sets it on the new one once the posts are in; with the old one's classes
+    // written over the new, the row's arrows stayed see-through in the copy. Little Cup Coffee, Shopify working set
+    // 2026-12-22. PRESERVE_OFF=redrawKeepsNew, passed in as keepNew.)
+    for (const a of ['class', 'style']) { let v = o.getAttribute(a);
+      if (a === 'class' && keepNew && C0.has(o)) { const have = (v || '').split(/\s+/).filter(Boolean), nw = (n.getAttribute('class') || '').split(/\s+/), add = C0.get(o).split(/\s+/).filter((c) => c && !have.includes(c) && nw.includes(c)); if (add.length) v = [...have, ...add].join(' '); }
+      if (v === null) n.removeAttribute(a); else if (n.getAttribute(a) !== v) n.setAttribute(a, v); }
     if (o.children.length === n.children.length) for (let i = 0; i < o.children.length; i++) walk(o.children[i], n.children[i]);
   };
   for (const m of L) {
@@ -5408,7 +5419,7 @@ export async function capture(url, outDir) {
       info.errors.push(`${prof}: ${gaveUp}; captured again without presses`);
       noPress.add(prof); profs.push(prof); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); continue;
     }
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('drawnAnimations')) (info.drawnAnimations ||= {})[prof] = await drawnAnimations(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -5478,7 +5489,7 @@ export async function capture(url, outDir) {
     // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
