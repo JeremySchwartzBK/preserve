@@ -219,6 +219,9 @@ export async function recordInteractions(page, prof, opts = {}) {
   // control tried, the phone menu button, was skipped for it on Fjallraven Australia and the copy's phone menu never
   // opened (Shopify measuring batch e, 2026-12-10). The pop-up is dropped from the copy either way.
   if (otherPlatform()) await page.evaluate((sel) => { window.__pvOvSel = sel; }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  // What was marked a pop-up before any press of ours stood there at rest: it stays a pop-up, whatever our presses
+  // do to it later (see keepOwnLayers).
+  if (otherPlatform()) await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoRest = 1; }).catch(() => {});
   // A tab that stops answering altogether (a site's own script running without end: insitro.com's, after its menu
   // links had switched pages in place a few times; custom-built sites, round 1, 2026-12-22) is given up on: every
   // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture

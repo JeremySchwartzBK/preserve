@@ -54,4 +54,18 @@ try {
     assert.equal(n, 2); assert.deepEqual(got, [[false, 'none'], [false, 'block']], 'the layer hidden until its press stays hidden; the other shows again: ' + JSON.stringify(got));
     await p.close();
   }
+  // A layer that stood there as a pop-up before any press stays one, though a recorded press changes it too: a
+  // theme's shared backdrop behind its newsletter pop-up, which the search button also raises (Little Big Bikes).
+  {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await p.setContent(`<!doctype html><body><button data-pv-at="9">Search</button><div id="shade" data-pv-at="12" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0;background:rgba(0,0,0,.3)"></div>
+      <div id="drawer" data-pv-at="13" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0">Menu</div>
+      <script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["9"],"ch":{"12":{"s":{"z-index":["8888","9998"]}},"13":{"c":[[],["open"]]}}}]</script></body>`);
+    await p.evaluate(() => { document.getElementById('shade').__pvPromoRest = 1; });
+    const n = await p.evaluate(keepOwnLayers, [true, false, true, true]);
+    const got = await p.evaluate(() => ['shade', 'drawer'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo')));
+    assert.equal(n, 1); assert.deepEqual(got, [true, false], 'the backdrop that was a pop-up at rest keeps its mark; the drawer a press opened loses it');
+    assert.equal(await p.evaluate(keepOwnLayers, [true, false, true, false]), 1, 'rule off: the backdrop loses its mark too');
+    await p.close();
+  }
 } finally { await browser.close(); }

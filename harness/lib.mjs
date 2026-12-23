@@ -557,7 +557,7 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
 // aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
 // menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
-export function keepOwnLayers([recorded, fresh, byPress] = []) {
+export function keepOwnLayers([recorded, fresh, byPress, restStays] = []) {
   let n = 0;
   // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
   // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
@@ -569,6 +569,11 @@ export function keepOwnLayers([recorded, fresh, byPress] = []) {
   // outside it (the menu button; never the layer's own close button), is that control's layer.
   if (recorded && byPress) { let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]'); } catch {}
     for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { const id = e.getAttribute('data-pv-at');
+      // (Not a layer that stood there as a pop-up before any press: a theme's shared backdrop, dimming the page behind
+      // its newsletter pop-up at load, is also what the search button raises. Little Big Bikes' backdrop lost its
+      // mark that way and the copy opened dimmed, with nothing to press on either layout, 2026-12-23.
+      // PRESERVE_OFF=promoAtRestStays)
+      if (restStays !== false && e.__pvPromoRest) continue;
       if (acts.some((s) => s && s.ch && s.ch[id] && (s.t || []).some((t) => { const c = document.querySelector('[data-pv-at="' + t + '"]'); return c && !e.contains(c); }))) keep(e); } }
   for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
     if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;
