@@ -403,6 +403,13 @@ function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:win
 b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2]}});
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
 if(typeof g==='number'&&g!==gap){gap=g;sl.forEach(function(e){if(e.style.marginRight)e.style.marginRight=g+'px'})}}
+// A row whose height follows its slides takes the tallest of the slides it shows (several at once in a row of
+// columns), and takes it again when one of them changes size: a picture that had not loaded when the row was first
+// laid out left the whole row as short as its text (Mini Mad Things' four columns, 89 px for 404, 2026-12-23).
+function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,Math.round(spv)||1);
+for(var i=0;i<k;i++){var e=sl[loop?(cur+i)%n:cur+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
+if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
+if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
 function draw(anim){if(gone())return;bpNow();var W=V?sw.clientHeight:sw.clientWidth;if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
@@ -412,7 +419,7 @@ setOn(e,i===cur,tS,'swiper-slide-active')});
 var nx=sl[(cur+1)%n],pv=sl[(cur+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else{wr.style.transform='translate3d(0px,0px,0px)'}
-if(autoH){var h=sl[cur].scrollHeight;sl[cur].style.height='';h=sl[cur].offsetHeight;if(h)wr.style.height=h+'px';wr.style.transitionDuration=d+'ms'}
+if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(cur)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 var on=ri(cur)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
 // A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's

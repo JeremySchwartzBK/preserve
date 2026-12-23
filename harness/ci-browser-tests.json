@@ -412,6 +412,7 @@
   {"name": "After a drag, the first press of a Swiper row's arrow still moves it", "file": "test-swiper-drag-then-arrow.mjs", "secs": 5},
   {"name": "A looping Swiper saved in Swiper 11's moved-round order plays forward round the loop, and plays by itself", "file": "test-swiper-loop-order.mjs", "secs": 5},
   {"name": "A Swiper row is laid out again when its own box changes width", "file": "test-swiper-box-resize.mjs", "secs": 5},
+  {"name": "A slider row whose height follows its slides takes the tallest shown and follows later changes", "file": "test-swiper-auto-height-row.mjs", "secs": 15},
   {"name": "The Swiper stand-in swaps looks only between slides of one kind, and its counter follows", "file": "test-swiper-kinds.mjs", "secs": 10},
   {"name": "A Swiper row follows the slide counts the site set for each window width", "file": "test-swiper-breakpoints.mjs", "secs": 5},
   {"name": "A put-off picture further along a sideways row is fetched at capture", "file": "test-capture-lazy-images.mjs", "secs": 4},
