@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { launch } from './lib.mjs';
 import { loadMore, MORE_SCRIPT } from './load-more.mjs';
+const { REPLICA_SCRIPT } = await import(process.env.PV_TEST_BUILD || './build.mjs');
 
 const SITE = `<script id="site">
 var page = 1, a = document.querySelector('#more'), list = document.querySelector('#list');
@@ -24,7 +25,8 @@ const html = (site) => `<!doctype html><body style="margin:0"><style>.item{heigh
 <a id="more" href="?page=2" class="btn" style="display:block;height:40px;background:gold">Load more projects</a>
 <p style="height:900px">Below the list</p>${site}</body>`;
 
-const srv = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(html(SITE)); }).listen(0);
+let copy = '';
+const srv = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(/^\/copy/.test(q.url) ? copy : html(SITE)); }).listen(0);
 await new Promise((r) => srv.once('listening', r));
 const url = `http://127.0.0.1:${srv.address().port}/`;
 const b = await launch();
@@ -38,10 +40,11 @@ const st = (p) => p.evaluate(() => ({ H: document.documentElement.scrollHeight, 
   more: getComputedStyle(document.querySelector('#more')).display, sort: document.querySelector('#sort').hasAttribute('data-pv-more-btn') }));
 assert.deepEqual(await st(page), { H: H0, shown: 2, all: 8, more: 'block', sort: false }, 'saved as a visitor first finds it, the other link untouched');
 
-// The copy: the page as recorded, without the site's code, with the stand-in.
-const copy = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', MORE_SCRIPT + '</body>');
+// The copy: the page as recorded, without the site's code, with the stand-in, and with the copy's guard on links that
+// lead out of it (which must let this link's press through to the stand-in).
+copy = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', REPLICA_SCRIPT + MORE_SCRIPT + '</body>');
 const c = await b.newPage({ viewport: { width: 1000, height: 700 } });
-await c.setContent(copy); await c.waitForTimeout(200);
+await c.goto(url + 'copy/'); await c.waitForTimeout(200);
 assert.deepEqual(await st(c), { H: H0, shown: 2, all: 8, more: 'block', sort: false });
 await c.click('#more'); await c.waitForTimeout(100);
 assert.equal((await st(c)).shown, 4, 'one press, two more');
