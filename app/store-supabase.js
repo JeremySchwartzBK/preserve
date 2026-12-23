@@ -246,7 +246,9 @@ export const store = {
   // The brand reader (schema-brand-audit.sql): ask for an address, then check on the answer every few seconds.
   brandAuditReady: () => auditOn,
   brandAudit: () => audit,
-  requestBrandAudit: (url) => rpc('request_brand_audit', { site: url || '' }).then(() => null, say),
+  // The page shows "Studying…" at once: until now it kept the old state for the first 2-second check, so the press
+  // looked like it did nothing and the field went back to its old address (Jeremy, 2026-12-23).
+  requestBrandAudit: (url) => rpc('request_brand_audit', { site: url || '' }).then(() => { audit = { ...(audit || {}), url: (url || '').trim(), state: 'queued', result: null, error: null, done: null }; return null; }, say),
   async checkBrandAudit() { const { data } = await sb.from('brand_audit').select(AUDIT_COLS).maybeSingle(); audit = data ? auditOf(data) : null; return audit; },
   brandFontsReady: () => fontsOn,
   brandIconReady: () => iconOn,
