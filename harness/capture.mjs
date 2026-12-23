@@ -892,7 +892,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1411,6 +1411,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // wears "active" for its slide. Primitive's seven hero dots were passed over as "moving parts" and did
           // nothing in the copy, Shopify working set 2026-12-23. Not Squarespace until a site check.)
           if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => (!foundCtl || els[i] !== e) && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          // (Nor its pause button, which sits in the dots' row on Betterment's hero, so the row was one longer than the
+          // slides and no dot was kept; custom-built sites, round 5, 2026-12-23. PRESERVE_OFF=pickerSkipPause)
+          if (skipPause && /\b(pause|play|stop|resume)\b/i.test(`${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`) && !/\d/.test(e.getAttribute('aria-label') || '')) continue;
           rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
         }
         // (Or one per slide of the round, where the round joins at a later state: SoccerMaxx's hero, fourteen slides
@@ -1438,7 +1441,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
-          const b0 = picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
+          // hero was saved on its third slide, while a visitor sees the first: the check at other widths found 70% of the
+          // first screen different; custom-built sites, round 5, 2026-12-23): its first picker names the slide a visitor
+          // sees first, so the steps are turned to start there (as Squarespace's are by its own slide numbers, above) and
+          // the page is saved on it. PRESERVE_OFF=galleryFirstSlide
+          let s0 = 0; const n0 = states.length;
+          if (firstSlide && pickAt && auto && !res.join && !res.turned && at.length === n0 && at[0] > 0 && at.every((k) => k >= 0)
+            && [dt, geos, labs, marks, idx, holds].every((a) => a.length === n0)) {
+            s0 = at[0]; if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, s0));
+            pickAt = at.map((k) => (k - s0 + n0) % n0); res.pick = pickAt; res.first = s0; res.turned = s0;
+          }
+          const b0 = s0 ? picks[0] : picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
           scrollTo(x0, y0);
         }
         // Its arrows, where nothing names them: a pair of buttons in one holder, neither a picker nor inside a slide
@@ -1640,7 +1654,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
