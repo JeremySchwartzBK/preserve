@@ -57,7 +57,12 @@ export function findScrollers(arg) {
     for (const b of root.querySelectorAll('button,[role="button"],a:not([href]),a[href="#"]')) {
       // Never one inside a box (a product card's own buttons), one that could send something or open a window, or one with words to read.
       // A button that says whether something is open (aria-expanded) opens it: never an arrow.
-      if (b.hasAttribute('data-pv-scb') || b.closest('[data-pv-scq],form,[data-pv-gal],dialog') || b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
+      // (One inside a box that says the box itself is what it works, aria-controls naming it, is that row's arrow laid
+      // over the row: Hikeep's "shop the feed" row and SoccerMaxx's collection list keep their arrows inside the
+      // scrolling element, were never pressed, and the copy's arrows and dragging did nothing; Shopify working set,
+      // 2026-12-23. Not on Squarespace until a site check.)
+      const inBox = b.closest('[data-pv-scq]'), ownBox = named && !!inBox && !!inBox.id && (b.getAttribute('aria-controls') || '').split(/\s+/).includes(inBox.id) && !b.closest('form,[data-pv-gal],dialog');
+      if (b.hasAttribute('data-pv-scb') || (!ownBox && b.closest('[data-pv-scq],form,[data-pv-gal],dialog')) || b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') || b.hasAttribute('data-pv-gal-next') || b.hasAttribute('data-pv-gal-prev')) continue;
       // A back arrow taken out of the layout while its row rests at the start (display none until the row has moved:
       // Horizon's product rows) still counts when another likely arrow beside it is there. Cranks & Coffee's rows
       // went forward in the copy and never back (2026-12-10).

@@ -937,7 +937,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       return out.slice(0, 60);
     }).catch(() => []);
     // A press that restyles a part tied to the scroll would fight that part's own stand-in: not kept.
-    const tiedHit = await page.evaluate((i) => { const M = window.__pvM, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!M || !t || !t.closest('[data-pv-scroll],[data-pv-htrack]')) return false; for (const e of M.at.keys()) if (e.nodeType === 1 && e.matches('[data-pv-scroll],[data-pv-htrack]')) return true; return false; }, c.i).catch(() => false);
+    // Every platform but Squarespace: what a press writes into the style of a part that follows the scroll is left out
+    // of its record, and the press is judged by the rest. The scroll's stand-in writes that style itself in the copy.
+    // Primitive Skate's phone header grows shorter as the page scrolls, and its code writes the header's height again
+    // as the menu opens: the menu button's press was thrown out for that, and the phone menu did not open in the copy
+    // (Shopify working set, 2026-12-23). Anything else the press changes on the scroll-tied part it sits in still
+    // throws it out, as does any change to a sideways track (data-pv-htrack); another scroll-tied part it changes by
+    // class or attribute (a search button it reveals) is part of its record. PRESERVE_OFF=tiedStyleAside
+    const tiedHit = await page.evaluate(([i, aside]) => { const M = window.__pvM, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!M || !t || !t.closest('[data-pv-scroll],[data-pv-htrack]')) return false;
+      if (aside) for (const [e, o] of [...M.at]) if (e.nodeType === 1 && e.matches('[data-pv-scroll]') && !e.matches('[data-pv-htrack]') && 'style' in o) { delete o.style; if (!Object.keys(o).length) M.at.delete(e); }
+      for (const e of M.at.keys()) if (e.nodeType === 1 && e.matches('[data-pv-scroll],[data-pv-htrack]') && (!aside || e.matches('[data-pv-htrack]') || e.contains(t))) return true; return false; }, [c.i, SHOP && !ruleOff('tiedStyleAside')]).catch(() => false);
     const s = await stop(true);
     const cshot = await shot();
     // A click that sends the visitor to another page: the "snapshot" note covers it, whatever else it did on the way.

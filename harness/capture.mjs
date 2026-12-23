@@ -813,6 +813,8 @@ async function swipeTests(page, out) {
   }
 }
 
+// How long the slideshow recorder may go on (see where it is called).
+export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack]) => {
     const T0 = performance.now();
@@ -1713,15 +1715,21 @@ export async function markInViewStates(page) {
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
     for (let y = 0, i = 0; y < h && i < 60; y += Math.round(vh * 0.7), i++) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(350); await sample(); }
     await page.evaluate(() => scrollTo(0, 0)); await sleep(500); await sample();
-    return await page.evaluate(() => {
+    // The other way round too: a mark the part wears only while it is out of the window ("paused" on a strip of
+    // gliding words, taken off as it comes into view). Saved from the top of the page the strip kept "paused" for
+    // good and stood still in the copy (the scrolling text of Hikeep's and SoccerMaxx's phone pages; Shopify working
+    // set, 2026-12-23). Such a mark is noted to be taken off (x: class names, ax: attributes). PRESERVE_OFF=inViewOffMarks
+    return await page.evaluate((offToo) => {
       window.__pvIvMo.disconnect();
       let n = 0;
       for (const [e, o] of window.__pvIv) {
         if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
-        const a = {}, c = [];
-        for (const k in o) { const t = o[k]; if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
-        if (!c.length && !Object.keys(a).length) continue;
-        e.setAttribute('data-pv-iv', JSON.stringify({ a, c })); n++;
+        const a = {}, c = [], x = [], ax = [];
+        for (const k in o) { const t = o[k];
+          if (offToo && t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff) { if (k[0] === 'c') x.push(k.slice(2)); else ax.push(k.slice(2)); continue; }
+          if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
+        if (!c.length && !Object.keys(a).length && !x.length && !ax.length) continue;
+        e.setAttribute('data-pv-iv', JSON.stringify(x.length || ax.length ? { a, c, x, ax } : { a, c })); n++;
       }
       // Its like off to the side of the window (the cards further along a row, each with a carousel of its own, which
       // come into the window only when the row is swiped) are kept the same way.
@@ -1732,7 +1740,7 @@ export async function markInViewStates(page) {
       }
       delete window.__pvIv; delete window.__pvIvMo;
       return n;
-    });
+    }, !ruleOff('inViewOffMarks'));
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
@@ -2701,7 +2709,7 @@ export async function scrollLinked(page) {
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples, pctBase]) => {
+  await page.evaluate(([keep, ys, samples, pctBase, noFlat]) => {
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -2788,6 +2796,13 @@ export async function scrollLinked(page) {
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
         pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
+      // A record that says the same at every place says nothing, and is not written: what differed down the page was
+      // something the record does not carry. Left on, it made the part "tied to the scroll": Primitive Skate's phone
+      // menu drawer carried one, so the menu button's press, which opens that drawer, was thrown out as changing a
+      // scroll-tied part, and the phone menu did not open in the copy (Shopify working set, 2026-12-23). Not where the
+      // record's other halves (the cut-down box, the hidden mark, a written translate) have something to say. Not on
+      // Squarespace until a site check. PRESERVE_OFF=scrollFlatDropped
+      if (noFlat && pts.length && pts.every((q) => q.slice(1).join('|') === pts[0].slice(1).join('|')) && !(samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) && !e.hasAttribute('data-preserve-slv') && !e.hasAttribute('data-preserve-slt') && !e.hasAttribute('data-preserve-sll')) continue;
       e.setAttribute('data-pv-scroll', JSON.stringify(pts));
       // What the box is cut down to at each place, where that changes down the page (read above); the stand-in cuts
       // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
@@ -2818,7 +2833,7 @@ export async function scrollLinked(page) {
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize')]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped')]);
   await sleep(600);
   return keep.length;
 }
@@ -5692,6 +5707,8 @@ export async function capture(url, outDir) {
         for (const k of ['add', 'remove', 'toggle']) { const f = DOMTokenList.prototype[k]; DOMTokenList.prototype[k] = function (...a) { if (this === e.classList && (window.__pvDbgAll ? nst < 400 && performance.now() > window.__pvDbgAll : innerWidth !== 1440 && innerWidth > 800 && nst < 6)) { nst++; console.log('PVCLS stack ' + k + ' ' + a.join(',') + ' :: ' + new Error().stack.split('\n').slice(2, 7).map((l) => l.trim().slice(0, 140)).join(' < ')); } return f.apply(this, a); }; }
         new MutationObserver(() => { if (e.className === was) return; const a = new Set(was.split(/\s+/)), b = new Set(e.className.split(/\s+/)); console.log('PVCLS +' + [...b].filter((c) => !a.has(c)).join(',') + ' -' + [...a].filter((c) => !b.has(c)).join(',') + ' y' + Math.round(scrollY) + ' w' + innerWidth + ' hov' + (e.matches(':hover') ? 1 : 0)); was = e.className; }).observe(e, { attributes: true, attributeFilter: ['class'] }); }); }, [process.env.PV_DEBUG_CLS, +process.env.PV_DEBUG_CLS_STACKS || 0]);
     }
+    // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
+    if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
@@ -5810,7 +5827,12 @@ export async function capture(url, outDir) {
     // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
     if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
     if (prof !== 'mobile') await watchPointerMarks(page);
-    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, recordLonger(pins) ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000 } : {});
+    // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
+    // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round
+    // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
+    // fourteen dots did nothing in the copy while the phone copy's worked (Shopify working set, 2026-12-23).
+    // PRESERVE_OFF=galleryRoundRoom)
+    if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, galleryRoom(recordLonger(pins)));
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);
