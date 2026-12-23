@@ -384,6 +384,7 @@
   {"name": "A consent app's leftover cookie-settings buttons are left out", "file": "test-cookie-toggle.mjs", "secs": 4},
   {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 40},
   {"name": "A self-moving row moves the name of the slide it stands on", "file": "test-scrollers-here.mjs", "secs": 35},
+  {"name": "A self-moving row keeps its rhythm and waits under the pointer", "file": "test-scrollers-hold.mjs", "secs": 120},
   {"name": "Row arrows named by their holder element or their one word", "file": "test-scrollers-named-arrow.mjs", "secs": 30},
   {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
   {"name": "After a drag, the first press of a Swiper row's arrow still moves it", "file": "test-swiper-drag-then-arrow.mjs", "secs": 5},
