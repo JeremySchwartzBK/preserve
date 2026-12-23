@@ -2020,6 +2020,11 @@ export const INTRO_INIT = () => {
       const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
       if (k.length < 2) continue;
       const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
+      // Started while the page was being scrolled, or just after: the part answering the scroll, not opening. Noted,
+      // so a part that also follows the scroll keeps only its opening (Hadrian's opening words on a phone: the
+      // capture's first scroll sent them out and back, two more animations, and the opening was dropped with them;
+      // custom-built sites, round 4, 2026-12-23).
+      if (now - scrolled < 1500) rec.sc = 1;
       // Taken away by the site before it had run its course (a "show the page after two seconds anyway" rule the
       // site's script lifts as soon as it starts): it never played as written, so it is not an entrance to replay.
       // Not so where it was taken away only once it had run to its end (a motion library writes the end look on the
@@ -2085,7 +2090,7 @@ export async function markIntros(page) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
-      l.a = l.a.filter((x) => !x.cut); if (!l.a.length) continue;
+      l.a = l.a.filter((x) => !x.cut && !(x.sc && tiedToo && e.hasAttribute('data-pv-scroll') && l.a.some((y) => !y.sc && !y.cut))); if (!l.a.length) continue;
       if (l.again || (l.againS && !(tiedToo && e.hasAttribute('data-pv-scroll'))) || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-view]')) continue;
       // A part that also follows the scroll (cards that fly to their places as the page opens and then drift apart
       // as it is scrolled: The Creator Accountant, 2026-12-22; the copy had them simply there). Its own opening plays
