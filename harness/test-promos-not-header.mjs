@@ -16,6 +16,8 @@ const strip = '<div class="messages"><a href="/pages/sale">Free shipping on orde
 const drawer = '<div class="drawer"><button class="drawer-close">Close</button><a href="/collections/all">Shop</a></div>';
 const cases = {
   logo: `<div class="site-header">${strip}<button class="menu-button" aria-label="Menu"></button><a href="/"><img src="${px}" alt="Shop" width="120" height="30"></a>${drawer}</div>`,
+  // With a sign-up field in its shut menu drawer (Primitive Skate, 2026-12-23): the pinned sign-up rule took it.
+  signup: `<div class="site-header">${strip}<button class="menu-button" aria-label="Menu"></button><a href="/"><img src="${px}" alt="Shop" width="120" height="30"></a><div class="drawer"><button class="drawer-close">Close</button><form><input type="email" name="contact[email]"><button>Join</button></form></div></div>`,
   search: `<div class="site-header">${strip}<form action="/search"><input type="text" name="q" placeholder="Search Products"></form>${drawer}</div>`,
 };
 const b = await launch();
@@ -28,6 +30,18 @@ try {
     await p.evaluate(markPromos);
     const got = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.className));
     assert.deepEqual(got, ['offer'], `${name}: the offer is dropped and the header is kept: ${JSON.stringify(got)}`);
+    await p.close();
+  }
+  // The same header with its phone menu open over the whole window (every tap lands in it): still the header.
+  {
+    const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+    await p.goto('http://localhost/', { waitUntil: 'commit' }).catch(() => {});
+    const open = `<div class="site-header" style="height:100%;z-index:200">${strip}<button class="menu-button" aria-label="Menu"></button><a href="/"><img src="${px}" alt="Shop" width="120" height="30"></a><div class="drawer" style="display:block"><button class="drawer-close">Close</button>${'<a href="/collections/all">Shop</a> '.repeat(8)}<form><input type="email" name="contact[email]"><button>Join</button></form></div></div>`;
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: page(open).replace('<div class="offer">', '<div class="offer" hidden style="display:none">') }));
+    await p.goto('http://shop.test/');
+    await p.evaluate(markPromos);
+    const got = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.className));
+    assert.deepEqual(got, [], `menu open: the header is kept: ${JSON.stringify(got)}`);
     await p.close();
   }
   console.log('promos not header: ok');

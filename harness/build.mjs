@@ -2710,6 +2710,28 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     // against, the store's commerce manifest): none means anything in a copy, and one that names a stylesheet kept
     // that file beside ours (Contourkin, Shopify round 1).
     $('link[rel~=prerender],link[rel~=compression-dictionary],link[rel~=ucp]').remove();
+    // Addresses written relative to the page ("assets/css/style.css", or relative to a <base href="/">) name the live
+    // page's folder; the copy's page sits in another folder (/frozen-opt/desktop.html), so they become full addresses on
+    // the live site first, which the rest of the build places like any other. Anduril (custom site, 2026-12-23): its
+    // only stylesheet was written "assets/css/..." under <base href="/">, the copy asked /frozen-opt/assets/css/..., and
+    // the whole page came out unstyled.
+    {
+      let ci = {}; try { ci = JSON.parse(fs.readFileSync(path.join(siteDir, 'capture-info.json'), 'utf8')); } catch {}
+      let docBase = null; try { docBase = new URL($('base[href]').first().attr('href') || '', ci.finalUrl || ci.url); } catch {}
+      const relative = (v) => v && !/^\s*([a-z][a-z0-9+.-]*:|\/|#|\{|\$)/i.test(v) && v.trim() !== '';
+      const full = (v) => { try { return new URL(v.trim(), docBase).href; } catch { return v; } };
+      if (docBase && /^https?:$/.test(docBase.protocol)) {
+        for (const a of ['href', 'src', 'poster', 'data-src']) {
+          $(`[${a}]`).each((_, el) => { if (el.tagName === 'a' && a === 'href') return; const v = $(el).attr(a); if (relative(v)) $(el).attr(a, full(v)); });
+        }
+        for (const a of ['srcset', 'data-srcset']) {
+          $(`[${a}]`).each((_, el) => {
+            const v = $(el).attr(a);
+            $(el).attr(a, v.split(/,\s+/).map((part) => { const [u, ...d] = part.trim().split(/\s+/); return [relative(u) ? full(u) : u, ...d].join(' '); }).join(', '));
+          });
+        }
+      }
+    }
     $('base').remove();
     // Links into this same page (capture.mjs samePageAliases): written with the page's own address or another address of
     // it ("/home#Video" on the home page), they would leave the copy and get the "snapshot" notice. They become "#part",
@@ -2813,7 +2835,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // site's code that would put them back as a visitor scrolls is not in the copy.
       // (Not inside a carousel we replay: its slides' marks are the player's to set. Girlfriend Collective's press
       // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
-      $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); } catch {} $(el).removeAttr('data-pv-iv'); });
+      $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); for (const c of d.x || []) $(el).removeClass(c); for (const k of d.ax || []) $(el).removeAttr(k); } catch {} $(el).removeAttr('data-pv-iv'); });
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
