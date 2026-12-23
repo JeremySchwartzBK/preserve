@@ -1142,6 +1142,30 @@ export function wistiaFilms($) {
   });
   return n;
 }
+// A play button the site laid over its film (Guardian Direct's posterShield, a textless "Play video: …" button over its
+// Wistia box, 2026-12-23): a press lands on that button, outside the film's box, so the stand-in never started. A
+// textless button or role=button labelled play/video/film/watch, beside the box within four levels and holding no
+// film of its own, is tied to the box (data-pv-embed-go). Other platforms only. PRESERVE_OFF=embedCover
+export function embedCovers($) {
+  if (!otherPlatform() || ruleOff('embedCover')) return 0;
+  let n = 0, k = 0;
+  $('[data-pv-embed]:not([data-pv-embed-auto])').each((_, el) => {
+    const box = $(el); let up = box, hit = null;
+    for (let i = 0; i < 4 && !hit; i++) {
+      up = up.parent(); if (!up.length || up.is('body')) break;
+      up.find('button,[role="button"]').each((_, c) => {
+        if (hit) return; const b = $(c);
+        if (b.closest('[data-pv-embed]').length || b.find('[data-pv-embed]').length || b.closest('a[href]').length) return;
+        if (b.text().replace(/\s+/g, '')) return;
+        const say = `${b.attr('aria-label') || ''} ${b.attr('title') || ''} ${b.attr('class') || ''}`;
+        if (/play|video|film|watch|poster/i.test(say)) hit = b;
+      });
+    }
+    if (!hit || hit.attr('data-pv-embed-go')) return;
+    const key = box.attr('data-pv-embed-key') || `e${k++}`; box.attr('data-pv-embed-key', key); hit.attr('data-pv-embed-go', key); n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -1153,7 +1177,7 @@ if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
 if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);if(hand&&f.focus)f.focus()}
-function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
+function hit(e){var t=e.target&&e.target.closest?e.target:null,b=t&&t.closest('[data-pv-embed]:not([data-pv-embed-auto])'),g=!b&&t&&t.closest('[data-pv-embed-go]');if(g){b=document.querySelector('[data-pv-embed-key="'+g.getAttribute('data-pv-embed-go')+'"]:not([data-pv-embed-auto])');if(b){g.style.setProperty('pointer-events','none','important');g.style.setProperty('opacity','0','important')}}if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
 document.addEventListener('click',hit,true);
 if(window.IntersectionObserver){var io=new IntersectionObserver(function(l){l.forEach(function(x){var b=x.target;if(x.isIntersecting)start(b);else if(b.__pv){var f=b.querySelector('iframe[data-pv-runtime]');if(f)f.remove();b.__pv=0}})});
 [].forEach.call(document.querySelectorAll('[data-pv-embed-auto]'),function(b){io.observe(b)})}
@@ -2945,6 +2969,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('openedFilms')) openedFilms($);
       if (!ruleOff('embedFilms')) embedFilms($);
       wistiaFilms($);
+      embedCovers($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
