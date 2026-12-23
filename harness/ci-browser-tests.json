@@ -259,6 +259,7 @@
   {"name": "The entrance check sees an opening though it hears late that the page is ready", "file": "test-motion-first-look.mjs", "secs": 40},
   {"name": "A look that differs only in the first instant is the page starting, not an opening", "file": "test-motion-boot-flip.mjs", "secs": 60},
   {"name": "A part the check's own detour scroll brought in still counts as coming in", "file": "test-motion-dip-ahead.mjs", "secs": 60},
+  {"name": "A drawn edge a sliver narrower once the page has a scrollbar is not an entrance", "file": "test-motion-edge-width.mjs", "secs": 60},
   {"name": "A part that only moved up because the check hid a bar above it has not slid in", "file": "test-motion-bar-shift.mjs", "secs": 30},
   {"name": "A picture fading in as it loads is not an entrance", "file": "test-motion-picture-load.mjs", "secs": 60},
   {"name": "Words reaching into an empty spot are not a missing part", "file": "test-motion-blank-edge.mjs", "secs": 90},

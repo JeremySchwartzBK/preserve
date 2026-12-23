@@ -658,7 +658,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (!A.size) continue;
       const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
-      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // An edge a part draws itself (::before / ::after) is the same edge when all that differs is a width a fiftieth
+      // off or less: the live page grew a scrollbar a moment after it opened, a header's backdrop went from 1440 to
+      // 1426 px wide, and the header read as "drawn in", which the copy, with nothing to wait for, could not match
+      // (Alias Mae, its last finding, Shopify working set 2026-12-22). PRESERVE_OFF=edgeWidthNoise
+      const edgeSame = (x, y) => { if (x === y) return true; if (ruleOff('edgeWidthNoise')) return false; const A = x.split(';'), B = y.split(';'); if (A.length !== B.length) return false;
+        return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || !edgeSame(a[3], b[3]) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
       // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
