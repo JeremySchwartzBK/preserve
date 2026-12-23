@@ -557,14 +557,19 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
 // aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
 // menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
-export function keepOwnLayers([recorded, fresh, byPress, restStays] = []) {
+export function keepOwnLayers([recorded, fresh, byPress, restStays, framesOut] = []) {
   let n = 0;
+  // A window that is only another site's frame (a chat app's window) is not rescued because a press of ours opened
+  // it: nothing in it can be kept, and left standing it covers what a visitor needs. Yellowbox Shoes' chat window,
+  // opened by our press on its bubble, filled the phone's window; marked as in the way, it was given back at once,
+  // the menu button stayed "covered", and the copy's phone menu did not open (2026-12-23). PRESERVE_OFF=frameWindowsOut
+  const framed = (e) => framesOut !== false && (e.tagName === 'IFRAME' || (!!e.querySelector('iframe') && (e.innerText || '').trim().length < 40));
   // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
   // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
   // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)
   const show = (e) => { if (!e.hasAttribute('data-pv-hide') && /display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); };
   const keep = (e) => { e.removeAttribute('data-preserve-promo'); show(e); n++; };
-  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas) keep(e); }
+  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas && !framed(e)) keep(e); }
   // And once the presses are saved (`recorded`): a marked layer that a saved press changes, pressed from a control
   // outside it (the menu button; never the layer's own close button), is that control's layer.
   if (recorded && byPress) { let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]'); } catch {}
@@ -574,6 +579,7 @@ export function keepOwnLayers([recorded, fresh, byPress, restStays] = []) {
       // mark that way and the copy opened dimmed, with nothing to press on either layout, 2026-12-23.
       // PRESERVE_OFF=promoAtRestStays)
       if (restStays !== false && e.__pvPromoRest) continue;
+      if (framed(e)) continue;
       if (acts.some((s) => s && s.ch && s.ch[id] && (s.t || []).some((t) => { const c = document.querySelector('[data-pv-at="' + t + '"]'); return c && !e.contains(c); }))) keep(e); } }
   for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
     if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;

@@ -68,4 +68,15 @@ try {
     assert.equal(await p.evaluate(keepOwnLayers, [true, false, true, false]), 1, 'rule off: the backdrop loses its mark too');
     await p.close();
   }
+  // A window that is only another site's frame is not given back because a press of ours opened it (a chat app's
+  // window over the whole phone: Yellowbox Shoes); a drawer of the site's own still is.
+  {
+    const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await p.setContent(`<!doctype html><body><div id="chat" data-pv-at="9" data-preserve-promo="1" style="position:fixed;inset:0"><iframe title="Chat" style="width:100%;height:100%"></iframe><button aria-label="Close"></button></div>
+      <div id="drawer" data-pv-at="13" data-preserve-promo="1" style="position:fixed;inset:0"><a href="/shop">Shop all the things we make</a><a href="/about">About the people behind it</a></div></body>`);
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, true]), 1);
+    assert.deepEqual(await p.evaluate(() => ['chat', 'drawer'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo'))), [true, false], 'the chat frame stays marked; the drawer is given back');
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, false]), 1, 'rule off: the chat window is given back too');
+    await p.close();
+  }
 } finally { await browser.close(); }
