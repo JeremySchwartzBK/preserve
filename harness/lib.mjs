@@ -275,14 +275,21 @@ export function unlockPromoLock(sel) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
       if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
     }
+    // A lock that pins the body where the page stood (position fixed with top: -<how far down the page was>) leaves
+    // that "top" behind when only the pinning goes, and on a body the theme places itself the whole page is then
+    // drawn that far up: Little Big Bikes' theme locks with a class, "scroll-y-off", and writes top: -6895px beside
+    // it; with the class gone the capture's reference picture and the copy both opened on the footer, twelve findings
+    // where there had been two (Shopify held-back stores, 2026-12-22). The leftover goes too, and the page is put
+    // back where the lock had found it.
+    const back = () => { for (const e of [document.body, document.documentElement]) { const t = e.style.top; if (!/^-\d+(\.\d+)?px$/.test(t) || getComputedStyle(e).position === 'fixed') continue; e.style.removeProperty('top'); if (!e.getAttribute('style')) e.removeAttribute('style'); if (scrollY < 2) scrollTo(0, -parseFloat(t)); } };
     for (const [off] of undo) off();
-    if (!rootLocked()) { let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } } return n; }
+    if (!rootLocked()) { let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } } back(); return n; }
     for (const [, on] of undo) on();
     // The lock can be a class the pop-up's own code puts on <html> or <body> (Klaviyo's
     // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
     // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
     for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
-      e.classList.remove(c); if (!rootLocked()) return 1; e.classList.add(c);
+      e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
     }
     return 0;
   };
