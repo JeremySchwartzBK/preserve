@@ -3,7 +3,8 @@
 // some seconds in, so the live pictures lacked it and the copy had it, over the slideshow's dots; the copy was held for
 // dots that work. Marked like any other overlay: left out of the copy, hidden in the live pictures. A pinned film in a
 // corner, the site's own pinned button, a frame in the middle of the window, a low layer and a Squarespace page are
-// left alone. Usage: node test-chat-bubble.mjs
+// left alone. A feedback service's tab drawn inside an add-on's own element on a side of the window goes the same way
+// (New York Cares' Usersnap tab, 2026-12-23). Usage: node test-chat-bubble.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { markPromos } from './lib.mjs';
@@ -35,5 +36,10 @@ assert.deepEqual(await page(box('top', 'right:20px;top:20px;width:350px;height:1
 assert.deepEqual(await page(box('low', 'right:166px;bottom:96px;width:350px;height:197px;z-index:20', frame())), [], 'a low layer');
 assert.deepEqual(await page(box('big', 'right:0;bottom:0;width:900px;height:600px;z-index:2147483000', frame())), [], 'a box over a fifth of the window');
 assert.deepEqual(await page(`<div class="sqs-layout"></div>${box('chat', corner, frame())}`), [], 'a Squarespace page is left as it was');
+const tab = (tag, css) => `<${tag} id="tab"></${tag}><script>document.getElementById('tab').attachShadow({mode:'open'}).innerHTML='<button style="position:fixed;${css}">Feedback</button>'</script>`;
+assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390 }), ['tab'], "a feedback service's tab on the side of the window");
+assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390, off: true }), [], 'the tab stays with the switch off');
+assert.deepEqual(await page(tab('site-banner', 'left:0;right:0;top:0;height:300px'), { width: 390 }), [], "a big pinned part of the site's own element");
+assert.deepEqual(await page(tab('site-pill', 'left:150px;top:100px;width:90px;height:40px'), { width: 390 }), [], 'a small pinned part high in the middle');
 await browser.close();
 console.log('chat bubble: ok');

@@ -792,6 +792,18 @@ export function markPromos() {
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // A feedback service's tab: an add-on's own element put at the end of the page (a name with a dash, under <body>),
+  // drawing a small control pinned to a side of the window inside its sealed part. New York Cares' live phone page
+  // showed Usersnap's "Feedback" tab (<us-button>) on the right edge some visits and not others; the copy rightly had
+  // none, and the check held two screens as "empty in the copy" where it stood (custom-built sites, round 4,
+  // 2026-12-23). Marked like a chat bubble. Not on Squarespace until a site check there. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const h of document.body.children) {
+    if (!h.tagName.includes('-') || !h.shadowRoot || h.hasAttribute('data-preserve-promo')) continue;
+    const pinned = [...h.shadowRoot.querySelectorAll('*')].filter((x) => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden'; });
+    if (!pinned.length) continue;
+    const at = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.2 && (r.left < 4 || innerWidth - r.right < 4 || r.top + r.height / 2 > innerHeight * 0.55); };
+    if (pinned.every(at) && pinned.some((x) => x.getBoundingClientRect().width > 0)) { h.setAttribute('data-preserve-promo', ''); n++; }
+  }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
   // every press at capture (Shopify round 1). Its own attribute is the one place that can hide it.
