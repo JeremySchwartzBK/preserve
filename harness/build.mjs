@@ -33,6 +33,9 @@ const DROP_INLINE = [/gtag\(|dataLayer|fbq\(|_gaq|ga\(\s*['"]create|hotjar|_hjSe
 // Cosmetics' sixteen, Detour Coffee, Shopify round 4, 2026-12-22). One with a recorded press of its own keeps it.
 // So does one that names a drawer it opens (aria-controls) when no press of it was recorded: nothing in the copy
 // opens that drawer (Mackage's "Choose options" on every product card but the first, 2026-12-22).
+// And where the recorded press of a buying button opens a window that has nothing to show in the copy, the note is
+// shown after all: Mackage's quick-buy window is drawn by its component's own inner structure, which the copy does
+// not have, so the one recorded "Choose options" opened nothing and said nothing (buy-button-no-note, 2026-12-23).
 // An arrow or dot one of our own players answers is left to it, wherever it sits: Horizon puts a product card's
 // picture arrows inside the card's link, so every press of one showed the "links are disabled" note and moved
 // nothing (mycedarandstone and two more Horizon stores, Shopify round 2).
@@ -45,10 +48,11 @@ document.addEventListener('click',function(e){if(e.target.closest&&e.target.clos
 if(!a){var b=e.target.closest&&e.target.closest('button,[role=button],input[type=button]');if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}}
 if(!a)return;
 if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
-if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]'))return;
-if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at')))return;
+if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]')){if(buy)shown(a);return}
+if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at'))){if(buy)shown(a);return}
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
+function shown(a){var id=a.getAttribute('aria-controls'),g=id&&document.getElementById(id);if(!g)return;setTimeout(function(){var q=g.querySelectorAll('*');for(var i=0;i<q.length&&i<400;i++){var r=q[i].getBoundingClientRect();if(r.width>40&&r.height>40&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth)return}toast(FORM)},500)}
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
 
