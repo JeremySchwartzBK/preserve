@@ -666,6 +666,8 @@ export async function recordGalleries(page, opts = {}) {
   // (On a phone, a sideways swipe the carousel doesn't claim is the browser's "back": Volatus' Webflow slider let it
   // through, the page went back to nothing mid-capture, and the phone copy was saved empty (second Webflow round,
   // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
+  // (One that came up after pop-ups were set aside, during the recording above, is set aside first: PRESERVE_OFF=promosLate.)
+  if (otherPlatform() && !ruleOff('promosLate')) await page.evaluate(markPromos).catch(() => 0);
   await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [OVERLAY_SELECTORS.join(','), otherPlatform()]).catch(() => {});
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
@@ -5840,6 +5842,12 @@ export async function capture(url, outDir) {
     // The same round where the classes sit on parts inside the page, and words are rewritten (timed-parts.mjs).
     if (!ruleOff('timedParts')) (info.timedParts ||= {})[prof] = await timedParts(page);
     if (prof !== 'mobile') await watchPointerMarks(page);
+    // Pop-ups that came up since they were set aside are set aside too, before the steps that press and drag: a
+    // cookie notice that shows five seconds after load covered the whole phone window while Teale's slideshow was
+    // tried ("not under the pointer"), so the copy's could not be dragged (Webflow, 2026-12-23). Other platforms only
+    // for now. PRESERVE_OFF=promosLate
+    const latePromos = async () => { if (!otherPlatform() || ruleOff('promosLate')) return; const n = await page.evaluate(markPromos).catch(() => 0); if (n) { info.promos = (info.promos || 0) + n; (info.promosLate ||= {})[prof] = ((info.promosLate || {})[prof] || 0) + n; await sleep(300); } };
+    await latePromos();
     // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
     // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round
     // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
@@ -5878,6 +5886,7 @@ export async function capture(url, outDir) {
     // however the end of the capture set it, a third of the first screen at other widths (Shopify working set,
     // 2026-12-23; see also interact.mjs, which begins with the pointer on nothing). PRESERVE_OFF=pressesFromRest
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pressesFromRest') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof + 'BeforePresses'] = un; }
+    await latePromos();
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
