@@ -330,6 +330,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
   }).catch(() => 0);
   let last = null; const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; last = why; };
+  let dismiss = null;
   // Parts that put elements in and take them out by themselves (a hero that types prompts and swaps pictures on its
   // own clock), found by watching the page for a few seconds first. What happens inside them while we press is
   // theirs, not the press's: flora.ai's hero added reply lines while a header menu was hovered, so each menu read as
@@ -922,6 +923,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     else if (went) { skip('scrolls the page'); }
     else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
     else if (tiedHit) { skip('changes a part tied to the scroll'); }
+    // A close button that takes its own box off the page, and nothing else: an add-on's badge pinned over the page
+    // with an "x" (a reviews badge on Keysafe, clean test of never-seen Webflow sites, 2026-12-23: it closed on the
+    // live page and did nothing in the copy). Nothing was restyled, so this read as "nothing changed". The box goes
+    // back in with the rest (revert, below) and is then marked, with its button: in the copy a press hides it
+    // (build.mjs DISMISS_SCRIPT). Only a pinned box, only a control that says it closes, and only where the eye saw
+    // it go. Other platforms only. PRESERVE_OFF=pressDismiss
+    else if (!s.n && !s.added && c.k === 'c' && seen >= 0.0015 && otherPlatform() && !ruleOff('pressDismiss')
+      && await page.evaluate(() => { window.__pvDis = (window.__pvLast?.removed || []).map(([n]) => n); return window.__pvDis.length; }).catch(() => 0)) { dismiss = c.i; }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
@@ -1166,6 +1175,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // first page itself, and our undo only puts back what is still ours to put back.
     if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
     await revert(c.k === 'h' && !!undo.leave); await page.mouse.move(away.x, away.y); await sleep(250);
+    if (dismiss != null) {
+      const ok = await page.evaluate((i) => {
+        const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
+        if (!t || !t.isConnected) return false;
+        const lab = ((t.getAttribute('aria-label') || '') + ' ' + (t.className && t.className.toString()) + ' ' + (t.textContent || '').trim().slice(0, 20)).toLowerCase();
+        if (!/(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab)) return false;
+        let box = null; for (const n of gone) if (n.isConnected && n.contains(t) && (!box || n.contains(box))) box = n;
+        if (!box || box === document.body || box.querySelector('main,nav,header,footer')) return false;
+        let pinned = false; for (let a = t; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') pinned = true;
+        if (!pinned) return false;
+        box.setAttribute('data-pv-dismissed', ''); t.setAttribute('data-pv-dismiss', ''); return true;
+      }, dismiss).catch(() => false);
+      if (ok) out.dismiss = (out.dismiss || 0) + 1; else skip('nothing changed');
+      dismiss = null;
+    }
     // A press the site's own router took over (a Next.js link or button: the address and the whole page change in
     // place, no new document, seconds later once the other page's data has come). Left like that, the page was saved
     // as the other page: Altos Labs' home was saved as its Featured page (custom-site round 0, 2026-12-21). The router
