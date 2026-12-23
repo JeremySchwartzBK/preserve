@@ -466,9 +466,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // (Nor any mark over such a frame while its picture is still on its way, whatever its size: over a small
         // picture, the 48 by 48 faces in New York Cares' community cards, the spinner covers most of it and was read as
         // six parts "drawn in" again: custom-built sites, round 4, 2026-12-23.)
-        const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2); })();
+        // (Or still marked as on its way by the loader, a moment after it has arrived: Blazy's "is-b-loading" stays on New
+        // York Cares' face frames, its 30 px mark still up, until its own script catches up: custom-built sites, round 5.)
+        const LOADING = /(^|[\s_-])(is-)?(b-)?(lazy)?loading($|[\s_-])/i, cn = (x) => String(x.className?.baseVal ?? x.className ?? '');
+        const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (LOADING.test(cn(e)) || LOADING.test(cn(m)) || (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2)); })();
         let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
-          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16)) continue;
+          // (Nor one that turns for ever, whatever its size: a loader's spinner.)
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
