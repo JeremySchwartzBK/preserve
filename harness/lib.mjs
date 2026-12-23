@@ -426,7 +426,19 @@ export async function hideOverlays(page) {
   await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
   if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  // A notice that opens some seconds after the page: the marking above ran before it was there, and unless a list
+  // names it, it then stood in every later look at the live page. A consent service's box opened five to eight
+  // seconds in on Teale's live page (the copy rightly lacks it) and the copy was held for "21 parts that show up as
+  // you scroll on the live page" (clean test of never-seen Webflow sites, 2026-12-23). So the marking is repeated
+  // for a while after this step, every second and a half for twenty seconds, from our side (a page's own rules can
+  // forbid a timer of ours inside it). Not on Squarespace until a site check there. PRESERVE_OFF=lateOverlays
+  if (otherPlatform() && !ruleOff('lateOverlays') && !LATE_MARKED.has(page)) {
+    LATE_MARKED.add(page);
+    let n = 0; const t = setInterval(() => { if (++n > 13 || page.isClosed()) return clearInterval(t); page.evaluate(markPromos).catch(() => 0); }, 1500);
+    t.unref?.(); page.once('close', () => clearInterval(t));
+  }
 }
+const LATE_MARKED = new WeakSet();
 
 // An embed that another company's server draws, and that never arrived. A booking form is the case that started this
 // list: the restaurant's page carries a script from the booking service, which writes a small form into the page
