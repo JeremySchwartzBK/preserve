@@ -4258,7 +4258,7 @@ function afterCanvasStills() {
 // a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
-  const [n, kept] = await page.evaluate(async (keep) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker]) => {
     let i = 0; const kept = [];
     const tree = async (el) => {
       const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
@@ -4292,12 +4292,21 @@ export async function shadowStills(page, outDir, prof, info) {
       // <shopify-chat>, 900 px added to the page, first Shopify round 2026-12-09). Floating app widgets are left as
       // the empty elements they are without their scripts, like the chat and offer overlays the copy drops.
       if (!pinned && getComputedStyle(el).position === 'fixed') continue;
+      // Nor an empty element laid over its holder that says it shows nothing and takes no presses (Shopify's
+      // <storefront-view-event aria-hidden="true">, a marker over each product card that reports the card being
+      // seen): its photo was a photo of the card under it, and the picture, set in the card's flow, made every card
+      // of Glacier PC Gaming's product rows twice as tall (1,013 px for 507, Shopify working set, 2026-12-23). Not
+      // Squarespace until a site check there. PRESERVE_OFF=stillNotMarker
+      if (marker && !pinned && !el.shadowRoot && !el.children.length && !el.textContent.trim()) {
+        const cs = getComputedStyle(el);
+        if (cs.position === 'absolute' && (el.getAttribute('aria-hidden') === 'true' || cs.pointerEvents === 'none')) continue;
+      }
       const html = keep && !pinned ? await tree(el) : null;
       if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, keep);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
