@@ -4877,6 +4877,17 @@ export const MARK_HEADER_H0 = async () => {
   }
 };
 
+// A response's file as bytes. A file answered with no content type comes back from the browser read as words, not
+// bytes: every byte past the first 128 turns into two or three (New York Cares' headline font, 2026-12-23: 41,984
+// bytes saved as 66,095, the copy's font was broken and its headline fell back to the browser's own serif). Such a
+// file, and one whose length is not what its server said with nothing compressed, is fetched again as bytes.
+export async function asBytes(page, r, body) {
+  const h = r.headers(), cl = +h['content-length'] || 0;
+  if (r.status() >= 300 || !((!h['content-type'] && /^(font|image|media|other)$/.test(r.request().resourceType())) || (cl && !h['content-encoding'] && body.length !== cl))) return body;
+  try { const a = await page.context().request.get(r.url(), { headers: { referer: page.url() }, timeout: 20000 }); if (a.ok()) { const b2 = await a.body(); if (!cl || b2.length === cl) return b2; } } catch {}
+  return body;
+}
+
 export async function canvasStills(page, outDir, prof, info) {
   // The canvas's own pixels (not a screenshot of the spot, which would take in text laid over it).
   const shots = await page.evaluate(() => {
@@ -5550,6 +5561,11 @@ export async function capture(url, outDir) {
     if (status >= 300 && status < 400) return;
     let body;
     try { body = await r.body(); } catch { return; }
+    // A file answered with no content type comes back from the browser read as words, not bytes: every byte past the
+    // first 128 turns into two or three (New York Cares' headline font, 2026-12-23: 41,984 bytes saved as 66,095, the
+    // copy's font was broken and its headline fell back to the browser's own serif). Such a file, and one whose
+    // length is not what its server said with nothing compressed, is fetched again as bytes.
+    body = await asBytes(page, r, body);
     const file = hash(u);
     fs.writeFileSync(path.join(outDir, 'raw', file), body);
     manifest[u] = { status, ct: r.headers()['content-type'] || '', file, size: body.length, type: r.request().resourceType() };

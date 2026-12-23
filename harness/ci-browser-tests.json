@@ -481,6 +481,7 @@
   {"name": "An entrance that starts from a pose below the window's foot is kept", "file": "test-reveal-late-shifted.mjs", "secs": 60},
   {"name": "Only a part that really stays still is held as frozen, not one that moves a little less than live", "file": "test-gate-held-still.mjs", "secs": 5},
   {"name": "Words and pictures a site changes on a timer, round and round, go round in the copy", "file": "test-timed-parts.mjs", "secs": 30},
+  {"name": "A file a server sends with no content type is saved as the bytes it sent", "file": "test-capture-untyped-bytes.mjs", "secs": 20},
   {"name": "A headline word changed by code from the site's header code box keeps changing in the copy", "file": "test-owner-head-code-rotating-word.mjs", "secs": 40},
   {"name": "A hero that fades between photos by changing two pictures' files shows every photo in the copy", "file": "test-timed-parts-photos.mjs", "secs": 60},
   {"name": "A slideshow that shows one slide at a time by its own style goes round every slide in the copy", "file": "test-timed-parts-display.mjs", "secs": 30},
