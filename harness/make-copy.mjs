@@ -62,7 +62,10 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ..
 const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
 // How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
 // five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
-const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
+// Thirty until 2026-12-23: a very long page (Curia Consulting, 25 screens on a desktop, more on a phone) takes each
+// walk down the page two to three minutes a layout with nothing hanging, 33 minutes in all, was stopped at 30 and got
+// no copy; given the time it came out ready. PRESERVE_CAPBUILD_CAP_MIN=30 restores the old limit.
+const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 45;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
