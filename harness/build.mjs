@@ -1502,7 +1502,13 @@ function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',s
 K.forEach(function(e,i){put(e,at[i],false)});if(still)return;
 var clip=function(){for(var a=p;a&&a!==document.body;a=a.parentElement){var s=getComputedStyle(a);if(s.overflowX!=='visible'||s.overflowY!=='visible'||s.clipPath!=='none')return a.getBoundingClientRect()}return p.getBoundingClientRect()};
 var off=function(r,C){return r.right<=C.left+1||r.left>=C.right-1||r.bottom<=C.top+1||r.top>=C.bottom-1};
-setInterval(function(){if(document.hidden)return;var C=clip();K.forEach(function(e,i){var j=c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(c.places[at[i]].t),w=xy(c.places[j].t),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})},c.T);
+var inv=[];c.m.forEach(function(x,j){inv[x]=j});
+function go(dir){var C=clip();K.forEach(function(e,i){var j=dir<0?inv[at[i]]:c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(c.places[at[i]].t),w=xy(c.places[j].t),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})}
+var tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
+if(c.id!=null)[].forEach.call(document.querySelectorAll('[data-pv-cycn]'),function(b){var q=b.getAttribute('data-pv-cycn').split(':');if(+q[0]!==c.id)return;var dir=+q[1]||1,a=b.closest('a[href]'),h=null;b.style.cursor='pointer';
+b.addEventListener('pointerdown',function(){if(a&&a.hasAttribute('href')){h=a.getAttribute('href');a.removeAttribute('href');setTimeout(function(){if(h!=null){a.setAttribute('href',h);h=null}},600)}},true);
+b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();go(dir);clearInterval(tick);tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
+var sc=document.querySelector('[data-pv-cycscope="'+c.id+'"]');if(sc)(window.__pvTpR||[]).forEach(function(r){if(r.n===K.length&&r.parts.some(function(e){return sc.contains(e)}))r.step(dir)})},true)});
 });
 })();</script>`;
 

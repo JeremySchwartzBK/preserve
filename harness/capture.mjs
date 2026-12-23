@@ -3904,7 +3904,7 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
     const sel = `[data-preserve-cy="${i}"]`;
     await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2))); }, sel);
     await sleep(300);
-    const res = await page.evaluate(async (s) => {
+    const res = await page.evaluate(async ([s, arrowsOn]) => {
       const p = document.querySelector(s), K = [...p.children];
       const look = (e) => { const c = getComputedStyle(e), m = new DOMMatrix(c.transform === 'none' ? undefined : c.transform);
         return { v: [m.m41, m.m42, Math.hypot(m.m11, m.m12), +c.opacity, c.visibility === 'hidden' ? 1 : 0, parseInt(c.zIndex) || 0], t: c.transform, o: c.opacity, vis: c.visibility, z: c.zIndex }; };
@@ -3934,9 +3934,28 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
       const keys = ['t', 'o', 'vis', 'z'].filter((k) => new Set(places.map((q) => q[k])).size > 1);
       K.forEach((e, j) => e.setAttribute('data-pv-cyc', String(j)));
       const cy = { T, d, m: m1, keys, places: places.map((q) => Object.fromEntries(keys.map((k) => [k, q[k]]))) };
+      // Its own arrows, when it has them: the nearest box around it that holds one control saying "next" (and at most one
+      // saying "previous"), outside the moving parts. Named on the control's words, class, label or its attributes' names
+      // (AvroKO's slider writes data-slider-button-next). Our stand-in steps the set from them (build.mjs CYCLE_SCRIPT);
+      // without, AvroKO's hero arrows did nothing in the copy (Jeremy's review, 2026-12-23). PRESERVE_OFF=cycleArrows
+      let arrows = 0;
+      if (arrowsOn) {
+        const cid = document.querySelectorAll('[data-pv-cycle]').length; cy.id = cid;
+        const says = (e, re) => { if (re.test(e.getAttribute('aria-label') || '') || re.test(e.getAttribute('title') || '') || re.test(String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || ''))) return true; for (const at of e.getAttributeNames()) if (/^(data-|aria-controls)/.test(at) && re.test(at)) return true; return false; };
+        const NX = /(^|[-_\s])next($|[-_\s])/i, PV = /(^|[-_\s])prev(ious)?($|[-_\s])/i;
+        for (let a = p.parentElement, up = 0; a && a !== document.body && up < 5; a = a.parentElement, up++) {
+          const pick = (re) => { const L = [...a.querySelectorAll('*')].filter((e) => !p.contains(e) && !e.contains(p) && says(e, re) && e.getBoundingClientRect().width >= 8); return L.filter((e) => !L.some((o) => o !== e && o.contains(e))); };
+          const nx = pick(NX); if (!nx.length) continue;
+          const pv = pick(PV); if (nx.length > 1 || pv.length > 1) break;
+          nx[0].setAttribute('data-pv-cycn', cid + ':1'); arrows++;
+          if (pv.length) { pv[0].setAttribute('data-pv-cycn', cid + ':-1'); arrows++; }
+          a.setAttribute('data-pv-cycscope', String(cid));
+          break;
+        }
+      }
       p.setAttribute('data-pv-cycle', JSON.stringify(cy));
-      return { T, d, n: K.length, keys };
-    }, sel);
+      return { T, d, n: K.length, keys, arrows };
+    }, [sel, otherPlatform() && !ruleOff('cycleArrows')]);
     if (process.env.PV_DEBUG_TM) console.log('steppingSets', i, JSON.stringify(res));
     if (res && res.T) found.push(res);
   }
