@@ -1120,11 +1120,32 @@ export function embedFilms($) {
   });
   return n;
 }
+// A Wistia player (a box with "wistia_embed wistia_async_<id>" that Wistia's script fills): it is no frame, so the copy
+// kept its first picture and big play button, and a press did nothing (Guardian Direct's ten stories, custom-built
+// sites, round 4, 2026-12-23). Its box now starts Wistia's own player in a frame, like the films above: on a press, or
+// by itself once in view when the box asks for a silent start (autoPlay=true with muted=true or silentAutoPlay).
+// Other platforms only. PRESERVE_OFF=embedWistia
+export function wistiaFilms($) {
+  if (!otherPlatform() || ruleOff('embedWistia')) return 0;
+  let n = 0;
+  $('.wistia_embed').each((_, el) => {
+    const box = $(el), cls = box.attr('class') || '';
+    if (box.closest('[data-pv-embed],[data-pv-bgvideo]').length) return;
+    const id = (/(?:^|\s)wistia_async_([0-9a-z]{6,16})(?:\s|$)/.exec(cls) || [])[1]; if (!id) return;
+    const on = (k) => new RegExp(`(?:^|\\s)${k}=true(?:\\s|$)`).test(cls);
+    const auto = on('autoPlay') && (on('muted') || /(?:^|\s)silentAutoPlay=(true|allow)(?:\s|$)/.test(cls));
+    const l = /(?:^|\s)endVideoBehavior=loop(?:\s|$)/.test(cls);
+    box.attr('data-pv-embed', JSON.stringify({ p: 'wistia', id, ...(auto ? { m: 1, ...(l ? { l: 1 } : {}) } : {}) }));
+    if (auto) box.attr('data-pv-embed-auto', '');
+    n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
 if(!c||!/^[0-9A-Za-z_-]+$/.test(c.id||''))return;box.__pv=1;var f=document.createElement('iframe');
-if(c.p==='bunny'){if(!/^\\d+$/.test(c.lib||''))return;f.src='https:/'+'/iframe.mediadelivery.net/embed/'+c.lib+'/'+c.id+'?autoplay=true&preload=true&responsive=true'+(c.m?'&muted=true':'')+(c.l?'&loop=true':'')}else{
+if(c.p==='bunny'){if(!/^\\d+$/.test(c.lib||''))return;f.src='https:/'+'/iframe.mediadelivery.net/embed/'+c.lib+'/'+c.id+'?autoplay=true&preload=true&responsive=true'+(c.m?'&muted=true':'')+(c.l?'&loop=true':'')}else if(c.p==='wistia'){f.src='https:/'+'/fast.wistia.net/embed/iframe/'+c.id+'?autoPlay=true&playsinline=true'+(c.m?'&muted=true&silentAutoPlay=allow':'')+(c.l?'&endVideoBehavior=loop':'')}else{
 f.src=c.p==='youtube'?'https:/'+'/www.youtube-nocookie.com/embed/'+c.id+'?autoplay=1&playsinline=1&rel=0'
 :'https:/'+'/player.vimeo.com/video/'+c.id+'?autoplay=1&dnt=1'+(c.h&&/^[0-9a-f]+$/.test(c.h)?'&h='+c.h:'');
 if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'?'&loop=1&playlist='+c.id:'&loop=1'}
@@ -2908,6 +2929,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       });
       if (!ruleOff('openedFilms')) openedFilms($);
       if (!ruleOff('embedFilms')) embedFilms($);
+      wistiaFilms($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
