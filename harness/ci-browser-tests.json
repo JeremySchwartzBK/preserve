@@ -69,6 +69,7 @@
   {"name": "A slideshow that moves up and down works, with dots outside its box and no other slideshow's arrows", "file": "test-swiper-vertical-outside-dots.mjs", "secs": 30},
   {"name": "A Swiper slideshow whose row and slides carry the site's own names works", "file": "test-swiper-own-names.mjs", "secs": 20},
   {"name": "A stack of cards (Swiper's cards effect) keeps its look in the copy and turns when swiped or pressed on", "file": "test-swiper-cards.mjs", "secs": 30},
+  {"name": "A fan of cards (Swiper's creative effect) keeps its place in the copy and turns when its arrows are pressed", "file": "test-swiper-fan.mjs", "secs": 30},
   {"name": "A section drawing the site hides off screen is still photographed", "file": "test-capture-canvas-asleep.mjs", "secs": 1},
   {"name": "Older parallax sections keep covering their sections at any width", "file": "test-build-parallax7.mjs", "secs": 2},
   {"name": "Animations the browser ties to the scroll play in the copy as on the live page", "file": "test-view-timeline.mjs", "secs": 22},

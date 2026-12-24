@@ -394,12 +394,28 @@ var fade=cfg.effect?cfg.effect==='fade':sw.classList.contains('swiper-fade');
 // slideshow, so the stack stood shifted aside, and a swipe emptied it (The Creator Accountant's reviews on a phone,
 // 2026-12-22). The look of each place in the stack is read off the saved cards and handed on as the stack turns.
 // A stack whose saved cards cannot be read is left as saved.
-var stack=cfg.effect==='cards'||(!cfg.effect&&sw.classList.contains('swiper-cards')),SL=null;
+// A fan of cards (Swiper's "creative" effect) is the same kind of thing: the row stays where the site put it, and each
+// card carries its own place, depth and size by how far it is from the one in front. Moved as a plain row, the whole
+// fan slid out of its box and the section stood empty, its arrows moving nothing into view (a studio's row of nine
+// cards with one in front and one behind on each side, spot check 4 rerun, 2026-12-23). Unlike a stack, a fan's cards
+// keep the width the site's rules give them (three to a row there, sized from the window), so each card's distance
+// along the row is read off the page as it stands, and the row's own position is left alone. data-pv-nofan (the
+// build's switch swiperFan) leaves such a row to the plain path.
+// Which card lies over which is taken as the page shows it when saved (the site's own rules can put the cards beside
+// the front one under the rest, so the card seen behind is the one two along), and set so that no rule of our
+// stylesheet for a card's saved state can put a card that has moved on back in its old layer.
+var fan=!sw.hasAttribute('data-pv-nofan')&&(cfg.effect==='creative'||(!cfg.effect&&sw.classList.contains('swiper-creative')));
+var stack=fan||cfg.effect==='cards'||(!cfg.effect&&sw.classList.contains('swiper-cards')),SL=null;
 if(stack){var a0=-1;sl.forEach(function(e,i){if(a0<0&&e.classList.contains('swiper-slide-active'))a0=i});SL={};var okS=a0>=0;
 sl.forEach(function(e,i){var m=/^translate3d\\((?:calc\\((-?[\\d.]+)%\\s*[-+]\\s*[\\d.]+px\\)|(-?[\\d.]+)%|-?[\\d.]+px)(,.*)$/.exec(e.style.transform||'');if(!m){okS=false;return}
-var sh=e.querySelector('.swiper-slide-shadow');SL[i-a0]={p:+(m[1]||m[2]||0),t:m[3],z:e.style.zIndex,s:sh?sh.style.opacity:''}});
+var sh=e.querySelector('.swiper-slide-shadow'),cz=fan?getComputedStyle(e).zIndex:'';SL[i-a0]={p:+(m[1]||m[2]||0),t:m[3],z:/^-?\\d+$/.test(cz)?cz:e.style.zIndex,s:sh?sh.style.opacity:''}});
 if(!okS)return}
-function look(k){if(SL[k])return SL[k];var ks=Object.keys(SL).map(Number),b=ks[0];ks.forEach(function(x){if(Math.abs(x-k)<Math.abs(b-k))b=x});return SL[b]}
+// A card further from the front than any saved one takes the look of the furthest saved on its side, and sits as many
+// layers further back as it is further away, the way Swiper counts the layers down card by card: given the same layer
+// as its neighbour, another card than on the live page showed behind the front one.
+function look(k){if(SL[k])return SL[k];var ks=Object.keys(SL).map(Number),b=ks[0];ks.forEach(function(x){if(Math.abs(x-k)<Math.abs(b-k))b=x});var L=SL[b],z=parseInt(L.z,10);
+return isNaN(z)?L:{p:L.p,t:L.t,s:L.s,z:String(z-Math.abs(k-b))}}
+var seen=stack&&sl.some(function(e){return e.classList.contains('swiper-slide-visible')});
 var still=fade||stack;
 function cw(){var w=sw.clientWidth;if(window.__pvSwPadOut)return w;var cs=getComputedStyle(sw);return Math.max(0,w-(parseInt(cs.paddingLeft,10)||0)-(parseInt(cs.paddingRight,10)||0))}
 var W0=cw(),w0=sl[0].getBoundingClientRect().width;
@@ -436,13 +452,13 @@ if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
 function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
-sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
+sl.forEach(function(e,i){if(!auto&&!fan)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
-if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(-i*sw1)+'px)'+L.t;e.style.zIndex=L.z;if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
+if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(fan?sl[0].offsetLeft-e.offsetLeft:-i*sw1)+'px)'+L.t;if(fan)e.style.setProperty('z-index',L.z,'important');else e.style.zIndex=L.z;if(seen&&fan)e.classList.toggle('swiper-slide-visible',Math.abs(i-cur)<=1);if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
 setOn(e,i===ac,tS,'swiper-slide-active')});
 var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
-else{wr.style.transform='translate3d(0px,0px,0px)'}
+else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(ac)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 var on=ri(ac)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
@@ -3090,6 +3106,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(MENU_SCRIPT);
       if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
+      if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
