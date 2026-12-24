@@ -30,5 +30,14 @@ try {
   await q.setContent(map); await q.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvMapCtl = 1');
   const m0 = (await q.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label);
   assert.equal(m0.length, 3, 'with the rule off the map\'s buttons are taken for controls again: ' + JSON.stringify(m0));
+  // Flickity's arrows share the class "flickity-prev-next-button": the next one is a next arrow, by its label, and
+  // a previous one by its own (Bridgewater, custom-built sites, round 7, 2026-12-24). PRESERVE_OFF=arrowBothSidesCheck.
+  const fl = `<!doctype html><body><main><button class="flickity-button flickity-prev-next-button previous" aria-label="Previous" style="width:40px;height:40px">&lt;</button>
+    <button class="flickity-button flickity-prev-next-button next" aria-label="Next" style="width:40px;height:40px">&gt;</button></main></body>`;
+  const r = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await r.setContent(fl); await r.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label).sort(), ['next:>', 'prev:<'], 'each Flickity arrow is read by its own side');
+  await r.setContent(fl); await r.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvNoArrowBoth = 1');
+  assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind).sort(), ['prev', 'prev'], 'with the rule off both read as previous again');
   console.log('ok');
 } finally { await b.close(); }
