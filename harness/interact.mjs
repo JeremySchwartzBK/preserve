@@ -579,17 +579,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }).catch(() => {});
   }
   async function record() {
-  await page.evaluate(() => {
+  await page.evaluate((scriptHref) => {
+    window.__pvScriptHref = scriptHref;
     window.__pvOpen = window.open; window.open = () => { window.__pvNavs++; return null; };
     window.__pvNavs = 0;
     // Where the page is: a site whose own router changes pages in place (Next.js and the like) moves the address
     // without loading a new document (see "goes to another page" below).
     window.__pvPath0 = location.pathname;
     // Last in line: a link click no script took over would have gone to another page (counted, then stopped).
-    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !/^#/.test(a.getAttribute('href') || '') && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
+    // (Not a link whose address is a script, "javascript:void(0)": it goes nowhere. Gensler's phone menu button is one;
+    // counted as leaving, it was left out, and the menu it opened stayed over the page and covered every control
+    // after it; custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=scriptHrefStays)
+    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); const h = a ? (a.getAttribute('href') || '') : ''; if (a && !/^#/.test(h) && !(window.__pvScriptHref && /^\s*javascript:/i.test(h)) && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
     addEventListener('click', window.__pvStopNav);
     window.__pvStopSub = (e) => e.preventDefault(); addEventListener('submit', window.__pvStopSub, true);
-  });
+  }, otherPlatform() && !ruleOff('scriptHrefStays'));
   // A film a press opens in a window that was on the page all along: the page's code only adds the provider's player
   // (a frame) to it. Frames are otherwise left out of what a press adds, so the window came back empty in the copy
   // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame
