@@ -1634,6 +1634,22 @@ function fixSharedAdds($) {
   } catch {}
 }
 
+// A part that a recorded press adds (a menu, a dialog) can bring a stylesheet of its own that holds the whole page
+// still while it is open (Framer's "stop scroll" <style>: html, body { overflow: hidden }). Kept in the copy hidden
+// with its part, that stylesheet still applied, and the copy could not be scrolled at all (Amby's phone copy, a Framer
+// site, custom-built sites, round 7, 2026-12-24). Such a stylesheet inside a part hidden at rest is switched off; the
+// page then scrolls while that part is open too, as most do. PRESERVE_OFF=stateLockStyles
+export function quietStateLocks($) {
+  if (ruleOff('stateLockStyles')) return 0;
+  let n = 0;
+  $('[data-pv-hide] style').each((_, el) => {
+    const t = $(el).html() || '';
+    if (!/(^|[\s,}])(html|body)\b[^{]*\{[^}]*overflow(-y)?\s*:\s*(hidden|clip)/i.test(t)) return;
+    $(el).attr('media', 'not all').attr('data-pv-lockoff', ''); n++;
+  });
+  return n;
+}
+
 // A press recorded on a carousel's own arrow (a Swiper's, marked data-pv-swiper-next / -prev at capture) is the
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
@@ -3093,6 +3109,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('html[data-pv-tparts]').length && settleTimedParts($)) $('body').append(TPARTS_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
+      quietStateLocks($);
       if ($('#preserve-acts-data').length) {
         dropCarouselArrowActs($);
         fixSharedAdds($);
