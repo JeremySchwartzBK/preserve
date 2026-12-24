@@ -2989,8 +2989,11 @@ export async function scrollLinked(page) {
   // empty background where live brings its lines in (custom-built sites, round 5, 2026-12-23). PRESERVE_OFF=scrollSizeSeen
   const sizeSeen = !ruleOff('scrollSizeSeen');
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); }
-  const n = await page.evaluate(([sizeSeen, inSlides]) => {
+  // (How each piece looks at each place is noted too: see the order of the pieces below.)
+  const lookFirst = otherPlatform() && !ruleOff('scrollLookFirst');
+  const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); } }).catch(() => {});
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst) await noteLook(); }
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst]) => {
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
     // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
@@ -3007,7 +3010,12 @@ export async function scrollLinked(page) {
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
     const named = [...window.__pvSL].filter((e) => e.isConnected && [...e.style].some((p) => p.startsWith('--')));
-    for (const e of [...named, ...[...window.__pvSL].filter((e) => !named.includes(e)), ...inner]) {
+    // Then those whose look was seen to change on the walk down: a page whose script rewrites the style of many parts
+    // as it scrolls (Pluto's countdown figures and labels, a Framer site) had sixty of those taken first, and the
+    // pictures and cards that rise into place as you scroll, eased by its script, were never looked at; the copy held
+    // them all 128 px low (custom-built sites, round 7, 2026-12-24). Other platforms only. PRESERVE_OFF=scrollLookFirst
+    const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
+    for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
       if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
       if (e.hasAttribute('data-pv-view')) continue;
@@ -3029,7 +3037,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides')]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
@@ -3107,7 +3115,7 @@ export async function scrollLinked(page) {
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
     if (!moving.some(Boolean)) { await page.evaluate(() => { document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl')); scrollTo(0, 0); }); return 0; } }
   const t0 = Date.now();
-  const samples = [], timed = new Set();
+  const samples = [], timed = new Set(), goes = [], twice = otherPlatform() && !ruleOff('scrollTimedTwice');
   for (const y of ys) {
     if (Date.now() - t0 > 240000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
@@ -3132,7 +3140,10 @@ export async function scrollLinked(page) {
       a = b;
     }
     const c = await read(); await sleep(250); const d = await read();
-    c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) timed.add(i); });
+    // (Seen still going at one place only, an eased piece that took a little longer there to come to rest: four of
+    // Pluto's rising cards were set aside so on one walk and kept on another. One that runs on a timer goes on at every
+    // place it is seen. Other platforms only. PRESERVE_OFF=scrollTimedTwice)
+    c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) { if (!twice || (goes[i] = (goes[i] || 0) + 1) >= 2) timed.add(i); } });
     samples.push(d);
   }
   // Coming back up: the same look at the same place, or it isn't tied to the scroll.
