@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
+import { PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -95,7 +95,7 @@ export async function hoverVideos(page) {
   return marked;
 }
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
-export function settleHoverVideos() {
+export function settleHoverVideos(keepSrc = true) {
   let n = 0;
   for (const v of document.querySelectorAll('video[data-pv-vhov]')) {
     v.removeAttribute('autoplay'); v.removeAttribute('data-pv-played'); v.removeAttribute('data-pv-vio'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
@@ -109,6 +109,11 @@ export function settleHoverVideos() {
   // "autoplay" is taken off (data-pv-vheld).
   for (const v of document.querySelectorAll('video[autoplay]:not([data-pv-vhov]):not([data-pv-played]):not([data-pv-vio])')) {
     if (!v.paused || v.readyState < 4 || v.__pvSeenPlay || (v.played && v.played.length) || v.currentTime > 0 || v.ended) continue;
+    // (Nor one that stands in for a film seen playing earlier in the capture, at the same address, which the page has
+    // since taken out: Hadrian's factory film played when the capture brought it into view, the page then built it
+    // again, and the new one, not yet played, was taken for one held for good; custom-built sites, round 6,
+    // 2026-12-24. The same name and class as the one taken out, too. PRESERVE_OFF=playedSrcKept)
+    if (keepSrc && window.__pvPlayedSrc && (window.__pvPlayedSrc.get(v.currentSrc || v.src) || []).some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) continue;
     const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
     v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
@@ -128,8 +133,13 @@ export function settleHoverVideos() {
 export async function visitSilentVideos(page) {
   return page.evaluate(async (other) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const mark = (v) => { v.__pvSeenPlay = 1; };
+    // (Each film seen playing is also noted by its address, on the page: a page that builds the film again later, as
+    // React does, hands over a new one that has not played yet; see settleHoverVideos.)
+    const played = window.__pvPlayedSrc || (window.__pvPlayedSrc = new Map());
+    const note = (v) => { const u = v.currentSrc || v.src; if (u) (played.get(u) || played.set(u, []).get(u)).push(v); };
+    const mark = (v) => { v.__pvSeenPlay = 1; note(v); };
     const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) if (v.played && v.played.length) note(v);
     for (const v of document.querySelectorAll('video')) {
       if (seen >= 12 || performance.now() - t0 > 30000) break;
       if (!(v.muted || v.volume === 0) || v.hasAttribute('data-pv-vhov')) continue;
@@ -2950,7 +2960,7 @@ export async function scrollLinked(page) {
   const sizeSeen = !ruleOff('scrollSizeSeen');
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
   for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); }
-  const n = await page.evaluate((sizeSeen) => {
+  const n = await page.evaluate(([sizeSeen, inSlides]) => {
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
     // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
@@ -2977,14 +2987,19 @@ export async function scrollLinked(page) {
       { const own = e.closest('[data-pv-dir], header, [data-pv-gal], [data-pv-pointer], [data-pv-scrollshow], .user-items-list-carousel, .gallery-reel, .gallery-slideshow, [class*="marquee"], [class*="scrolling"]'); // Nor a <header> used for a whole hero section, taller than the window (aPear's tilted wall of project shots
         // that straightens as you scroll, saved part-way and lying over the headline; held-back run 2, 2026-12-11).
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
-        if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
+        // (Nor a part inside one of a gallery's own slides that moves as the page scrolls: a picture that drifts within
+        // its card was passed over because the card is a slide of a phone-only slider (Group1's drifting pictures, on
+        // the phone only, a Webflow working-set site, 2026-12-23). The gallery's own rows and slides stay its own.
+        // Other platforms only. PRESERVE_OFF=scrollInSlides)
+        const inSlide = inSlides && own && own.hasAttribute('data-pv-gal') && !e.hasAttribute('data-pv-gi') && !e.hasAttribute('data-pv-gal') && (() => { const gi = e.parentElement && e.parentElement.closest('[data-pv-gi]'); return !!gi && own.contains(gi) && !gi.contains(e.querySelector('[data-pv-gi]')) && !e.querySelector('[data-pv-gi]') && !e.closest('[data-pv-dir], header, [data-pv-pointer], [data-pv-scrollshow], [class*="marquee"], [class*="scrolling"]'); })();
+        if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, sizeSeen);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
@@ -6403,7 +6418,10 @@ export async function capture(url, outDir) {
     // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
     // recorded fading in half a screen below the window, so the copy had them shown before a visitor got there and
     // was held for entrances it lost (2026-12-21). Every platform but Squarespace.
-    if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
+    // (Taller by a pixel, not wider: a change of width is a change of breakpoint to a site whose animations are set up
+    // per width, and Webflow's newer interactions, torn down at the change, never played again; Element451's footer
+    // came in on the live page and was simply there in the copy, custom-built sites, 2026-12-23. lib.mjs nudgeSize)
+    if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
@@ -6603,7 +6621,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, !ruleOff('playedSrcKept')).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }

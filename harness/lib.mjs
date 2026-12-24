@@ -202,6 +202,11 @@ export const OVERLAY_SELECTORS = [
   // HubSpot's cookie sheet (the older bar and the newer banner) and Hotjar's survey and feedback boxes, which their
   // services add to the page's body (Webflow held-back run, 2026-12-11: Carbon Crusher's HubSpot sheet covered the top
   // of the phone copy and its menu button; Adsecura's Hotjar "Feedback" tab stayed pinned to the phone copy).
+  // Osano's consent manager (the newer one, its window and dialog named osano-cm-): it fades up from the foot of the
+  // phone page a few seconds in, after the capture had marked what it drops, and the check's look at the live page saw
+  // it slide in where the copy rightly has nothing, and held Sendwave for a missing entrance twice (custom-built sites,
+  // rounds 5 and 6, 2026-12-24).
+  '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
@@ -475,6 +480,14 @@ export async function phoneRootClip(page) {
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
 // white band under a see-through header, and only a real resize with the right number. The check's live picture had
 // that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+// The change of window size given to a page so its reveal library works out again where each part comes in (the
+// capture before it records entrances, and the check on the live page): one pixel taller. Not wider: a page whose
+// animations are set up per width takes a change of width as a change of breakpoint, and Webflow's newer (GSAP-based)
+// interactions, torn down there, never ran again, so a footer that slides in on a visitor's page stood still on ours
+// (Element451, custom-built sites, 2026-12-23). A pixel taller works the reveal library out again as well as the wider
+// one did (The Landmark Project's footer pictures, recorded the same). PRESERVE_OFF=nudgeHeight for the old way.
+export function nudgeSize(vp) { return ruleOff('nudgeHeight') ? { width: vp.width + 1, height: vp.height } : { width: vp.width, height: vp.height + 1 }; }
+
 export async function hideOverlays(page) {
   // The live page is first brought to the state the capture saves it in: parts whose start-up the site's own code
   // sometimes misses are started (lateStarts). Obsidian's live page showed a testimonials section on one load of the
@@ -496,7 +509,7 @@ export async function hideOverlays(page) {
   await addStyle(page, OVERLAY_HIDE_CSS);
   await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
-  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
   // A notice that opens some seconds after the page: the marking above ran before it was there, and unless a list
   // names it, it then stood in every later look at the live page. A consent service's box opened five to eight
   // seconds in on Teale's live page (the copy rightly lacks it) and the copy was held for "21 parts that show up as
@@ -918,7 +931,10 @@ export function markPromos() {
     const pinned = [...h.shadowRoot.querySelectorAll('*')].filter((x) => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden'; });
     if (!pinned.length) continue;
     const at = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.2 && (r.left < 4 || innerWidth - r.right < 4 || r.top + r.height / 2 > innerHeight * 0.55); };
-    if (pinned.every(at) && pinned.some((x) => x.getBoundingClientRect().width > 0)) { h.setAttribute('data-preserve-promo', ''); n++; }
+    // (Only the pinned parts that take up room are weighed: Usersnap's tab also keeps an empty pinned holder, nothing by
+    // nothing, and with it counted the tab was never marked; New York Cares, round 6, 2026-12-24.)
+    const shown = pinned.filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    if (shown.length && shown.every(at)) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
