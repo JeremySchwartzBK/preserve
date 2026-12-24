@@ -3009,9 +3009,17 @@ export async function scrollLinked(page) {
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
   // (How each piece looks at each place is noted too: see the order of the pieces below.)
   const lookFirst = otherPlatform() && !ruleOff('scrollLookFirst');
-  const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); } }).catch(() => {});
+  const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
   for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst) await noteLook(); }
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst]) => {
+  // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
+  // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
+  // Sully's 135 lines of text went first and filled every place, and the customer-story film that grows to full width
+  // as you scroll was never looked at; the copy kept it small (custom-built sites, round 8, 2026-12-24). Those go with
+  // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
+  // PRESERVE_OFF=scrollNamedChanged)
+  const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved]) => {
+    const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
     // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
@@ -3020,14 +3028,14 @@ export async function scrollLinked(page) {
     // too, a few of them, beyond the usual count; those that do not change down the page are dropped as always.
     const inner = new Set();
     for (const e of window.__pvSL) {
-      if (!e.isConnected || ![...e.style].some((p) => p.startsWith('--'))) continue;
+      if (!e.isConnected || !hasNamed(e)) continue;
       let c = 0;
       for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
     }
     let k = 0, kin = 0;
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
-    const named = [...window.__pvSL].filter((e) => e.isConnected && [...e.style].some((p) => p.startsWith('--')));
+    const named = [...window.__pvSL].filter((e) => e.isConnected && hasNamed(e));
     // Then those whose look was seen to change on the walk down: a page whose script rewrites the style of many parts
     // as it scrolls (Pluto's countdown figures and labels, a Framer site) had sixty of those taken first, and the
     // pictures and cards that rise into place as you scroll, eased by its script, were never looked at; the copy held
@@ -3055,7 +3063,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
