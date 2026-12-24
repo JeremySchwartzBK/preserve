@@ -41,7 +41,7 @@ try {
   const a = await run();
   assert.ok(a.rec.kept >= 1, 'the menu button is recorded: ' + JSON.stringify(a.rec).slice(0, 300));
   assert.equal(a.cls, 'bar clear', 'the header is saved clear, as a visitor finds it');
-  const b = await run('pressesFromRest');
+  const b = await run('pressesFromRest,basePointerOff');
   assert.equal(b.cls, 'bar', 'begun with the pointer on the header, its solid look is put back (the old behaviour)');
   // A choice that stays once the pointer has gone (a hero whose columns each bring up their own picture): undone
   // before the presses begin, as capture.mjs does, or the presses take it for how the page was (Tenn Travel).
