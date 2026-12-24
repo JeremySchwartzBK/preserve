@@ -4,6 +4,8 @@
 // Usage: node test-acts-first-of-kind.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
+// (The parts of a kind that was kept get more tries since 2026-12-23, test-acts-kept-kind-more.mjs: left out here.)
+process.env.PRESERVE_OFF = 'keptKindMore';
 const { launch, sleep } = await import('./lib.mjs');
 const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
 

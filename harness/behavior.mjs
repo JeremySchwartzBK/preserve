@@ -159,7 +159,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           const pic = e.tagName === 'IMG' || e.tagName === 'PICTURE' || (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage));
           if (pic && o > 0.5 && s.visibility !== 'hidden' && er.width * er.height >= area * 0.5) { hiddenBy = (e.className?.toString() || e.tagName).slice(0, 60); break; }
         }
-        return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy };
+        // An address that only ever worked in the tab that made it (blob:), with no file beside it: this video can never
+        // play in the copy, whatever the live page does. (One the page made itself in this tab has loaded something.)
+        const dead = /^blob:/.test(el.getAttribute("src") || "") && el.readyState === 0 && (el.networkState === 3 || !!el.error) && !el.querySelector('source[src]:not([src^="blob:"]),source[data-pv-src]');
+        return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}) };
       }, i).catch(() => null);
       if (!v) continue;
       // A video that plays while nothing in its place on screen changes is covered, whatever covers it (a still with
@@ -504,6 +507,11 @@ export function compareBehavior(live, copy, layout) {
   // Every platform but Squarespace for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
   if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
     && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
+  // A video in the copy left with an address that died with the tab it was saved from: it shows an empty player
+  // however the live page looked to the check. No comparison is needed, so every platform. (A Squarespace template's
+  // first-screen video, 2026-12-23: the player was saved twice, one for each range of widths, and only one was given
+  // the files. The check's browser could not play the live video either, so the live page looked just as still.)
+  if (!ruleOff('deadVideo')) for (const v of copy.videos || []) if (v.dead && v.at?.blockId && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `the video in ${v.at.blockId} has no file to play in the copy` });
   if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {
     const c = copy.hover?.[k];

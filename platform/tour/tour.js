@@ -58,7 +58,7 @@
     '.pt-hidden .pt-dot{opacity:0;pointer-events:none}',
     '.pt-small .pt-dot,.pt-small .pt-pill,.pt-small .pt-card{display:none!important}',
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
-    '.pt-card{position:absolute;left:0;top:0;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
+    '.pt-card{position:absolute;left:0;top:0;z-index:4;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
     '.pt-page{margin-left:auto;padding-left:8px;font-size:12px;color:#6c6878;white-space:nowrap}',
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
@@ -96,7 +96,9 @@
     '.pt-cta svg{flex:none;width:14px;height:14px}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
-    '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
+    // The pill, and the controls that take its place during a Tour, sit above the pins: a pin scrolling past passes
+    // behind it (Jeremy, 2026-12-23). Notes and the panel stay above the pill, as before.
+    '.pt-pill{position:fixed;left:12px;bottom:12px;z-index:3;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
     // Option A (Jeremy, 2026-12-05): the button says what it is, a little larger on a computer.
     '.pt-pill-big{font-size:15px;padding:11px 18px 11px 14px;gap:10px}',
     '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
@@ -123,7 +125,7 @@
     '.pt-card.pt-ping::after{content:"";position:absolute;inset:-1px;border:2px solid currentColor;border-radius:inherit;pointer-events:none;opacity:0;animation:pt-ping .9s cubic-bezier(.2,.6,.3,1) .15s 2}',
     '@keyframes pt-ping{0%{opacity:.9;inset:-1px;border-width:3px}100%{opacity:0;inset:-18px;border-width:1px}}',
     '@media (prefers-reduced-motion:reduce){.pt-card.pt-ping::after{animation:none}}',
-    '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
+    '.pt-panel{position:fixed;left:12px;bottom:62px;z-index:4;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
     '.pt-small .pt-panel{display:none!important}',
@@ -215,7 +217,7 @@
       sels.forEach(function (q) {
         var e = null; try { e = document.querySelector(q); } catch (err) {}
         var x = e && tight(e); if (!x || (!x.width && !x.height)) return; x = inView(e, x);
-        parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big });
+        parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big, el: e });
         l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom);
       });
       // The note and pin go by the first part the owner picked that isn't a whole backdrop (a section, a full-width
@@ -379,12 +381,33 @@
       if (inView && (y < m || y + h > innerHeight - m)) rel = null;
     } else rel = null;
     if (!rel) {
-      var c = chooseSpot(A, w, h, (whole.parts || []).filter(function (x) { return !x.big && x !== A; }));
+      var c = chooseSpot(A, w, h, (whole.parts || []).filter(function (x) { return !x.big && x !== A; }).concat(kin(whole)));
       x = c.x; y = c.y;
       card._rel = { dx: x - A.l, dy: y - A.t, W: innerWidth, H: innerHeight, w: w, h: h };
     }
     card.style.transform = ''; card.style.left = x + 'px'; card.style.top = y + 'px';
     wire();
+  }
+  // The subject's own kin: the other cards of a row or grid the stop picks one of. A note on the next card reads as
+  // being about that card (Jeremy, 2026-12-23, Capital Group's history cards), so they are kept clear like text.
+  function kin(whole) {
+    var out = [];
+    (whole.parts || []).forEach(function (x) {
+      // Only for a card-sized part, and only siblings shaped like it: a row of like things, not a heading's neighbours.
+      var e = x.el; if (x.big || !e || !e.parentElement || x.w < 120 || x.h < 80) return;
+      [].forEach.call(e.parentElement.children, function (c) {
+        if (c === e || layer.contains(c)) return;
+        // Measured by what the card holds, not its box: cards in a row are often stretched to the tallest one.
+        var raw = c.getBoundingClientRect(), u = null;
+        [].forEach.call(c.children, function (d) { var z = d.getBoundingClientRect(); if (!z.width || !z.height) return; u = u ? { left: Math.min(u.left, z.left), top: Math.min(u.top, z.top), right: Math.max(u.right, z.right), bottom: Math.max(u.bottom, z.bottom) } : { left: z.left, top: z.top, right: z.right, bottom: z.bottom }; });
+        u = u || raw;
+        var q = inView(c, { left: Math.max(raw.left, u.left), top: Math.max(raw.top, u.top), right: Math.min(raw.right, u.right), bottom: Math.min(raw.bottom, u.bottom) });
+        // One slid out of sight behind its window is no card on screen.
+        if (c.tagName !== e.tagName || raw.width < x.w * 0.6 || raw.width > x.w * 1.6 || q.right - q.left > raw.width + 1 || q.right - q.left < x.w * 0.5 || q.bottom - q.top < 24 || q.bottom < 0 || q.top > innerHeight || q.right < 0 || q.left > innerWidth) return;
+        out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom });
+      });
+    });
+    return out.slice(0, 40);
   }
   // Text, pictures and controls on screen, as boxes a note should stay off. Anything as big as most of the window is a
   // backdrop, not a thing to avoid. Read only when a spot is being chosen.
@@ -401,9 +424,16 @@
       if (r.width * r.height > big && !(media && e.tagName !== 'IFRAME')) continue;
       // A saved widget is a sealed frame: we can't see its text, so it counts as text (2026-12-10).
       if (e.tagName === 'IFRAME') media = false;
-      if (getComputedStyle(e).visibility === 'hidden') continue;
+      // Hidden by a see-through parent (a closed pop-up's film) is not on screen.
+      if (!shown(e)) continue;
       out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, media: media });
     }
+    // Text is text whatever holds it: a site built with plain boxes (Webflow, custom builds) puts sentences straight in
+    // a div, which the list above misses, so every line of visible text on screen counts too, measured tight.
+    // And a site's own thin rules (a 1 px line between sections or columns) read as part of the page: a note laid
+    // across one looks dropped on the design (Jeremy, 2026-12-23, Capital Group). Crossing one is still better than
+    // sitting on a picture, and far better than covering text.
+    textRuns(out); rules(out);
     // The page's own panels too: boxes with a fill, a picture behind them, a border or a shadow (a card, a logo
     // grid's cells, a dark band). A note on blank page reads as a note; on a panel it reads as part of the site
     // (Jeremy, 2026-12-22). They count like pictures: avoided while open space is near, never worse than text.
@@ -422,9 +452,54 @@
       if (cs.visibility === 'hidden' || +cs.opacity < 0.2) continue;
       var fill = solid(cs.backgroundColor) && cs.backgroundColor !== bg, shot = cs.backgroundImage !== 'none';
       var line = ['Top', 'Right', 'Bottom', 'Left'].some(function (sd) { return parseFloat(cs['border' + sd + 'Width']) >= 1 && solid(cs['border' + sd + 'Color']); });
-      if (fill || shot || line || cs.boxShadow !== 'none') out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
+      if ((fill || shot || line || cs.boxShadow !== 'none') && shown(b)) out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
     }
     return out;
+  }
+  function shown(e) {
+    for (var a = e; a && a.nodeType === 1 && a !== document.body; a = a.parentElement) {
+      // A part still fading in counts (it is about to show); a closed pop-up (see-through and not taking clicks) doesn't.
+      var cs = getComputedStyle(a); if (cs.display === 'none' || cs.visibility === 'hidden' || (+cs.opacity < 0.05 && cs.pointerEvents === 'none')) return false;
+    }
+    return true;
+  }
+  function textRuns(out) {
+    var tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), t, n = 0, last = null, ok = false, rg = document.createRange();
+    while ((t = tw.nextNode()) && n < 3000) {
+      if (!/\S/.test(t.nodeValue)) continue;
+      var e = t.parentElement; if (!e || layer.contains(e) || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName)) continue;
+      if (e !== last) { last = e; var q = e.getBoundingClientRect(); ok = q.bottom > 0 && q.top < innerHeight && q.right > 0 && q.left < innerWidth && shown(e); }
+      if (!ok) continue;
+      rg.selectNodeContents(t); var rs = rg.getClientRects();
+      for (var i = 0; i < rs.length; i++) { var r = rs[i]; if (r.width < 2 || r.height < 4 || r.bottom < 0 || r.top > innerHeight) continue; n++; out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, media: false }); }
+    }
+  }
+  function rules(out) {
+    var all = document.querySelectorAll('hr,div,span,section,li,ul,a,header,footer,nav');
+    for (var i = 0, c = 0; i < all.length && c < 4000; i++) {
+      var e = all[i]; if (layer.contains(e)) continue;
+      var r = e.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      c++;
+      var thinH = r.height <= 3 && r.width >= 40, thinV = r.width <= 3 && r.height >= 40, cs;
+      if (thinH || thinV || e.tagName === 'HR') {
+        cs = getComputedStyle(e);
+        if ((solid(cs.backgroundColor) || parseFloat(cs.borderTopWidth) >= 1 || parseFloat(cs.borderLeftWidth) >= 1) && shown(e)) out.push({ l: r.left, t: r.top - 2, r: r.right, b: r.bottom + 2, media: false, rule: true });
+        continue;
+      }
+      // A box drawn with a border on one side only is a rule along that side.
+      if (r.width < 40 || r.height < 12) continue;
+      cs = getComputedStyle(e);
+      ['Top', 'Bottom', 'Left', 'Right'].forEach(function (sd) {
+        var w = parseFloat(cs['border' + sd + 'Width']); if (!(w >= 1) || !solid(cs['border' + sd + 'Color']) || cs['border' + sd + 'Style'] === 'none') return;
+        var all4 = ['Top', 'Bottom', 'Left', 'Right'].every(function (o) { return parseFloat(cs['border' + o + 'Width']) >= 1; });
+        if (all4) return;
+        if (sd === 'Top') out.push({ l: r.left, t: r.top - 2, r: r.right, b: r.top + w + 2, media: false, rule: true });
+        else if (sd === 'Bottom') out.push({ l: r.left, t: r.bottom - w - 2, r: r.right, b: r.bottom + 2, media: false, rule: true });
+        else if (sd === 'Left') out.push({ l: r.left - 2, t: r.top, r: r.left + w + 2, b: r.bottom, media: false, rule: true });
+        else out.push({ l: r.right - w - 2, t: r.top, r: r.right + 2, b: r.bottom, media: false, rule: true });
+      });
+    }
   }
   function solid(c) { var m = c && c.match(/[\d.]+/g); return !!m && (m.length < 4 || +m[3] > 0.5); }
   // The colour of the page behind everything: the body's, else the root's, else white.
@@ -453,29 +528,47 @@
         !hits(n, area, 12 * k) && !(pinBox && hits(n, pinBox, 4 * k)) && !(pillBox && hits(n, pillBox, 16 * k));
     }
     // How much of the note would lie on the page's text (and, in the first pass, its pictures).
-    function over(n, mediaOk) {
+    function over(n, pass) {
       var s = 0;
       for (var i = 0; i < busy.length; i++) {
-        var q = busy[i]; if (mediaOk && q.media) continue;
+        var q = busy[i]; if ((pass >= 1 && q.rule) || (pass >= 2 && q.media)) continue;
         var ix = Math.min(n.r, q.r + 8 * k) - Math.max(n.l, q.l - 8 * k), iy = Math.min(n.b, q.b + 8 * k) - Math.max(n.t, q.t - 8 * k);
         if (ix > 0 && iy > 0) s += ix * iy;
       }
       return s;
     }
+    // How far the line from the pin to a note at n would run over text, in 8 px steps: a line struck through a heading
+    // reads as crossing it out (2026-12-23, Torst's "Beyond the Beer").
+    var words = busy.filter(function (q) { return !q.media && !q.rule; });
+    function across(n) {
+      if (!pin) return 0;
+      var i16 = 16 * k, by = Math.min(Math.max(pin.y, n.t + i16), n.b - i16), e;
+      if (n.l >= pin.x) e = [n.l, by]; else if (n.r <= pin.x) e = [n.r, by]; else if (n.t >= pin.y) e = [pin.x, n.t]; else e = [pin.x, n.b];
+      var segs = [[pin.x, pin.y, pin.x, e[1]], [pin.x, e[1], e[0], e[1]]], hitsN = 0;
+      segs.forEach(function (g) {
+        var len = Math.abs(g[2] - g[0]) + Math.abs(g[3] - g[1]), steps = Math.floor(len / (8 * k));
+        for (var j = 1; j < steps; j++) {
+          var x = g[0] + (g[2] - g[0]) * j / steps, y = g[1] + (g[3] - g[1]) * j / steps;
+          if (Math.hypot(x - pin.x, y - pin.y) < 16 * k) continue;
+          for (var w2 = 0; w2 < words.length; w2++) { var q = words[w2]; if (x > q.l && x < q.r && y > q.t && y < q.b) { hitsN++; break; } }
+        }
+      });
+      return hitsN;
+    }
     // Nearest first; among equally near spots, the one level with the stop, so the line runs straight.
     function dist(n) { var dx = Math.max(A.l - n.r, n.l - A.r, 0), dy = Math.max(A.t - n.b, n.t - A.b, 0); return dx + dy * 1.3 + Math.abs((n.t + n.b) - (A.t + A.b)) * 0.15; }
-    // Open space first; then space with only pictures under it (never text); then, when every spot near the stop
-    // covers some text, the one that covers the least.
+    // Open space first; then across a thin rule of the site's; then space with only pictures under it (never text);
+    // then, when every spot near the stop covers some text, the one that covers the least.
     var best = null, bs = 1e18;
-    for (var pass = 0; pass < 3 && !best; pass++) {
+    for (var pass = 0; pass < 4 && !best; pass++) {
       cand.forEach(function (c) {
         var n = { l: c[0], t: c[1], r: c[0] + w, b: c[1] + h };
         if (!inside(n)) return;
-        var o = over(n, pass > 0);
-        if (pass < 2 && o > 0) return;
+        var o = over(n, pass);
+        if (pass < 3 && o > 0) return;
         // and on the pin's side of the stop where there's room, so the line from the pin stays short.
         var pd = pin ? Math.max(n.l - pin.x, pin.x - n.r, 0) + Math.max(n.t - pin.y, pin.y - n.b, 0) : 0;
-        var sc = (pass === 2 ? o * 4 : 0) + dist(n) + pd * 0.6 + c[2] * 6;
+        var sc = (pass === 3 ? o * 4 : 0) + dist(n) + pd * 0.6 + c[2] * 6 + across(n) * 30;
         if (sc < bs) { bs = sc; best = n; }
       });
     }
@@ -516,24 +609,39 @@
     var p = point(tour.spots[openIdx]); if (!p) return;
     var r = card.getBoundingClientRect(), k = scaleK();
     if (p.y < -20 || p.y > innerHeight + 20) return;
-    // When the note sits on the far side of what the stop is about, the line leaves from that side, so it never runs
-    // across the subject itself (Jeremy, 2026-12-18); the pin still marks it.
-    var Aw = areaOf(tour.spots[openIdx]), An = Aw && Aw.sel && Aw.anchor, e6 = 6 * k;
+    // When the note sits on the far side of what the stop is about, the line never runs across the subject itself
+    // (Jeremy, 2026-12-18): it goes round it, from the pin along the nearer edge to the note, so it still starts at
+    // the pin. A short stub from the subject's far side read as joined to nothing (Jeremy, 2026-12-23).
+    var Aw = areaOf(tour.spots[openIdx]), An = Aw && Aw.sel && Aw.anchor, e6 = 6 * k, i16 = 16 * k, pts = null, b;
+    function clampY(y) { return Math.min(Math.max(y, r.top + i16), r.bottom - i16); }
+    function clampX(x) { return Math.min(Math.max(x, r.left + i16), r.right - i16); }
     if (An) {
-      var cy = Math.min(Math.max((r.top + r.bottom) / 2, An.t + 4 * k), An.b - 4 * k), cx = Math.min(Math.max((r.left + r.right) / 2, An.l + 4 * k), An.r - 4 * k);
-      if (r.left >= An.r && p.x < An.r) p = { x: An.r + e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
-      else if (r.right <= An.l && p.x > An.l) p = { x: An.l - e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
-      else if (r.top >= An.b && p.y < An.b && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.b + e6 };
-      else if (r.bottom <= An.t && p.y > An.t && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.t - e6 };
+      var acrossX = (r.left >= An.r && p.x < An.r) || (r.right <= An.l && p.x > An.l);
+      var acrossY = !acrossX && ((r.top >= An.b && p.y < An.b) || (r.bottom <= An.t && p.y > An.t));
+      if (acrossX) {
+        var ye = (p.y - An.t <= An.b - p.y) ? Math.min(p.y, An.t - e6) : Math.max(p.y, An.b + e6), bx = r.left >= An.r ? r.left : r.right;
+        var by = clampY(ye);
+        pts = [[p.x, p.y], [p.x, ye]];
+        if (Math.abs(by - ye) < 2) pts.push([bx, ye]);
+        else { var mx = r.left >= An.r ? Math.max(An.r + e6, Math.min(bx - 14 * k, (An.r + bx) / 2)) : Math.min(An.l - e6, Math.max(bx + 14 * k, (An.l + bx) / 2)); pts.push([mx, ye], [mx, by], [bx, by]); }
+      } else if (acrossY) {
+        var xe = (p.x - An.l <= An.r - p.x) ? Math.min(p.x, An.l - e6) : Math.max(p.x, An.r + e6), byy = r.top >= An.b ? r.top : r.bottom;
+        var bxx = clampX(xe);
+        pts = [[p.x, p.y], [xe, p.y]];
+        if (Math.abs(bxx - xe) < 2) pts.push([xe, byy]);
+        else { var my = r.top >= An.b ? Math.max(An.b + e6, Math.min(byy - 14 * k, (An.b + byy) / 2)) : Math.min(An.t - e6, Math.max(byy + 14 * k, (An.t + byy) / 2)); pts.push([xe, my], [bxx, my], [bxx, byy]); }
+      }
+      if (pts) { pts = pts.filter(function (q, i) { return i === 0 || Math.abs(q[0] - pts[i - 1][0]) + Math.abs(q[1] - pts[i - 1][1]) > 0.5; }); b = pts[pts.length - 1]; }
     }
-    var a, b;
-    if (r.left >= p.x) b = [r.left, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
-    else if (r.right <= p.x) b = [r.right, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
-    else if (r.top >= p.y) b = [p.x, r.top];
-    else if (r.bottom <= p.y) b = [p.x, r.bottom];
-    else return;
+    if (!pts) {
+      if (r.left >= p.x) b = [r.left, clampY(p.y)];
+      else if (r.right <= p.x) b = [r.right, clampY(p.y)];
+      else if (r.top >= p.y) b = [p.x, r.top];
+      else if (r.bottom <= p.y) b = [p.x, r.bottom];
+      else return;
+      pts = Math.abs(b[1] - p.y) < 2 || Math.abs(b[0] - p.x) < 2 ? [[p.x, p.y], b] : [[p.x, p.y], [p.x, b[1]], b];
+    }
     if (phone() && Math.abs(b[1] - p.y) > 90 * k) return;
-    var pts = Math.abs(b[1] - p.y) < 2 || Math.abs(b[0] - p.x) < 2 ? [[p.x, p.y], b] : [[p.x, p.y], [p.x, b[1]], b];
     var ln = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     ln.setAttribute('points', pts.map(function (q) { return q.join(','); }).join(' '));
     ln.setAttribute('fill', 'none'); ln.setAttribute('stroke', getComputedStyle(card).color); ln.setAttribute('stroke-width', String(1.25 * k));

@@ -861,13 +861,17 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.fontShown &&
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.pinFor) { view.pinFor = null; sendMode(); if (view.id) copyPage(view.id); } });
 
 // A small form in a dialog (instead of the browser's prompt box). kind: issue | tour.
+// kind 'intro' is the Tour's intro card (a 'tour' row with meta.intro and no spot); editing one passes kind 'tour'.
 function noteDialog(kind, current, save) {
   const dlg = $('#dlg'), f = $('#dlgf');
-  const tour = kind === 'tour';
+  const intro = kind === 'intro' || !!current?.meta?.intro;
+  const tour = kind === 'tour' || intro;
   const fnote = kind === 'finding';
-  f.innerHTML = `<h2>${tour ? (current?.meta?.intro ? 'Intro card' : current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
-    ${tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
-    <label>${tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="4" required placeholder="${tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
+  // An intro card's title is optional: the card reads well as its words alone (Jeremy's Capital Group intro, 2026-12-23).
+  f.innerHTML = `<h2>${intro ? 'Intro card' : tour ? (current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
+    ${intro ? `<label>Title <span class="opt">optional</span><input name="title" value="${esc(current?.meta?.title || '')}" placeholder="The challenge in a few words"></label>`
+      : tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
+    <label>${intro ? 'Text' : tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="${intro ? 6 : 4}" required placeholder="${intro ? 'The project’s challenge and goals. Visitors read this before the stops.' : tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
     <div class="row end"><button class="btn secondary" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Save</button></div>`;
   f.onsubmit = (e) => { if (e.submitter?.value !== 'ok') return; const v = Object.fromEntries(new FormData(f));
     // Spaces alone used to close the box and save nothing, without a word (product QA, 2026-12-09).
@@ -1116,7 +1120,7 @@ function panel(c, review) {
     if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; markSaved({ id: pid }); store.setPinOrder(id, l); };
   P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => reorder(b.dataset.up, -1)));
   P.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => reorder(b.dataset.down, 1)));
-  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Tour stop saved'); }); }));
+  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast(p.meta?.intro ? 'Intro card saved' : 'Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
   on('#acc', () => oneAtATime(() => accept(id)));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));
@@ -1326,6 +1330,7 @@ function tourBody(c) {
     ${any ? `<p class="fgroup"><b>Your stops</b></p>${introBox(c)}${pinList(c, 'tour', { edit: true })}` : ''}`;
   const used = !!c.tourDraft;
   return `${used ? draftBox(c, 'status') : ''}${introBox(c)}
+    ${introOf(c) ? '' : `<p><button class="btn small secondary" id="addintro">${ic('plus')} Intro Card</button></p>`}
     <p>${pinButton('tour', `${ic('plus')} ${used ? 'Tour Stop Manually' : 'Tour Stop'}`)}</p>
     ${pinList(c, 'tour', { edit: true })}
     ${aiOffered(c) ? `<button class="tpath slim" data-tpath="ai"><span class="tpic">${SPARK}</span><span>Want a head start? <u>Generate with AI</u></span></button>` : ''}
@@ -1335,6 +1340,14 @@ function wireTourPath(c) {
   $('#panel').querySelectorAll('[data-tpath]').forEach((b) => (b.onclick = () => { view.tourPath = b.dataset.tpath; copyPage(c.id); }));
   const files = $('#tdfiles'); if (files) files.onclick = () => { view.draftFiles = true; copyPage(c.id); };
   const ce = $('#ctaedit'); if (ce) ce.onclick = () => { view.ctaOpen = true; copyPage(c.id); };
+  // "+ Intro Card" (Jeremy, 2026-12-23): a Tour drafted by hand gets the same intro card an AI draft offers, the first
+  // card visitors read. It has no spot on the page; the runner serves it with the stops (platform/runner.mjs syncServing).
+  const ai = $('#addintro');
+  if (ai) ai.onclick = () => noteDialog('intro', null, async (v) => {
+    if (introOf(c)) return toast('This Tour already has an intro card.');
+    const pid = await store.addPin(c.id, { kind: 'tour', body: v.body, meta: { intro: true, basis: 'designer', ...(v.title ? { title: v.title } : {}) } });
+    if (pid) { markSaved({ id: pid }); toast('Intro card saved'); }
+  });
 }
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
@@ -1361,11 +1374,12 @@ function draftBox(c, part) {
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
     <p class="fine">Keep the ones you like. Visitors only see what you keep.</p>
-    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
+    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true, introOf(c)) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
     ${sug.length > 1 ? '<p><button class="btn small secondary" id="tdall">Keep all</button></p>' : ''}</div>`;
 }
-const sugItem = (p, mark, intro) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
-  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button><button class="link" data-rm="${p.id}">Discard</button></span></li>`;
+// A Tour has one intro card: with one written by hand, the suggested intro replaces it instead of being kept beside it.
+const sugItem = (p, mark, intro, mine) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}${intro && mine ? `<button class="link" data-keep="${p.id}" data-swap="${mine.id}">Use instead of mine</button>` : `<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button>`}<button class="link" data-rm="${p.id}">Discard</button></span></li>`;
 // The kept intro card: first card of the Tour for visitors.
 function introBox(c) {
   const p = introOf(c);
@@ -1426,8 +1440,8 @@ function wireDraft(c) {
   const vc = $('#tdvoice'); if (vc) vc.onchange = () => { view.draftVoiceOff = !vc.checked; };
   const brm = $('#tdbriefrm'); if (brm) brm.onclick = () => { view.draftBrief = null; copyPage(c.id); };
   const all = $('#tdall');
-  if (all) all.onclick = () => store.keepAllPins(c.id).then(() => toast('Suggestions kept'));
-  P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = () => { markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
+  if (all) all.onclick = () => store.keepAllPins(c.id, { stopsOnly: !!introOf(c) }).then(() => toast('Suggestions kept'));
+  P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = async () => { if (b.dataset.swap) await store.removePin(c.id, b.dataset.swap); markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
   P.querySelectorAll('[data-skeep]').forEach((b) => (b.onclick = () => {
     const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
     noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });

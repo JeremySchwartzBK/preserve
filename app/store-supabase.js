@@ -243,7 +243,9 @@ export const store = {
   // The brand reader (schema-brand-audit.sql): ask for an address, then check on the answer every few seconds.
   brandAuditReady: () => auditOn,
   brandAudit: () => audit,
-  requestBrandAudit: (url) => rpc('request_brand_audit', { site: url || '' }).then(() => null, say),
+  // The page shows "Studying…" at once: until now it kept the old state for the first 2-second check, so the press
+  // looked like it did nothing and the field went back to its old address (Jeremy, 2026-12-23).
+  requestBrandAudit: (url) => rpc('request_brand_audit', { site: url || '' }).then(() => { audit = { ...(audit || {}), url: (url || '').trim(), state: 'queued', result: null, error: null, done: null }; return null; }, say),
   async checkBrandAudit() { const { data } = await sb.from('brand_audit').select(AUDIT_COLS).maybeSingle(); audit = data ? auditOf(data) : null; return audit; },
   brandFontsReady: () => fontsOn,
   brandIconReady: () => iconOn,
@@ -258,8 +260,11 @@ export const store = {
     const { error } = await sb.from('copy_pin').update({ kind: 'tour', ...(f ? { body: f.body, meta: f.meta } : {}) }).eq('id', pid).eq('kind', 'tour-draft');
     if (error) alert(say(error)); await refresh(); return !error;
   },
-  async keepAllPins(id) {
-    const { error } = await sb.from('copy_pin').update({ kind: 'tour' }).eq('copy_id', id).eq('kind', 'tour-draft');
+  // stopsOnly: the Tour already has an intro card, so a suggested intro stays a suggestion (one intro per Tour).
+  async keepAllPins(id, { stopsOnly } = {}) {
+    let q = sb.from('copy_pin').update({ kind: 'tour' }).eq('copy_id', id).eq('kind', 'tour-draft');
+    if (stopsOnly) q = q.not('block_id', 'is', null);
+    const { error } = await q;
     if (error) alert(say(error)); await refresh(); return !error;
   },
   setPageLeftOut: (id, pid, out) => rpc('set_page_left_out', { cid: id, pid, left_out: !!out }).then(() => null, say),
