@@ -198,6 +198,11 @@ export const OVERLAY_SELECTORS = [
   // HubSpot's cookie sheet (the older bar and the newer banner) and Hotjar's survey and feedback boxes, which their
   // services add to the page's body (Webflow held-back run, 2026-12-11: Carbon Crusher's HubSpot sheet covered the top
   // of the phone copy and its menu button; Adsecura's Hotjar "Feedback" tab stayed pinned to the phone copy).
+  // Osano's consent manager (the newer one, its window and dialog named osano-cm-): it fades up from the foot of the
+  // phone page a few seconds in, after the capture had marked what it drops, and the check's look at the live page saw
+  // it slide in where the copy rightly has nothing, and held Sendwave for a missing entrance twice (custom-built sites,
+  // rounds 5 and 6, 2026-12-24).
+  '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
