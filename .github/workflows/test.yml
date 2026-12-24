@@ -71,6 +71,9 @@ jobs:
       - name: Starting with just an email, and the ready email
         working-directory: platform/host
         run: node test-email-start.mjs
+      - name: Email numbers (opens, clicks, unsubscribes)
+        working-directory: platform/host
+        run: node test-email-track.mjs
       - name: Adobe Fonts check at submit
         working-directory: platform/host
         run: node test-adobe-sniff.mjs

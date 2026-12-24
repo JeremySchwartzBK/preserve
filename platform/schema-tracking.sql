@@ -396,3 +396,116 @@ select v.approved_at, 'accept', c.studio_id, c.id, jsonb_build_object('version',
 from copy_version v join copy c on c.id = v.copy_id
 where v.approved_at is not null
   and not exists (select 1 from funnel_event e where e.step = 'accept' and e.copy_id = c.id and (e.detail ->> 'version')::int = v.version);
+
+-- Email numbers (Jeremy, 2026-12-24): opens, clicks and unsubscribes, as counts and rates, by kind of email, tactic and
+-- week; bounces and spam complaints beside them. Every email we send through Resend is logged here with Resend's id
+-- (email_send); Resend's delivery reports arrive at the host's /resend-webhook (platform/host/src/email-track.js) and
+-- land in email_event, once each; unsubscribes come from our own one-click link and header (/unsubscribe).
+-- Open and click tracking is a per-domain switch in Resend: on for outreach and marketing, off for product emails
+-- (sign-in links, "Preserve is ready"), which report delivered, bounced and complained only. Opens are inflated by
+-- mail apps that open every message for privacy (Apple Mail), so clicks are the number to trust.
+create table if not exists email_send (
+  send_id text primary key,       -- our own id, made before sending, so the unsubscribe link can carry it
+  resend_id text unique,          -- Resend's id for the email, from its answer
+  kind text not null,             -- ready | refine | outreach | marketing | alert | ...
+  tactic text,                    -- for outreach and marketing: congrats | audit | partner | template-seller | ...
+  email text not null,
+  studio_id uuid references studio (id) on delete set null,
+  copy_id text,
+  sent_at timestamptz not null default now()
+);
+create index if not exists email_send_kind on email_send (kind, sent_at);
+create index if not exists email_send_email on email_send (email);
+alter table email_send enable row level security;
+revoke all on email_send from anon, authenticated;
+
+create table if not exists email_event (
+  id bigserial primary key,
+  hook_id text unique,            -- Resend's delivery id for the report, so a report sent twice counts once
+  resend_id text not null,
+  type text not null check (type in ('delivered', 'delivery_delayed', 'opened', 'clicked', 'bounced', 'complained', 'failed', 'suppressed', 'unsubscribed')),
+  at timestamptz not null default now(),
+  link text
+);
+create index if not exists email_event_send on email_event (resend_id, type);
+alter table email_event enable row level security;
+revoke all on email_event from anon, authenticated;
+
+-- Addresses that asked for no more outreach or marketing email. Product emails about their own Preserves still go.
+create table if not exists email_unsubscribe (
+  email text primary key,
+  at timestamptz not null default now(),
+  via text not null,              -- link | one-click | complaint | by-hand
+  resend_id text
+);
+alter table email_unsubscribe enable row level security;
+revoke all on email_unsubscribe from anon, authenticated;
+
+create or replace function record_email_send(sid text, rid text, k text, tac text, em text, s uuid default null, cid text default null) returns void language sql security definer set search_path = public as $$
+  insert into email_send (send_id, resend_id, kind, tactic, email, studio_id, copy_id)
+  values (sid, rid, clean_word(k, 40), clean_word(tac, 40), lower(trim(em)), s, cid)
+  on conflict (send_id) do nothing;
+$$;
+
+create or replace function record_email_event(hid text, rid text, typ text, at_ timestamptz, lnk text default null) returns void language plpgsql security definer set search_path = public as $$
+declare e text;
+begin
+  if typ not in ('delivered', 'delivery_delayed', 'opened', 'clicked', 'bounced', 'complained', 'failed', 'suppressed') or rid is null then return; end if;
+  insert into email_event (hook_id, resend_id, type, at, link) values (hid, rid, typ, coalesce(at_, now()), left(lnk, 500))
+  on conflict (hook_id) do nothing;
+  -- A spam complaint is the strongest unsubscribe there is.
+  if typ = 'complained' then
+    select email into e from email_send where resend_id = rid;
+    if e is not null then insert into email_unsubscribe (email, via, resend_id) values (e, 'complaint', rid) on conflict do nothing; end if;
+  end if;
+end $$;
+
+-- From the unsubscribe link or header: our id for the email (signed by the host), which says who and which email.
+create or replace function unsubscribe_email(sid text, how text) returns text language plpgsql security definer set search_path = public as $$
+declare e text; rid text;
+begin
+  select email, resend_id into e, rid from email_send where send_id = sid;
+  if e is null then return null; end if;
+  insert into email_unsubscribe (email, via, resend_id) values (e, case when how = 'one-click' then 'one-click' else 'link' end, rid) on conflict do nothing;
+  if rid is not null and not exists (select 1 from email_event where resend_id = rid and type = 'unsubscribed') then
+    insert into email_event (resend_id, type) values (rid, 'unsubscribed');
+  end if;
+  return e;
+end $$;
+
+-- Before any outreach or marketing send.
+create or replace function may_email(em text) returns boolean language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from email_unsubscribe where email = lower(trim(em)))
+$$;
+
+revoke execute on function record_email_send(text, text, text, text, text, uuid, text), record_email_event(text, text, text, timestamptz, text),
+  unsubscribe_email(text, text), may_email(text) from public, anon, authenticated;
+grant execute on function record_email_send(text, text, text, text, text, uuid, text), record_email_event(text, text, text, timestamptz, text),
+  unsubscribe_email(text, text), may_email(text) to preserve_runner;
+
+-- Counts and rates by week sent, kind and tactic. Each email counts once per kind of event (an email opened five times
+-- is one open). Rates are out of emails delivered; click-to-open is clicks out of opens.
+create or replace view email_weekly as
+with per as (
+  select s.send_id, s.kind, s.tactic, s.sent_at,
+    bool_or(e.type = 'delivered') as delivered, bool_or(e.type = 'opened') as opened, bool_or(e.type = 'clicked') as clicked,
+    bool_or(e.type = 'unsubscribed') as unsubscribed, bool_or(e.type = 'bounced') as bounced, bool_or(e.type = 'complained') as complained
+  from email_send s left join email_event e on e.resend_id = s.resend_id
+  group by s.send_id, s.kind, s.tactic, s.sent_at
+)
+select date_trunc('week', sent_at)::date as week, kind, coalesce(tactic, '') as tactic,
+  count(*) as sent,
+  count(*) filter (where delivered) as delivered,
+  count(*) filter (where opened) as opened,
+  count(*) filter (where clicked) as clicked,
+  count(*) filter (where unsubscribed) as unsubscribed,
+  count(*) filter (where bounced) as bounced,
+  count(*) filter (where complained) as complained,
+  round(100.0 * count(*) filter (where opened) / nullif(count(*) filter (where delivered), 0), 1) as open_rate_pct,
+  round(100.0 * count(*) filter (where clicked) / nullif(count(*) filter (where delivered), 0), 1) as click_rate_pct,
+  round(100.0 * count(*) filter (where clicked) / nullif(count(*) filter (where opened), 0), 1) as click_to_open_pct,
+  round(100.0 * count(*) filter (where unsubscribed) / nullif(count(*) filter (where delivered), 0), 1) as unsubscribe_rate_pct,
+  round(100.0 * count(*) filter (where bounced) / nullif(count(*), 0), 1) as bounce_rate_pct,
+  round(100.0 * count(*) filter (where complained) / nullif(count(*) filter (where delivered), 0), 2) as complaint_rate_pct
+from per group by 1, 2, 3;
+revoke all on email_weekly from anon, authenticated;
