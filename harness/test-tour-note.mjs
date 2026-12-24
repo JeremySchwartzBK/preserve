@@ -35,7 +35,10 @@ await desk.click('.pt-dot'); await desk.waitForTimeout(900);
 const note = await box(desk, '.pt-card');
 assert.ok(!meets(note, title), 'the note does not cover what the stop is about');
 assert.ok(!meets(note, await box(desk, '#copy')), 'nor the site\'s text');
-assert.equal(await desk.locator('.pt-wire polyline').count(), 2, 'a line joins the pin to the note (drawn with a soft edge under it)');
+assert.equal(await desk.locator('.pt-wire polyline').count(), 0, 'no line from the pin: the page frames the subject instead (Jeremy, 2026-12-24)');
+assert.ok(note.l <= 14 && note.b <= 900 - 50 && note.b >= 900 - 80, 'the note has one home, at the bottom left just above the Tour controls');
+const ctlBox = await box(desk, '.pt-ctl');
+assert.ok(note.b <= ctlBox.t, 'joined to the controls, above them');
 assert.equal(await desk.locator('.pt-card .pt-x').count(), 0, 'no close button: a click outside closes it');
 assert.match(await desk.locator('.pt-foot').textContent(), /1 of 2.*Next →/, 'the count and Next as a text link');
 const before = note.h;
@@ -47,7 +50,7 @@ assert.equal(await desk.locator('.pt-stop.pt-fits').count(), 1, 'a note that fit
 assert.match(await desk.locator('.pt-foot').textContent(), /2 of 2.*← Back.*Done/, 'Back on later stops; Done at the end with no Team');
 await desk.mouse.click(1400, 880); await desk.waitForTimeout(300);
 assert.equal(await desk.locator('.pt-card').count(), 0, 'a click outside closes the note');
-assert.equal(await desk.locator('.pt-wire polyline').count(), 0, 'and its line');
+assert.equal(await desk.locator('.pt-wire polyline').count(), 0, 'and no line is left');
 
 const phone = await (await browser.newContext({ ...devices['iPhone 14'] })).newPage();
 await phone.goto(base); await phone.waitForTimeout(400);
