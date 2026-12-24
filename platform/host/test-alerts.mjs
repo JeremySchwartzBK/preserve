@@ -42,3 +42,24 @@ assert.equal(sent.init.headers.authorization, 'Bearer k');
 assert.deepEqual(JSON.parse(sent.init.body).to, ['a@example.com', 'c@example.com']);
 await assert.rejects(sendAlert({ RESEND_API_KEY: 'k', ALERT_TO: 'a@example.com', ALERT_FROM: 'b@example.com' }, f, async () => ({ ok: false, status: 403, text: async () => 'nope' })), /403 nope/);
 console.log('alerts: all checks pass');
+
+// The runtime AI not answering (2026-12-23): said once just after it stops, again every AI_REPEAT_MIN while it stays down.
+{
+  const { aiDown, AI_REPEAT_MIN, WINDOW_MIN } = await import('./src/alerts.js');
+  const t = Date.parse('2026-12-23T12:00:00Z'), ago = (m) => new Date(t - m * 60000).toISOString();
+  const down = { ...calm, ai_jobs: [{ at: ago(90), vetted: { looked: 3, errors: 0 } }, { at: ago(10), vetted: { looked: 0, errors: 4 },
+    autoFix: { attempts: [{ kept: false, usd: 0, summary: '400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits."}}' }] } }], ai_drafts: [] };
+  const a = alertFor(down, null, t);
+  assert.match(a.subject, /AI not answering/);
+  assert.match(a.text, /NOT answering/);
+  assert.match(a.text, /usage limits/);
+  assert.match(a.text, /Claude Console/);
+  assert.equal(aiDown(down, t + 20 * 60000), null, 'said once, not every 15 minutes');
+  assert.ok(aiDown(down, t + (AI_REPEAT_MIN - 10 + 1) * 60000), 'said again while it stays down');
+  assert.equal(aiDown(down, t + (AI_REPEAT_MIN - 10 + WINDOW_MIN + 1) * 60000), null);
+  const fine = { ...down, ai_jobs: [...down.ai_jobs, { at: ago(2), vetted: { looked: 2, errors: 0 } }] };
+  assert.equal(alertFor(fine, null, t), null, 'answering again: nothing sent');
+  assert.equal(alertFor({ ...calm, ai_jobs: [], ai_drafts: [] }, null, t), null, 'a quiet day is not an outage');
+  assert.equal(alertFor(calm, null, t), null, 'an older state row without the AI fields');
+}
+console.log('alerts: AI checks pass');
