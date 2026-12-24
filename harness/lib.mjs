@@ -45,10 +45,11 @@ export async function watchPointerMarks(page) {
     for (const t of ['wheel', 'scroll']) window.addEventListener(t, () => { rolled = true; }, true);
     const arm = (ev) => {
       if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY;
-        // One move reaches the page as several events at one place (over, enter, move); on a slow machine they can come
-        // a task apart, so those right behind a real move are that move still, unless something has scrolled since.
-        // (Time alone, 80 ms, was too short for a loaded machine: a menu opened on mouseenter went unseen there.)
-        if (same && (rolled || scrollX !== sx || scrollY !== sy || performance.now() - lt > 400)) return;
+        // One move reaches the page as several events at one place (over, enter, move), and on a loaded machine the
+        // browser can tell the page what the pointer has come to rest on well after the move itself. All of that is
+        // the pointer's doing unless something has scrolled since. (A time limit, 80 ms and then 400 ms, was tried
+        // first: on a slow machine a menu opened on mouseenter still went unseen.)
+        if (same && (rolled || scrollX !== sx || scrollY !== sy)) return;
         if (!same) { lt = performance.now(); sx = scrollX; sy = scrollY; rolled = false; } }
       const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
     };
