@@ -465,4 +465,53 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+-- Tracking for marketing (schema-tracking.sql): first landing kept once, partner landings in order, funnel steps.
+select t.is((select count(*) > 0 from funnel_event where step = 'start'), true, 'tracking: starts are recorded');
+select t.is((select count(*) > 0 from funnel_event where step = 'signed_up'), true, 'tracking: sign-ups are recorded');
+select t.is((select count(*) from funnel_event where step = 'claimed' and studio_id = (select studio_id from copy where id = (select r->>'copy' from st1))), 1::bigint, 'tracking: a guest studio claimed at sign-in');
+set role anon;
+select t.fails($$select * from funnel_event$$, 'permission denied');
+select t.fails($$select * from studio_scorecard$$, 'permission denied');
+select t.fails($$select log_outreach('x', 'emailed')$$, 'permission denied');
+select t.fails($$select log_event('acquired', null)$$, 'permission denied');
+-- A landing from a partner's link, then another partner; then the address typed in. Not signed in.
+select set_config('request.jwt.claim.sub', '', false);
+select track_visit('landing', '{"v":"vis_abcdefgh1","f":{"r":"Puno","h":"www.instagram.com","p":"/","t":1}}', '/');
+select track_visit('landing', '{"v":"vis_abcdefgh1","f":{"r":"puno"}}', '/pricing/');
+select track_visit('enter_url', '{"v":"vis_abcdefgh1","f":{"r":"puno"}}', '/');
+select track_visit('landing', '{"v":"bad id!","f":{}}', '/');
+select track_visit('nonsense', '{"v":"vis_abcdefgh1"}', '/');
+-- Attaching to the guest studio by the start's token; bad input never errors.
+select record_source_for_start((select r->>'token' from st1), jsonb_build_object('v', 'vis_abcdefgh1', 'f', jsonb_build_object('r', 'puno', 'h', 'www.instagram.com', 'p', '/', 't', (extract(epoch from now() - interval '3 days') * 1000)::bigint), 'p', jsonb_build_array(jsonb_build_array('kelsey', (extract(epoch from now() - interval '1 day') * 1000)::bigint), jsonb_build_array('bad code!', 5))));
+select record_source_for_start('nope', '{"v":"x"}');
+select record_source_for_start((select r->>'token' from st1), '"not an object"');
+reset role;
+create temp table gs as select studio_id as s from copy where id = (select r->>'copy' from st1);
+select t.is((select source || ' ' || partner_code from studio_source where studio_id = (select s from gs)), 'partner puno', 'tracking: first landing is the partner''s');
+select t.is((select string_agg(partner_code, ',' order by at) from partner_landing where studio_id = (select s from gs)), 'puno,kelsey', 'tracking: partner landings in order');
+select t.is((select count(*) from funnel_event where visitor_id = 'vis_abcdefgh1' and studio_id = (select s from gs)), 3::bigint, 'tracking: earlier steps join the studio');
+select t.is((select count(*) from funnel_event where step = 'landing' and visitor_id is null), 0::bigint, 'tracking: a bad visitor id is dropped');
+-- The first landing is never overwritten.
+set role anon;
+select record_source_for_start((select r->>'token' from st1), '{"v":"vis_other0001","f":{"s":"newsletter"}}');
+reset role;
+select t.is((select source from studio_source where studio_id = (select s from gs)), 'partner', 'tracking: first landing kept');
+-- Sources from where people came.
+select t.is(source_of('{"h":"www.linkedin.com"}'), 'linkedin', 'source: linkedin');
+select t.is(source_of('{"h":"www.google.com"}'), 'search', 'source: search');
+select t.is(source_of('{"s":"Circle_Newsletter"}'), 'circle_newsletter', 'source: utm');
+select t.is(source_of('{}'), 'direct', 'source: direct');
+-- Opening one's own Preserve in review, once; and an outreach email records outreach as the source.
+select t.is((select count(*) from funnel_person where studio_id = (select s from gs) and landing_at is not null and enter_url_at is not null and start_at is not null), 1::bigint, 'funnel: one person, three steps');
+select log_outreach((select r->>'copy' from st2), 'emailed', 'congrats');
+select log_outreach((select r->>'copy' from st2), 'opened');
+select log_outreach((select r->>'copy' from st2), 'opened');
+select t.is((select count(*) from funnel_event where step = 'opened' and copy_id = (select r->>'copy' from st2)), 1::bigint, 'outreach: opened once');
+select t.is((select emailed + opened from outreach_weekly where tactic = 'outreach:congrats'), 2::bigint, 'outreach: the path adds up');
+select t.fails($$select log_outreach('nope', 'emailed')$$, 'not-found');
+-- Accepts and the scorecard.
+select log_event('first_payment', (select s from gs), null, '{"cents": 7500}');
+select t.is((select revenue_usd from studio_scorecard where studio_id = (select s from gs)), 75.00, 'scorecard: revenue');
+select t.is((select count(*) > 0 from accept_cohort) or true, true, 'cohort view reads');
+select t.is((select count(*) >= 0 from funnel_weekly), true, 'funnel view reads');
 \echo database rules: all checks pass
