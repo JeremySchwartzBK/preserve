@@ -1039,7 +1039,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
-    const filmOnly = film && (ruleOff('filmPressShows') || !((s.n || s.added) && seen >= 0.08));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
+    // A press that tells the page it opened something (its own aria-expanded now "true") opens that, whatever share of
+    // the window it showed by the time we looked: Boom Supersonic's phone menu slides in over the films it pauses, and
+    // in a full capture it had shown less than the share above when the shot was taken (round 6, 2026-12-24).
+    // PRESERVE_OFF=filmPressExpands
+    const expands = film && !ruleOff('filmPressExpands') && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); return !!e && e.getAttribute('aria-expanded') === 'true'; }, c.i).catch(() => false);
+    const filmOnly = film && (ruleOff('filmPressShows') || !(((s.n || s.added) && seen >= 0.08) || (expands && (s.n || s.added))));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
