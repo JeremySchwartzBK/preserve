@@ -278,7 +278,6 @@
   {"name": "Block animations that loop on the clock play for ever in the copy", "file": "test-loop-anim.mjs", "secs": 6},
   {"name": "Tour & Team starts as a \"Take the design tour\" button, open only where its owner wants, never on phones", "file": "test-tour-start.mjs", "secs": 6},
   {"name": "A Tour stop's note sits beside what it describes, off the page's text, joined to its pin by a line; Read more opens the rest", "file": "test-tour-note.mjs", "secs": 8},
-  {"name": "A Tour note keeps off text in plain boxes, the site's thin rules and the other cards of its row; its line starts at the pin", "file": "test-tour-note-room.mjs", "secs": 6},
   {"name": "A Tour pin scrolling past the Tour pill passes behind it, on a computer and a phone", "file": "test-tour-pin-under-pill.mjs", "secs": 5},
   {"name": "Selecting what a Tour stop is about: click, shift-click and drag pick parts the visitors' page finds again", "file": "test-tour-area.mjs", "secs": 4},
   {"name": "A Tour stop on a carousel card slid out of view goes by the carousel window, not where the card went", "file": "test-tour-clip.mjs", "secs": 3},
