@@ -2097,7 +2097,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2115,6 +2115,13 @@ export async function scrollReveals(page) {
     const take = (e) => {
       if (e.__pvRv) return;
       const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
+      // Only transitions: a script may be setting the look a little at a time, each step easing in over the part's
+      // own transition, so the first transition seen ends barely on its way (protected.eu's phone cards, a Webflow
+      // interaction under "transition: all 200ms": recorded as a fade from 0 to 0.065, and the copy kept them all but
+      // unseen; Webflow thread, 2026-12-24). The look is read frame by frame until it holds still instead, which
+      // gives a plain transition's course just as well. (Short ones only, a second at most: a long one is kept as the
+      // browser lists it, since the reading stops after four seconds.) PRESERVE_OFF=revealTransitionsTracked
+      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
@@ -2155,7 +2162,7 @@ export async function scrollReveals(page) {
       if (!vary.length) { delete e.__pvTr; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
-      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh };
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
       fresh++;
     };
     let active = 0;
@@ -2241,7 +2248,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2264,12 +2271,16 @@ export async function scrollReveals(page) {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
-    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    // A short transition read frame by frame (see track) is written as the frames it was seen in, which differ a little
+    // from part to part; alike parts are known instead by what it changes and how long it takes. Read alone, a part
+    // whose start lies a step's width either side of the window's foot came out a hair below 0, which the copy takes
+    // for an opening, and the part was simply there: insitro's phone pictures (custom-built sites, round 7, 2026-12-24).
+    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + (e.__pvRv.tt ? 'tt|' + e.__pvRv.tt : JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e])));
     for (const e of keep) { const o = e.__pvRv, d = (o.sh || []).reduce((t, [n, y]) => t + (keep.includes(n) ? y : 0), 0) / innerHeight; o.l += d; o.u += d; }
     const G = new Map();
     for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
     for (const e of keep) {
-      const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
+      const o = e.__pvRv, b = G.get(sig(e)); let f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2; if (o.tt && f < 0 && f > -0.05) f = 0;
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
     }
     // An entrance that plays once may be spent before this scan: the capture has scrolled the page before, and a part
@@ -2426,7 +2437,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2461,7 +2472,10 @@ export async function markIntros(page) {
       // will hold, so the hand-over does not shift it.
       const near = (p) => { if (p === 'opacity') return Math.abs(parseFloat(c[p]) - parseFloat(last[p])) < 0.03; if (p !== 'transform') return false; try { const A = new DOMMatrix(c[p] === 'none' ? '' : c[p]), B = new DOMMatrix(last[p] === 'none' ? '' : last[p]); return Math.hypot(A.e - B.e, A.f - B.f) < 6; } catch { return false; } };
       const off = l.a[0].pe ? [] : Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]));
-      if (off.length && !(tied && l.a.length === 1 && off.every(near))) continue;
+      // (Also where the opening is two animations, one for the fade and one for the rise, as Hadrian's headline words are
+      // on some loads: the scroll record had them a hair from fully seen and the copy opened with them simply there;
+      // custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=introTiedSplit)
+      if (off.length && !(tied && (l.a.length === 1 || splitOk) && off.every(near))) continue;
       for (const p of off) last[p] = c[p];
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
     }
@@ -2479,7 +2493,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
