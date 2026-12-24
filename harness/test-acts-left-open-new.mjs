@@ -1,6 +1,8 @@
 // A menu an app framework draws while our pointer travels over its button, before the press of ours begins, and that
 // is still open once all presses are undone, is hidden where it is: no press counted it as its own, so nothing closed
 // it, and Harvey's Login menu was saved open over the desktop copy's header (custom-built sites, round 4, 2026-12-23).
+// So is a layer faded all the way out that still takes taps, at any stacking (Pluto Aerospace's open-menu header,
+// left at opacity 0 over the menu button; round 8, 2026-12-24; PRESERVE_OFF=leftFaintNew).
 // A layer that was there from the start, and one the page's own code drew without a framework, stay as they are.
 // Usage: node test-acts-left-open-new.mjs
 import assert from 'node:assert/strict';
@@ -20,7 +22,8 @@ header{position:relative;height:60px;background:#eee}.login{position:absolute;ri
 function own(e){e['__reactFiber$t']={};return e}
 var drawn=false,pressed=false;document.addEventListener('pointermove',function(ev){if(drawn||!pressed)return;drawn=true;
 var m=own(document.createElement('ul'));m.className='menu';m.textContent='US EU AU';document.querySelector('.wrap').appendChild(m);
-var x=document.createElement('div');x.className='badge';x.id='plain';x.style.top='130px';x.textContent='Plain';document.body.appendChild(x);});
+var x=document.createElement('div');x.className='badge';x.id='plain';x.style.top='130px';x.textContent='Plain';document.body.appendChild(x);
+var f=own(document.createElement('div'));f.className='faint';f.style.cssText='position:absolute;left:0;top:0;width:300px;height:60px;opacity:0';f.innerHTML='<button>Close</button>';document.querySelector('header').appendChild(f);});
 document.querySelector('.tog').addEventListener('click',function(){pressed=true;document.querySelector('.panel').classList.toggle('on')});
 </script></body></html>`;
 
@@ -36,7 +39,8 @@ try {
   const l = await look();
   assert.equal(await page.evaluate(() => !!document.querySelector('.menu')), true, 'the pointer drew the menu during the presses');
   assert.equal(l.menu, false, 'the menu left open is hidden: ' + JSON.stringify(rec));
-  assert.equal(rec.leftOpenNew, 1, 'and counted');
+  assert.equal(rec.leftOpenNew, 2, 'and counted, with the see-through layer: ' + rec.leftOpenNew);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.faint')).display), 'none', 'the see-through layer that takes taps is hidden');
   assert.equal(l.old, true, 'a layer there from the start stays');
   if (l.plain !== undefined && await page.evaluate(() => !!document.getElementById('plain'))) assert.equal(l.plain, true, 'one drawn without a framework stays');
   assert.ok((rec.states || []).some((s) => /tog/.test(s.what)), 'other presses are kept as before');
