@@ -943,6 +943,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
+    const fp0 = films0 ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('data-pv-fplay'))).catch(() => null) : null;
     // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
     // sits in is not what the press is for, see "film" below.)
     const filmsSeen0 = films0 && !ruleOff('filmOpensWithPress') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; for (let e = v; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.05) return false; } return true; })).catch(() => null) : null;
@@ -1404,6 +1405,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // the window shows, and stops it when the window closes; the saved film stood there waiting for its own play
     // button. PRESERVE_OFF=filmPlaysOnOpen)
     if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen, note]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) { if (note) v.setAttribute('data-pv-fplay', ''); v.pause(); } else v.play().catch(() => {}); } }), [films0, filmsSeen0, !ruleOff('filmPlaysOnOpen')]).catch(() => {});
+    // (Only for a press that is kept: one left out has no window in the copy to start the film, which stood still
+    // for good. Gensler's phone hero, whose arrow presses were left out, kept two of its slide films waiting so; custom-
+    // built sites, round 6, 2026-12-24. PRESERVE_OFF=fplayKeptOnly)
+    if (!keep && fp0 && !ruleOff('fplayKeptOnly')) await page.evaluate((fp0) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < fp0.length && !fp0[k]) v.removeAttribute('data-pv-fplay'); }), fp0).catch(() => {});
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
         const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
