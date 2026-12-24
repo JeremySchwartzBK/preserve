@@ -497,6 +497,11 @@ export function snapshotDom() {
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     // (One the site itself shut down before the page is saved is known by what was noted while it ran: noteSwipers.)
     const w = el.swiper || el.__pvSwiper; if (!w || !w.params) continue;
+    // A Swiper in its "CSS mode" has the browser scroll its row, and the row recorder has taken that row and its arrows
+    // as a row the browser scrolls (data-pv-scr). Marked as a Swiper too, the copy slid the same row a second way, by
+    // a transform, on top of a row a visitor can also scroll: Primitive Skate's reviews (Shopify working set,
+    // 2026-12-24). Such a row is the browser's, and the copy's row player moves it. PRESERVE_OFF=nativeSwiperRow
+    if (window.__pvNativeRow && w.params.cssMode) { const wr = [...el.children].find((c) => c.matches('.swiper-wrapper, [data-pv-sw-w]')); if (wr && wr.hasAttribute('data-pv-scr') && document.querySelector('[data-pv-scr-by]')) continue; }
     // A site may tell Swiper its own names for the row and the slides ("wrapperClass", "slideClass"; usual where the
     // slides come from a Webflow collection list, whose boxes carry Webflow's names): our slider script and the steps
     // here knew a row and its slides only by Swiper's names, so such a slideshow stood still with dead arrows (CIM, a
@@ -6452,7 +6457,7 @@ export async function capture(url, outDir) {
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
