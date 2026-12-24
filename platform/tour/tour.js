@@ -44,8 +44,7 @@
     // Plum style (2026-11-20): our own copies of Inter and Newsreader, under names no site uses, served by the viewer.
     '@font-face{font-family:"Preserve Inter";src:url(/_p/fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}',
     '@font-face{font-family:"Preserve Newsreader";src:url(/_p/fonts/newsreader.woff2) format("woff2");font-weight:500;font-display:swap}',
-    '.pt-dim{position:fixed;left:0;top:0;width:0;height:0;border-radius:10px;pointer-events:none;opacity:0;transition:opacity .45s ease;box-shadow:0 0 0 200vmax rgba(0,0,0,.42);filter:blur(14px)}',
-    '.pt-dim.pt-dim-light{box-shadow:0 0 0 200vmax rgba(24,22,30,.16);filter:blur(22px)}',
+    '.pt-dim{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .45s ease}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.pt-dot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
     '.pt-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
@@ -681,15 +680,40 @@
     return true;
   }
   function undim() { clearTimeout(dimTimer); dimFor = -1; if (dimEl) dimEl.style.opacity = 0; }
+  // Every part the owner selected is lit, each through its own soft-edged opening in the dim (Jeremy, 2026-12-24: with
+  // several parts selected, only one was highlighted). A stop with only a pin lights the block the pin sits on.
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function sv(tag, at) { var e = document.createElementNS(SVGNS, tag); for (var a in at) e.setAttribute(a, at[a]); return e; }
+  function litBoxes(s) {
+    var A = areaOf(s);
+    if (A && A.sel && A.parts && A.parts.length) return A.parts;
+    var S = subjectBox(s); return S ? [S] : [];
+  }
   function dimAround(i) {
-    if (!dimEl) { dimEl = el('div', 'pt-dim'); dimEl.setAttribute('aria-hidden', 'true'); layer.insertBefore(dimEl, layer.firstChild); }
-    dimEl.classList.toggle('pt-dim-light', lightPage(subjectBox(tour.spots[i])));
-    dimFor = i; var pad = 14 * scaleK();
+    if (!dimEl) {
+      dimEl = sv('svg', { 'class': 'pt-dim', 'aria-hidden': 'true' });
+      var defs = dimEl.appendChild(sv('defs', {}));
+      var blur = defs.appendChild(sv('filter', { id: 'pt-dim-soft', x: '-50%', y: '-50%', width: '200%', height: '200%' }));
+      dimEl._blur = blur.appendChild(sv('feGaussianBlur', { stdDeviation: '10' }));
+      var mask = defs.appendChild(sv('mask', { id: 'pt-dim-mask', maskUnits: 'userSpaceOnUse' }));
+      dimEl._all = mask.appendChild(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: '#fff' }));
+      dimEl._holes = mask.appendChild(sv('g', { fill: '#000', filter: 'url(#pt-dim-soft)' }));
+      dimEl._shade = dimEl.appendChild(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', mask: 'url(#pt-dim-mask)' }));
+      layer.insertBefore(dimEl, layer.firstChild);
+    }
+    var s = tour.spots[i], light = lightPage(subjectBox(s)), k = scaleK();
+    // A light page is dimmed less, with a softer edge, so it doesn't turn grey around the site's white boxes.
+    dimEl._shade.setAttribute('fill', light ? 'rgba(24,22,30,.16)' : 'rgba(0,0,0,.42)');
+    dimEl._blur.setAttribute('stdDeviation', String((light ? 11 : 7) * k));
+    dimFor = i; var pad = 14 * k, last = '';
     (function follow() {
       if (dimFor !== i) return;
-      var S = subjectBox(tour.spots[i]); if (!S) return undim();
-      dimEl.style.left = (S.l - pad) + 'px'; dimEl.style.top = (S.t - pad) + 'px';
-      dimEl.style.width = (S.r - S.l + 2 * pad) + 'px'; dimEl.style.height = (S.b - S.t + 2 * pad) + 'px';
+      var B = litBoxes(s); if (!B.length) return undim();
+      var key = B.map(function (b) { return [b.l, b.t, b.r, b.b].map(Math.round).join(','); }).join('|');
+      if (key !== last) {
+        last = key; dimEl._holes.textContent = '';
+        B.forEach(function (b) { dimEl._holes.appendChild(sv('rect', { x: b.l - pad, y: b.t - pad, width: b.r - b.l + 2 * pad, height: b.b - b.t + 2 * pad, rx: 10 * k })); });
+      }
       requestAnimationFrame(follow);
     })();
     requestAnimationFrame(function () { if (dimFor === i) dimEl.style.opacity = 1; });
