@@ -6602,8 +6602,10 @@ export async function capture(url, outDir) {
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
+    // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
+    // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
+    if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
