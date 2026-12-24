@@ -44,6 +44,8 @@
     // Plum style (2026-11-20): our own copies of Inter and Newsreader, under names no site uses, served by the viewer.
     '@font-face{font-family:"Preserve Inter";src:url(/_p/fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}',
     '@font-face{font-family:"Preserve Newsreader";src:url(/_p/fonts/newsreader.woff2) format("woff2");font-weight:500;font-display:swap}',
+    '.pt-dim{position:fixed;left:0;top:0;width:0;height:0;border-radius:10px;pointer-events:none;opacity:0;transition:opacity .45s ease;box-shadow:0 0 0 200vmax rgba(0,0,0,.42);filter:blur(14px)}',
+    '.pt-dim.pt-dim-light{box-shadow:0 0 0 200vmax rgba(24,22,30,.16);filter:blur(22px)}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.pt-dot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
     '.pt-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
@@ -344,7 +346,7 @@
       // Grown back by k in an embed so a pin is the same size however much the page is shrunk (see fit).
       d.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' + (k !== 1 ? ' scale(' + k + ')' : '');
       tone(d, p);
-      var framing = card && openIdx >= 0 && !phone() && card.classList.contains('pt-stop') && (i !== openIdx || !smallSubject(s));
+      var framing = card && openIdx >= 0 && !phone() && card.classList.contains('pt-stop') && i !== openIdx; // the open stop's pin always shows (Jeremy, 2026-12-24)
       d.style.visibility = (framing || p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
     });
     // The site's own menu is open: step out of the way entirely.
@@ -577,6 +579,7 @@
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
     openIdx = -1; atEnd = false;
     if (wireSvg) wireSvg.innerHTML = '';
+    if (typeof undim === 'function') undim();
     if (pill) pill.update();
   }
   function showCard(i, build) {
@@ -620,12 +623,6 @@
   // than most of the window), or for a stop that only has a pin, the page block the pin sits on.
   // Bottom of a docked note: where the Tour button sits, 12 px from the bottom (the note holds the controls).
   var DOCK_GAP = 12;
-  // Whether a stop's subject is a small detail among many: then, and only then, its pin shows while the stop is open,
-  // to say "I mean this, not that". A larger subject is plain once the page has framed it (Jeremy, 2026-12-24).
-  function smallSubject(s) {
-    var S = subjectBox(s); if (!S) return true;
-    return (S.r - S.l) * (S.b - S.t) < innerWidth * innerHeight * 0.08;
-  }
   function subjectBox(s) {
     var A = areaOf(s); if (!A) return null;
     if (A.sel) return A.h <= innerHeight * 0.8 || !A.anchor ? A : A.anchor;
@@ -667,8 +664,40 @@
     var want = h <= room ? top + (room - h) * 0.4 : top;
     glide(scrollY + S.t - want, then);
   }
+  // When a stop opens on a computer, the rest of the page dims for a moment so what the stop is about stands out, then
+  // the page comes back to normal after 2.5 seconds (Jeremy, 2026-12-24). A light page is dimmed less, with a soft edge,
+  // so it doesn't turn grey around the site's white boxes. The dim never takes taps.
+  var dimEl = null, dimFor = -1, dimTimer = 0;
+  // Whether the page around a subject is light: the first painted background behind its middle (the page's own when
+  // nothing nearer is painted).
+  function lightPage(S) {
+    var stack = S ? document.elementsFromPoint((S.l + S.r) / 2, Math.max(1, Math.min(innerHeight - 1, (S.t + S.b) / 2))) : [];
+    stack = stack.filter(function (e) { return !layer.contains(e); }).concat([document.body, document.documentElement]);
+    // Everything under that point, nearest first, so a site's own background layer counts before the page's.
+    for (var n = 0; n < stack.length; n++) {
+      var m = getComputedStyle(stack[n]).backgroundColor.match(/[\d.]+/g);
+      if (m && !(m.length > 3 && +m[3] < 0.5)) return (m[0] * 299 + m[1] * 587 + m[2] * 114) / 1000 > 140;
+    }
+    return true;
+  }
+  function undim() { clearTimeout(dimTimer); dimFor = -1; if (dimEl) dimEl.style.opacity = 0; }
+  function dimAround(i) {
+    if (!dimEl) { dimEl = el('div', 'pt-dim'); dimEl.setAttribute('aria-hidden', 'true'); layer.insertBefore(dimEl, layer.firstChild); }
+    dimEl.classList.toggle('pt-dim-light', lightPage(subjectBox(tour.spots[i])));
+    dimFor = i; var pad = 14 * scaleK();
+    (function follow() {
+      if (dimFor !== i) return;
+      var S = subjectBox(tour.spots[i]); if (!S) return undim();
+      dimEl.style.left = (S.l - pad) + 'px'; dimEl.style.top = (S.t - pad) + 'px';
+      dimEl.style.width = (S.r - S.l + 2 * pad) + 'px'; dimEl.style.height = (S.b - S.t + 2 * pad) + 'px';
+      requestAnimationFrame(follow);
+    })();
+    requestAnimationFrame(function () { if (dimFor === i) dimEl.style.opacity = 1; });
+    clearTimeout(dimTimer);
+    dimTimer = setTimeout(function () { if (dimFor !== i) return; dimEl.style.opacity = 0; setTimeout(function () { if (dimFor === i) dimFor = -1; }, 500); }, 2500);
+  }
   function bringIntoView(i, then, tapped) {
-    if (!phone()) return frameIt(i, then, tapped);
+    if (!phone()) { undim(); return frameIt(i, function () { then(); if (openIdx === i) dimAround(i); }, tapped); }
     var s = tour.spots[i], p = point(s);
     if (!p) return then();
     var k = scaleK(), top = Math.max(innerHeight * 0.05, headerBottom() + 16 * k);
