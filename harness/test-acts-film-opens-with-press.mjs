@@ -24,7 +24,8 @@ document.querySelector('.shut').addEventListener('click', function () { pop.clas
 
 const browser = await launch();
 const record = async (off) => {
-  if (off) process.env.PRESERVE_OFF = 'filmOpensWithPress'; else delete process.env.PRESERVE_OFF;
+  // (Off with filmPressShows too: a press that also shows a large part of the page is kept on that ground alone.)
+  if (off) process.env.PRESERVE_OFF = 'filmOpensWithPress,filmPressShows'; else delete process.env.PRESERVE_OFF;
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
   await ctx.addInitScript(LISTEN_INIT);

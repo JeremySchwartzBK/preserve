@@ -41,5 +41,12 @@ assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;heigh
 assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390, off: true }), [], 'the tab stays with the switch off');
 assert.deepEqual(await page(tab('site-banner', 'left:0;right:0;top:0;height:300px'), { width: 390 }), [], "a big pinned part of the site's own element");
 assert.deepEqual(await page(tab('site-pill', 'left:150px;top:100px;width:90px;height:40px'), { width: 390 }), [], 'a small pinned part high in the middle');
+const glia = (label, css = 'right:10px;bottom:10px;width:60px;height:60px', z = 2147483647, extra = '') => `<div style="position:absolute;z-index:${z}"><div id="tab" style="position:fixed;${css}"><div role="button" tabindex="0" aria-label="${label}" aria-haspopup="dialog"><svg width="20" height="20"></svg><div>${label}</div>${extra}</div></div></div>`;
+assert.deepEqual(await page(glia("Let's talk!"), { width: 390 }), ['tab'], "a chat service's launcher drawn in the page (B1 Bank's Glia tab)");
+assert.deepEqual(await page(glia("Let's talk!"), { width: 390, off: true }), [], 'the launcher stays with the switch off');
+assert.deepEqual(await page(glia('Menu'), { width: 390 }), [], 'a pinned control named for something else');
+assert.deepEqual(await page(glia("Let's talk!", 'right:10px;bottom:10px;width:60px;height:60px', 5), { width: 390 }), [], 'one in a low layer');
+assert.deepEqual(await page(glia('Chat with us', 'right:10px;bottom:10px;width:60px;height:60px', 2147483647, '<a href="/contact">Contact</a>'), { width: 390 }), [], 'one with a link of the page\'s own');
+assert.deepEqual(await page(glia("Let's talk!", 'left:150px;top:300px;width:90px;height:60px'), { width: 390 }), [], 'one in the middle of the window');
 await browser.close();
 console.log('chat bubble: ok');

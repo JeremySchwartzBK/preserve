@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { rewriteUrls } from './server.mjs';
-import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss } from './lib.mjs';
+import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss, UNHOLD_CSS } from './lib.mjs';
 export { wbandCss };
 import { ruleOff } from './rules.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
@@ -512,6 +512,7 @@ const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
+[].forEach.call(g.querySelectorAll('[data-pv-cur-x]'),function(e){e.remove()});
 // A part the site draws differently at another window width is saved once per width (capture.mjs "data-pv-wband"),
 // and each of the twins is this gallery, with its number and its own arrows. Every twin bound every arrow, the first
 // one, hidden at this width, took the press and stopped it, and the arrows of the one that shows did nothing (an
@@ -1163,6 +1164,30 @@ export function wistiaFilms($) {
   });
   return n;
 }
+// A play button the site laid over its film (Guardian Direct's posterShield, a textless "Play video: …" button over its
+// Wistia box, 2026-12-23): a press lands on that button, outside the film's box, so the stand-in never started. A
+// textless button or role=button labelled play/video/film/watch, beside the box within four levels and holding no
+// film of its own, is tied to the box (data-pv-embed-go). Other platforms only. PRESERVE_OFF=embedCover
+export function embedCovers($) {
+  if (!otherPlatform() || ruleOff('embedCover')) return 0;
+  let n = 0, k = 0;
+  $('[data-pv-embed]:not([data-pv-embed-auto])').each((_, el) => {
+    const box = $(el); let up = box, hit = null;
+    for (let i = 0; i < 4 && !hit; i++) {
+      up = up.parent(); if (!up.length || up.is('body')) break;
+      up.find('button,[role="button"]').each((_, c) => {
+        if (hit) return; const b = $(c);
+        if (b.closest('[data-pv-embed]').length || b.find('[data-pv-embed]').length || b.closest('a[href]').length) return;
+        if (b.text().replace(/\s+/g, '')) return;
+        const say = `${b.attr('aria-label') || ''} ${b.attr('title') || ''} ${b.attr('class') || ''}`;
+        if (/play|video|film|watch|poster/i.test(say)) hit = b;
+      });
+    }
+    if (!hit || hit.attr('data-pv-embed-go')) return;
+    const key = box.attr('data-pv-embed-key') || `e${k++}`; box.attr('data-pv-embed-key', key); hit.attr('data-pv-embed-go', key); n++;
+  });
+  return n;
+}
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -1174,7 +1199,7 @@ if(c.m)f.src+=c.p==='youtube'?'&mute=1':'&muted=1';if(c.l)f.src+=c.p==='youtube'
 f.setAttribute('allow','autoplay; fullscreen; picture-in-picture; encrypted-media');f.setAttribute('allowfullscreen','');f.setAttribute('data-pv-runtime','');f.title=c.t||'Video';
 f.setAttribute('style','position:absolute;left:0;top:0;width:100%;height:100%;border:0;z-index:2');
 if(getComputedStyle(box).position==='static')box.style.position='relative';box.appendChild(f);if(hand&&f.focus)f.focus()}
-function hit(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed]:not([data-pv-embed-auto])');if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
+function hit(e){var t=e.target&&e.target.closest?e.target:null,b=t&&t.closest('[data-pv-embed]:not([data-pv-embed-auto])'),g=!b&&t&&t.closest('[data-pv-embed-go]');if(g){b=document.querySelector('[data-pv-embed-key="'+g.getAttribute('data-pv-embed-go')+'"]:not([data-pv-embed-auto])');if(b){g.style.setProperty('pointer-events','none','important');g.style.setProperty('opacity','0','important')}}if(!b)return;e.preventDefault();e.stopPropagation();start(b,1)}
 document.addEventListener('click',hit,true);
 if(window.IntersectionObserver){var io=new IntersectionObserver(function(l){l.forEach(function(x){var b=x.target;if(x.isIntersecting)start(b);else if(b.__pv){var f=b.querySelector('iframe[data-pv-runtime]');if(f)f.remove();b.__pv=0}})});
 [].forEach.call(document.querySelectorAll('[data-pv-embed-auto]'),function(b){io.observe(b)})}
@@ -1507,8 +1532,16 @@ arm()})();</script>`;
 // Sets of parts that step between places and pause there (capture.mjs steppingSets, data-pv-cycle): every T ms each
 // child moves to the next place, sliding over d ms. A child starts from the place nearest where it was saved, so a copy
 // saved mid-step still opens on a rest. Not with reduced motion.
+// A part that goes round from one end of a row out of sight to the other, also out of sight, jumps there instead of
+// sliding back across the frame: AvroKO's hero row of eight photos, each placed a frame's width apart, slid its last
+// photo back over the whole row every time the row came round (Jeremy's review, 2026-12-23). One that is in sight at
+// either end still slides (ramp.com's fan of cards). PRESERVE_OFF=cycleWrapJump
+// One whose own arrows were found is also dragged by mouse and swiped on a phone: it follows the pointer a little and
+// steps on release past 40 px, the way AvroKO's hero springs to the next photo. The drag starts anywhere over the
+// set's visible box, since a layer the site lays over it can take the press (AvroKO's phone hero), and locks to
+// sideways after 6 px so an up-and-down swipe still scrolls the page. PRESERVE_OFF=cycleDrag
 const CYCLE_SCRIPT = `<script id="preserve-cycle">(function(){
-var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,wrapJump=${!ruleOff('cycleWrapJump')},drag=${!ruleOff('cycleDrag')};
 [].forEach.call(document.querySelectorAll('[data-pv-cycle]'),function(p){var c;try{c=JSON.parse(p.getAttribute('data-pv-cycle'))}catch(x){return}
 if(!c||!c.places||!c.m||!(c.T>0))return;var K=[].slice.call(p.children).filter(function(e){return e.hasAttribute('data-pv-cyc')}),n=c.places.length;if(K.length!==n)return;
 var at=K.map(function(e){return +e.getAttribute('data-pv-cyc')});
@@ -1517,7 +1550,22 @@ if(c.places[0].t){var used={},near=K.map(function(e){var a=xy(getComputedStyle(e
 var map={t:'transform',o:'opacity',vis:'visibility',z:'z-index'};
 function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',slide?'transform '+c.d+'ms cubic-bezier(.3,0,.2,1),opacity '+c.d+'ms ease':'none','important');for(var k in q)s.setProperty(map[k],q[k],'important')}
 K.forEach(function(e,i){put(e,at[i],false)});if(still)return;
-setInterval(function(){if(document.hidden)return;K.forEach(function(e,i){at[i]=c.m[at[i]];put(e,at[i],true)})},c.T);
+var clip=function(){for(var a=p;a&&a!==document.body;a=a.parentElement){var s=getComputedStyle(a);if(s.overflowX!=='visible'||s.overflowY!=='visible'||s.clipPath!=='none')return a.getBoundingClientRect()}return p.getBoundingClientRect()};
+var off=function(r,C){return r.right<=C.left+1||r.left>=C.right-1||r.bottom<=C.top+1||r.top>=C.bottom-1};
+var inv=[];c.m.forEach(function(x,j){inv[x]=j});
+function go(dir){var C=clip();K.forEach(function(e,i){var j=dir<0?inv[at[i]]:c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(c.places[at[i]].t),w=xy(c.places[j].t),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})}
+var tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
+if(c.id!=null)[].forEach.call(document.querySelectorAll('[data-pv-cycn]'),function(b){var q=b.getAttribute('data-pv-cycn').split(':');if(+q[0]!==c.id)return;var dir=+q[1]||1,a=b.closest('a[href]'),h=null;b.style.cursor='pointer';
+b.addEventListener('pointerdown',function(){if(a&&a.hasAttribute('href')){h=a.getAttribute('href');a.removeAttribute('href');setTimeout(function(){if(h!=null){a.setAttribute('href',h);h=null}},600)}},true);
+b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();go(dir);clearInterval(tick);tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
+var sc=document.querySelector('[data-pv-cycscope="'+c.id+'"]');if(sc)(window.__pvTpR||[]).forEach(function(r){if(r.n===K.length&&r.parts.some(function(e){return sc.contains(e)}))r.step(dir)})},true)});
+if(drag&&c.id!=null&&document.querySelector('[data-pv-cycn^="'+c.id+':"]')){var d0=null,dx=0,lock=0,eat=0,box=function(){var C=clip(),r=p.getBoundingClientRect();return{left:Math.max(C.left,r.left),right:Math.min(C.right,r.right),top:Math.max(C.top,r.top),bottom:Math.min(C.bottom,r.bottom)}};
+addEventListener('pointerdown',function(ev){if(ev.button||(ev.target.closest&&ev.target.closest('[data-pv-cycn],input,textarea,select')))return;var R=box();if(ev.clientX<R.left||ev.clientX>R.right||ev.clientY<R.top||ev.clientY>R.bottom)return;d0={x:ev.clientX,y:ev.clientY};dx=0;lock=0;clearInterval(tick)},true);
+addEventListener('pointermove',function(ev){if(!d0)return;var x=ev.clientX-d0.x,y=ev.clientY-d0.y;if(!lock&&Math.abs(x)+Math.abs(y)>6)lock=Math.abs(x)>Math.abs(y)?1:-1;if(lock!==1)return;dx=x;p.style.setProperty('translate',(dx*.35).toFixed(1)+'px 0','important');if(ev.cancelable)ev.preventDefault()},{capture:true,passive:false});
+var up=function(){if(!d0)return;var was=lock===1?dx:0;d0=null;lock=0;p.style.removeProperty('translate');clearInterval(tick);tick=setInterval(function(){if(!document.hidden)go(1)},c.T);if(Math.abs(was)>40){eat=Date.now();go(was<0?1:-1);
+var sc=document.querySelector('[data-pv-cycscope="'+c.id+'"]');if(sc)(window.__pvTpR||[]).forEach(function(r){if(r.n===K.length&&r.parts.some(function(e){return sc.contains(e)}))r.step(was<0?1:-1)})}};
+addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true);addEventListener('click',function(ev){if(eat&&Date.now()-eat<400){eat=0;ev.preventDefault();ev.stopPropagation()}},true);
+p.style.setProperty('touch-action','pan-y');}
 });
 })();</script>`;
 
@@ -2749,6 +2797,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     playingState($);
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
+    // A page a smooth-scrolling library held in place, let go in the capture (lib.mjs unholdPage): let go here too.
+    if ($('html[data-pv-unheld]').length && $('[data-pv-held]').length) $('head').append(`<style id="pv-unhold">${UNHOLD_CSS}</style>`);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
     // inside the file point at the copy, and the browser then refuses the whole file: the copy came out with no
     // styles at all (Kelly Agency, Webflow round 0, 2026-12-09). The copy serves its own files; the fingerprint goes.
@@ -2986,6 +3036,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('openedFilms')) openedFilms($);
       if (!ruleOff('embedFilms')) embedFilms($);
       wistiaFilms($);
+      embedCovers($);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
