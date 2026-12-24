@@ -415,6 +415,43 @@ export async function passEntryScreens(page) {
   return passed;
 }
 
+// A page a smooth-scrolling library holds in place: the window itself cannot scroll (<html> and <body> overflow
+// hidden, or nothing below the window), and the whole page sits in one box pinned to the window (position fixed),
+// which the library's own code moves up as the wheel turns (Locomotive Scroll's smooth mode puts main.app so on
+// AvroKO's page; GSAP's ScrollSmoother holds its wrapper the same way). Our capture scrolls with the window, so
+// nothing below the first screen was seen as a visitor reaches it, and the copy, which runs none of that code, could
+// not be scrolled at all (a hand-run Preserve, 2026-12-23). The box is let go: it stands in the page's flow, the
+// window scrolls, and the library's moves of the box are overridden. Marked (data-pv-held on the box, data-pv-unheld
+// on <html>) so the copy lets it go the same way (build.mjs). The same on every look at the live page. Runs in the
+// page -> the box's tag and class, or '' when the page is not held.
+export function findHeldPage() {
+  const de = document.documentElement, b = document.body; if (!b) return '';
+  if (de.hasAttribute('data-pv-unheld')) return 'already';
+  const h = getComputedStyle(de), bs = getComputedStyle(b), vh = innerHeight, vw = innerWidth;
+  const cannot = /hidden|clip/.test(h.overflowY) || /hidden|clip/.test(bs.overflowY) || Math.max(de.scrollHeight, b.scrollHeight) <= vh + 50;
+  if (!cannot) return '';
+  const words = (b.innerText || '').length; if (words < 200) return '';
+  let box = null;
+  for (const e of b.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+    if (e.closest('[data-preserve-promo]')) continue;
+    const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < vw * 0.8 || r.height < vh + 300) continue;
+    if ((e.innerText || '').length < words * 0.5) continue;
+    box = e; break;
+  }
+  if (!box) return '';
+  box.setAttribute('data-pv-held', ''); de.setAttribute('data-pv-unheld', '');
+  return box.tagName.toLowerCase() + (box.classList[0] ? '.' + box.classList[0] : '');
+}
+export const UNHOLD_CSS = 'html[data-pv-unheld],html[data-pv-unheld] body{overflow:visible!important;height:auto!important}html[data-pv-unheld] [data-pv-held]{position:relative!important;transform:none!important;inset:auto!important}';
+// PRESERVE_OFF=unholdPage. Other platforms only. -> what was let go, or ''.
+export async function unholdPage(page) {
+  if (!otherPlatform() || ruleOff('unholdPage')) return '';
+  const got = await page.evaluate(findHeldPage).catch(() => '');
+  if (got) { await addStyle(page, UNHOLD_CSS); await sleep(300); }
+  return got === 'already' ? '' : got;
+}
+
 // A phone page with something wider than the screen gets a wider layout window in the browser (Gaia Baby: one banner
 // picture 480 px wide made the window 481 by 1039 on a 390 by 844 phone): a pinned section a "window" tall is taller,
 // the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
@@ -455,6 +492,7 @@ export async function hideOverlays(page) {
   // whose sign-up layer had locked it was photographed one window tall, and the copy, which scrolls, was held for
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
+  await unholdPage(page).catch(() => '');  // a page a smooth-scrolling library holds, let go as in the capture
   await addStyle(page, OVERLAY_HIDE_CSS);
   await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
@@ -850,6 +888,24 @@ export function markPromos() {
     const frames = e === f ? [f] : [...e.querySelectorAll('iframe')];
     if (frames.some((x) => /youtube|youtu\.be|vimeo|wistia|loom\.com|google\.[a-z.]+\/maps|maps\.google|spotify|soundcloud|mapbox/i.test(x.getAttribute('src') || ''))) continue;
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
+  // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
+  // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned
+  // box in a lower corner, in a very high layer, around a control that opens a dialog and is named for talking, with
+  // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
+    let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
+    if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
+    const r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (area < 400 || area > innerWidth * innerHeight * 0.08) continue;
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    let z = 0; for (let a = e; a && a !== document.documentElement; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0);
+    if (z < 1000 || e.querySelector('a[href],input,textarea,select,video,canvas')) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
   // A feedback service's tab: an add-on's own element put at the end of the page (a name with a dash, under <body>),
