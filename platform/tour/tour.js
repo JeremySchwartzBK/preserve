@@ -66,6 +66,12 @@
     '.pt-end .pt-group:first-child{margin-top:4px}',
     '.pt-end .pt-title{margin-right:24px}',
     // On a computer a stop's note has one home, joined to the Tour controls at the bottom left (Jeremy, 2026-12-24).
+    '.pt-cbar{display:flex;align-items:center;gap:2px;margin:12px -8px -4px;padding-top:6px;border-top:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:500}',
+    '.pt-cbar .pt-count{flex:1;text-align:center;opacity:.75}',
+    '.pt-cbar .pt-cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font:500 16px/1 "Preserve Inter",system-ui,sans-serif;color:inherit}',
+    '.pt-cbar .pt-cb:hover,.pt-cbar .pt-cb:focus-visible{background:rgba(127,127,127,.16)}',
+    '.pt-cbar .pt-cb[disabled]{opacity:.3;cursor:default;background:none}',
+    '.pt-cbar .pt-cx{font-size:13px;margin-left:2px}',
     '.pt-card.pt-dock{position:fixed;left:12px!important;top:auto!important;transform-origin:left bottom}',
     '.pt-card.pt-sheet{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;position:fixed}',
     // A Tour stop's note (Jeremy, 2026-12-15/18): a quiet callout that sits beside what it describes, joined to it by a
@@ -611,8 +617,8 @@
   // stops the scroll where it can. A pin the visitor taps where they can already see it leaves the page where it is.
   // What a stop is about, as a box on screen: the owner's selection (its first part when the whole selection is taller
   // than most of the window), or for a stop that only has a pin, the page block the pin sits on.
-  // Bottom of a docked note: above the Tour controls (12 px from the bottom, about 40 tall) with a small gap.
-  var DOCK_GAP = 62;
+  // Bottom of a docked note: where the Tour button sits, 12 px from the bottom (the note holds the controls).
+  var DOCK_GAP = 12;
   // Whether a stop's subject is a small detail among many: then, and only then, its pin shows while the stop is open,
   // to say "I mean this, not that". A larger subject is plain once the page has framed it (Jeremy, 2026-12-24).
   function smallSubject(s) {
@@ -740,9 +746,10 @@
         more.className = 'pt-link pt-more';
         // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
         // Read more then sits under the note, above the button, since it belongs to the note (Jeremy, 2026-12-18).
+        var cta = null;
         if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
           more.className += ' pt-more-solo'; c.appendChild(more);
-          var cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
+          cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
           cta.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>');
           cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
           c.appendChild(cta);
@@ -761,7 +768,20 @@
         else if ((tour.credits || []).length) nav.appendChild(link('Team \u2192', toTalent, 'pt-next'));
         else nav.appendChild(link('Done', close, 'pt-next'));
         foot.appendChild(nav);
-        c.appendChild(foot);
+        if (phone()) c.appendChild(foot);
+        else {
+          // On a computer the note and the Tour controls are one card (Jeremy, 2026-12-24, the framing mock-up):
+          // the title and note, then ← N of M → ✕ along its foot. Read more stays with the note, above the button.
+          if (!more.parentNode || more.parentNode === foot) { more.className += ' pt-more-solo'; if (cta && cta.parentNode) c.insertBefore(more, cta); else c.appendChild(more); }
+          var nextFn = last ? function () { goTo(homeId, 'pt-end'); } : i < n - 1 ? function () { open(i + 1, false, true); } : (tour.credits || []).length ? toTalent : null;
+          var bar = el('div', 'pt-cbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Tour controls');
+          function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
+          bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
+          bar.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
+          bar.appendChild(cb('\u2192', last ? 'Back to home' : i < n - 1 ? 'Next' : 'Team', nextFn)).classList.add('pt-next');
+          bar.appendChild(cb('\u2715', 'End tour', close)).classList.add('pt-cx');
+          c.appendChild(bar);
+        }
         c._after = function () { if (!body || body.scrollHeight <= body.clientHeight + 1) c.classList.add('pt-fits'); };
       });
     }, tapped);
@@ -782,8 +802,8 @@
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
       var on = openIdx >= 0 && !hidden && !phone() && !panel && n;
-      ctl.style.display = on ? '' : 'none';
-      if (on) controls(openIdx, n);
+      // On a computer the controls live inside the open stop's note (pt-cbar), so the separate bar stays hidden.
+      ctl.style.display = 'none';
       pill.style.display = !on && (n || c) ? '' : 'none';
       pill.innerHTML = '';
       pill.appendChild(el('i'));
