@@ -5675,7 +5675,7 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
     c.setAttribute('data-preserve-cf', String(k++)); } return k; }).catch(() => 0);
   for (let i = 0; i < out.seen && i < 8 && out.kept < maxFilms; i++) {
     if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
-    const res = await page.evaluate(async ([i, maxS, canStep, stepMs]) => {
+    const res = await page.evaluate(async ([i, maxS, canStep, stepMs, clipOn]) => {
       const mark = document.querySelector(`[data-preserve-cf="${i}"]`); if (!mark) return null;
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // A drawing some sites keep as a still while it is off screen and swap for a live one when it comes into view:
@@ -5742,7 +5742,18 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       }
       const sc = Math.min(1, 1280 / Math.max(c.width, c.height)), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
       const K = document.createElement('canvas'); K.width = W; K.height = H; const kx = K.getContext('2d');
-      const once = () => { try { if (bg) { kx.fillStyle = bg; kx.fillRect(0, 0, W, H); } else kx.clearRect(0, 0, W, H); kx.drawImage(c, 0, 0, W, H); } catch {} };
+      // A see-through drawing is filmed on a colour, so its film is solid where the drawing was clear, and what the
+      // page shows through those clear parts is hidden in the copy: a row of pictures drawn over their own captions,
+      // arrows and progress line, all gone under the film (Brandworks' hero, Webflow working set, 2026-12-23). The
+      // edges where nothing was drawn in any picture of the film are noted, and the copy trims the film to the rest
+      // (export-static.mjs, clip-path). One cell of room is left, and a thin edge is not worth a trim.
+      // PRESERVE_OFF=filmClip
+      const CN = 64, ck = document.createElement('canvas'); ck.width = CN; ck.height = CN; const cx = ck.getContext('2d', { willReadFrequently: true }), cov = new Uint8Array(CN * CN);
+      const seenAt = () => { if (!bg || !clipOn) return; try { cx.clearRect(0, 0, CN, CN); cx.drawImage(c, 0, 0, CN, CN); const d = cx.getImageData(0, 0, CN, CN).data; for (let j = 0; j < CN * CN; j++) if (d[j * 4 + 3] > cov[j]) cov[j] = d[j * 4 + 3]; } catch {} };
+      const clipOf = () => { if (!bg || !clipOn) return null; const row = (y) => { for (let q = 0; q < CN; q++) if (cov[y * CN + q] > 12) return true; return false; }, col = (q) => { for (let y = 0; y < CN; y++) if (cov[y * CN + q] > 12) return true; return false; };
+        let t = 0, b = 0, l = 0, r = 0; while (t < CN && !row(t)) t++; if (t === CN) return null; while (!row(CN - 1 - b)) b++; while (!col(l)) l++; while (!col(CN - 1 - r)) r++;
+        const out = [t, r, b, l].map((n) => { const f = Math.max(0, n - 1) / CN; return f >= 0.05 ? Math.round(f * 1000) / 10 : 0; }); return out.some(Boolean) ? out : null; };
+      const once = () => { try { if (bg) { kx.fillStyle = bg; kx.fillRect(0, 0, W, H); } else kx.clearRect(0, 0, W, H); kx.drawImage(c, 0, 0, W, H); seenAt(); } catch {} };
       // Filmed picture by picture where the drawing lets us: a film made as time passes holds only the pictures the
       // machine managed to draw, and a machine with no graphics card draws a heavy one about ten times a second, so
       // the film showed each picture three times over and the copy's background moved in jerks where live is smooth
@@ -5778,7 +5789,7 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
         else { if (hadNow) P.now = oNow; else delete P.now; window.Date = OD; window.requestAnimationFrame = oRAF; }
         window.cancelAnimationFrame = oCAF;
         for (const cb of q.values()) window.requestAnimationFrame(cb);
-        if (ok && frames.length >= 30) { window.__pvFilmFrames = frames; return { T: Math.round(frames.length * dt), looped: looped && frames.length === N, w: W, h: H, bg, stepped: frames.length }; }
+        if (ok && frames.length >= 30) { window.__pvFilmFrames = frames; return { T: Math.round(frames.length * dt), looped: looped && frames.length === N, w: W, h: H, bg, clip: clipOf(), stepped: frames.length }; }
       }
       let on = true; const paint = () => { if (!on) return; once(); requestAnimationFrame(paint); }; paint();
       let url = null;
@@ -5791,8 +5802,8 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
         url = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(null); f.readAsDataURL(blob); });
       } catch (e) { on = false; return { why: 'cannot be filmed: ' + String(e.message).slice(0, 80) }; }
       if (!url || url.length < 2000) return { why: 'nothing filmed' };
-      return { T: Math.round(T), looped, w: W, h: H, bg, url };
-    }, [i, maxSeconds, canStep, stepMs]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+      return { T: Math.round(T), looped, w: W, h: H, bg, clip: clipOf(), url };
+    }, [i, maxSeconds, canStep, stepMs, !ruleOff('filmClip')]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
     if (!res) continue;
     if (!res.url && !res.stepped) { out.left.push(res); continue; }
     const still = await page.evaluate((i) => document.querySelector(`[data-preserve-cf="${i}"]`)?.getAttribute('data-preserve-canvas'), i).catch(() => null);
@@ -5816,8 +5827,8 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       await page.evaluate(() => { delete window.__pvFilmFrames; }).catch(() => {});
       fs.rmSync(dir, { recursive: true, force: true });
       if (!made) { for (const f of [full, full.replace(/\.webm$/, '.mp4')]) fs.rmSync(f, { force: true }); out.left.push({ why: 'pictures could not be put together' }); continue; }
-      await page.evaluate(([i, f]) => document.querySelector(`[data-preserve-cf="${i}"]`)?.setAttribute('data-preserve-film', f), [i, file]).catch(() => {});
-      out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: true, stepped: res.stepped, ...(res.bg ? { on: res.bg } : {}) });
+      await page.evaluate(([i, f, clip]) => { const e = document.querySelector(`[data-preserve-cf="${i}"]`); if (!e) return; e.setAttribute('data-preserve-film', f); if (clip) e.setAttribute('data-preserve-film-clip', clip.join(' ')); }, [i, file, res.clip || null]).catch(() => {});
+      out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: true, stepped: res.stepped, ...(res.bg ? { on: res.bg } : {}), ...(res.clip ? { clip: res.clip } : {}) });
       continue;
     }
     fs.writeFileSync(full, Buffer.from(res.url.split(',')[1], 'base64'));
@@ -5830,8 +5841,8 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
       await ffmpeg(['-i', full, '-an', '-vf', 'fps=30', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '36', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', tmp]);
       fs.renameSync(tmp, full); both = true;
     } catch { for (const f of [full.replace(/\.webm$/, '.mp4'), full.replace(/\.webm$/, '.tmp.webm')]) if (!both) fs.rmSync(f, { force: true }); }
-    await page.evaluate(([i, f]) => document.querySelector(`[data-preserve-cf="${i}"]`)?.setAttribute('data-preserve-film', f), [i, file]).catch(() => {});
-    out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: both, ...(res.bg ? { on: res.bg } : {}) });
+    await page.evaluate(([i, f, clip]) => { const e = document.querySelector(`[data-preserve-cf="${i}"]`); if (!e) return; e.setAttribute('data-preserve-film', f); if (clip) e.setAttribute('data-preserve-film-clip', clip.join(' ')); }, [i, file, res.clip || null]).catch(() => {});
+    out.kept++; out.films.push({ T: res.T, looped: res.looped, w: res.w, h: res.h, bytes: fs.statSync(full).size, mp4: both, ...(res.bg ? { on: res.bg } : {}), ...(res.clip ? { clip: res.clip } : {}) });
   }
   await page.evaluate((y) => { document.querySelectorAll('[data-preserve-cf]').forEach((e) => e.removeAttribute('data-preserve-cf')); scrollTo(0, y); }, y0).catch(() => {});
   if (out.seen) await sleep(300);

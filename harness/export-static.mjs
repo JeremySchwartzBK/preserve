@@ -570,7 +570,10 @@ for (const layout of ['desktop', 'mobile']) {
       srcs.push(`<source src="a/${fn}" type="${type}">`);
     }
     if (srcs.length) {
-      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+      // A film of a see-through drawing is solid where the drawing was clear: it is trimmed to the part that was ever
+      // drawn on (capture.mjs canvasFilms notes the clear edges), so what the page shows around it is seen again.
+      const fc = ($(el).attr('data-preserve-film-clip') || '').split(' ').map(Number), trim = fc.length === 4 && fc.every((n) => n >= 0 && n < 100) && fc.some(Boolean) ? `;clip-path:inset(${fc.map((n) => n + '%').join(' ')})` : '';
+      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none${trim}" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
       stills.push({ layout, src: 'canvas film', replaced: true });
       continue;
     }

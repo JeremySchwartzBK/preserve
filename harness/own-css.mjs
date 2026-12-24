@@ -55,6 +55,14 @@ export const REAL_SWIPERS_BACK = () => {
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
 
+// A page that loads itself again when its window changes width ("on resize, if the width changed, reload": a snippet
+// site builders paste in so their own code starts afresh) left in the middle of our work: every look at other widths
+// ended with "Execution context was destroyed", no styles of ours were written, and the copy kept the site's own
+// (greaterstudio.com and capitalgroupdc.com, Webflow, 2026-12-23). Once a page of ours has loaded, it stays: a move
+// of the whole page to any address is refused. PRESERVE_OFF=ownCssStay
+const stayPut = async (page) => { if (ruleOff('ownCssStay')) return; await page.route('**/*', (route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? route.abort('aborted') : route.fallback())).catch(() => {}); };
+
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const ENGINE = fs.readFileSync(new URL('./own-css-engine.js', import.meta.url), 'utf8');
@@ -176,6 +184,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(1200);
@@ -238,6 +247,7 @@ async function layoutCss(base, stage, layout, report) {
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
     await swipersBack();
@@ -1114,6 +1124,7 @@ export async function shots(base, layout, name) {
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/${name}`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
     // Every image loaded before the photo, so lazy loading can't make the two differ.
     await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 15000)), Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }); }))]));
     // Animated pictures (GIFs saved as animated WebP) held on their first frame in both photos: otherwise each photo

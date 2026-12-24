@@ -505,6 +505,14 @@ const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
+// A part the site draws differently at another window width is saved once per width (capture.mjs "data-pv-wband"),
+// and each of the twins is this gallery, with its number and its own arrows. Every twin bound every arrow, the first
+// one, hidden at this width, took the press and stopped it, and the arrows of the one that shows did nothing (an
+// Instagram feed add-on's row, Webflow working set, 2026-12-23). Each twin takes the controls inside its own twin
+// only, and a press on a shared control is left to the twin that shows. Off: window.__pvNoBandCtl
+var wb=!window.__pvNoBandCtl&&g.closest?g.closest('[data-pv-wband]'):null;
+function ctl(q){var l=[].slice.call(document.querySelectorAll(q));return wb?l.filter(function(b){var v=b.closest('[data-pv-wband]');return !v||v===wb}):l}
+function away(){return !!wb&&!g.getClientRects().length}
 var steps=cfg.steps||[],n=steps.length;if(n<2&&!(n&&cfg.strip&&cfg.strip.drift))return;
 // (Not a copy of a part that the site made at another window width and that is saved hidden, capture.mjs "born":
 // it carries its original's number, took its place here, and the carousel moved the hidden copies while the
@@ -548,8 +556,8 @@ if(i){var to=decl(scale(s[1]||'',e));for(var k in first[j])if(!(k in to))e.style
 for(k in to){var v=to[k],imp=/!important$/.test(v);e.style.setProperty(k,v.replace(/\\s*!important$/,''),imp?'important':'')}}
 var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in a1)e.setAttribute(a,a1[a]);wfit(e);if(tr)tr(e,j);
 });clone.forEach(function(x){x[0].setAttribute('style',scale(x[1],x[0]));wfit(x[0])});sk=null;order(i);fitH();lab(i)}
-var labEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
-var markEl=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
+var labEl=[];[].forEach.call(ctl('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
+var markEl=[];[].forEach.call(ctl('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
 function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
 (cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;var kp=e.getAttribute('data-pv-gal-keep')||'',v=t[i]?t[i]+(kp?(/;\\s*$/.test(t[i])?'':';')+kp:''):kp;if(v)e.setAttribute('style',v);else e.removeAttribute('style')})}
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
@@ -637,13 +645,13 @@ function move(dd){var to=lim((tgt!==null?tgt:Math.round(pos))+dd);
 if(S.inf&&S.loop){var c0=S.cur[0],sh=to<c0?S.loop:to>=c0+S.loop?-S.loop:0;if(sh){pos+=sh;to+=sh}}
 tgt=to;run(to,S.ease?S.ease.ms:600,rec)}
 function step(d){move(d*S.by)}
-function bindS(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();step(d);auto()},true)})}
+function bindS(sel,d){[].forEach.call(ctl('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){if(away())return;e.preventDefault();e.stopImmediatePropagation();step(d);auto()},true)})}
 bindS('data-pv-gal-next',1);bindS('data-pv-gal-prev',-1);
 // A strip's slide pickers (its dots): each goes to the place its slide was saved at, the short way round where the
 // strip goes round. They were marked and never wired here, so the dots of all three of Salesboat's slideshows did
 // nothing in the copy (Webflow working set, 2026-12-23). Off with window.__pvNoStripPick set before this script.
-if(cfg.pick&&!window.__pvNoStripPick)[].forEach.call(document.querySelectorAll('[data-pv-gal-pick^="'+cfg.id+':"]'),function(b){var k=cfg.pick[+b.getAttribute('data-pv-gal-pick').split(':')[1]];if(!(k>=0)||S.cur[k]==null)return;
-b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();var dd=S.cur[k]-(tgt!==null?tgt:Math.round(pos));if(S.inf){var M=S.loop||N;dd=((dd%M)+M)%M;if(dd>M/2)dd-=M}if(dd)move(dd);auto()},true)});
+if(cfg.pick&&!window.__pvNoStripPick)[].forEach.call(ctl('[data-pv-gal-pick^="'+cfg.id+':"]'),function(b){var k=cfg.pick[+b.getAttribute('data-pv-gal-pick').split(':')[1]];if(!(k>=0)||S.cur[k]==null)return;
+b.addEventListener('click',function(e){if(away())return;e.preventDefault();e.stopImmediatePropagation();var dd=S.cur[k]-(tgt!==null?tgt:Math.round(pos));if(S.inf){var M=S.loop||N;dd=((dd%M)+M)%M;if(dd>M/2)dd-=M}if(dd)move(dd);auto()},true)});
 var timer=null;function auto(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;timer=setTimeout(function tick(){if(!document.hidden&&!d0)step(1);timer=setTimeout(tick,cfg.auto)},cfg.auto)}
 var d0=null,drag=false;
 if(S.drag){g.addEventListener('pointerdown',function(e){if(e.button||(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]')))return;d0={x:e.clientX,y:e.clientY,on:false,p:pos};drag=false},true);
@@ -721,16 +729,16 @@ function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))
 if(kin[i]===kin[cur]&&i!==cur){var k=0;while(kin[i]===kin[cur]&&k++<n)i=(i+(d>0?1:n-1))%n;if(kin[i]===kin[cur])i=(cur+(d>0?1:n-1))%n}
 if(d<0){var k2=0;while(kin[(i-1+n)%n]===kin[i]&&(i-1+n)%n!==cur&&k2++<n)i=(i-1+n)%n}
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
-function bind(sel,d){[].forEach.call(document.querySelectorAll('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();slide(d);restart()},true)})}
+function bind(sel,d){[].forEach.call(ctl('['+sel+'="'+cfg.id+'"]'),function(b){b.addEventListener('click',function(e){if(away())return;e.preventDefault();e.stopImmediatePropagation();slide(d);restart()},true)})}
 bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
 // Slide pickers (capture.mjs, cfg.pick: the slide each one brought up live): pressing one goes to its slide, and the one
 // for the slide on screen wears what the marked one wore at capture (its classes the others lacked, and theirs not;
 // never our stylesheet's one-element names, u0, u1…, which stay with their element).
-var P=cfg.pick;if(P){var pe=[];[].forEach.call(document.querySelectorAll('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
+var P=cfg.pick;if(P){var pe=[];[].forEach.call(ctl('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
 var pa=pe[P.indexOf(cur0)],pb=pe.filter(function(e){return e&&e!==pa})[0],pOn=[],pOff=[];
 function own(c){return !/^u\\d+$/.test(c)}if(pa&&pb){pOn=[].filter.call(pa.classList,function(c){return own(c)&&!pb.classList.contains(c)});pOff=[].filter.call(pb.classList,function(c){return own(c)&&!pa.classList.contains(c)})}
 pk=function(i){var k=-1;P.forEach(function(s,j){if(s>=0&&s<=i&&(k<0||s>=P[k]))k=j});pe.forEach(function(e,j){if(!e)return;var y=j===k;pOn.forEach(function(c){e.classList.toggle(c,y)});pOff.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')})};
-pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
+pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){if(away())return;ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
 // Drag or swipe: Squarespace lets visitors slide carousels and slideshows with the mouse held down or a finger, so a
 // sideways drag of more than 40 pixels plays one step, like the arrow on that side. A drag doesn't count as a click.
 // Not where the capture swiped the live one and nothing changed (cfg.swipe 0: colorize's summary carousel).
