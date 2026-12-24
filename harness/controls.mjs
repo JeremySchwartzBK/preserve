@@ -68,6 +68,10 @@ const FIND = (start) => {
     const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
     if (e.closest(`header, #header, .header, nav, footer, ${buy ? '' : 'form, '}[class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo]`)) continue;
     if (e.parentElement?.closest('[data-pv-ctl]')) continue;   // the button, not the arrow drawn inside it
+    // A map's own buttons (zoom, full screen, the map's kind) are part of the map, which a copy shows as it stood: the
+    // live map opens over the whole window on "Toggle fullscreen view" and the copy's does not, and Portsmouth Golf
+    // Centre's copy was held for that button alone (Webflow working set, 2026-12-23). PRESERVE_OFF=mapControls.
+    if (!window.__pvMapCtl && e.closest('.gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container')) continue;
     if (e.querySelector('button, [role="button"], a[href]')) continue;   // a wrapper around the buttons, not one
     // An arrow drawn beside the words of a link to another page is the link's own mark, not a control ("Learn More ->"):
     // on the live page a press starts the link's hover move, in the copy it shows the note, and Zalcore's seven card
@@ -121,6 +125,7 @@ const FIND = (start) => {
     const vw = innerWidth, vh = innerHeight;
     for (const e of document.querySelectorAll('body *')) {
       if (e.dataset.pvCtl != null || /^(INPUT|SELECT|TEXTAREA|LABEL|VIDEO|AUDIO|IFRAME|OPTION|SVG|PATH)$/i.test(e.tagName)) continue;
+      if (!window.__pvMapCtl && e.closest('.gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container')) continue;   // a map's own buttons (see above)
       // Pressable by what it is (a button, a tab, a link to a place on this page) or by the hand cursor the page gives
       // it. A site that draws its own cursor shows none at all, so the cursor can't be the only sign.
       const named = e.matches('button, [role="button"], [role="tab"], summary, a[href^="#"]');
@@ -184,6 +189,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
+      if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }

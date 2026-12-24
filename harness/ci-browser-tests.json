@@ -143,6 +143,7 @@
   {"name": "A carousel library whose carousels the copy plays is no frozen-animations note", "file": "test-detect-played-carousel.mjs", "secs": 3},
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
+  {"name": "A slideshow that changes by itself is not taken for one that follows a swipe", "file": "test-behavior-drag-self-plays.mjs", "secs": 60},
   {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 30},
   {"name": "A carousel that only its arrows name is found and stepped", "file": "test-carousel-by-arrows.mjs", "secs": 30},
   {"name": "An arrow whose shared class names both sides goes to the side its label says", "file": "test-gallery-arrow-both-sides.mjs", "secs": 60},
@@ -411,6 +412,9 @@
   {"name": "A page drawn by an app framework survives the hover and press tests", "file": "test-acts-framework-owned.mjs", "secs": 20},
   {"name": "A window a press opens is kept with what it held while open", "file": "test-acts-emptied.mjs", "secs": 20},
   {"name": "A film in a window a press opens waits for the window", "file": "test-acts-window-film.mjs", "secs": 20},
+  {"name": "A film a press starts in its window plays when the copy opens it", "file": "test-acts-film-plays-on-open.mjs", "secs": 20},
+  {"name": "Line-split text is laid out again at other widths", "file": "test-reline-split-text.mjs", "secs": 20},
+  {"name": "A plain box the site named as a window's close control closes it", "file": "test-acts-close-box.mjs", "secs": 20},
   {"name": "A control that opens on hover is hovered first and not pressed", "file": "test-acts-hover-first.mjs", "secs": 20},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A menu that opens over a part playing by itself is still a press", "file": "test-acts-over-self-moving.mjs", "secs": 25},
@@ -572,5 +576,8 @@
   {"name": "Heavily smoothed fades tied to the scroll are kept; a one-time reveal is not", "file": "test-scroll-linked-eased-fade.mjs", "secs": 130},
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
   {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90},
-  {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120}
+  {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120},
+  {"name": "A site's own unlabelled arrows are tied to their Swiper rows, and a padded row lays out as Swiper does", "file": "test-swiper-site-arrows.mjs", "secs": 60},
+  {"name": "A pointer circle that trails the pointer and grows over links does so in the copy", "file": "test-pointer-trail-grow.mjs", "secs": 60},
+  {"name": "A stylesheet link a kept script writes at run time asks for nothing", "file": "test-own-css-late-stylesheet.mjs", "secs": 10}
 ]
