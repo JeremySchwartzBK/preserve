@@ -95,7 +95,7 @@ export async function hoverVideos(page) {
   return marked;
 }
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
-export function settleHoverVideos() {
+export function settleHoverVideos(keepSrc = true) {
   let n = 0;
   for (const v of document.querySelectorAll('video[data-pv-vhov]')) {
     v.removeAttribute('autoplay'); v.removeAttribute('data-pv-played'); v.removeAttribute('data-pv-vio'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
@@ -109,6 +109,11 @@ export function settleHoverVideos() {
   // "autoplay" is taken off (data-pv-vheld).
   for (const v of document.querySelectorAll('video[autoplay]:not([data-pv-vhov]):not([data-pv-played]):not([data-pv-vio])')) {
     if (!v.paused || v.readyState < 4 || v.__pvSeenPlay || (v.played && v.played.length) || v.currentTime > 0 || v.ended) continue;
+    // (Nor one that stands in for a film seen playing earlier in the capture, at the same address, which the page has
+    // since taken out: Hadrian's factory film played when the capture brought it into view, the page then built it
+    // again, and the new one, not yet played, was taken for one held for good; custom-built sites, round 6,
+    // 2026-12-24. The same name and class as the one taken out, too. PRESERVE_OFF=playedSrcKept)
+    if (keepSrc && window.__pvPlayedSrc && (window.__pvPlayedSrc.get(v.currentSrc || v.src) || []).some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) continue;
     const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
     v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
@@ -128,8 +133,13 @@ export function settleHoverVideos() {
 export async function visitSilentVideos(page) {
   return page.evaluate(async (other) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const mark = (v) => { v.__pvSeenPlay = 1; };
+    // (Each film seen playing is also noted by its address, on the page: a page that builds the film again later, as
+    // React does, hands over a new one that has not played yet; see settleHoverVideos.)
+    const played = window.__pvPlayedSrc || (window.__pvPlayedSrc = new Map());
+    const note = (v) => { const u = v.currentSrc || v.src; if (u) (played.get(u) || played.set(u, []).get(u)).push(v); };
+    const mark = (v) => { v.__pvSeenPlay = 1; note(v); };
     const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
+    for (const v of document.querySelectorAll('video')) if (v.played && v.played.length) note(v);
     for (const v of document.querySelectorAll('video')) {
       if (seen >= 12 || performance.now() - t0 > 30000) break;
       if (!(v.muted || v.volume === 0) || v.hasAttribute('data-pv-vhov')) continue;
@@ -6565,7 +6575,7 @@ export async function capture(url, outDir) {
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, !ruleOff('playedSrcKept')).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
