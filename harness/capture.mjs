@@ -2433,7 +2433,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2468,7 +2468,10 @@ export async function markIntros(page) {
       // will hold, so the hand-over does not shift it.
       const near = (p) => { if (p === 'opacity') return Math.abs(parseFloat(c[p]) - parseFloat(last[p])) < 0.03; if (p !== 'transform') return false; try { const A = new DOMMatrix(c[p] === 'none' ? '' : c[p]), B = new DOMMatrix(last[p] === 'none' ? '' : last[p]); return Math.hypot(A.e - B.e, A.f - B.f) < 6; } catch { return false; } };
       const off = l.a[0].pe ? [] : Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]));
-      if (off.length && !(tied && l.a.length === 1 && off.every(near))) continue;
+      // (Also where the opening is two animations, one for the fade and one for the rise, as Hadrian's headline words are
+      // on some loads: the scroll record had them a hair from fully seen and the copy opened with them simply there;
+      // custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=introTiedSplit)
+      if (off.length && !(tied && (l.a.length === 1 || splitOk) && off.every(near))) continue;
       for (const p of off) last[p] = c[p];
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
     }
@@ -2486,7 +2489,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our

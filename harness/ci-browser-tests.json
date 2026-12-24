@@ -335,6 +335,7 @@
   {"name": "Openings that wait for a loading screen start as the copy opens", "file": "test-intro-after-loader.mjs", "secs": 60},
   {"name": "A slideshow's strip is not kept as an opening animation", "file": "test-intro-not-slider-strip.mjs", "secs": 10},
   {"name": "A part that follows the scroll keeps its own opening animation", "file": "test-intro-scroll-tied.mjs", "secs": 30},
+  {"name": "A scroll-tied part opening with a fade and a rise keeps its opening when a hair from its end", "file": "test-intro-tied-split.mjs", "secs": 15},
   {"name": "A part that answers the scroll keeps only its opening", "file": "test-intro-scroll-answer.mjs", "secs": 8},
   {"name": "Openings stand at their end when the page is saved", "file": "test-openings-at-end.mjs", "secs": 3},
   {"name": "A silent self-starting film has muted written when saved", "file": "test-muted-written.mjs", "secs": 2},
