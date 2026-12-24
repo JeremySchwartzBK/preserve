@@ -1569,20 +1569,27 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // surface in it. Other platforms only.
   if (otherPlatform() && !ruleOff('leftOpenNew')) {
     await sleep(400);
-    const n = await page.evaluate((faintOk) => {
+    // (Also a menu hanging from a bar the window holds: stacked lower than 10 itself, but inside a pinned bar that is,
+    // and inside a part one of our kept presses changes. Amby's Resources menu, a Framer site, hangs at stacking 9
+    // from a header that its other menus' presses change; the pointer passing on its way to them opened it, and it was
+    // saved open over the top of every screen of the desktop copy (custom-built sites, round 8, 2026-12-24). A part
+    // we keep is out of the page here, so only what the site drew around it is looked at. PRESERVE_OFF=leftPinnedDrop)
+    const n = await page.evaluate(([faintOk, pinOk]) => {
       const base = window.__pvBase; if (!base) return 0;
       const owned = (n) => { try { for (const k of Object.keys(n)) if ((k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) return true; } catch {} return false; };
       const fresh = (e) => !base.has(e) && !(e.parentElement && !base.has(e.parentElement) && e.parentElement !== document.body);
       let k = 0;
       for (const e of document.body.querySelectorAll('*')) try {
-        if (base.has(e) || !fresh(e) || !owned(e) || e.closest('[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
+        if (base.has(e) || !fresh(e) || !owned(e) || e.closest(pinOk ? '[data-pv-hide],[data-preserve-promo],[data-preserve-busy]' : '[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
+        if (pinOk && (e.hasAttribute('data-pv-at') || e.querySelector('[data-pv-at]'))) continue;
         const s = getComputedStyle(e); if (!/^(absolute|fixed)$/.test(s.position)) continue;
+        const pinZ = () => { let z = -1; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) { const q = getComputedStyle(x); if (/^(fixed|sticky)$/.test(q.position)) z = Math.max(z, parseInt(q.zIndex, 10) || 0); } return z; };
         // (Also, at any stacking, a layer faded all the way out that still takes taps: the header Pluto Aerospace's
         // menu draws over its own, left at opacity 0 in front of the menu button once our presses had closed the menu
         // (live it goes when the menu closes), so in the copy the button under it could not be pressed; custom-built
         // sites, round 8, 2026-12-24. PRESERVE_OFF=leftFaintNew)
         const faint = faintOk && +s.opacity < 0.05 && s.pointerEvents !== 'none' && !!e.querySelector('a[href],button,[role=button]');
-        if (!faint && !(parseInt(s.zIndex, 10) >= 10)) continue;
+        if (!faint && !(parseInt(s.zIndex, 10) >= 10) && !(pinOk && pinZ() >= 10 && !!e.querySelector('a[href],button,[role=button]'))) continue;
         // (Fading in still counts: under load the menu was at opacity 0 here, and fully in by the time the page was saved.)
         if (!e.checkVisibility({ visibilityProperty: true })) continue;
         const r = e.getBoundingClientRect(); if (r.width * r.height < 400 || r.width * r.height > innerWidth * innerHeight * 0.6) continue;
@@ -1590,7 +1597,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-leftopen', ''); k++;
       } catch {}
       return k;
-    }, !ruleOff('leftFaintNew')).catch(() => 0);
+    }, [!ruleOff('leftFaintNew'), !ruleOff('leftPinnedDrop')]).catch(() => 0);
     if (n) out.leftOpenNew = n;
   }
   return out;
