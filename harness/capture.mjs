@@ -6344,7 +6344,7 @@ export async function capture(url, outDir) {
 
   // A page that leaves itself while we work on it (Xanadu's signup widget sent the computer layout to /newsletter in two
   // of three captures, 2026-11-27) would be saved as the wrong page: that layout is captured again, once.
-  const profs = ['desktop', 'mobile'], again = new Set(), noPress = new Set();
+  const profs = ['desktop', 'mobile'], again = new Set(), noPress = new Set(), skipPress = {};
   for (const prof of profs) {
     const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
     // WebGL canvases clear their pixels after each frame unless asked to keep them; keep them so canvasStills can read
@@ -6557,7 +6557,7 @@ export async function capture(url, outDir) {
     // 2026-12-23; see also interact.mjs, which begins with the pointer on nothing). PRESERVE_OFF=pressesFromRest
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pressesFromRest') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof + 'BeforePresses'] = un; }
     await latePromos();
-    if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof, skipPress[prof] ? { skipSigs: skipPress[prof] } : {}).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
     // (So too one where the presses ran far past their time: the page was left wherever a press that never ended put it.)
@@ -6608,6 +6608,15 @@ export async function capture(url, outDir) {
       // every control the check pressed doing nothing (custom-built sites, round 7, 2026-12-24). Other platforms only.
       // PRESERVE_OFF=leftRedoNoPress
       const pressLeft = /another page while we clicked/.test(String(info.interactions?.[prof]?.error || ''));
+      // Where the press that led away is known, the layout is made again with every other press first: made without
+      // presses, Anduril's copies came back on the right page but with the phone menu shut and the news tabs still
+      // (custom-built sites, round 8, 2026-12-24). Up to three such presses; then without presses, as below.
+      // PRESERVE_OFF=leftSkipPress
+      const by = info.interactions?.[prof]?.leftBy, tried = skipPress[prof] || [];
+      if (pressLeft && by && !tried.includes(by) && tried.length < 3 && left !== 'blank' && otherPlatform() && !ruleOff('leftSkipPress')) {
+        info.errors.push(`${prof}: the page went to ${left} during capture when we pressed ${JSON.stringify(by.split('|').slice(1).join(' ').slice(0, 60))}; captured again without that press`);
+        skipPress[prof] = [...tried, by]; again.add(prof); profs.push(prof); await ctx.close(); continue;
+      }
       if (again.has(prof) && pressLeft && !noPress.has(prof) && left !== 'blank' && otherPlatform() && !ruleOff('leftRedoNoPress')) {
         info.errors.push(`${prof}: the page went to ${left} during capture again while we pressed; captured again without presses`);
         noPress.add(prof); profs.push(prof); await ctx.close(); continue;
