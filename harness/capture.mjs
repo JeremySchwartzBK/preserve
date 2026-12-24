@@ -2377,7 +2377,7 @@ export const INTRO_INIT = () => {
       // part and then takes its animation away: Hadrian's opening words, 2026-12-23).
       a.finished.then(() => { rec.fin = 1; }, () => {});
       a.addEventListener('cancel', () => { if (!rec.fin) rec.cut = 1; });
-      const l = R.by.get(e) || { a: [], st: Infinity, at: now }; l.a.push(rec);
+      const l = R.by.get(e) || { a: [], st: Infinity, at: now, lk0: lookOf(e) }; l.a.push(rec);
       l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
     }
     for (const e of moved) {
@@ -2393,6 +2393,10 @@ export const INTRO_INIT = () => {
       if (R.by.has(e)) {
         const l = R.by.get(e), lk = lookOf(e).join('|'), runs = l.at + Math.max(...l.a.map((x) => (x.dl || 0) + (x.d || 0) * (x.n || 1)));
         if (now - l.at > 250 && now > runs + 250 && lk !== l.lk && !l.a.some((x) => atEnd(e, x))) l[now - scrolled > 1500 ? 'again' : 'againS'] = 1;
+        // Moved by the site's own script while its animation ran (a motion library that fades a part with an animation
+        // the browser runs and moves it frame by frame itself: Hadrian's two hero buttons rose 10 px as they faded in,
+        // and the copy kept only the fade, so they stood 10 px low). Noted, so the move can be played with the fade.
+        if (now <= runs + 250 && now - scrolled > 1500 && l.lk0) { const L = lookOf(e); if (L.slice(1, 5).join('|') !== (l.jl || l.lk0).slice(1, 5).join('|')) { if (l.j0 == null) l.j0 = now; l.j1 = now; l.jl = L; } }
         l.lk = lk; continue;
       }
       if (!e.isConnected || !first(e) || e.getAnimations().length) continue;
@@ -2425,17 +2429,20 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 // and since the copy's reveal script passes over a part that is unseen, the hero had no buttons at all (custom-built
 // sites, round 4, 2026-12-23). Its end look is written on it. Not on Squarespace until a site check there.
 // PRESERVE_OFF=openingsAtEnd -> parts set
-export function openingsAtEnd() {
+export function openingsAtEnd(firstOnly = false) {
   let n = 0;
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
     if (!(c && c.f < 0 && c.a && c.a.length) || c.a.some((x) => x.pe)) continue;
-    const last = c.a[0].k[c.a[0].k.length - 1], cs = getComputedStyle(e);
-    const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, cs[p]) !== norm(p, last[p]));
-    if (!off.length) continue;
-    for (const p of off) e.style.setProperty(p.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), last[p]);
-    n++;
+    const cs = getComputedStyle(e); let any = 0;
+    // (Every animation of the opening: a fade and a move are two; see markIntros.)
+    for (const x of c.a.slice(0, firstOnly ? 1 : c.a.length)) {
+      const last = x.k[x.k.length - 1];
+      const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, cs[p]) !== norm(p, last[p]));
+      for (const p of off) { e.style.setProperty(p.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), last[p]); any = 1; }
+    }
+    n += any;
   }
   return n;
 }
@@ -2453,7 +2460,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2493,6 +2500,16 @@ export async function markIntros(page) {
       // custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=introTiedSplit)
       if (off.length && !(tied && (l.a.length === 1 || splitOk) && off.every(near))) continue;
       for (const p of off) last[p] = c[p];
+      // The move noted alongside (see INTRO_INIT) joins as an animation of its own, where it starts and ends somewhere
+      // else, none of the part's animations moves it already, and it stands at the move's end now.
+      if (jsMove && l.jl && l.lk0 && !l.a[0].pe) {
+        for (const [j, p] of [[1, 'transform'], [2, 'translate'], [3, 'scale'], [4, 'rotate']]) {
+          const a0 = l.lk0[j], a1 = l.jl[j];
+          if (norm(p, a0) === norm(p, a1) || norm(p, a1) !== norm(p, c[p]) || l.a.some((x) => x.k.some((f) => f[p] != null))) continue;
+          const dl = Math.max(0, Math.round(l.j0 - 16 - l.at)), d = Math.max(16, Math.round(l.j1 - l.j0 + 16));
+          l.a.push({ k: [{ offset: 0, easing: 'linear', [p]: a0 }, { offset: 1, easing: 'linear', [p]: a1 }], d, dl, e: 'cubic-bezier(0.25, 1, 0.5, 1)', n: 1, dir: 'normal', fin: 1, js: 1 });
+        }
+      }
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
     }
     // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
@@ -2509,7 +2526,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -6685,7 +6702,7 @@ export async function capture(url, outDir) {
     // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, ruleOff('introJsMove')).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
