@@ -18,6 +18,7 @@ import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
 import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
 import { loadMore } from './load-more.mjs';
+import { swiperOwnArrows } from './swiper-arrows.mjs';
 import { pointerFields } from './pointer-fields.mjs';
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -519,6 +520,11 @@ export function snapshotDom() {
     const sid = swiperNo++, nav = w.navigation || {};
     const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
+    // Arrows of the site's own that were seen asking this row for its next or previous slide while the page ran
+    // (swiper-arrows.mjs), where Swiper itself was handed none that shows.
+    { const k = el.getAttribute('data-pv-sw-k'); if (k != null) for (const [w2, name] of [['next', 'data-pv-swiper-next'], ['prev', 'data-pv-swiper-prev']]) {
+        const e = document.querySelector(`[data-pv-sw-${w2}-of="${k}"]`), h = document.querySelector(`[${name}="${sid}"]`);
+        if (e && !(h && h.getClientRects().length)) { if (h) h.removeAttribute(name); e.setAttribute(name, sid); } } }
     // Arrows the site drives itself instead of handing them to Swiper (an add-on's reviews row: a "Next" and a
     // "Previous" button beside the slides) are found the way our slider script finds them, a few boxes up from the
     // row and never past a second row, and marked too. Unmarked, the script still found them but nothing knew how one
@@ -4263,7 +4269,7 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
 // what our stand-in (build.mjs POINTER_SCRIPT) needs: where it sits relative to the pointer, the block that shows it,
 // and whether the arrow is hidden there. Desktop only: phones have no pointer.
 export async function pointerFollowers(page) {
-  const other = otherPlatform();
+  const other = otherPlatform(), more = other && !ruleOff('pointerLagLook');
   const n = await page.evaluate((other) => {
     let k = 0;
     for (const el of document.body.querySelectorAll('*')) {
@@ -4282,7 +4288,7 @@ export async function pointerFollowers(page) {
   if (!n) return [];
   const snap = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-fc]')].map((e) => {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-    return { k: +e.getAttribute('data-preserve-fc'), vis: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none', x: r.left, y: r.top, w: r.width, h: r.height };
+    return { k: +e.getAttribute('data-preserve-fc'), vis: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none', x: r.left, y: r.top, w: r.width, h: r.height, tf: e.style.transform, il: e.style.left + '|' + e.style.top };
   }));
   const cursorAt = (x, y) => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? getComputedStyle(e).cursor : ''; }, [x, y]);
   const moved = (a, b, dx, dy) => a && b && a.vis && b.vis && Math.abs((b.x - a.x) - dx) < Math.abs(dx) * 0.25 + 4 && Math.abs((b.y - a.y) - dy) < Math.abs(dy) * 0.25 + 4;
@@ -4295,7 +4301,7 @@ export async function pointerFollowers(page) {
   const s2 = await snap();
   for (const b of s2) {
     const a = s1.find((x) => x.k === b.k);
-    if (moved(a, b, 400, 200)) found.push({ k: b.k, t: 'page', dx: Math.round(b.x - 700), dy: Math.round(b.y - 500), cx: Math.round(b.x + b.w / 2 - 700), cy: Math.round(b.y + b.h / 2 - 500), cur: await cursorAt(700, 500) === 'none' ? 'none' : '' });
+    if (moved(a, b, 400, 200)) found.push({ k: b.k, t: 'page', by: a.tf !== b.tf ? 'transform' : a.il !== b.il ? 'left' : '', dx: Math.round(b.x - 700), dy: Math.round(b.y - 500), cx: Math.round(b.x + b.w / 2 - 700), cy: Math.round(b.y + b.h / 2 - 500), cur: await cursorAt(700, 500) === 'none' ? 'none' : '' });
   }
   // (Other platforms: one that shows only over a section passes for page-wide when both spots above fell inside that
   // section. Page-wide means it is still there in a far corner; otherwise it is looked for block by block below.)
@@ -4352,7 +4358,14 @@ export async function pointerFollowers(page) {
     }
   }
   // The look of each page-wide one at rest and over a link: some grow or change colour over links, some take a class.
-  const look = (k) => page.evaluate((k) => { const e = document.querySelector(`[data-preserve-fc="${k}"]`); if (!e) return null; const cs = getComputedStyle(e); return { w: cs.width, h: cs.height, bg: cs.backgroundColor, cls: e.className }; }, k);
+  // (Other platforms: also how much larger it stands, by its transform, and its border: a ring that doubles and gains
+  // a line over links without changing its box or its class, and how long the site lets it take to catch up with the
+  // pointer, where the property it is moved by has a transition: Capital Group's pointer circle, 2026-12-23.)
+  const look = (k) => page.evaluate(([k, more]) => { const e = document.querySelector(`[data-preserve-fc="${k}"]`); if (!e) return null; const cs = getComputedStyle(e); const o = { w: cs.width, h: cs.height, bg: cs.backgroundColor, cls: e.className };
+    if (more) { const m = /^matrix\(([-\d.e]+),\s*([-\d.e]+)/.exec(cs.transform); o.sc = m ? Math.round(Math.hypot(+m[1], +m[2]) * 1000) / 1000 : 1; o.bd = cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor;
+      const ps = cs.transitionProperty.split(',').map((x) => x.trim()), ds = cs.transitionDuration.split(',').map((x) => parseFloat(x) * (/ms$/.test(x.trim()) ? 0.001 : 1)), fs2 = cs.transitionTimingFunction.split(/,(?![^(]*\))/).map((x) => x.trim());
+      o.tr = ps.map((q, i2) => [q, ds[i2 % ds.length] || 0, fs2[i2 % fs2.length] || 'ease']); }
+    return o; }, [k, more]);
   const pageWide = found.filter((f) => f.t === 'page');
   if (pageWide.length) {
     await page.evaluate(() => scrollTo(0, 0)); await sleep(200);
@@ -4367,7 +4380,7 @@ export async function pointerFollowers(page) {
       for (const f of pageWide) f.rest = await look(f.k);
       if (spot.link) {
         await page.mouse.move(spot.link.x, spot.link.y, { steps: 4 }); await sleep(900);
-        for (const f of pageWide) { const l = await look(f.k); if (l && f.rest && (l.w !== f.rest.w || l.h !== f.rest.h || l.bg !== f.rest.bg || l.cls !== f.rest.cls)) f.link = l; }
+        for (const f of pageWide) { const l = await look(f.k); if (l && f.rest && (l.w !== f.rest.w || l.h !== f.rest.h || l.bg !== f.rest.bg || l.cls !== f.rest.cls || (more && (Math.abs(l.sc / (f.rest.sc || 1) - 1) > 0.05 || l.bd !== f.rest.bd)))) f.link = l; }
       }
       // Leave it as it looks at rest, so the saved page doesn't keep a link's look.
       await page.mouse.move(spot.rest.x, spot.rest.y, { steps: 4 }); await sleep(900);
@@ -4386,7 +4399,11 @@ export async function pointerFollowers(page) {
         // Classes the owner's code adds over a link (Naughty Nancy's dot gets "active" and its stylesheet doubles it).
         const had = new Set(String(f.rest.cls || '').split(/\s+/)), add = String(f.link.cls || '').split(/\s+/).filter((x) => x && !had.has(x));
         if (add.length) c.hov.add = add.slice(0, 4);
+        if (f.link.sc != null && f.rest.sc > 0 && Math.abs(f.link.sc / f.rest.sc - 1) > 0.05) c.hov.sc = Math.round(f.link.sc / f.rest.sc * 1000) / 1000;
+        if (f.link.bd != null && f.link.bd !== f.rest.bd) c.hov.bd = [f.rest.bd, f.link.bd];
       }
+      if (f.by && f.rest && f.rest.tr) { const want = f.by === 'transform' ? ['transform', 'all', 'translate'] : ['left', 'top', 'all', 'inset'], t = f.rest.tr.find((x) => want.includes(x[0]) && x[1] >= 0.03 && x[1] <= 1);
+        if (t) c.lag = [Math.round(t[1] * 1000) / 1000, t[2]]; }
       if (f.t === 'block') {
         const b = document.querySelector(`[data-preserve-pb="${f.b}"]`); if (!b) continue; b.setAttribute('data-pv-ptrig', String(f.k)); c.on = String(f.k);
         // One follower often serves a row of like boxes (Brandworks' dot over each of 16 project pictures): the
@@ -6287,6 +6304,8 @@ export async function capture(url, outDir) {
     // tried ("not under the pointer"), so the copy's could not be dragged (Webflow, 2026-12-23). Other platforms only
     // for now. PRESERVE_OFF=promosLate
     const latePromos = async () => { if (!otherPlatform() || ruleOff('promosLate')) return; const n = await page.evaluate(markPromos).catch(() => 0); if (n) { info.promos = (info.promos || 0) + n; (info.promosLate ||= {})[prof] = ((info.promosLate || {})[prof] || 0) + n; await sleep(300); } };
+    // A site's own arrows for a Swiper row are tied to their row before any recorder presses them (swiper-arrows.mjs).
+    if (otherPlatform() && !ruleOff('swiperOwnArrows')) { const sa = await swiperOwnArrows(page); if (sa && (sa.error || sa.length)) (info.swiperArrows ||= {})[prof] = sa; }
     await latePromos();
     // (Every platform but Squarespace: room for a second round. A slideshow whose slides wear their entrance marks
     // only once shown goes round again from a later state, so fourteen slides need thirty states to see the round

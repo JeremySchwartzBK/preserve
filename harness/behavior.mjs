@@ -272,12 +272,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (!box || box.w < 100 || box.h < 50) continue;
       const a = await shot(page); await sleep(1300); const b = await shot(page);
       const idle = changed(a, b, box);
-      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       const cy = box.y + box.h / 2;
       // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
-      const x0 = await left();
+      const swipe = async () => {
+      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       if (profileName === 'mobile') {
         // A swipe on a phone: touch events through the browser's own input, as a finger would.
         const cdp = await ctx.newCDPSession(page);
@@ -290,8 +290,25 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 12 }); await page.mouse.up();
       }
       await sleep(1000);
+      };
+      const x0 = await left();
+      await swipe();
       const c = await shot(page);
       out.drag[strips[i].blockId] = { idle: r3(idle), dragged: r3(changed(b, c, box)) }; remember(strips[i]);
+      // A part that changes by itself every few seconds (a slideshow fading to its next picture every 6.5 s) can
+      // do so during the swipe and be taken for one that follows the finger: De Bildung Academie's hero slideshow,
+      // which takes no swipes on the live page, was held as "drag-lost" on a phone (working set, 2026-12-23).
+      // A part that seemed to follow is watched for up to nine seconds more with nothing touching it; if it
+      // changes by itself, the swipe is made again just after such a change, while it is quiet, and that
+      // measure stands. PRESERVE_OFF=dragSelfPlays
+      if (idle < 0.01 && out.drag[strips[i].blockId].dragged >= DRAG_REACT && !ruleOff('dragSelfPlays')) {
+        for (let k = 0; k < 6; k++) {
+          const s1 = await shot(page); await sleep(1300); const s2 = await shot(page);
+          if (changed(s1, s2, box) < DRAG_REACT / 2) continue;
+          await sleep(1300); const b2 = await shot(page); await swipe(); const c2 = await shot(page);
+          Object.assign(out.drag[strips[i].blockId], { dragged: r3(changed(b2, c2, box)), self: true }); break;
+        }
+      }
       if (await left() !== x0) { out.drag[strips[i].blockId].pan = true; await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); }
       await page.mouse.move(0, 0);
     }
