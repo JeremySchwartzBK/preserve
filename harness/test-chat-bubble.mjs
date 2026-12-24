@@ -39,6 +39,9 @@ assert.deepEqual(await page(`<div class="sqs-layout"></div>${box('chat', corner,
 const tab = (tag, css) => `<${tag} id="tab"></${tag}><script>document.getElementById('tab').attachShadow({mode:'open'}).innerHTML='<button style="position:fixed;${css}">Feedback</button>'</script>`;
 assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390 }), ['tab'], "a feedback service's tab on the side of the window");
 assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390, off: true }), [], 'the tab stays with the switch off');
+// Usersnap also keeps an empty pinned holder beside its tab, nothing by nothing (New York Cares, round 6, 2026-12-24).
+const tab2 = (css) => `<us-button id="tab"></us-button><script>document.getElementById('tab').attachShadow({mode:'open'}).innerHTML='<div style="position:fixed;left:0;top:0;width:0;height:0"></div><button style="position:fixed;${css}">Feedback</button>'</script>`;
+assert.deepEqual(await page(tab2('right:0;top:282px;width:38px;height:100px'), { width: 390 }), ['tab'], 'a feedback tab beside an empty pinned holder is still the tab');
 assert.deepEqual(await page(tab('site-banner', 'left:0;right:0;top:0;height:300px'), { width: 390 }), [], "a big pinned part of the site's own element");
 assert.deepEqual(await page(tab('site-pill', 'left:150px;top:100px;width:90px;height:40px'), { width: 390 }), [], 'a small pinned part high in the middle');
 const glia = (label, css = 'right:10px;bottom:10px;width:60px;height:60px', z = 2147483647, extra = '') => `<div style="position:absolute;z-index:${z}"><div id="tab" style="position:fixed;${css}"><div role="button" tabindex="0" aria-label="${label}" aria-haspopup="dialog"><svg width="20" height="20"></svg><div>${label}</div>${extra}</div></div></div>`;

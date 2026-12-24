@@ -579,17 +579,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }).catch(() => {});
   }
   async function record() {
-  await page.evaluate(() => {
+  await page.evaluate((scriptHref) => {
+    window.__pvScriptHref = scriptHref;
     window.__pvOpen = window.open; window.open = () => { window.__pvNavs++; return null; };
     window.__pvNavs = 0;
     // Where the page is: a site whose own router changes pages in place (Next.js and the like) moves the address
     // without loading a new document (see "goes to another page" below).
     window.__pvPath0 = location.pathname;
     // Last in line: a link click no script took over would have gone to another page (counted, then stopped).
-    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !/^#/.test(a.getAttribute('href') || '') && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
+    // (Not a link whose address is a script, "javascript:void(0)": it goes nowhere. Gensler's phone menu button is one;
+    // counted as leaving, it was left out, and the menu it opened stayed over the page and covered every control
+    // after it; custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=scriptHrefStays)
+    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); const h = a ? (a.getAttribute('href') || '') : ''; if (a && !/^#/.test(h) && !(window.__pvScriptHref && /^\s*javascript:/i.test(h)) && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
     addEventListener('click', window.__pvStopNav);
     window.__pvStopSub = (e) => e.preventDefault(); addEventListener('submit', window.__pvStopSub, true);
-  });
+  }, otherPlatform() && !ruleOff('scriptHrefStays'));
   // A film a press opens in a window that was on the page all along: the page's code only adds the provider's player
   // (a frame) to it. Frames are otherwise left out of what a press adds, so the window came back empty in the copy
   // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame
@@ -943,6 +947,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
+    const fp0 = films0 ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('data-pv-fplay'))).catch(() => null) : null;
     // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
     // sits in is not what the press is for, see "film" below.)
     const filmsSeen0 = films0 && !ruleOff('filmOpensWithPress') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; for (let e = v; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.05) return false; } return true; })).catch(() => null) : null;
@@ -1068,7 +1073,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
-    const filmOnly = film && (ruleOff('filmPressShows') || !((s.n || s.added) && seen >= 0.08));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
+    // A press that tells the page it opened something (its own aria-expanded now "true") opens that, whatever share of
+    // the window it showed by the time we looked: Boom Supersonic's phone menu slides in over the films it pauses, and
+    // in a full capture it had shown less than the share above when the shot was taken (round 6, 2026-12-24).
+    // PRESERVE_OFF=filmPressExpands
+    const expands = film && !ruleOff('filmPressExpands') && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); return !!e && e.getAttribute('aria-expanded') === 'true'; }, c.i).catch(() => false);
+    const filmOnly = film && (ruleOff('filmPressShows') || !(((s.n || s.added) && seen >= 0.08) || (expands && (s.n || s.added))));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
@@ -1399,6 +1409,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // the window shows, and stops it when the window closes; the saved film stood there waiting for its own play
     // button. PRESERVE_OFF=filmPlaysOnOpen)
     if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen, note]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) { if (note) v.setAttribute('data-pv-fplay', ''); v.pause(); } else v.play().catch(() => {}); } }), [films0, filmsSeen0, !ruleOff('filmPlaysOnOpen')]).catch(() => {});
+    // (Only for a press that is kept: one left out has no window in the copy to start the film, which stood still
+    // for good. Gensler's phone hero, whose arrow presses were left out, kept two of its slide films waiting so; custom-
+    // built sites, round 6, 2026-12-24. PRESERVE_OFF=fplayKeptOnly)
+    if (!keep && fp0 && !ruleOff('fplayKeptOnly')) await page.evaluate((fp0) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < fp0.length && !fp0[k]) v.removeAttribute('data-pv-fplay'); }), fp0).catch(() => {});
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
         const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
