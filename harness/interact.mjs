@@ -1039,7 +1039,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
-    const filmOnly = film && !((s.n || s.added) && seen >= 0.08);
+    const filmOnly = film && (ruleOff('filmPressShows') || !((s.n || s.added) && seen >= 0.08));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
