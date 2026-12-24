@@ -436,7 +436,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const LOOK = (below) => {
+    const LOOK = (arg) => {
+      const [below, replaced] = Array.isArray(arg) ? arg : [arg, true];
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       // The one picture that fills this part, if that is what it holds.
       const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
@@ -470,7 +471,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // York Cares' face frames, its 30 px mark still up, until its own script catches up: custom-built sites, round 5.)
         const LOADING = /(^|[\s_-])(is-)?(b-)?(lazy)?loading($|[\s_-])/i, cn = (x) => String(x.className?.baseVal ?? x.className ?? '');
         const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (LOADING.test(cn(e)) || LOADING.test(cn(m)) || (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2)); })();
-        let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+        // (Nor any edge on a picture, film or frame itself: such a part draws none, whatever its styles say. A
+        // stylesheet that names one for every picture made each lazy picture's edge "appear" the
+        // moment the picture arrived, since it is passed over while loading, and two Instagram tiles read as "drawn
+        // in": Little Cup Coffee, Shopify working set, 2026-12-23. PRESERVE_OFF=replacedNoEdge)
+        const noEdge = replaced && /^(IMG|VIDEO|IFRAME|CANVAS)$/.test(e.tagName);
+        let pa = '', paStill = true; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
           // (Nor one that turns for ever, whatever its size: a loader's spinner.)
           if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
@@ -494,7 +500,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return [...m].map(([k, v]) => [k, v]);
     };
-    const looks = (below = 0) => page.evaluate(LOOK, below).then((a) => new Map(a)).catch(() => new Map());
+    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge')]).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
@@ -506,7 +512,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
@@ -630,8 +636,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        // (A cell a playing film reaches into without filling half of it is noted too: see gate.mjs heldStill.)
+        const byVideo = !onVideo && vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.2 * bl.w * bl.h);
         const prev = out[bl.key];
-        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}), ...(byVideo || prev?.byVideo ? { byVideo: true } : {}) };
+        else if (byVideo && !prev.byVideo) out[bl.key] = { ...prev, byVideo: true };
       }
       // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
       // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it

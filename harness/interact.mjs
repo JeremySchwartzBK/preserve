@@ -219,6 +219,9 @@ export async function recordInteractions(page, prof, opts = {}) {
   // control tried, the phone menu button, was skipped for it on Fjallraven Australia and the copy's phone menu never
   // opened (Shopify measuring batch e, 2026-12-10). The pop-up is dropped from the copy either way.
   if (otherPlatform()) await page.evaluate((sel) => { window.__pvOvSel = sel; }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  // What was marked a pop-up before any press of ours stood there at rest: it stays a pop-up, whatever our presses
+  // do to it later (see keepOwnLayers).
+  if (otherPlatform()) await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoRest = 1; }).catch(() => {});
   // A tab that stops answering altogether (a site's own script running without end: insitro.com's, after its menu
   // links had switched pages in place a few times; custom-built sites, round 1, 2026-12-22) is given up on: every
   // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture
@@ -367,6 +370,14 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // the press is kept only if it leaves the scroll-tied parts themselves alone (below, "changes a part tied to the scroll").
     const TIED = '[data-pv-scroll],[data-pv-htrack]', REST = SKIP_IN.split(',').filter((q) => q !== '[data-pv-scroll]' && q !== '[data-pv-htrack]').join(',');
     const inTied = (e, k) => tied && k === 'c' && e.matches('button,[role="button"]') && !e.closest(REST) && !!e.closest(TIED);
+    // A play button on a slide of a recorded slideshow, where the slide holds no film of its own, opens a film
+    // somewhere else (a window over the page): it is a press of its own, not a control of the slideshow. Little Big
+    // Bikes' review cards (Judge.me) each carry one; the row of cards was recorded as a slideshow, so the buttons were
+    // never tried and did nothing in the copy, though the recorder keeps them when the row is not recorded (Shopify
+    // working set, 2026-12-24). window.__pvNoPlayInSlide switches it off.
+    const playInSlide = (e, k) => { if (!shop || k !== 'c' || window.__pvNoPlayInSlide || !e.matches('button,[role="button"]')) return false;
+      if (!/^\s*play\b/i.test(e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || '')) return false;
+      const sl = e.closest('[data-pv-gi]'); return !!sl && !sl.querySelector('video') && !e.closest('[data-pv-gal]').querySelector(':scope > video'); };
     const add = (e, k, why) => {
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
@@ -374,7 +385,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)
-      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k)) || !vis(e)) return;
+      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k)) || !vis(e)) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the
@@ -793,7 +804,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (!SHOP || ruleOff('coveredLatePopup') || lateLooks >= 3) return false; lateLooks++;
     // (Not a window of the site's own that one of our presses left open: see keepOwnLayers.)
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoWas = 1; }).catch(() => {});
-    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress')]).catch(() => 0)); if (n <= 0) return false;
+    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress'), true, !ruleOff('frameWindowsOut')]).catch(() => 0)); if (n <= 0) return false;
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
   const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
@@ -893,15 +904,33 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // 2026-12-23). PRESERVE_OFF=filmControlsNear
     if (c.k === 'c' && otherPlatform() && !ruleOff('filmControls') && await page.evaluate(([i, near]) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e || !document.querySelector('video')) return false; const say = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.innerText || '')).trim(); if (!(say.length < 40 && /\b(play|pause|mute|unmute|sound)\b/i.test(say))) return false;
       if (!near) return true;
-      for (let n = e.parentElement, k = 0; n && n !== document.body && k < 5; n = n.parentElement, k++) if (n.querySelector('video')) return true;
+      for (let n = e.parentElement, k = 0; n && n !== document.body && k < 5; n = n.parentElement, k++) { if (n.hasAttribute('data-pv-gal')) break; if (n.querySelector('video')) return true; }   // (a film on another slide of a recorded slideshow is not this button's)
       const r = e.getBoundingClientRect(); for (const v of document.querySelectorAll('video')) { const b = v.getBoundingClientRect(); if (b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) return true; }
       return false; }, [c.i, !ruleOff('filmControlsNear')]).catch(() => false)) { skip('starts or stops a film'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
     // (A script-only link that can't be reached with the pointer, a card further along a row that slides, is pressed
     // through the page instead: on a phone only one or two of Capstones' six cards are in the window.)
+    // The pointer leaves the page before the next part is brought into view, and "far from it" is never a place on
+    // something the window carries along. A part in the middle of the window had its far place 45 px from the top,
+    // in the middle of a header that stays put: SoccerMaxx's hover menu ("APPAREL") opened under our resting pointer
+    // each time the page was scrolled, the recorder took the open menu for how the page stood, wrote it open again
+    // when undoing a later hover, and the copy was saved with the menu open over every screen (ten findings, Shopify,
+    // 2026-12-23). Other platforms, desktop. PRESERVE_OFF=awayClear
+    const clear = otherPlatform() && prof !== 'mobile' && !ruleOff('awayClear');
+    if (clear) { await parkPointer(page); await sleep(120); }
     const p = (await where(c.i)) || (c.why === 'script-link' ? { x: Math.round(vw / 2), y: Math.round(vh / 2), direct: c.i } : null); if (!p) { skip('covered or off screen'); continue; }
     // Somewhere far from it (not the top corner: that is often the header, with menus of its own).
-    const away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
+    let away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
+    if (clear) away = await page.evaluate(([p, a0, i]) => {
+      const me = document.querySelector(`[data-preserve-ic~="${i}"]`);
+      const held = (x, y) => { for (let e = document.elementFromPoint(x, y); e && e !== document.documentElement; e = e.parentElement) { const s = getComputedStyle(e).position; if (s === 'fixed' || s === 'sticky') return true; } return false; };
+      if (!held(a0.x, a0.y)) return a0;
+      for (const [x, y] of [[3, innerHeight / 2], [innerWidth - 3, innerHeight / 2], [innerWidth / 2, innerHeight - 3], [3, innerHeight - 3], [innerWidth - 3, innerHeight - 3]]) {
+        if (Math.hypot(x - p.x, y - p.y) < Math.min(innerWidth, innerHeight) * 0.3 || held(x, y)) continue;
+        const top = document.elementFromPoint(x, y); if (me && top && me.contains(top)) continue;
+        return { x: Math.round(x), y: Math.round(y) };
+      }
+      return a0; }, [p, away, c.i]).catch(() => away);
     if (c.k === 'h') await page.mouse.move(away.x, away.y);
     // A click with a mouse arrives over the element first. When a plugin opens something on hover too (a "Book now"
     // button that opens a panel on hover, and toggles it on click), the hover would open it and the click close it
@@ -1193,6 +1222,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
             const inner = [...(window.__pvHin || [])].filter((e) => e.isConnected && e !== t && t.contains(e));
             if (!inner.length) return null;
             const own = (e) => inner.some((x) => x === e || x.contains(e)), n0 = L.ch.length + (L.sc || []).length;
+            // (Left out of the state, still put back with the rest: dropped without that, a menu the large part's
+            // turn had opened was opened again by our own undo of what followed, after the store had shut it, and
+            // SoccerMaxx's copy was saved with its Apparel menu open over every screen, 2026-12-23.)
+            L.rest = (L.rest || []).concat(L.ch.filter((x) => own(x[0])));
             L.ch = L.ch.filter((x) => !own(x[0])); if (L.sc) L.sc = L.sc.filter((x) => !own(x[0]));
             return { lost: n0 - L.ch.length - (L.sc || []).length, left: L.ch.length + (L.sc || []).length + L.fresh.length };
           }, c.i).catch(() => null);

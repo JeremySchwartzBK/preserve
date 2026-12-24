@@ -1,0 +1,41 @@
+// A play button on a slide of a recorded slideshow, where the slide holds no film of its own, opens a film in a window
+// over the page: it is a press of its own. Little Big Bikes' review cards (Judge.me) each carry one; the row of cards
+// was recorded as a slideshow, the buttons were never tried, and they did nothing in the copy (Shopify working set,
+// 2026-12-24). A play button on a slide that holds its own film is left alone as before.
+// Usage: node test-acts-play-in-slide.mjs
+import assert from 'node:assert/strict';
+import { launch, sleep } from './lib.mjs';
+import { LISTEN_INIT, recordInteractions } from './interact.mjs';
+
+process.env.PRESERVE_PLATFORM = 'shopify';
+const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.row{display:flex;gap:10px;height:220px}.card{position:relative;width:300px;height:200px;background:#ddd}
+button{margin:10px;padding:10px}.win{display:none;position:fixed;inset:0;background:#123;z-index:9;color:#fff}</style></head>
+<body><div class="row" data-pv-gal='{"auto":3000}'>
+<div class="card" data-pv-gi="0"><button class="opens" aria-label="Play">&#9654;</button></div>
+<div class="card" data-pv-gi="1"><video muted playsinline style="width:200px;height:100px"></video><button class="own" aria-label="Play">&#9654;</button></div>
+<div class="card" data-pv-gi="2"><button class="other" aria-label="More">+</button></div></div>
+<div class="win"><button class="shut" aria-label="Close">x</button><p>Film window</p></div><div style="height:900px"></div>
+<script>document.querySelector('.opens').addEventListener('click',function(){document.querySelector('.win').style.display='block'});
+document.querySelector('.shut').addEventListener('click',function(){document.querySelector('.win').style.display='none'});
+document.querySelector('.own').addEventListener('click',function(){this.classList.toggle('x')});
+document.querySelector('.other').addEventListener('click',function(){this.classList.toggle('x')});</script></body></html>`;
+
+const browser = await launch();
+try {
+  const run = async (off) => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
+    await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage();
+    await page.goto('https://site.test/'); await sleep(500);
+    if (off) await page.evaluate(() => { window.__pvNoPlayInSlide = 1; });
+    const rec = await recordInteractions(page, 'desktop');
+    const what = (rec.states || []).map((s) => s.what); await ctx.close(); return what;
+  };
+  const on = await run(false);
+  assert.ok(on.some((w) => /opens/.test(w)), 'the play button that opens a film window is kept: ' + JSON.stringify(on));
+  assert.ok(!on.some((w) => /own|other/.test(w)), 'the slide\'s other controls are left alone: ' + JSON.stringify(on));
+  const off = await run(true);
+  assert.ok(!off.some((w) => /opens/.test(w)), 'switched off, it is not tried: ' + JSON.stringify(off));
+  console.log('acts play in slide: ok');
+} finally { await browser.close(); }
