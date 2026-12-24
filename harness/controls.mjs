@@ -44,6 +44,11 @@ function bare(a, r) {
   const px = (x, y) => { const i = (Math.min(a.height - 1, Math.max(0, y)) * a.width + Math.min(a.width - 1, Math.max(0, x))) * 4; return [a.data[i], a.data[i + 1], a.data[i + 2]]; };
   const cs = [px(r.x + 2, r.y + 2), px(r.x + r.w - 3, r.y + 2), px(r.x + 2, r.y + r.h - 3), px(r.x + r.w - 3, r.y + r.h - 3)];
   const bg = [0, 1, 2].map((k) => cs.map((c) => c[k]).sort((p, q) => p - q)[1]);
+  // Bare background shows at the corners themselves: where fewer than three of the four are that colour, the corners
+  // are pictures (one slide gliding out as the next glides in, each reaching its edge), and whatever in them happens
+  // to share a corner's colour is not a gap. Primitive Skate's hero read "62% bare mid-move" for a dark slide arriving
+  // beside a photograph, in a copy that glides just as the live page does. PRESERVE_OFF=bareCornersAgree
+  if (!ruleOff('bareCornersAgree') && cs.filter((c) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) <= PX).length < 3) return 0;
   let n = 0, c = 0;
   for (let y = Math.max(0, r.y); y < Math.min(a.height, r.y + r.h); y += 3)
     for (let x = Math.max(0, r.x); x < Math.min(a.width, r.x + r.w); x += 3) {

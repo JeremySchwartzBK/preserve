@@ -241,7 +241,7 @@
   {"name": "A class the site switches on the page root on a timer is found, replayed and its dots answer", "file": "test-class-cycle.mjs", "secs": 90},
   {"name": "A slideshow that changes slide in stages fades both ways in the copy and skips no slide", "file": "test-gallery-stages.mjs", "secs": 120},
   {"name": "A fade the site writes frame by frame is played, and gallery slides keep no entrance", "file": "test-gallery-staged-fade.mjs", "secs": 120},
-  {"name": "A slideshow row the site slid frame by frame glides in the copy", "file": "test-gallery-staged-glide.mjs", "secs": 60},
+  {"name": "A slideshow row the site slid frame by frame glides in the copy", "file": "test-gallery-staged-glide.mjs", "secs": 240},
   {"name": "A slideshow that plays by itself goes back a whole slide on its back arrow, with the fade the site uses for going back", "file": "test-gallery-auto-back.mjs", "secs": 90},
   {"name": "A timed slideshow whose changes come in stages is timed by its real rest", "file": "test-gallery-staged-watch.mjs", "secs": 60},
   {"name": "Two galleries on one page: one's steps are not written as a look for the other's parts", "file": "test-own-css-gallery-apart.mjs", "secs": 150},

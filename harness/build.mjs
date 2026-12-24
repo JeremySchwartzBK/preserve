@@ -573,6 +573,10 @@ if(fh.length){fitH();var frt;addEventListener('resize',function(){clearTimeout(f
 // The fade the slider's own code wrote on its photos, when it wrote one: a photo at rest has had it taken off again, so
 // the one coming in is given the fade its neighbours carry.
 var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[],OF='opacity '+E;steps.some(function(st){return st.some(function(s){var m=/(?:^|;)\\s*transition\\s*:\\s*(opacity\\s+[\\d.]+m?s[^;,]*)\\s*(?:;|$)/.exec(s[1]||'');if(m)OF=m[1];return !!m})});
+// (Under cfg.sf: a part that holds other parts of the slideshow is not moved itself; where each of them stood before
+// and stands after already tells the whole move. Flickity's row and its slides are both parts: going back from the
+// first slide the row was slid one slide the wrong side of nothing and Primitive Skate's hero stood blank for most of
+// a second, then jumped. window.__pvNoKidsCarry switches it off.)
 function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
 var gl=g.getBoundingClientRect(),W=gl.width||1,x=function(e){return e?e.getBoundingClientRect().left-gl.left:0};
@@ -581,8 +585,8 @@ var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OF;e.style.transl
 tr=function(e,j){if(!own[j])e.style.transition=OF};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
 var ds=[];els.forEach(function(e,j){var d=af[j]-b4[j];if(e&&near(b4[j],j)&&near(af[j],j)&&Math.abs(d)>1&&Math.abs(d)<1.5*W)ds.push(d)});
 var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1:-1):1);ds=ds.filter(function(d){return (d<0)===(sg>0)});
-ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;
-els.forEach(function(e,j){if(!e||own[j])return;var a=af[j],b=b4[j],d=a-b,from=0,to=0,park=false;if(Math.abs(d)<1)return;
+ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;var kc=cfg.sf&&!window.__pvNoKidsCarry;
+els.forEach(function(e,j){if(!e||own[j])return;if(kc&&els.some(function(o,k){return o&&k!==j&&e.contains(o)}))return;var a=af[j],b=b4[j],d=a-b,from=0,to=0,park=false;if(Math.abs(d)<1)return;
 if(near(a,j)&&near(b,j)&&(d<0)===(D<0)&&Math.abs(d)<1.5*W){from=-d}
 else if(near(a,j)){from=-D}
 else if(near(b,j)){from=-d;to=-d+D;park=true}
@@ -713,18 +717,29 @@ var J=cfg.join||0;var pk=function(){};function go(i,dir){var was=cur;if(J){if(di
 // The same for a part the site's code slid by writing its transform each frame (Flickity's row): its record holds only
 // the place before and after, and the copy jumped where the live slideshow glides for a second (Primitive Skate's hero:
 // control-moves-differently, 2026-12-24). It glides over the stages' time. window.__pvNoGlide switches it off.
+// Where the row's place changes by more than a slide and a half (Flickity going round from the first slide to the
+// last: 0% to -600%), a glide the long way crossed every slide, and Primitive Skate's hero stood blank for most of a
+// second. The live row goes the short way, so the copy does too: a stand-in of the row as it was glides out by one
+// slide while the row glides in by one from the other side. window.__pvNoWrapGlide switches it off.
 function wear(e,p){p.c.forEach(function(x){e.classList.add(ren(x))});p.x.forEach(function(x){e.classList.remove(ren(x))});for(var k in p.a){if(p.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,p.a[k])}}
 function play(a,b,dir){var tab=T[dir<0?'b':'f'];if(!tab||!tab.length||a===b)return false;var ev=[],skip={},end=0;
 steps[b].forEach(function(s,j){if(!els[j])return;var en=null,k;for(k=0;k<tab.length&&!en;k++)if(fits(tab[k].f,steps[a][j])&&fits(tab[k].t,s))en=tab[k];
 if(!en)return;skip[j]=1;en.s.forEach(function(x){ev.push([x[0],j,x[1]]);if(x[0]>end)end=x[0]})});
 if(!ev.length)return false;ends.forEach(clearTimeout);ends=[];els.forEach(function(e){if(e){e.style.transition='';e.style.translate=''}});
+[].forEach.call(g.querySelectorAll('[data-pv-ghost]'),function(c){c.remove()});
+var gh=null;if(cfg.sf&&!window.__pvNoGlide&&!window.__pvNoWrapGlide)els.forEach(function(e,j){if(!e||gh)return;var R=/(?:^|;)\\s*transform\\s*:\\s*translateX\\((-?[\\d.]+)(%|px)\\)/,m0=R.exec(steps[a][j][1]||''),m1=R.exec(steps[b][j][1]||'');
+if(!m0||!m1||m0[2]!==m1[2]||getComputedStyle(e).position!=='absolute')return;var u=m0[2]==='%'?100:g.offsetWidth;if(Math.abs(m1[1]-m0[1])<1.5*u)return;
+var c=e.cloneNode(true);c.setAttribute('data-pv-ghost','');c.setAttribute('aria-hidden','true');c.removeAttribute('data-pv-gi');c.style.pointerEvents='none';e.parentNode.insertBefore(c,e.nextSibling);
+gh={e:e,c:c,un:m0[2],from:+m1[1]-(dir<0?1:-1)*u,to:+m0[1]+(dir<0?1:-1)*u}});
 put(b,skip);
 if(cfg.sf){var D=Math.min(Math.max(end,200),1500),op=function(t){var m=/(?:^|;)\\s*opacity\\s*:\\s*([\\d.]+)/.exec(t||'');return m?+m[1]:null};
 var tf=function(t){var m=/(?:^|;)\\s*transform\\s*:\\s*([^;]+)/.exec(t||'');return m?m[1].trim():null},gl=!window.__pvNoGlide;
 var fd=[];els.forEach(function(e,j){if(!e)return;var o0=op(steps[a][j][1]),o1=op(steps[b][j][1]),t0=gl?tf(steps[a][j][1]):null,t1=gl?tf(steps[b][j][1]):null,x={e:e,tr:[]};
 if(o0!==null&&o1!==null&&o0!==o1){e.style.transition='none';e.style.opacity=o0;x.o=o1;x.tr.push('opacity '+D+'ms linear')}
+if(gh&&gh.e===e&&t1)t0='translateX('+gh.from+gh.un+')';
 if(t0&&t1&&t0!==t1&&/^translate/.test(t0)&&/^translate/.test(t1)){e.style.transition='none';e.style.transform=t0;x.t=t1;x.tr.push('transform '+D+'ms cubic-bezier(.2,.7,.2,1)')}
 if(x.tr.length)fd.push(x)});
+if(gh){fd.push({e:gh.c,t:'translateX('+gh.to+gh.un+')',tr:['transform '+D+'ms cubic-bezier(.2,.7,.2,1)']});ends.push(setTimeout(function(){gh.c.remove()},D+60))}
 if(fd.length){void g.offsetWidth;fd.forEach(function(x){x.e.style.transition=x.tr.join(',');if('o' in x)x.e.style.opacity=x.o;if(x.t)x.e.style.transform=x.t});
 ends.push(setTimeout(function(){fd.forEach(function(x){if(x.t)x.e.style.transition=''})},D+60))}}
 var by={};ev.forEach(function(x){(by[x[0]]=by[x[0]]||[]).push(x)});
