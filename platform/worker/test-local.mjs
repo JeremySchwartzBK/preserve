@@ -220,7 +220,7 @@ for (const prof of ['desktop', 'mobile']) {
     ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page \u2192', next);
     await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
-    ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && card.includes('2 of 2'), page.url() + ' ' + card);
+    ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && !card.includes(' of 2') && (await page.locator('.pt-card .pt-title .pt-num').textContent()) === '2', page.url() + ' ' + card);
     await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);
     ok('tour across pages: it ends back home, on the Talent', page.url() === `${base}/acme/paged/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
     await ctx.close(); }

@@ -46,8 +46,8 @@
     '@font-face{font-family:"Preserve Newsreader";src:url(/_p/fonts/newsreader.woff2) format("woff2");font-weight:500;font-display:swap}',
     '.pt-dim{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .45s ease}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
-    '.pt-dot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
-    '.pt-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
+    '.pt-dot{position:absolute;left:0;top:0;width:39px;height:39px;margin:-19.5px 0 0 -19.5px;border-radius:50%;border:3px solid #fff;background:#1d1a24;color:#fff;font:600 18px/33px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
+    '.pt-dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
     '.pt-dot.pt-on{background:#fff;color:#1d1a24;border-color:#1d1a24}',
     // On a dark part of the page the dot turns white (user testing, 2026-11-12), and dark again when open.
     '.pt-dot.pt-light{background:#fff;color:#1d1a24;border-color:#1d1a24}',
@@ -146,6 +146,7 @@
     '.pt-stops{list-style:none;margin:0 0 12px;padding:0}',
     '.pt-stops button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;font:inherit;color:#1d1a24;padding:8px 4px;border-radius:8px;cursor:pointer}',
     '.pt-stops button:hover{background:#f2f1f5}',
+    '.pt-ttl-n{display:flex;align-items:flex-start;gap:8px}.pt-ttl-n .pt-num{flex:0 0 22px;margin-top:-1px}',
     '.pt-num{flex:0 0 22px;height:22px;border-radius:50%;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}',
     '.pt-lead{margin:2px 0 12px;color:#4a4655}',
     '.pt-credits{margin:0;padding:0}',
@@ -246,7 +247,7 @@
     if (!A.sel) return { x: A.l, y: A.t };
     if (A.anchor) A = A.anchor;
     var k = scaleK();
-    return A.l > 34 * k ? { x: A.l - 17 * k, y: A.t + Math.min(A.h / 2, 14 * k) } : { x: A.l + 14 * k, y: A.t - 17 * k };
+    return A.l > 50 * k ? { x: A.l - 25 * k, y: A.t + Math.min(A.h / 2, 21 * k) } : { x: A.l + 21 * k, y: A.t - 25 * k }; // pin 39 px (Jeremy, 2026-12-24)
   }
 
   // Stops are numbered by where they sit on this layout: top to bottom, and left to right for stops level with each
@@ -462,7 +463,7 @@
     var k = scaleK(), g = 28 * k, m = 12 * k, top = Math.max(m, headerBottom() + 8 * k);
     var busy = busyBoxes().concat((others || []).map(function (x) { return { l: x.l, t: x.t, r: x.r, b: x.b, media: false }; })), pr = pill && pill.getBoundingClientRect();
     var pillBox = pr && pr.width ? { l: pr.left, t: pr.top, r: pr.right, b: pr.bottom } : null;
-    var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 16 * k, t: pin.y - 16 * k, r: pin.x + 16 * k, b: pin.y + 16 * k };
+    var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 24 * k, t: pin.y - 24 * k, r: pin.x + 24 * k, b: pin.y + 24 * k };
     // Spots all round the stop, a little further out each ring, so the nearest open one wins.
     var cand = [], step = 24 * k;
     // Each ring goes right round the stop, corners included, so open space off to one side of a pin is found too.
@@ -793,7 +794,8 @@
       showCard(i, function (c) {
         c.classList.add('pt-stop'); if (!quiet) c.classList.add('pt-ping');
         c.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ' of ' + n);
-        c.appendChild(el('p', 'pt-title', s.title));
+        // The stop's number sits in the title, like its pin, in place of an "N of M" counter (Jeremy, 2026-12-24).
+        var ttl = c.appendChild(el('p', 'pt-title pt-ttl-n')); ttl.appendChild(el('span', 'pt-num', String(i + 1))); ttl.appendChild(el('span', '', s.title));
         var body = s.body ? c.appendChild(el('p', 'pt-body', s.body)) : null;
         // Two lines of the note show at first; Read more opens the rest, and the note finds room for its new size.
         var more = btn('Read more', 'pt-link pt-more', function () { c.classList.add('pt-full'); c._rel = null; placeCard(); });
@@ -811,7 +813,6 @@
         var foot = el('div', 'pt-foot');
         if (!more.parentNode) foot.appendChild(more);
         var nav = el('span', 'pt-nav');
-        nav.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
         function link(text, fn, cls) { var b = btn(text, '', fn); b.className = 'pt-link' + (cls ? ' ' + cls : ''); return b; }
         if (i > 0) nav.appendChild(link('\u2190 Back', function () { open(i - 1, false, true); }));
         // The last stop leads on to the Team when there is any; otherwise it closes. Across pages: Next names the page
@@ -831,7 +832,7 @@
           var bar = el('div', 'pt-cbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Tour controls');
           function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
           bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
-          bar.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
+          bar.appendChild(el('span', 'pt-count'));
           // When Next leaves this page, say where it goes, so the visitor isn't surprised by a new page.
           var goes = last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '';
           var nb = bar.appendChild(cb(goes ? goes + ' \u2192' : '\u2192', goes || (i < n - 1 ? 'Next' : 'Team'), nextFn)); nb.classList.add('pt-next'); if (goes) nb.classList.add('pt-cb-wide');
