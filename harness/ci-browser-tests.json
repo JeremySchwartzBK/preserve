@@ -57,6 +57,7 @@
   {"name": "Arrows a site drives itself beside a row of slides work both ways in the copy", "file": "test-capture-swiper-own-arrows.mjs", "secs": 5},
   {"name": "A Swiper arrow with no box hands its mark to the shown one", "file": "test-capture-swiper-seen-arrow.mjs", "secs": 10},
   {"name": "A Swiper row the browser scrolls is moved one way only in the copy", "file": "test-capture-swiper-native-row.mjs", "secs": 30},
+  {"name": "A recorded native-scroll Swiper row keeps its arrows for the row player", "file": "test-swiper-row-own-arrows.mjs", "secs": 30},
   {"name": "A slideshow that moves up and down works, with dots outside its box and no other slideshow's arrows", "file": "test-swiper-vertical-outside-dots.mjs", "secs": 30},
   {"name": "A Swiper slideshow whose row and slides carry the site's own names works", "file": "test-swiper-own-names.mjs", "secs": 20},
   {"name": "A stack of cards (Swiper's cards effect) keeps its look in the copy and turns when swiped or pressed on", "file": "test-swiper-cards.mjs", "secs": 30},

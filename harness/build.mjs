@@ -370,7 +370,11 @@ function tpl(list,isA){var a=null,b=null;list.forEach(function(e){if(isA(e)&&!a)
 var z=function(e){return e?[].filter.call(e.classList,own):[]};return{on:z(a),off:z(b)}}
 function setOn(e,on,t,cls){if(t.on.length&&t.off.length){t.on.concat(t.off).forEach(function(c){e.classList.remove(c)});(on?t.on:t.off).forEach(function(c){e.classList.add(c)})}e.classList.toggle(cls,on)}
 document.querySelectorAll('.swiper-initialized,.swiper-container-initialized').forEach(function(sw){
-var wr=sw.querySelector('.swiper-wrapper,[data-pv-sw-w]');if(!wr)return;var V=sw.classList.contains('swiper-vertical');if(V&&!/"vert":1/.test(sw.getAttribute('data-pv-swiper')||''))return;
+var wr=sw.querySelector('.swiper-wrapper,[data-pv-sw-w]');if(!wr)return;
+// A row that scrolls by the browser itself (Swiper's cssMode) and was recorded as one, arrows and all, belongs to the
+// row player: this one took its arrows' presses first and moved nothing, so the arrows of Primitive Skate's reviews
+// row did nothing in the copy (arrows-lost, Shopify working set, 2026-12-24). window.__pvNoRowsOwn switches it off.
+if(!window.__pvNoRowsOwn&&wr.hasAttribute('data-pv-scr')){var rid;try{rid=JSON.parse(wr.getAttribute('data-pv-scr')).id}catch(e){}if(rid!=null&&document.querySelector('[data-pv-scr-by^="'+rid+':"]'))return}var V=sw.classList.contains('swiper-vertical');if(V&&!/"vert":1/.test(sw.getAttribute('data-pv-swiper')||''))return;
 var sl=[].filter.call(wr.children,function(e){return e.classList.contains('swiper-slide')||e.hasAttribute('data-pv-sw-s')});
 var full=sl.filter(function(e){if(e.textContent.trim()||e.querySelector('img,picture,video,svg,canvas,iframe,object,embed'))return true;return[e].concat([].slice.call(e.querySelectorAll('*'))).some(function(x){return getComputedStyle(x).backgroundImage.indexOf('url(')>=0})});
 if(full.length>=2&&full.length<sl.length){sl.forEach(function(e){if(full.indexOf(e)<0)e.style.setProperty('display','none','important')});sl=full}
