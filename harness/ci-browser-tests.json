@@ -26,7 +26,7 @@
   {"name": "A carousel our taps moved, that moves itself back there later, is saved where it started", "file": "test-acts-carousel-state.mjs", "secs": 9},
   {"name": "Slides a slideshow only moved while we hovered are not kept hidden as added", "file": "test-acts-moved-slides.mjs", "secs": 8},
   {"name": "A page that leaves itself during capture is captured again", "file": "test-capture-leave.mjs", "secs": 27},
-  {"name": "A page our presses lead away twice is made once more without presses", "file": "test-capture-leave-presses.mjs", "secs": 240},
+  {"name": "A page our presses lead away twice is made once more without presses", "file": "test-capture-leave-presses.mjs", "secs": 230},
   {"name": "A page that empties its own window stops the capture with the reason", "file": "test-capture-emptied.mjs", "secs": 25},
   {"name": "A copy with nothing on its page does not pass", "file": "test-check-empty-page.mjs", "secs": 10},
   {"name": "A file that redirects is saved under the address the page asked for too", "file": "test-capture-redirect.mjs", "secs": 17},
