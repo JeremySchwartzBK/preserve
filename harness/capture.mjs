@@ -95,8 +95,24 @@ export async function hoverVideos(page) {
   return marked;
 }
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
-export function settleHoverVideos(keepSrc = true) {
+export function settleHoverVideos(opt = true) {
+  // (opt: whether playedSrcKept is on, or [that, whether playedSrcRefill is on]: page.evaluate hands over one value.)
+  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false;
   let n = 0;
+  // A film the page built again after it was seen playing, and built without its file: a page drawn on the server
+  // with an empty <source>, whose own script gives it its address once and not again when the framework builds the
+  // part afresh. Altos Labs' hero film was saved with no file on some loads (its page builds the film again while we
+  // press its controls), and the copy's first screen stood empty (custom-built sites, rounds 6 and 7, 2026-12-24).
+  // Such a film, with the name and class of one taken out of the page after it played, gets that one's address.
+  // Other platforms only. PRESERVE_OFF=playedSrcRefill
+  if (refill && window.__pvPlayedSrc) for (const v of document.querySelectorAll('video')) {
+    if (v.getAttribute('src') || v.currentSrc || v.querySelector('source[src]')) continue;
+    let u = null;
+    for (const [k, l] of window.__pvPlayedSrc) if (/^https?:/.test(k) && l.some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) { u = k; break; }
+    if (!u) continue;
+    const src = v.querySelector('source'); if (src) src.setAttribute('src', u); else v.setAttribute('src', u);
+    v.setAttribute('data-pv-refilled', ''); n++;
+  }
   for (const v of document.querySelectorAll('video[data-pv-vhov]')) {
     v.removeAttribute('autoplay'); v.removeAttribute('data-pv-played'); v.removeAttribute('data-pv-vio'); v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     if (v.loop) v.setAttribute('loop', '');
@@ -6635,7 +6651,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, !ruleOff('playedSrcKept')).catch(() => 0);
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
