@@ -558,6 +558,7 @@
   {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
   {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 20},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
+  {"name": "A picture whose width and height both grow with the scroll grows both ways in the copy", "file": "test-scroll-linked-width-height.mjs", "secs": 30},
   {"name": "A scroll record that says the same at every place is not written", "file": "test-scroll-linked-flat.mjs", "secs": 60},
   {"name": "An opening section driven by named values, a written translate and a hand-held stage plays in the copy", "file": "test-scroll-linked-named-values.mjs", "secs": 50},
   {"name": "An entrance plays even where an important rule holds the property it animates", "file": "test-reveal-held.mjs", "secs": 10},

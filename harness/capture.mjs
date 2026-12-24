@@ -3112,6 +3112,7 @@ export function markSettingsScroll() {
 
 export async function scrollLinked(page) {
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
+  if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3488,6 +3489,15 @@ export async function scrollLinked(page) {
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
       if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
+      // A piece whose written width AND height both change down the page (a picture that grows from a card to the
+      // whole window as the page scrolls): the record's fifth value is the width, and the height goes beside it as a
+      // record of its own. With the width alone the picture grew sideways only, and everything pinned to its box
+      // ended some 230 px short (a studio's opening picture, spot check 4 rerun, 2026-12-23). `window.__pvNoScrollBoth`
+      // (PRESERVE_OFF=scrollWidthHeight) leaves it out.
+      if (wq === 3 && varies(4) && !window.__pvNoScrollBoth) {
+        const hp = []; ys.forEach((y, j) => { const h = samples[j][i][4], last = hp[hp.length - 1], next = samples[j + 1] && samples[j + 1][i][4]; if (last && last[1] === h && next === h) return; hp.push([Math.round(y - top), h]); });
+        e.setAttribute('data-pv-scroll-h', JSON.stringify(hp)); e.setAttribute('data-pv-scroll-hu', (e.getAttribute('data-preserve-slh') || 'hpx').replace(/^h/, ''));
+      }
       // A move written as a share of the part's own size (translate(-50%, -50%) plus a few pixels of drift that
       // follow the scroll) is read here as pixels at this window's size. Played back as pixels in a narrower window,
       // where the part is smaller, it sat 77 px past the window's edge (Vino Disco's bottle picture at 1024 px,
