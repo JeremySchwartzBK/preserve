@@ -200,5 +200,6 @@ if(p.d&&p.d[cur]!=null)e.style.display=p.d[cur];
 if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
 if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur))}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
+(window.__pvTpR=window.__pvTpR||[]).push({n:n,parts:P.map(function(q){return q[0]}),step:function(d){set(cur+d);arm()}});
 arm()}
 run(c0,0);(c0.more||[]).forEach(function(c,i){run(c,i+1)})})();</script>`;

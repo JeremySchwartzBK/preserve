@@ -15,7 +15,7 @@ on:
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# Every job has a time limit with room above its slowest normal run (a browser part takes 25 to 40 minutes; the
+# Every job has a time limit with room above its slowest normal run (a browser part takes about 45 minutes; the
 # others a minute or two). Without one a hung job holds a runner for six hours, as one did on main that same day.
 jobs:
   website:
@@ -148,6 +148,10 @@ jobs:
   # Tests that need a browser, run side by side in parts. The list is harness/ci-browser-tests.json (add a new test
   # there, with a guess at its seconds); harness/ci-run.mjs shares the list out by how long each test takes and runs
   # every test in its part even after one fails, so one run shows everything that is broken.
+  # Seven parts since 2026-12-24: with five, the list had grown to 580 tests and one part ran past its 75 minutes with
+  # nothing failing, on a pull request and on main. The seconds in the list were brought up to what GitHub's machines
+  # really take (one test was down as 120 s and took 765). When the plan (node ci-run.mjs --plan 7) shows a part near
+  # 55 minutes, add a part here, in the name and in the Tests step.
   # Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
   browser-part:
     runs-on: ubuntu-24.04
@@ -155,8 +159,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
-    name: browser (part ${{ matrix.part }} of 5)
+        part: [1, 2, 3, 4, 5, 6, 7]
+    name: browser (part ${{ matrix.part }} of 7)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -167,7 +171,7 @@ jobs:
         run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
       - name: Tests
         working-directory: harness
-        run: node ci-run.mjs ${{ matrix.part }} 5
+        run: node ci-run.mjs ${{ matrix.part }} 7
   # The Worker that serves Preserves to visitors, on a local stand-in for Cloudflare and with a real browser. These
   # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
   viewer:

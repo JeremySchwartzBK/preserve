@@ -1,0 +1,57 @@
+// A slideshow whose code slides its row by writing the row's transform frame by frame (Flickity's own motion) and
+// marks the arriving slide in stages. The record holds the row's place before and after, so the copy jumped where the
+// live slideshow glides for most of a second (Primitive Skate's hero: "shows gaps while it moves", Shopify working
+// set, 2026-12-24). On other platforms the copy glides the row over the stages' time.
+// Made-up page. Usage: node test-gallery-staged-glide.mjs
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+process.env.PRESERVE_PLATFORM = 'shopify';
+const { recordGalleries } = await import('./capture.mjs');
+const { GALLERY_SCRIPT } = await import('./build.mjs');
+const html = `<!doctype html><style>.gal{position:relative;width:600px;height:300px;overflow:hidden}.row{position:absolute;inset:0}.slide{position:absolute;top:0;width:600px;height:300px}</style>
+<body style="margin:0"><section id="shopify-section-a" class="shopify-section" style="height:400px"><div class="gal hero flickity-enabled"><div class="row flickity-slider" style="left: 0px; transform: translateX(0%);">
+${[0, 1, 2, 3].map((j) => `<div class="slide${j ? '' : ' is-selected'}" style="left:${j * 600}px;background:${['#a33', '#3a3', '#33a', '#aa3'][j]}"${j ? ' aria-hidden="true"' : ''}>${j}</div>`).join('')}
+</div></div></section>
+<script id="owner">(function(){var row=document.querySelector('.row'),it=[].slice.call(document.querySelectorAll('.slide')),cur=0;
+setInterval(function(){var a=cur,b=cur=(cur+1)%it.length,t0=performance.now();it[a].classList.remove('is-selected');it[b].classList.add('is-selected');it[b].setAttribute('aria-hidden','false');
+(function f(now){var p=Math.min(1,(now-t0)/600);row.style.transform='translateX('+(-(a+(b-a)*p)*100)+'%)';if(p<1)requestAnimationFrame(f);else{it[a].setAttribute('aria-hidden','true');it[b].removeAttribute('aria-hidden')}})(t0)},1800)})();</script></body>`;
+const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
+try {
+  const page = await browser.newPage({ viewport: { width: 900, height: 500 } });
+  await page.setContent(html); await page.waitForTimeout(300);
+  await recordGalleries(page, { watchMs: 8000, maxSteps: 12, maxMs: 40000 });
+  const cfg = await page.evaluate(() => { const g = document.querySelector('[data-pv-gal]'); return g ? JSON.parse(g.getAttribute('data-pv-gal')) : null; });
+  assert.ok(cfg && cfg.tr && cfg.sf, 'the slideshow is recorded with its stages: ' + JSON.stringify(cfg).slice(0, 300));
+  const saved0 = await page.evaluate(() => { document.getElementById('owner').remove(); return document.documentElement.outerHTML; });
+  await page.close();
+  const mids = async (off, saved = saved0) => {
+    const copy = await browser.newPage({ viewport: { width: 900, height: 500 } });
+    await copy.setContent('<!doctype html>' + saved.replace('</body>', (off ? '<script>window.' + (off === true ? '__pvNoGlide' : off) + '=1</scr' + 'ipt>' : '') + GALLERY_SCRIPT + '</body>'));
+    // Five seconds of the copy: where the row stands at each moment. A place between two slides is a glide.
+    let mid = 0, ghost = 0, most = 0, least = 600; const at = new Set();
+    for (let k = 0; k < 170; k++) { await copy.waitForTimeout(50); const x = await copy.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.row')).transform).m41); const r = ((-x % 600) + 600) % 600; if (r > 30 && r < 570) mid++; else at.add(Math.round(-x / 600));
+      const n = await copy.evaluate(() => document.querySelectorAll('[data-pv-ghost]').length); if (n) ghost++; most = Math.max(most, n); 
+      // How much of the window onto the slideshow some slide fills at this moment.
+      least = Math.min(least, await copy.evaluate(() => { const g = document.querySelector('.gal').getBoundingClientRect(); let w = 0; for (const e of document.querySelectorAll('.slide')) { const r = e.getBoundingClientRect(); w += Math.max(0, Math.min(r.right, g.right) - Math.max(r.left, g.left)); } return Math.round(w); })); }
+    await copy.close(); return { mid, at: at.size, ghost, most, least };
+  };
+  const on = await mids(false), off = await mids(true);
+  assert.ok(on.at >= 2, 'the copy changes slides: ' + JSON.stringify(on));
+  assert.ok(on.mid >= 3, 'and the row is seen between slides on its way: ' + JSON.stringify(on));
+  assert.equal(off.mid, 0, 'switched off, it jumps: ' + JSON.stringify(off));
+  // Going round from the last slide to the first, the row's place changes by three slides: it goes the short way, with
+  // a stand-in of the row as it was gliding out, and the stand-in is gone afterwards (Primitive Skate's hero stood
+  // blank while its row crossed every slide).
+  assert.ok(on.ghost >= 1 && on.most === 1, 'the round trip glides the short way behind a stand-in: ' + JSON.stringify(on));
+  const noWrap = await mids('__pvNoWrapGlide');
+  assert.equal(noWrap.ghost, 0, 'switched off, no stand-in: ' + JSON.stringify(noWrap));
+  // Without recorded stages for a direction the player glides by where each part stood before and stands after. The
+  // row and its slides are both parts: the slides carry the move and the row that holds them is left alone, so the
+  // window onto the slideshow is never empty (Primitive Skate's hero going back from its first slide).
+  const bare = saved0.replace(/data-pv-gal="([^"]*)"/, (m, v) => { const c = JSON.parse(v.replace(/&quot;/g, '"')); delete c.tr; return 'data-pv-gal="' + JSON.stringify(c).replace(/"/g, '&quot;') + '"'; });
+  assert.notEqual(bare, saved0, 'the stages were taken out for this part');
+  const plain = await mids(false, bare), plainOff = await mids('__pvNoKidsCarry', bare);
+  assert.ok(plain.at >= 2 && plain.least >= 560, 'slides fill the window all the way through: ' + JSON.stringify(plain));
+  assert.ok(plainOff.least < 400, 'switched off, the window stands part empty: ' + JSON.stringify(plainOff));
+  console.log('gallery staged glide: ok');
+} finally { await browser.close(); }
