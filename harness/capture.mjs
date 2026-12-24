@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, phoneRootClip, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
+import { PROFILES, launch, sleep, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -126,14 +126,17 @@ export function settleHoverVideos() {
 // (custom-built sites, round 3, 2026-12-23) has eight silent films, one to a screen, each started when it comes in
 // and emptied when it goes; none was marked, and all eight stood still in the copy.
 export async function visitSilentVideos(page) {
-  return page.evaluate(async () => {
+  return page.evaluate(async (other) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const mark = (v) => { v.__pvSeenPlay = 1; };
     const y0 = scrollY, t0 = performance.now(); let n = 0, seen = 0;
     for (const v of document.querySelectorAll('video')) {
       if (seen >= 12 || performance.now() - t0 > 30000) break;
       if (!(v.muted || v.volume === 0) || v.hasAttribute('data-pv-vhov')) continue;
-      if (v.hasAttribute('autoplay') || (v.played && v.played.length)) continue;
+      // (One with an "autoplay" of its own that the page keeps still until it is in view counts too: Hadrian's factory
+      // film, 1,000 px down the desktop page, stood at its start when the capture ended, was taken for one the page
+      // holds for good, and stood still in the copy; custom-built sites, round 5, 2026-12-23. Other platforms only.)
+      if ((v.hasAttribute('autoplay') && !(other && v.paused && !v.currentTime)) || (v.played && v.played.length)) continue;
       const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
       seen++; v.scrollIntoView({ block: 'center' });
       for (let ms = 0; ms < 3000 && !v.played.length; ms += 250) await sleep(250);
@@ -141,7 +144,7 @@ export async function visitSilentVideos(page) {
     }
     if (seen) scrollTo(0, y0);
     return n;
-  }).catch(() => 0);
+  }, otherPlatform() && !ruleOff('heldFilmVisit')).catch(() => 0);
 }
 
 // A silent film that plays by itself and has no "loop" of its own can still go round on the live page: the site's code
@@ -917,7 +920,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -989,8 +992,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     let keyHolder = null;
     const keepKeys = (e) => { if (keyHolder && e.target instanceof Node && keyHolder.contains(e.target)) e.stopImmediatePropagation(); };
     if (anyKeys) { addEventListener('focusin', keepKeys, true); addEventListener('focus', keepKeys, true); }
+    let cLast = null;
     for (const [block, g] of queue) {
-      keyHolder = null;
+      keyHolder = null; if (cLast) cLast.disconnect();
       // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
       if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
       const res = { kind: (g.className.baseVal ?? g.className).toString().trim().split(/\s+/)[0] };
@@ -1016,7 +1020,36 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const calm = async (ms) => { let a = snap(), t = performance.now(); const t0 = t; while (performance.now() - t < ms && performance.now() - t0 < 4000) { await sleep(100); const b = snap(); if (!same(a, b)) { a = b; t = performance.now(); } } return a; };
       // A slick carousel's own arrows may be drawn afresh on every step (React, SuperCLEAN's reviews row): only its slides count.
       const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length;
-      const grew = () => growIn.querySelectorAll('*').length !== grown0;
+      // Parts the gallery's code puts only in the slide or dot that is current, taking them out of the one before (React:
+      // the shown slide's words and buttons, the running dot's progress bar; Lucid Motors' hero, custom-built sites,
+      // round 4, 2026-12-23). The gallery seemed to add and remove elements as it moved and was left out, so the copy's
+      // hero stood still on one slide and its arrows and dots did nothing. Such a part is one that leaves one of the
+      // gallery's own elements as a like one (same tag and first name) comes into another, never two at once in the same
+      // place. Each slide's own is noted at every step and, once the recording is done, every slide and dot keeps its
+      // own in the copy, shown only at the steps where it was there live. Other platforms only.
+      // PRESERVE_OFF=galleryCurrentParts
+      const cIdx = new Map(els.map((e, i) => [e, i])), cKeys = new Set(), kidG = curParts && anyKeys ? els.map((e) => [...e.children]) : []; let kid0 = [];
+      const ckey = (n) => n.tagName + '.' + ((n.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
+      // (A part new to the page, put into one of the gallery's own elements: our own putting back of slides is not one.)
+      // (And one that also leaves: a picture put in once and kept is the gallery building its slides, not this.)
+      const cNew = new Set(), cGone = new Set();
+      const cTake = (ms) => { for (const m of ms) if (cIdx.has(m.target)) { for (const n of m.addedNodes) if (n.nodeType === 1 && !cIdx.has(n)) cNew.add(ckey(n)); for (const n of m.removedNodes) if (n.nodeType === 1) cGone.add(ckey(n)); }
+        for (const k of cNew) if (cGone.has(k)) cKeys.add(k); };
+      const cObs = curParts && anyKeys ? new MutationObserver(cTake) : null;
+      if (cObs) { cObs.observe(g, { childList: true, subtree: true }); cLast = cObs; }
+      // What the gallery's elements hold of those parts: [place, key, the part, its place among its siblings].
+      const cHeld = (kids) => { const o = []; els.forEach((e, pi) => { if (!kids && !g.contains(e)) return; (kids ? kids[pi] : [...e.children]).forEach((c, j) => { if (cKeys.has(ckey(c))) o.push([pi, ckey(c), c, j]); }); }); return o; };
+      const cSize = (H) => H.reduce((a, x) => a + 1 + x[2].querySelectorAll('*').length, 0);
+      const swapsOnly = () => {
+        if (!cObs) return false;
+        cTake(cObs.takeRecords());
+        if (!cKeys.size) return false;
+        const H = cHeld(), by = new Set();
+        for (const [pi, k] of H) { const q = pi + '|' + k; if (by.has(q)) return false; by.add(q); }
+        return growIn.querySelectorAll('*').length - cSize(H) === grown0 - cSize(cHeld(kidG));
+      };
+      const inCur = (e) => { for (let a = e; a && a !== g; a = a.parentElement) if (cKeys.has(ckey(a))) return true; return false; };
+      const grew = () => growIn.querySelectorAll('*').length !== grown0 && !swapsOnly();
       g.scrollIntoView({ block: 'center' }); await sleep(600);
       // A ticker: a strip that never rests, its slides drifting sideways at one steady speed and coming round again (an
       // owner's "scrolling images" code on a list carousel; naughty nancy, 2026-11-14). There are no steps to record:
@@ -1120,6 +1153,17 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
       // Its arrows: all of them get the copy's player (a block can hold one pair per layout); the one on screen is used here.
       const nexts = [...new Set([...g.querySelectorAll(nSel), ...block.querySelectorAll(nSel)])], prevs = [...new Set([...g.querySelectorAll(pSel), ...block.querySelectorAll(pSel)])];
+      // An arrow that both lists take (Flickity's "flickity-prev-next-button previous" and "... next": its shared class
+      // holds both words) goes to the side its label, or else its own class word, says: Bridgewater's previous arrow
+      // was saved as both, so in the copy it stepped forward and back at once and did nothing (2026-12-23).
+      // PRESERVE_OFF=arrowBothSides
+      if (twoSided) for (const e of nexts.filter((x) => prevs.includes(x))) {
+        const lab = `${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`, cls = ` ${(e.getAttribute('class') || '').toLowerCase()} `;
+        const side = /\bnext\b|forward|right/i.test(lab) && !/\bprev|back|left/i.test(lab) ? 1 : /\bprev|back|left/i.test(lab) && !/\bnext\b|forward|right/i.test(lab) ? -1
+          : / (next|right|forward|[\w-]*--next|[\w-]*-next) /.test(cls) && !/ (prev|previous|left|back|[\w-]*--prev|[\w-]*-prev) /.test(cls) ? 1
+          : / (prev|previous|left|back|[\w-]*--prev|[\w-]*-prev) /.test(cls) && !/ (next|right|forward|[\w-]*--next|[\w-]*-next) /.test(cls) ? -1 : 0;
+        if (side === 1) prevs.splice(prevs.indexOf(e), 1); else if (side === -1) nexts.splice(nexts.indexOf(e), 1);
+      }
       const next = nexts.find(shown) || nexts[0];
       // Squarespace's gallery object ignores "next" while a slide is still moving, so wait for it to stop first.
       const idle = async () => { for (let t = 0; t < 50 && inst.get('inMotion'); t++) await sleep(100); };
@@ -1179,7 +1223,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       res.auto = auto; res.how = inst ? 'gallery' : auto ? 'timer' : drags && deadArrow ? 'drag' : next ? 'arrow' : keys ? 'keys' : drags ? 'drag' : 'none';
       if (!step) continue;
       if (inst) await idle();
-      const states = [await settle()], dt = [0];
+      const states = [await settle()], dt = [0], holds = [null];
+      if (cObs) kid0 = els.map((e) => [...e.children]);
       // What a part passes through on its way from one step to the next: Squarespace's gallery-section slideshows mark
       // the slide coming in for one frame (so it starts see-through and small), then mark it shown, and keep the one
       // going out marked "still here" for a second while it fades. The recording used to hold the settled steps only, so
@@ -1296,11 +1341,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           if (m >= 1 && m + 1 < states.length && !auto) { tArm(s); await step(); await sleep(250); const s2 = await settle(); tOn = false; if (same(s2, states[m + 1])) res.join = m; sEnd = s2; }
           break;
         }
-        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); track.on = false;
+        states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); holds.push(cObs ? cHeld() : null); track.on = false;
       }
       track.on = false;
       res.steps = states.length;
-      if (res.skip || states.length < 2) { tObs.disconnect(); continue; }
+      if (res.skip || states.length < 2) { tObs.disconnect(); if (cObs) cObs.disconnect(); continue; }
       // "Previous" once, from the first slide to the last and forward again, where the walk came round to the first.
       // "Previous" once and "next" again, where the walk came round. Going back, Squarespace leaves other marks on the
       // slides than going forward (data-next=false), so the state it lands on is none of the recorded ones: it is taken
@@ -1330,8 +1375,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
-        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); [states, dt, geos, labs, marks, idx].forEach(turn); res.turned = k; } }
-      const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])));
+        if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      const curOk = !!cObs && swapsOnly();
+      const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
       { const at = new Map(els.map((e, i) => [e, i])), byPar = new Map();
@@ -1393,6 +1439,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // wears "active" for its slide. Primitive's seven hero dots were passed over as "moving parts" and did
           // nothing in the copy, Shopify working set 2026-12-23. Not Squarespace until a site check.)
           if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => (!foundCtl || els[i] !== e) && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          // (Nor its pause button, which sits in the dots' row on Betterment's hero, so the row was one longer than the
+          // slides and no dot was kept; custom-built sites, round 5, 2026-12-23. PRESERVE_OFF=pickerSkipPause)
+          if (skipPause && /\b(pause|play|stop|resume)\b/i.test(`${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`) && !/\d/.test(e.getAttribute('aria-label') || '')) continue;
           rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
         }
         // (Or one per slide of the round, where the round joins at a later state: SoccerMaxx's hero, fourteen slides
@@ -1414,10 +1463,24 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
             return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
-          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(await settle())); }
+          // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
+          // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
+          // round 5, 2026-12-23.)
+          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
-          const b0 = picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
+          // hero was saved on its third slide, while a visitor sees the first: the check at other widths found 70% of the
+          // first screen different; custom-built sites, round 5, 2026-12-23): its first picker names the slide a visitor
+          // sees first, so the steps are turned to start there (as Squarespace's are by its own slide numbers, above) and
+          // the page is saved on it. PRESERVE_OFF=galleryFirstSlide
+          let s0 = 0; const n0 = states.length;
+          if (firstSlide && pickAt && auto && !res.join && !res.turned && at.length === n0 && at[0] > 0 && at.every((k) => k >= 0)
+            && [dt, geos, labs, marks, idx, holds].every((a) => a.length === n0)) {
+            s0 = at[0]; if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, s0));
+            pickAt = at.map((k) => (k - s0 + n0) % n0); res.pick = pickAt; res.first = s0; res.turned = s0;
+          }
+          const b0 = s0 ? picks[0] : picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
           scrollTo(x0, y0);
         }
         // Its arrows, where nothing names them: a pair of buttons in one holder, neither a picker nor inside a slide
@@ -1589,14 +1652,37 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           text = text.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, n, alt) => { if (own.has(n)) return m; const v = cs.getPropertyValue(n).trim() || (alt || '').trim(); if (!v || /url\(/.test(v)) return m; ch = true; return v; });
           if (!ch) break; }
         return text; };
-      g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s) => moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]])) }));
+      // Each slide and dot keeps its own current-only parts (above), shown at the steps where it held them live.
+      const curSteps = [];
+      if (cObs) {
+        const ok = curOk && swapsOnly(); cObs.disconnect();
+        if (!res.turned) holds[0] = cHeld(kid0);
+        if (ok && holds.every(Boolean)) {
+          // The site's own are not taken out here: its code still runs until the page is saved, and a part it means to
+          // take out that is no longer there stops it (Next.js then put its error page in the whole page's place:
+          // Lucid Motors' copy came out as "Application error"). They are marked, and so is every one it puts in
+          // from now on, and the copy's player takes them out as it starts.
+          const mk = (c) => { if (c.nodeType === 1 && !c.hasAttribute('data-pv-cur') && cKeys.has(ckey(c)) && cIdx.has(c.parentElement)) c.setAttribute('data-pv-cur-x', ''); };
+          for (const [, , c] of cHeld()) mk(c);
+          new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) mk(n); }).observe(g, { childList: true, subtree: true });
+          const made = new Map();
+          holds.forEach((H) => { for (const [pi, k, n, j] of H) { const q = pi + '|' + k; if (made.has(q)) continue; const c = n.cloneNode(true); c.setAttribute('data-pv-cur', ''); c.removeAttribute('data-pv-gi'); c.querySelectorAll('[data-pv-gi]').forEach((x) => x.removeAttribute('data-pv-gi')); els[pi].insertBefore(c, els[pi].children[j] || null); made.set(q, c); } });
+          const list = [...made];
+          list.forEach(([q, c], j) => { c.setAttribute('data-pv-gi', moving.length + j); const st0 = c.getAttribute('style') || '';
+            curSteps.push(holds.map((H) => { const on = H.some(([pi, k]) => pi + '|' + k === q), st = on ? st0 : (st0 ? st0.replace(/;?\s*$/, ';') : '') + 'display: none;';
+              return [ren(c.getAttribute('class') || ''), ren(noUrl(st)), '', [...c.parentElement.children].indexOf(c)]; })); });
+          list.forEach(([, c], j) => { const st = curSteps[j][0][1]; if (st) c.setAttribute('style', st); else c.removeAttribute('style'); });
+          res.current = list.length;
+        }
+      }
+      g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
       res.moving = moving.length; res.id = id++;
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2296,8 +2382,8 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips]) => {
-    const R = window.__pvIntro; if (!R) return 0; let n = 0;
+  return page.evaluate(([tiedToo, strips, afterLoader]) => {
+    const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
@@ -2333,10 +2419,23 @@ export async function markIntros(page) {
       const off = l.a[0].pe ? [] : Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, c[p]) !== norm(p, last[p]));
       if (off.length && !(tied && l.a.length === 1 && off.every(near))) continue;
       for (const p of off) last[p] = c[p];
-      e.setAttribute('data-pv-reveal', JSON.stringify({ a: l.a, f: -3, st: Math.min(3000, l.st) })); n++;
+      const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
+    }
+    // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
+    // the hero heading rises in) starts its first-screen openings when the screen lifts. The copy has no loading screen
+    // (it is gone by the time the page is saved), so those openings waited out its time on an empty hero while the
+    // header and the rest stood there (Webflow thread, 2026-12-23). Where most openings on the first screen start late
+    // (after a second), the late ones are brought forward together to start as the copy opens, keeping their stagger.
+    // PRESERVE_OFF=introAfterLoader
+    if (afterLoader && made.length) {
+      // (The loading screen's own parts, out of the page by now, are not counted; nor need every opening be late: a
+      // header detail that came in at once while the screen was up, as on capitalgroupdc.com, may stay as it was.)
+      const first = made.filter(([e]) => { const r = e.getBoundingClientRect(); return r.top + scrollY >= 0 && r.top + scrollY < innerHeight && r.width && r.height; });
+      const late = first.filter(([, r]) => (r.st || 0) > 1000), m = late.length ? Math.min(...late.map(([, r]) => r.st)) : 0;
+      if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '']).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -2811,8 +2910,14 @@ export async function scrollLinked(page) {
   const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
   const step = Math.max(100, Math.round(vh / 4));
   const ys = []; for (let y = 0; y < H; y += step) ys.push(y); ys.push(Math.max(0, H));
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
-  const n = await page.evaluate(() => {
+  // Each one's size is noted on the way down, its largest: a part the page's code hides once its section is passed
+  // (Zipline's pinned "drone journey", set to display none at the end of its 10,800 px run, lines and all) had no
+  // size where the size was read, at the foot of the page, and was passed over; the copy showed several screens of
+  // empty background where live brings its lines in (custom-built sites, round 5, 2026-12-23). PRESERVE_OFF=scrollSizeSeen
+  const sizeSeen = !ruleOff('scrollSizeSeen');
+  const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); }
+  const n = await page.evaluate((sizeSeen) => {
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
     // stylesheet doing the rest) changes the look of what is inside it without touching those parts: a picture that
@@ -2841,18 +2946,20 @@ export async function scrollLinked(page) {
         const hero = own && own.tagName === 'HEADER' && own.offsetHeight > innerHeight && !/fixed|sticky/.test(getComputedStyle(own).position);
         if (own && own !== document.documentElement && own !== document.body && !hero) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
-      const r = e.getBoundingClientRect(); if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
+      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  });
+  }, sizeSeen);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
   // (.pin-spacer), where it sits against that box is read instead, as the move a transform would make: the copy's
   // stand-in then holds it the same way.
-  const read = () => page.evaluate(() => [...document.querySelectorAll('[data-preserve-sl]')].sort((x, y) => x.getAttribute('data-preserve-sl') - y.getAttribute('data-preserve-sl')).map((e) => {
+  // Each look is kept in its part's own slot (by its number), so a part the site took out leaves a gap, not a shift of
+  // every part after it onto its neighbour's slot.
+  const read0 = () => page.evaluate((n) => { const out = new Array(n).fill(null); [...document.querySelectorAll('[data-preserve-sl]')].forEach((e) => { const k = +e.getAttribute('data-preserve-sl'); if (k >= 0 && k < n) out[k] = ((e) => {
     const cs = getComputedStyle(e); let t = cs.transform;
     // A move written as "translate" rather than as a transform (words of a headline that drift apart as the page
     // scrolls): read as the move a transform would make, and taken off the piece when it is kept (below), since
@@ -2909,9 +3016,14 @@ export async function scrollLinked(page) {
         if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
           clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
     return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
-  }));
+  })(e); }); return out; }, n);
+  // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
+  // not moving while it is gone.
+  const lastSeen = []; const read = async () => { const r = await read0(); r.forEach((v, i) => { if (v) lastSeen[i] = v; else r[i] = lastSeen[i] || ['none', 1, 0, -1, -1, false, '']; }); return r; };
   const clipNear = (a, b, tol) => { if ((a || '') === (b || '')) return true; if (!a || !b) return false; const x = a.split(' ').map(Number), y = b.split(' ').map(Number); return x.every((v, i) => Math.abs(v - y[i]) < tol); };
-  const same = (a, b) => a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
+  // (A piece the site took out while the page was scrolled reads as missing there: Lucid Motors, Pluto, Sully and
+  // Base4bio lost every scroll effect to a crash on it, custom-built sites, rounds 4 and 5. It counts as changed.)
+  const same = (a, b) => !a || !b ? a === b : a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
   // A quick look first: only pieces whose look changes down the page are worth the slow, settled pass.
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
@@ -2988,6 +3100,7 @@ export async function scrollLinked(page) {
   for (let i = 0; i < n; i++) {
     if (timed.has(i) || once.has(i)) continue;
     const vals = samples.map((s) => s[i]);
+    if (vals.some((v) => !v)) continue;
     if (vals.every((v) => same(v, vals[0]))) continue;
     keep.push(i);
   }
@@ -3982,7 +4095,7 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
     const sel = `[data-preserve-cy="${i}"]`;
     await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2))); }, sel);
     await sleep(300);
-    const res = await page.evaluate(async (s) => {
+    const res = await page.evaluate(async ([s, arrowsOn]) => {
       const p = document.querySelector(s), K = [...p.children];
       const look = (e) => { const c = getComputedStyle(e), m = new DOMMatrix(c.transform === 'none' ? undefined : c.transform);
         return { v: [m.m41, m.m42, Math.hypot(m.m11, m.m12), +c.opacity, c.visibility === 'hidden' ? 1 : 0, parseInt(c.zIndex) || 0], t: c.transform, o: c.opacity, vis: c.visibility, z: c.zIndex }; };
@@ -4012,9 +4125,28 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
       const keys = ['t', 'o', 'vis', 'z'].filter((k) => new Set(places.map((q) => q[k])).size > 1);
       K.forEach((e, j) => e.setAttribute('data-pv-cyc', String(j)));
       const cy = { T, d, m: m1, keys, places: places.map((q) => Object.fromEntries(keys.map((k) => [k, q[k]]))) };
+      // Its own arrows, when it has them: the nearest box around it that holds one control saying "next" (and at most one
+      // saying "previous"), outside the moving parts. Named on the control's words, class, label or its attributes' names
+      // (AvroKO's slider writes data-slider-button-next). Our stand-in steps the set from them (build.mjs CYCLE_SCRIPT);
+      // without, AvroKO's hero arrows did nothing in the copy (Jeremy's review, 2026-12-23). PRESERVE_OFF=cycleArrows
+      let arrows = 0;
+      if (arrowsOn) {
+        const cid = document.querySelectorAll('[data-pv-cycle]').length; cy.id = cid;
+        const says = (e, re) => { if (re.test(e.getAttribute('aria-label') || '') || re.test(e.getAttribute('title') || '') || re.test(String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || ''))) return true; for (const at of e.getAttributeNames()) if (/^(data-|aria-controls)/.test(at) && re.test(at)) return true; return false; };
+        const NX = /(^|[-_\s])next($|[-_\s])/i, PV = /(^|[-_\s])prev(ious)?($|[-_\s])/i;
+        for (let a = p.parentElement, up = 0; a && a !== document.body && up < 5; a = a.parentElement, up++) {
+          const pick = (re) => { const L = [...a.querySelectorAll('*')].filter((e) => !p.contains(e) && !e.contains(p) && says(e, re) && e.getBoundingClientRect().width >= 8); return L.filter((e) => !L.some((o) => o !== e && o.contains(e))); };
+          const nx = pick(NX); if (!nx.length) continue;
+          const pv = pick(PV); if (nx.length > 1 || pv.length > 1) break;
+          nx[0].setAttribute('data-pv-cycn', cid + ':1'); arrows++;
+          if (pv.length) { pv[0].setAttribute('data-pv-cycn', cid + ':-1'); arrows++; }
+          a.setAttribute('data-pv-cycscope', String(cid));
+          break;
+        }
+      }
       p.setAttribute('data-pv-cycle', JSON.stringify(cy));
-      return { T, d, n: K.length, keys };
-    }, sel);
+      return { T, d, n: K.length, keys, arrows };
+    }, [sel, otherPlatform() && !ruleOff('cycleArrows')]);
     if (process.env.PV_DEBUG_TM) console.log('steppingSets', i, JSON.stringify(res));
     if (res && res.T) found.push(res);
   }
@@ -6214,6 +6346,8 @@ export async function capture(url, outDir) {
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
+    // A page a smooth-scrolling library holds in place is let go, so it scrolls with the window (lib.mjs unholdPage).
+    { const u = await unholdPage(page).catch(() => ''); if (u) (info.unheld ||= {})[prof] = u; }
     // A "load more" link that adds items to a list in place is pressed through now, its items marked by batch and put
     // out of view again, so every later step measures the page as a visitor first finds it (load-more.mjs).
     if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }

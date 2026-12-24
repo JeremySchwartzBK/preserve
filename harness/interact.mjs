@@ -1039,9 +1039,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
+    const filmOnly = film && (ruleOff('filmPressShows') || !((s.n || s.added) && seen >= 0.08));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
-    else if (film) { skip('starts or stops a film'); }
+    // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
+    // it as it opens, was skipped as a film's control, and the copy's menu did not open; custom-built sites, round 5,
+    // 2026-12-23. That is a menu, and stays one.)
+    else if (filmOnly) { skip('starts or stops a film'); }
     else if (c.why === 'own-scroll') { skip('not a control that scrolls the page'); }
     else if (c.why === 'own-open' && !overPage) { skip('not a control that opens a window'); }
     else if (tiedHit) { skip('changes a part tied to the scroll'); }
@@ -1058,7 +1062,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
     // goes back to how it was, whole, and the press does nothing in the copy.
     else if (s.removed) { skip('replaces part of the page'); }
-    let keep = !left && !went && !film && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
+    let keep = !left && !went && !filmOnly && c.why !== 'own-scroll' && !(c.why === 'own-open' && !overPage) && !tiedHit && (s.n || s.added) && seen >= 0.0015 && !s.removed;
     // How it closes again, as the visitor would close it.
     const undo = {};
     // Closed again = most of what changed on screen is back as it was (attributes such as tabindex can stay changed).
@@ -1132,6 +1136,26 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
           await page.mouse.move(away.x, away.y);
         }
         // One that stays changed once the pointer has gone isn't a hover effect we can tell apart from noise: left out.
+        // Unless the hovered part itself went back as it was, and only something it shows elsewhere stays: a list of
+        // project links whose headings slide over as each is hovered, beside a picture of the project that stays until
+        // another link is hovered (AvroKO's Selected Work). Every link but one was left out, and in the copy their
+        // headings never moved (Jeremy's review, 2026-12-23). The hover is kept; in the copy the picture goes back
+        // with the heading. A part no bigger than four tenths of the window. Back by half counts: text slid back ends a
+        // fraction of a pixel off, and its edges read as changed. PRESERVE_OFF=hoverOwnUndone
+        if (!undo.leave && !undo.close && !ruleOff('hoverOwnUndone')) {
+          // (Read over the parts inside it that changed, where there are such: a link as wide as the row also covers
+          // what the picture beside it does.)
+          const box = await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null; const L = window.__pvLast;
+            const own = L ? [...(L.ch || []).map(([x]) => x), ...(L.fresh || [])].filter((x) => x && x !== e && e.contains(x)) : [];
+            let r = e.getBoundingClientRect(), x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+            if (own.length) { x0 = y0 = 1e9; x1 = y1 = -1e9; for (const o of own) { const q = o.getBoundingClientRect(); x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); } }
+            return { x: x0 - 40, y: y0 - 4, w: x1 - x0 + 80, h: y1 - y0 + 8, big: r.width * r.height }; }, c.i).catch(() => null);
+          if (box && box.big < vw * vh * 0.4) {
+            const was = changedIn(a, b, cshot, box), now = changedIn(a, b, await shot(), box);
+            if (process.env.PV_DEBUG_IA) console.log('  own undone?', was, now);
+            if (was >= 0.003 && now < was * 0.5) { undo.leave = true; undo.own = true; out.ownUndone = (out.ownUndone || 0) + 1; }
+          }
+        }
         if (!undo.leave && !undo.close) { skip('hover that does not undo'); keep = false; }
         // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
         // on the page changed on its own timer while the pointer rested here is not: hovering a product card on
@@ -1331,7 +1355,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
     // The film is set going again by the site's own control first, so its marks stay the site's (see "film" above);
     // failing that, by hand.
-    if (film) {
+    if (filmOnly) {
       const q = await where(c.i); if (q) { await press(q); await sleep(500); await settle(); }
       await page.evaluate((was) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && v.paused !== was[k]) { if (was[k]) v.pause(); else v.play().catch(() => {}); } }), films0).catch(() => {});
     }
