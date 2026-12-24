@@ -3113,6 +3113,7 @@ export function markSettingsScroll() {
 export async function scrollLinked(page) {
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
+  if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3153,11 +3154,16 @@ export async function scrollLinked(page) {
     // section stood empty (spot check 4, 2026-12-18). What sits one or two levels inside such a piece is looked at
     // too, a few of them, beyond the usual count; those that do not change down the page are dropped as always.
     const inner = new Set();
+    // Each such piece gets a turn before any gets a second: with the first pieces on the page taking all sixteen
+    // places, the picture inside a later one (the photo in the line of text) was never looked at.
+    const turns = [];
     for (const e of window.__pvSL) {
       if (!e.isConnected || !hasNamed(e)) continue;
-      let c = 0;
-      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
+      let c = 0; const mine = [];
+      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || (window.__pvNoClipShare && inner.size >= 16)) break; if (window.__pvSL.has(d) || inner.has(d) || mine.includes(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; if (window.__pvNoClipShare) inner.add(d); else mine.push(d); c++; }
+      turns.push(mine);
     }
+    for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
     let k = 0, kin = 0;
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
@@ -3251,8 +3257,12 @@ export async function scrollLinked(page) {
     let clip = '';
     { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
       if (m && bw > 0 && bh > 0) { const v = m[1].trim().split(/\s+/);
-        if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
-          clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
+        // A cut written in hundredths of the box ("inset(-20% 50%)", a small photo in a line of text that opens from
+        // its middle as the page scrolls) is already in the unit kept here; only a cut in pixels was read, so that
+        // photo stayed shut in the copy for good (spot check 4 rerun, 2026-12-23).
+        const pc = !window.__pvNoClipShare;
+        if (v.length <= 4 && v.every((x) => (pc ? /^-?[\d.e-]+(px|%)?$/ : /^-?[\d.e-]+(px)?$/).test(x))) { const q = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+          clip = q.map((x, i) => x.endsWith('%') ? parseFloat(x) : parseFloat(x) / (i % 2 ? bw : bh) * 100).map((x) => Math.round(x * 100) / 100).join(' '); } } }
     return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
   })(e); }); return out; }, n);
   // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
