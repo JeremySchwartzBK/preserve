@@ -69,6 +69,7 @@
     '.pt-cbar{display:flex;align-items:center;gap:2px;margin:12px -8px -4px;padding-top:6px;border-top:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:500}',
     '.pt-cbar .pt-count{flex:1;text-align:center;opacity:.75}',
     '.pt-cbar .pt-cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font:500 16px/1 "Preserve Inter",system-ui,sans-serif;color:inherit}',
+    '.pt-cbar .pt-cb.pt-cb-wide{width:auto;padding:0 10px;border-radius:15px;font-size:12.5px}',
     '.pt-cbar .pt-cb:hover,.pt-cbar .pt-cb:focus-visible{background:rgba(127,127,127,.16)}',
     '.pt-cbar .pt-cb[disabled]{opacity:.3;cursor:default;background:none}',
     '.pt-cbar .pt-cx{font-size:13px;margin-left:2px}',
@@ -778,7 +779,9 @@
           function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
           bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
           bar.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
-          bar.appendChild(cb('\u2192', last ? 'Back to home' : i < n - 1 ? 'Next' : 'Team', nextFn)).classList.add('pt-next');
+          // When Next leaves this page, say where it goes, so the visitor isn't surprised by a new page.
+          var goes = last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '';
+          var nb = bar.appendChild(cb(goes ? goes + ' \u2192' : '\u2192', goes || (i < n - 1 ? 'Next' : 'Team'), nextFn)); nb.classList.add('pt-next'); if (goes) nb.classList.add('pt-cb-wide');
           bar.appendChild(cb('\u2715', 'End tour', close)).classList.add('pt-cx');
           c.appendChild(bar);
         }
