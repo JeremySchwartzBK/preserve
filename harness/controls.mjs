@@ -94,7 +94,17 @@ const FIND = (start) => {
     // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
     // copy was held for the dot of the slide already on show (2026-12-22).
     const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
-    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // An arrow whose words hold both sides (Flickity's shared class "flickity-prev-next-button" on its "next" arrow) goes
+    // to the side its label, or else its own class word, says: Bridgewater's next arrows were read as previous ones, so
+    // the check compared each with the copy's previous arrow and pressed it as one (custom-built sites, round 7,
+    // 2026-12-24); the copy's capture already reads them so (arrowBothSides). PRESERVE_OFF=arrowBothSidesCheck
+    let back = /prev|back|left/i.test(w);
+    if (back && /next|forward|right/i.test(w) && !window.__pvNoArrowBoth) {
+      const lab = `${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`, cls = ` ${String(e.getAttribute('class') || '').toLowerCase()} `;
+      const lb = /prev|back|left/i.test(lab), ln = /\bnext\b|forward|right/i.test(lab), cb = / (prev|previous|left|back) /.test(cls), cn = / (next|right|forward) /.test(cls);
+      if (lb !== ln) back = lb; else if (cb !== cn) back = cb;
+    }
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (back ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
@@ -195,6 +205,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
