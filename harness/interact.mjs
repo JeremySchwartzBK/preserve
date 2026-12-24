@@ -314,7 +314,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   return marks;
 }
 
-async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null } = {}) {
+async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null, skipSigs = null } = {}) {
   // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
   // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
   budgetMs *= Math.min(6, Math.max(1, +process.env.PRESERVE_INTERACT_TIME || 1));
@@ -553,6 +553,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
+  // Presses a capture before this one found to lead to another page for good (capture.mjs leftSkipPress), left out.
+  const sigOf = (c) => [c.k, c.tag, c.lab || '', c.cls || ''].join('|');
+  if (skipSigs && skipSigs.length) { const n0 = cands.length; cands.splice(0, cands.length, ...cands.filter((c) => !skipSigs.includes(sigOf(c)))); out.skippedLeft = n0 - cands.length; }
   out.candidates = cands.length;
   // A part seen changing in those few seconds stands for the whole of what moves with it: flora.ai's hero runs a 25 s
   // loop, and the parts it had not reached yet in the watch (its picture, its row of chips) still read as a hover
@@ -1395,7 +1398,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // back into the page the router had drawn, and only then sending the router back, set insitro.com's script
     // running without end and froze the tab (custom-built sites, round 1, 2026-12-22). The router then draws the
     // first page itself, and our undo only puts back what is still ours to put back.
-    if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+    if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; out.leftBy = sigOf(c); break; }
     // The film is set going again by the site's own control first, so its marks stay the site's (see "film" above);
     // failing that, by hand.
     if (filmOnly) {
@@ -1435,7 +1438,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (c.k === 'c' && await routedAway()) {
       if (states.length > kept0) { states.length = kept0; } else if (out.skipped[last] > 0) out.skipped[last]--;
       skip('goes to another page');
-      if (!(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+      if (!(await routeBack())) { out.error = 'the page went to another page while we clicked'; out.leftBy = sigOf(c); break; }
     }
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
