@@ -48,9 +48,9 @@ try {
   const mk = async (off) => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p3 = await browser.newPage({ viewport: { width: 900, height: 600 } });
-    await p3.setContent(`<body style="margin:0"><details id="a" style="position:absolute;left:0;top:0;width:200px"><summary style="height:40px">A</summary>x</details>
-      <details id="b" style="position:absolute;left:300px;top:0;width:200px"><summary style="height:40px">B</summary>x</details>
-      <details id="c" style="position:absolute;left:600px;top:0;width:200px"><summary style="height:40px">C</summary>x</details>
+    await p3.setContent(`<body style="margin:0"><details id="a" style="position:absolute;left:0;top:200px;width:200px"><summary style="height:40px">A</summary>x</details>
+      <details id="b" style="position:absolute;left:300px;top:200px;width:200px"><summary style="height:40px">B</summary>x</details>
+      <details id="c" style="position:absolute;left:600px;top:200px;width:200px"><summary style="height:40px">C</summary>x</details>
       <script>a.addEventListener('mouseenter',()=>{a.open=true});a.addEventListener('mouseleave',()=>setTimeout(()=>{a.open=false},5000));
       setTimeout(()=>{c.open=true},300);</script></body>`);
     await watchPointerMarks(p3);
@@ -59,8 +59,12 @@ try {
     await p3.evaluate(() => { const L = window.__log = [], t0 = performance.now(), on = () => (window.__pvPm ? window.__pvPm.on : '?');
       for (const t of ['pointerover', 'mouseover', 'mouseenter', 'mousemove', 'mouseleave', 'pointerdown', 'click', 'scroll', 'wheel']) window.addEventListener(t, (e) => { L.push(Math.round(performance.now() - t0) + ' ' + t + ' ' + (e.target.id || e.target.tagName || 'win') + ' ' + (e.clientX ?? '') + ',' + (e.clientY ?? '') + ' on' + on()); }, true);
       new MutationObserver((rs) => { for (const r of rs) L.push(Math.round(performance.now() - t0) + ' OPEN ' + r.target.id + '=' + r.target.open + ' on' + on()); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] }); });
-    await p3.mouse.move(100, 20, { steps: 3 }); await sleep(100);
-    await p3.mouse.click(400, 20); await sleep(500);
+    // (The menus sit away from the window's corner: on the CI runner a new page can take the pointer to be at 0,0
+    // from its first moment, and a menu lying there was open before the watching began: the readout showed no
+    // mouseenter and no write for it at all, three runs in a row, 2026-12-24.)
+    assert.equal(await p3.evaluate(() => a.open), false, 'the first menu is shut before the pointer comes');
+    await p3.mouse.move(100, 220, { steps: 3 }); await sleep(100);
+    await p3.mouse.click(400, 220); await sleep(500);
     await p3.mouse.move(-1, -1); await sleep(100);
     const st = () => p3.evaluate(() => [a.open, b.open, c.open].map(Number).join(''));
     assert.equal(await st(), '111'); await unstickPointerMarks(p3);
