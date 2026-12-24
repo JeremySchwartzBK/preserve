@@ -44,6 +44,11 @@ function bare(a, r) {
   const px = (x, y) => { const i = (Math.min(a.height - 1, Math.max(0, y)) * a.width + Math.min(a.width - 1, Math.max(0, x))) * 4; return [a.data[i], a.data[i + 1], a.data[i + 2]]; };
   const cs = [px(r.x + 2, r.y + 2), px(r.x + r.w - 3, r.y + 2), px(r.x + 2, r.y + r.h - 3), px(r.x + r.w - 3, r.y + r.h - 3)];
   const bg = [0, 1, 2].map((k) => cs.map((c) => c[k]).sort((p, q) => p - q)[1]);
+  // Bare background shows at the corners themselves: where fewer than three of the four are that colour, the corners
+  // are pictures (one slide gliding out as the next glides in, each reaching its edge), and whatever in them happens
+  // to share a corner's colour is not a gap. Primitive Skate's hero read "62% bare mid-move" for a dark slide arriving
+  // beside a photograph, in a copy that glides just as the live page does. PRESERVE_OFF=bareCornersAgree
+  if (!ruleOff('bareCornersAgree') && cs.filter((c) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) <= PX).length < 3) return 0;
   let n = 0, c = 0;
   for (let y = Math.max(0, r.y); y < Math.min(a.height, r.y + r.h); y += 3)
     for (let x = Math.max(0, r.x); x < Math.min(a.width, r.x + r.w); x += 3) {
@@ -232,9 +237,19 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
           // the next, 2026-12-22.)
           let note = false;
+          // A buy button whose press opens a window the capture recorded (a "Quick look" with the real product in it)
+          // has answered the press: the window is the answer, and no note is due. Tilezone's first "Quick look" was
+          // held for it, and the five after it too, pressed with that window still in the way (2026-12-24). A window
+          // here is something new at the window's middle that sits in a pinned layer. PRESERVE_OFF=buyOpensWindow
+          const mid = (set) => page.evaluate((set) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (set) { window.__pvMid = e; return false; }
+            const was = window.__pvMid; if (!e || e === was) return false;
+            for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
+            return false; }, set).catch(() => false);
           for (let t = 0; t < 2 && !note; t++) {
+            if (!ruleOff('buyOpensWindow')) await mid(true);
             await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700 + t * 800);
             note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+            if (!note && page.url() === before && !ruleOff('buyOpensWindow') && await mid(false)) { note = true; await page.keyboard.press('Escape').catch(() => {}); await sleep(400); if (await mid(false)) { await h.click({ timeout: 2000, force: true }).catch(() => {}); await sleep(400); } }
           }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});

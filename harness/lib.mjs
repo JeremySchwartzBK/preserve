@@ -41,12 +41,16 @@ export async function watchPointerMarks(page) {
     // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
     // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
     // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
-    let lx = null, ly = null, lt = 0;
+    let lx = null, ly = null, lt = 0, sx = 0, sy = 0, rolled = false;
+    for (const t of ['wheel', 'scroll']) window.addEventListener(t, () => { rolled = true; }, true);
     const arm = (ev) => {
       if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY;
-        // One move reaches the page as several events at one place (over, enter, move); on a slow machine they can come
-        // a task apart, so those right behind a real move are that move still.
-        if (same && performance.now() - lt > 80) return; if (!same) lt = performance.now(); }
+        // One move reaches the page as several events at one place (over, enter, move), and on a loaded machine the
+        // browser can tell the page what the pointer has come to rest on well after the move itself. All of that is
+        // the pointer's doing unless something has scrolled since. (A time limit, 80 ms and then 400 ms, was tried
+        // first: on a slow machine a menu opened on mouseenter still went unseen.)
+        if (same && (rolled || scrollX !== sx || scrollY !== sy)) return;
+        if (!same) { lt = performance.now(); sx = scrollX; sy = scrollY; rolled = false; } }
       const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
     };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
@@ -279,8 +283,15 @@ export function unlockPromoLock(sel) {
     }
     return false;
   };
+  // A lock the page puts on as it answers a press is its own, not the pop-up's: Yellowbox Shoes' phone menu opens by
+  // a class on <body> that also stops the page scrolling; with a sign-up pop-up set aside earlier, the class was taken
+  // off as "the pop-up's lock" the instant the menu button was pressed, the menu never showed, and the copy's phone
+  // menu did not open (Shopify working set, 2026-12-24). Classes and style written on the two roots within a moment
+  // of a real press are left alone. window.__pvNoPressLock switches it off.
+  const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
+    if (st.style) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
@@ -300,6 +311,7 @@ export function unlockPromoLock(sel) {
     // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
     // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
     for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      if (own.has(c)) continue;
       e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
     }
     return 0;
@@ -308,8 +320,16 @@ export function unlockPromoLock(sel) {
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
-    const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'] });
+    for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) window.addEventListener(t, (ev) => { if (ev.isTrusted && !window.__pvNoPressLock) st.at = performance.now(); }, true);
+    const words = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
+      const pressed = performance.now() - st.at < 700;
+      for (const r of recs) {
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
+      }
+      busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
   }
   return n;
 }
@@ -595,18 +615,32 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
 // aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
 // menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
-export function keepOwnLayers([recorded, fresh, byPress] = []) {
+export function keepOwnLayers([recorded, fresh, byPress, restStays, framesOut] = []) {
   let n = 0;
+  // A window that is only another site's frame (a chat app's window) is not rescued because a press of ours opened
+  // it: nothing in it can be kept, and left standing it covers what a visitor needs. Yellowbox Shoes' chat window,
+  // opened by our press on its bubble, filled the phone's window; marked as in the way, it was given back at once,
+  // the menu button stayed "covered", and the copy's phone menu did not open (2026-12-23). PRESERVE_OFF=frameWindowsOut
+  // (A film's player is content, not another site's window: a play button that opens a film in a window over the
+  // page is the page's own, and its window is given back like any other.)
+  const film = (f) => { try { return !!(window.__pvFilm && window.__pvFilm(f)); } catch { return false; } };
+  const framed = (e) => { if (framesOut === false) return false; const fs = e.tagName === 'IFRAME' ? [e] : [...e.querySelectorAll('iframe')]; return !!fs.length && !fs.some(film) && (e.tagName === 'IFRAME' || (e.innerText || '').trim().length < 40); };
   // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
   // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
   // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)
   const show = (e) => { if (!e.hasAttribute('data-pv-hide') && /display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); };
   const keep = (e) => { e.removeAttribute('data-preserve-promo'); show(e); n++; };
-  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas) keep(e); }
+  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas && !framed(e)) keep(e); }
   // And once the presses are saved (`recorded`): a marked layer that a saved press changes, pressed from a control
   // outside it (the menu button; never the layer's own close button), is that control's layer.
   if (recorded && byPress) { let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]'); } catch {}
     for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { const id = e.getAttribute('data-pv-at');
+      // (Not a layer that stood there as a pop-up before any press: a theme's shared backdrop, dimming the page behind
+      // its newsletter pop-up at load, is also what the search button raises. Little Big Bikes' backdrop lost its
+      // mark that way and the copy opened dimmed, with nothing to press on either layout, 2026-12-23.
+      // PRESERVE_OFF=promoAtRestStays)
+      if (restStays !== false && e.__pvPromoRest) continue;
+      if (framed(e)) continue;
       if (acts.some((s) => s && s.ch && s.ch[id] && (s.t || []).some((t) => { const c = document.querySelector('[data-pv-at="' + t + '"]'); return c && !e.contains(c); }))) keep(e); } }
   for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
     if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;

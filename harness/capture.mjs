@@ -375,6 +375,32 @@ export function restoreMarks(keepNew = true) {
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
 }
+// A play button that stands beside one film (a card with a silent film and a small round "Play media" button: the
+// site's script starts and stops the film on a press). Our presses leave such buttons alone, the script is gone, and
+// in the copy the press did nothing: eight of them on Mini Mad Things' phone page (Shopify working set, 2026-12-23).
+// The button is marked data-pv-vplay and its film data-pv-vbtn for the copy's stand-in (build.mjs PLAYBTN_SCRIPT),
+// which starts and stops the film. Only a button whose own words say play, not one a recorded press already
+// answers, with exactly one film in the nearest holder that has any (three levels up at most), a film with an
+// address that does not start by itself and shows no controls of its own. Returns the films' addresses, fetched
+// where the capture has not seen them. Not on Squarespace until a site check. PRESERVE_OFF=playButtonFilms
+export function markPlayButtons() {
+  const out = [];
+  const says = (b) => /^\s*play\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
+  for (const b of document.querySelectorAll('button, [role="button"]')) {
+    if (b.hasAttribute('data-pv-at') || b.hasAttribute('data-pv-film-b') || b.closest('[data-pv-film],[data-pv-film-on]') || !says(b)) continue;
+    let h = b, vs = [];
+    for (let i = 0; i < 3 && h.parentElement && !vs.length; i++) { h = h.parentElement; vs = [...h.querySelectorAll('video')]; }
+    if (vs.length !== 1) continue;
+    const v = vs[0];
+    if (v.controls || v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
+    let u; try { u = new URL(src, location.href); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    b.setAttribute('data-pv-vplay', ''); v.setAttribute('data-pv-vbtn', ''); v.setAttribute('playsinline', '');
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  return out;
+}
 // A film a loader empties while it is out of the window: the loader takes the film's address off the element when it
 // leaves the window and puts it back when it returns, keeping it in "data-src" meanwhile (an Instagram feed app's row
 // of twenty short films). The page is saved with most of them out of the window, so each was an empty box in the
@@ -475,6 +501,11 @@ export function snapshotDom() {
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     // (One the site itself shut down before the page is saved is known by what was noted while it ran: noteSwipers.)
     const w = el.swiper || el.__pvSwiper; if (!w || !w.params) continue;
+    // A Swiper in its "CSS mode" has the browser scroll its row, and the row recorder has taken that row and its arrows
+    // as a row the browser scrolls (data-pv-scr). Marked as a Swiper too, the copy slid the same row a second way, by
+    // a transform, on top of a row a visitor can also scroll: Primitive Skate's reviews (Shopify working set,
+    // 2026-12-24). Such a row is the browser's, and the copy's row player moves it. PRESERVE_OFF=nativeSwiperRow
+    if (window.__pvNativeRow && w.params.cssMode) { const wr = [...el.children].find((c) => c.matches('.swiper-wrapper, [data-pv-sw-w]')); if (wr && wr.hasAttribute('data-pv-scr') && document.querySelector('[data-pv-scr-by]')) continue; }
     // A site may tell Swiper its own names for the row and the slides ("wrapperClass", "slideClass"; usual where the
     // slides come from a Webflow collection list, whose boxes carry Webflow's names): our slider script and the steps
     // here knew a row and its slides only by Swiper's names, so such a slideshow stood still with dead arrows (CIM, a
@@ -1489,11 +1520,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // set 2026-12-23). Each is pressed on the live page and the slide it brings up says which it is: the one that
         // brings up the second slide is "next", and the other must take it back. Only where the slideshow was
         // stepped by keys or by dragging and has no arrows of its own. Not Squarespace until a site check.
+        // (A button that is itself one of the changing parts is still a candidate: the row's "previous" is switched off
+        // at the first slide and on after it, which made Primitive's product row arrows changing parts and left them
+        // out, 2026-12-24. Only a button inside a larger changing part, a slide, is left out.)
         // PRESERVE_OFF=galleryFoundControls
         if (foundCtl && !nexts.length && !prevs.length && !auto && !inst && states.length >= 2 && (keys || drags)) {
           const pairs = new Map();
           for (const e of block.querySelectorAll('button,[role="button"]')) {
-            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || moving.some((i) => els[i] !== e && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
             pairs.set(e.parentElement, [...(pairs.get(e.parentElement) || []), e]);
           }
           const x0 = scrollX, y0 = scrollY, n = states.length, press = async (b) => { b.click(); await sleep(700); return which(await settle()); };
@@ -6259,6 +6293,17 @@ export async function capture(url, outDir) {
         for (const k of ['add', 'remove', 'toggle']) { const f = DOMTokenList.prototype[k]; DOMTokenList.prototype[k] = function (...a) { if (this === e.classList && (window.__pvDbgAll ? nst < 400 && performance.now() > window.__pvDbgAll : innerWidth !== 1440 && innerWidth > 800 && nst < 6)) { nst++; console.log('PVCLS stack ' + k + ' ' + a.join(',') + ' :: ' + new Error().stack.split('\n').slice(2, 7).map((l) => l.trim().slice(0, 140)).join(' < ')); } return f.apply(this, a); }; }
         new MutationObserver(() => { if (e.className === was) return; const a = new Set(was.split(/\s+/)), b = new Set(e.className.split(/\s+/)); console.log('PVCLS +' + [...b].filter((c) => !a.has(c)).join(',') + ' -' + [...a].filter((c) => !b.has(c)).join(',') + ' y' + Math.round(scrollY) + ' w' + innerWidth + ' hov' + (e.matches(':hover') ? 1 : 0)); was = e.className; }).observe(e, { attributes: true, attributeFilter: ['class'] }); }); }, [process.env.PV_DEBUG_CLS, +process.env.PV_DEBUG_CLS_STACKS || 0]);
     }
+    // PV_DEBUG_OPEN=1: every time a fold-out (details) is opened or shut, with who wrote it and where the pointer is.
+    if (process.env.PV_DEBUG_OPEN) {
+      const t0 = Date.now();
+      ctx.on('console', (m) => { if (m.text().startsWith('PVOPEN ')) console.error(`[${((Date.now() - t0) / 1000).toFixed(1)}s ${prof}] ${m.text()}`); });
+      await ctx.addInitScript(() => { let n = 0; const say = (e, how, v) => { if (e.tagName !== 'DETAILS' || n++ > 300) return; console.log('PVOPEN ' + how + ' ' + v + ' "' + ((e.querySelector('summary') || {}).innerText || '').trim().slice(0, 16) + '" hov' + (e.matches(':hover') ? 1 : 0) + ' pm' + (window.__pvPm ? window.__pvPm.on : '-') + ' y' + Math.round(scrollY) + ' w' + innerWidth + ' :: ' + (new Error().stack || '').split('\n').slice(3, 7).map((l) => l.trim().slice(0, 110)).join(' < ')); };
+        const sa = Element.prototype.setAttribute, ra = Element.prototype.removeAttribute, ta = Element.prototype.toggleAttribute;
+        Element.prototype.setAttribute = function (k) { if (k === 'open') say(this, 'set', 1); return sa.apply(this, arguments); };
+        Element.prototype.removeAttribute = function (k) { if (k === 'open') say(this, 'remove', 0); return ra.apply(this, arguments); };
+        Element.prototype.toggleAttribute = function (k, f) { if (k === 'open') say(this, 'toggle', f); return ta.apply(this, arguments); };
+        const d = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, 'open'); Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get: d.get, set(v) { say(this, 'prop', v ? 1 : 0); return d.set.call(this, v); }, configurable: true }); });
+    }
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
@@ -6551,12 +6596,13 @@ export async function capture(url, outDir) {
     // Names a scroll switch leaves out that the part carries only at the very top (scrollSpy, spyTopOnlyNames): off as the page is saved.
     // A window of the site's own that a recorded press of ours opens is not dropped as a marketing pop-up (see
     // keepOwnLayers). Not on Squarespace until a site check. PRESERVE_OFF=ownLayersKept
-    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false, !ruleOff('ownLayerByPress')]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
+    if (otherPlatform() && !ruleOff('ownLayersKept')) { const kept = await page.evaluate(keepOwnLayers, [true, false, !ruleOff('ownLayerByPress'), !ruleOff('promoAtRestStays'), !ruleOff('frameWindowsOut')]).catch(() => 0); if (kept) (info.ownLayersKept ||= {})[prof] = kept; }
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-spyoff]')) { if (scrollY <= 2) for (const t of e.getAttribute('data-preserve-spyoff').split(' ')) e.classList.remove(t); e.removeAttribute('data-preserve-spyoff'); } }).catch(() => {});
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
@@ -6567,7 +6613,7 @@ export async function capture(url, outDir) {
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

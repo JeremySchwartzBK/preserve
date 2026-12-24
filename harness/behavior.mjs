@@ -81,6 +81,35 @@ const blocksOnScreen = (page) => page.evaluate(() => {
 // a hover lifts or tilts (a transform) stays where it was, and only a block the page itself moved reads as moved.
 const blockTops = (page) => page.evaluate(() => (window.__pvBlocksSeen || []).map((e) => { let y = 0; for (let a = e; a; a = a.offsetParent) y += a.offsetTop; return y - scrollY; }));
 
+// One playing film's state, read in the page (probeBehavior's film pass): where it is, whether it plays, and the
+// picture that sits over it, if one does.
+export async function videoState([i, own]) {
+  const el = document.querySelector(`video[data-pv-vid="${i}"]`);
+  const t0 = +el.dataset.pvT0;
+  const r = el.getBoundingClientRect(), area = r.width * r.height;
+  let hiddenBy = null;
+  // Elements over the video's middle, topmost first: a picture (img, or a box with a background picture) that
+  // covers at least half the video and is drawn hides it. Text over a hero video does not.
+  // A film that lets presses through (pointer-events none) is not in that list, so what lies UNDER it would read
+  // as over it: Premiata's hero film sits above its stand-in picture and was called hidden (Shopify working set,
+  // 2026-12-23). It takes the pointer while the list is read. PRESERVE_OFF=filmTakesPointer
+  const pe = own ? el.style.getPropertyValue('pointer-events') : null, pp = own ? el.style.getPropertyPriority('pointer-events') : '';
+  if (own) el.style.setProperty('pointer-events', 'auto', 'important');
+  const over = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (own) { if (pe) el.style.setProperty('pointer-events', pe, pp); else el.style.removeProperty('pointer-events'); }
+  for (const e of over) {
+    if (e === el || e.contains(el)) break;
+    const s = getComputedStyle(e), er = e.getBoundingClientRect();
+    let o = 1; for (let a = e; a; a = a.parentElement) o *= +getComputedStyle(a).opacity;
+    const pic = e.tagName === 'IMG' || e.tagName === 'PICTURE' || (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage));
+    if (pic && o > 0.5 && s.visibility !== 'hidden' && er.width * er.height >= area * 0.5) { hiddenBy = (e.className?.toString() || e.tagName).slice(0, 60); break; }
+  }
+  // An address that only ever worked in the tab that made it (blob:), with no file beside it: this video can never
+  // play in the copy, whatever the live page does. (One the page made itself in this tab has loaded something.)
+  const dead = /^blob:/.test(el.getAttribute("src") || "") && el.readyState === 0 && (el.networkState === 3 || !!el.error) && !el.querySelector('source[src]:not([src^="blob:"]),source[data-pv-src]');
+  return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}) };
+}
+
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   if (isCopy) await copyOnly(ctx);
@@ -145,25 +174,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       }, i).catch(() => null);
       if (!box) continue;
       const s0 = await shot(page); await sleep(1200); const s1 = await shot(page);
-      const v = await page.evaluate(async (i) => {
-        const el = document.querySelector(`video[data-pv-vid="${i}"]`);
-        const t0 = +el.dataset.pvT0;
-        const r = el.getBoundingClientRect(), area = r.width * r.height;
-        let hiddenBy = null;
-        // Elements over the video's middle, topmost first: a picture (img, or a box with a background picture) that
-        // covers at least half the video and is drawn hides it. Text over a hero video does not.
-        for (const e of document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)) {
-          if (e === el || e.contains(el)) break;
-          const s = getComputedStyle(e), er = e.getBoundingClientRect();
-          let o = 1; for (let a = e; a; a = a.parentElement) o *= +getComputedStyle(a).opacity;
-          const pic = e.tagName === 'IMG' || e.tagName === 'PICTURE' || (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage));
-          if (pic && o > 0.5 && s.visibility !== 'hidden' && er.width * er.height >= area * 0.5) { hiddenBy = (e.className?.toString() || e.tagName).slice(0, 60); break; }
-        }
-        // An address that only ever worked in the tab that made it (blob:), with no file beside it: this video can never
-        // play in the copy, whatever the live page does. (One the page made itself in this tab has loaded something.)
-        const dead = /^blob:/.test(el.getAttribute("src") || "") && el.readyState === 0 && (el.networkState === 3 || !!el.error) && !el.querySelector('source[src]:not([src^="blob:"]),source[data-pv-src]');
-        return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}) };
-      }, i).catch(() => null);
+      const v = await page.evaluate(videoState, [i, !ruleOff('filmTakesPointer')]).catch(() => null);
       if (!v) continue;
       // A video that plays while nothing in its place on screen changes is covered, whatever covers it (a still with
       // pointer-events:none doesn't show up under the pointer).

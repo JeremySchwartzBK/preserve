@@ -38,7 +38,13 @@ export const heldStill = (liveM, copyM) => {
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dr || dc) && stirs((copyM || {})[`cell:${+c[1] + dr}:${+c[2] + dc}`])) return true;
     return false;
   };
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m));
+  // Nor a square under a film on the live page that the same film, playing, reaches into in the copy: with the strip
+  // above the header left out of the copy the film sat 49 px higher there and filled 47% of the square in place of
+  // 64%, so the square did not count as "under a film", and the corner of the frame in it happened to be still
+  // between the look's pictures (Mackage, phone, Shopify working set, 2026-12-23). PRESERVE_OFF=filmReachesIn
+  // (On the live page the film may itself only reach into the square: both are then partly under one playing film.)
+  const film = (k, m) => !ruleOff('filmReachesIn') && !!(m.overVideo || m.byVideo) && !!(copyM[k].byVideo || copyM[k].overVideo);
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
