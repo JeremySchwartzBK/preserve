@@ -30,7 +30,7 @@ const record = async (off) => {
   await ctx.addInitScript(LISTEN_INIT);
   const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(400);
   const rec = await recordInteractions(page, 'desktop');
-  const end = await page.evaluate(() => [document.getElementById('hero').paused, document.getElementById('film').paused, document.querySelector('.pop').className]);
+  const end = await page.evaluate(() => [document.getElementById('hero').paused, document.getElementById('film').paused, document.querySelector('.pop').className, document.getElementById('film').hasAttribute('data-pv-fplay'), document.getElementById('hero').hasAttribute('data-pv-fplay')]);
   await ctx.close(); return { rec, end };
 };
 try {
@@ -38,7 +38,8 @@ try {
   const what = (rec.states || []).map((s) => s.what);
   assert.ok(what.some((w) => /watch/.test(w)), 'the press that opens the film window is kept: ' + JSON.stringify(rec));
   assert.ok(!what.some((w) => /stops/.test(w)) && rec.skipped['starts or stops a film'] === 1, 'a control that stops a film in plain sight is still left out: ' + JSON.stringify(rec.skipped));
-  assert.deepEqual(end, [false, true, 'pop'], 'the page is left as it was: hero going, window shut, its film stopped');
+  assert.deepEqual(end.slice(0, 3), [false, true, 'pop'], 'the page is left as it was: hero going, window shut, its film stopped');
+  assert.deepEqual(end.slice(3), [true, false], 'the film the press set going is noted for the copy to start with its window (interact.mjs, data-pv-fplay), the hero film is not');
   const old = await record(true);
   assert.ok(!(old.rec.states || []).some((s) => /watch/.test(s.what)) && old.rec.skipped['starts or stops a film'] === 2, 'with the rule off the window\'s press is left out as before: ' + JSON.stringify(old.rec.skipped));
   console.log('ok: a press that opens a window with a film in it is kept');
