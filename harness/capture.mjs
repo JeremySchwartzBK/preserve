@@ -6573,6 +6573,16 @@ export async function capture(url, outDir) {
     if (!left && !/^https?:/.test(page.url())) left = 'blank';
     if (!left) { try { const u = new URL(page.url()); if ((u.pathname !== home.pathname || u.host !== home.host) && (await page.title()) !== title0) left = u.pathname; } catch {} }
     if (left) {
+      // Left a second time while our presses could not bring it back: the layout is made once more without presses, as
+      // where the presses stall (gaveUp above). Anduril's home page went to an article while we pressed (desktop) and to
+      // its newsroom (phone) both times, and the newsroom was saved as the phone copy: its pictures empty, its menu shut,
+      // every control the check pressed doing nothing (custom-built sites, round 7, 2026-12-24). Other platforms only.
+      // PRESERVE_OFF=leftRedoNoPress
+      const pressLeft = /another page while we clicked/.test(String(info.interactions?.[prof]?.error || ''));
+      if (again.has(prof) && pressLeft && !noPress.has(prof) && left !== 'blank' && otherPlatform() && !ruleOff('leftRedoNoPress')) {
+        info.errors.push(`${prof}: the page went to ${left} during capture again while we pressed; captured again without presses`);
+        noPress.add(prof); profs.push(prof); await ctx.close(); continue;
+      }
       info.errors.push(`${prof}: the page went to ${left} during capture${again.has(prof) ? '; saved as it was' : '; captured again'}`);
       // Never an empty page saved as the copy.
       if (again.has(prof) && left === 'blank') { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the page emptied itself in our browser each time it was opened (${prof}): the site sends automated browsers away; nothing was copied`); }
