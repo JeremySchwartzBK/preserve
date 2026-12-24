@@ -2121,7 +2121,7 @@ export async function scrollReveals(page) {
       // unseen; Webflow thread, 2026-12-24). The look is read frame by frame until it holds still instead, which
       // gives a plain transition's course just as well. (Short ones only, a second at most: a long one is kept as the
       // browser lists it, since the reading stops after four seconds.) PRESERVE_OFF=revealTransitionsTracked
-      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) return e.__pvLate ? undefined : track(e);
+      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
@@ -2162,7 +2162,7 @@ export async function scrollReveals(page) {
       if (!vary.length) { delete e.__pvTr; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
-      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh };
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
       fresh++;
     };
     let active = 0;
@@ -2271,12 +2271,16 @@ export async function scrollReveals(page) {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
-    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e]));
+    // A short transition read frame by frame (see track) is written as the frames it was seen in, which differ a little
+    // from part to part; alike parts are known instead by what it changes and how long it takes. Read alone, a part
+    // whose start lies a step's width either side of the window's foot came out a hair below 0, which the copy takes
+    // for an opening, and the part was simply there: insitro's phone pictures (custom-built sites, round 7, 2026-12-24).
+    const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + (e.__pvRv.tt ? 'tt|' + e.__pvRv.tt : JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e])));
     for (const e of keep) { const o = e.__pvRv, d = (o.sh || []).reduce((t, [n, y]) => t + (keep.includes(n) ? y : 0), 0) / innerHeight; o.l += d; o.u += d; }
     const G = new Map();
     for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
     for (const e of keep) {
-      const o = e.__pvRv, b = G.get(sig(e)), f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2;
+      const o = e.__pvRv, b = G.get(sig(e)); let f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2; if (o.tt && f < 0 && f > -0.05) f = 0;
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
     }
     // An entrance that plays once may be spent before this scan: the capture has scrolled the page before, and a part
