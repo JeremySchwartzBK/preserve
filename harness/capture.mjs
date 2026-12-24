@@ -1451,11 +1451,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // set 2026-12-23). Each is pressed on the live page and the slide it brings up says which it is: the one that
         // brings up the second slide is "next", and the other must take it back. Only where the slideshow was
         // stepped by keys or by dragging and has no arrows of its own. Not Squarespace until a site check.
+        // (A button that is itself one of the changing parts is still a candidate: the row's "previous" is switched off
+        // at the first slide and on after it, which made Primitive's product row arrows changing parts and left them
+        // out, 2026-12-24. Only a button inside a larger changing part, a slide, is left out.)
         // PRESERVE_OFF=galleryFoundControls
         if (foundCtl && !nexts.length && !prevs.length && !auto && !inst && states.length >= 2 && (keys || drags)) {
           const pairs = new Map();
           for (const e of block.querySelectorAll('button,[role="button"]')) {
-            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || moving.some((i) => els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || moving.some((i) => els[i] !== e && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
             pairs.set(e.parentElement, [...(pairs.get(e.parentElement) || []), e]);
           }
           const x0 = scrollX, y0 = scrollY, n = states.length, press = async (b) => { b.click(); await sleep(700); return which(await settle()); };
