@@ -282,8 +282,15 @@ export function unlockPromoLock(sel) {
     }
     return false;
   };
+  // A lock the page puts on as it answers a press is its own, not the pop-up's: Yellowbox Shoes' phone menu opens by
+  // a class on <body> that also stops the page scrolling; with a sign-up pop-up set aside earlier, the class was taken
+  // off as "the pop-up's lock" the instant the menu button was pressed, the menu never showed, and the copy's phone
+  // menu did not open (Shopify working set, 2026-12-24). Classes and style written on the two roots within a moment
+  // of a real press are left alone. window.__pvNoPressLock switches it off.
+  const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
+    if (st.style) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
@@ -303,6 +310,7 @@ export function unlockPromoLock(sel) {
     // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
     // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
     for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      if (own.has(c)) continue;
       e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
     }
     return 0;
@@ -311,8 +319,16 @@ export function unlockPromoLock(sel) {
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
-    const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'] });
+    for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) window.addEventListener(t, (ev) => { if (ev.isTrusted && !window.__pvNoPressLock) st.at = performance.now(); }, true);
+    const words = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
+      const pressed = performance.now() - st.at < 700;
+      for (const r of recs) {
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
+      }
+      busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
   }
   return n;
 }

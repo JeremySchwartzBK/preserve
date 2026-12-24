@@ -343,6 +343,7 @@
   {"name": "A picture in a block that something shrinks is sized from the block's own size", "file": "test-fit-scaled-box.mjs", "secs": 2},
   {"name": "A page that scrolled on arrival is saved able to scroll", "file": "test-root-unlock.mjs", "secs": 4},
   {"name": "A pop-up that locks the page takes its lock with it", "file": "test-promo-lock.mjs", "secs": 4},
+  {"name": "A scroll lock the page puts on in answer to a press is not taken for a pop-up's", "file": "test-promo-lock-press.mjs", "secs": 30},
   {"name": "A widget's photo holds no open menu or floating player", "file": "test-still-nothing-over.mjs", "secs": 6},
   {"name": "A header switched by a class once the page scrolls keeps switching in the copy", "file": "test-header-scroll-class.mjs", "secs": 6},
   {"name": "A header that switches look by a data attribute on scroll does so in the copy", "file": "test-header-scroll-attr.mjs", "secs": 8},
