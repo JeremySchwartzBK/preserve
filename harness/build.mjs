@@ -703,6 +703,9 @@ var J=cfg.join||0;var pk=function(){};function go(i,dir){var was=cur;if(J){if(di
 // Augustink's product gallery (Flickity fade) kept its old "opacity: 0" until the last stage, a second later, while
 // the leaving one was hidden at once, and the gallery stood empty for a second at every change, at times for the
 // whole four (missing-on-scroll, widget-frozen; Shopify held-back stores, 2026-12-23).
+// The same for a part the site's code slid by writing its transform each frame (Flickity's row): its record holds only
+// the place before and after, and the copy jumped where the live slideshow glides for a second (Primitive Skate's hero:
+// control-moves-differently, 2026-12-24). It glides over the stages' time. window.__pvNoGlide switches it off.
 function wear(e,p){p.c.forEach(function(x){e.classList.add(ren(x))});p.x.forEach(function(x){e.classList.remove(ren(x))});for(var k in p.a){if(p.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,p.a[k])}}
 function play(a,b,dir){var tab=T[dir<0?'b':'f'];if(!tab||!tab.length||a===b)return false;var ev=[],skip={},end=0;
 steps[b].forEach(function(s,j){if(!els[j])return;var en=null,k;for(k=0;k<tab.length&&!en;k++)if(fits(tab[k].f,steps[a][j])&&fits(tab[k].t,s))en=tab[k];
@@ -710,8 +713,13 @@ if(!en)return;skip[j]=1;en.s.forEach(function(x){ev.push([x[0],j,x[1]]);if(x[0]>
 if(!ev.length)return false;ends.forEach(clearTimeout);ends=[];els.forEach(function(e){if(e){e.style.transition='';e.style.translate=''}});
 put(b,skip);
 if(cfg.sf){var D=Math.min(Math.max(end,200),1500),op=function(t){var m=/(?:^|;)\\s*opacity\\s*:\\s*([\\d.]+)/.exec(t||'');return m?+m[1]:null};
-var fd=[];els.forEach(function(e,j){if(!e)return;var o0=op(steps[a][j][1]),o1=op(steps[b][j][1]);if(o0===null||o1===null||o0===o1)return;e.style.transition='none';e.style.opacity=o0;fd.push([e,o1])});
-if(fd.length){void g.offsetWidth;fd.forEach(function(x){x[0].style.transition='opacity '+D+'ms linear';x[0].style.opacity=x[1]})}}
+var tf=function(t){var m=/(?:^|;)\\s*transform\\s*:\\s*([^;]+)/.exec(t||'');return m?m[1].trim():null},gl=!window.__pvNoGlide;
+var fd=[];els.forEach(function(e,j){if(!e)return;var o0=op(steps[a][j][1]),o1=op(steps[b][j][1]),t0=gl?tf(steps[a][j][1]):null,t1=gl?tf(steps[b][j][1]):null,x={e:e,tr:[]};
+if(o0!==null&&o1!==null&&o0!==o1){e.style.transition='none';e.style.opacity=o0;x.o=o1;x.tr.push('opacity '+D+'ms linear')}
+if(t0&&t1&&t0!==t1&&/^translate/.test(t0)&&/^translate/.test(t1)){e.style.transition='none';e.style.transform=t0;x.t=t1;x.tr.push('transform '+D+'ms cubic-bezier(.2,.7,.2,1)')}
+if(x.tr.length)fd.push(x)});
+if(fd.length){void g.offsetWidth;fd.forEach(function(x){x.e.style.transition=x.tr.join(',');if('o' in x)x.e.style.opacity=x.o;if(x.t)x.e.style.transform=x.t});
+ends.push(setTimeout(function(){fd.forEach(function(x){if(x.t)x.e.style.transition=''})},D+60))}}
 var by={};ev.forEach(function(x){(by[x[0]]=by[x[0]]||[]).push(x)});
 Object.keys(by).map(Number).sort(function(x,y){return x-y}).forEach(function(t){var run=function(){by[t].forEach(function(x){wear(els[x[1]],x[2]);void g.offsetWidth})};if(t<8)run();else ends.push(setTimeout(run,t))});
 ends.push(setTimeout(function(){put(b)},end+40));return true}
