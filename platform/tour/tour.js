@@ -649,7 +649,11 @@
   function frameIt(i, then, tapped) {
     var s = tour.spots[i], S = subjectBox(s); if (!S) return then();
     var k = scaleK(), top = headerBottom() + 24 * k, bottom = innerHeight - 24 * k;
-    var noteH = (card && card.classList.contains('pt-stop') ? card.offsetHeight : 160) * k;
+    // The note this stop will show: as tall as the one open now, less or plus the designer's button that only the
+    // last stop carries, so a subject that fits sits clear of the taller last note too.
+    var hasCta = function (j) { return j === tour.spots.length - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || ''); };
+    var cur = card && card.classList.contains('pt-stop') ? card : null, ctaH = 50;
+    var noteH = ((cur ? cur.offsetHeight - (cur.querySelector('.pt-cta') ? ctaH : 0) : 136) + (hasCta(i) ? ctaH : 0)) * k;
     if (S.l < 12 * k + 290 * k + 16 * k) bottom = innerHeight - DOCK_GAP * k - noteH - 16 * k;
     var h = S.b - S.t, room = bottom - top;
     if (tapped && S.t >= top && S.b <= bottom) return then();
