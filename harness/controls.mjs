@@ -226,9 +226,19 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
           // the next, 2026-12-22.)
           let note = false;
+          // A buy button whose press opens a window the capture recorded (a "Quick look" with the real product in it)
+          // has answered the press: the window is the answer, and no note is due. Tilezone's first "Quick look" was
+          // held for it, and the five after it too, pressed with that window still in the way (2026-12-24). A window
+          // here is something new at the window's middle that sits in a pinned layer. PRESERVE_OFF=buyOpensWindow
+          const mid = (set) => page.evaluate((set) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (set) { window.__pvMid = e; return false; }
+            const was = window.__pvMid; if (!e || e === was) return false;
+            for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
+            return false; }, set).catch(() => false);
           for (let t = 0; t < 2 && !note; t++) {
+            if (!ruleOff('buyOpensWindow')) await mid(true);
             await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700 + t * 800);
             note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+            if (!note && page.url() === before && !ruleOff('buyOpensWindow') && await mid(false)) { note = true; await page.keyboard.press('Escape').catch(() => {}); await sleep(400); if (await mid(false)) { await h.click({ timeout: 2000, force: true }).catch(() => {}); await sleep(400); } }
           }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});

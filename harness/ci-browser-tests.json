@@ -375,6 +375,7 @@
   {"name": "Plugin buttons wired through onclick are recorded, with marketing pop-ups set aside", "file": "test-acts-onclick.mjs", "secs": 20},
   {"name": "A control that scrolls the page somewhere goes there in the copy", "file": "test-acts-press-scroll.mjs", "secs": 20},
   {"name": "A button of the site builder's own that opens a form over the page opens it in the copy", "file": "test-acts-own-opens.mjs", "secs": 60},
+  {"name": "Escape closes a window that lies over the control that opened it", "file": "test-acts-escape-covered.mjs", "secs": 45},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
   {"name": "More parts of a kind of which one was kept are tried, past the usual time", "file": "test-acts-kept-kind-more.mjs", "secs": 90},
   {"name": "A page of hover cards does not crowd out the one press after them", "file": "test-acts-kinds-first.mjs", "secs": 120},
@@ -570,5 +571,6 @@
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 60},
   {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 90},
   {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 120},
+  {"name": "A buy button that opens its recorded window has answered the press", "file": "test-controls-buy-opens-window.mjs", "secs": 60},
   {"name": "The recorder's resting pointer stays off parts the window carries along (a sticky header's hover menu)", "file": "test-acts-away-clear.mjs", "secs": 150}
 ]
