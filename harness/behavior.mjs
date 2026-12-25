@@ -81,6 +81,35 @@ const blocksOnScreen = (page) => page.evaluate(() => {
 // a hover lifts or tilts (a transform) stays where it was, and only a block the page itself moved reads as moved.
 const blockTops = (page) => page.evaluate(() => (window.__pvBlocksSeen || []).map((e) => { let y = 0; for (let a = e; a; a = a.offsetParent) y += a.offsetTop; return y - scrollY; }));
 
+// One playing film's state, read in the page (probeBehavior's film pass): where it is, whether it plays, and the
+// picture that sits over it, if one does.
+export async function videoState([i, own]) {
+  const el = document.querySelector(`video[data-pv-vid="${i}"]`);
+  const t0 = +el.dataset.pvT0;
+  const r = el.getBoundingClientRect(), area = r.width * r.height;
+  let hiddenBy = null;
+  // Elements over the video's middle, topmost first: a picture (img, or a box with a background picture) that
+  // covers at least half the video and is drawn hides it. Text over a hero video does not.
+  // A film that lets presses through (pointer-events none) is not in that list, so what lies UNDER it would read
+  // as over it: Premiata's hero film sits above its stand-in picture and was called hidden (Shopify working set,
+  // 2026-12-23). It takes the pointer while the list is read. PRESERVE_OFF=filmTakesPointer
+  const pe = own ? el.style.getPropertyValue('pointer-events') : null, pp = own ? el.style.getPropertyPriority('pointer-events') : '';
+  if (own) el.style.setProperty('pointer-events', 'auto', 'important');
+  const over = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (own) { if (pe) el.style.setProperty('pointer-events', pe, pp); else el.style.removeProperty('pointer-events'); }
+  for (const e of over) {
+    if (e === el || e.contains(el)) break;
+    const s = getComputedStyle(e), er = e.getBoundingClientRect();
+    let o = 1; for (let a = e; a; a = a.parentElement) o *= +getComputedStyle(a).opacity;
+    const pic = e.tagName === 'IMG' || e.tagName === 'PICTURE' || (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage));
+    if (pic && o > 0.5 && s.visibility !== 'hidden' && er.width * er.height >= area * 0.5) { hiddenBy = (e.className?.toString() || e.tagName).slice(0, 60); break; }
+  }
+  // An address that only ever worked in the tab that made it (blob:), with no file beside it: this video can never
+  // play in the copy, whatever the live page does. (One the page made itself in this tab has loaded something.)
+  const dead = /^blob:/.test(el.getAttribute("src") || "") && el.readyState === 0 && (el.networkState === 3 || !!el.error) && !el.querySelector('source[src]:not([src^="blob:"]),source[data-pv-src]');
+  return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}) };
+}
+
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   if (isCopy) await copyOnly(ctx);
@@ -145,22 +174,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       }, i).catch(() => null);
       if (!box) continue;
       const s0 = await shot(page); await sleep(1200); const s1 = await shot(page);
-      const v = await page.evaluate(async (i) => {
-        const el = document.querySelector(`video[data-pv-vid="${i}"]`);
-        const t0 = +el.dataset.pvT0;
-        const r = el.getBoundingClientRect(), area = r.width * r.height;
-        let hiddenBy = null;
-        // Elements over the video's middle, topmost first: a picture (img, or a box with a background picture) that
-        // covers at least half the video and is drawn hides it. Text over a hero video does not.
-        for (const e of document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)) {
-          if (e === el || e.contains(el)) break;
-          const s = getComputedStyle(e), er = e.getBoundingClientRect();
-          let o = 1; for (let a = e; a; a = a.parentElement) o *= +getComputedStyle(a).opacity;
-          const pic = e.tagName === 'IMG' || e.tagName === 'PICTURE' || (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage));
-          if (pic && o > 0.5 && s.visibility !== 'hidden' && er.width * er.height >= area * 0.5) { hiddenBy = (e.className?.toString() || e.tagName).slice(0, 60); break; }
-        }
-        return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy };
-      }, i).catch(() => null);
+      const v = await page.evaluate(videoState, [i, !ruleOff('filmTakesPointer')]).catch(() => null);
       if (!v) continue;
       // A video that plays while nothing in its place on screen changes is covered, whatever covers it (a still with
       // pointer-events:none doesn't show up under the pointer).
@@ -258,12 +272,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (!box || box.w < 100 || box.h < 50) continue;
       const a = await shot(page); await sleep(1300); const b = await shot(page);
       const idle = changed(a, b, box);
-      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       const cy = box.y + box.h / 2;
       // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
-      const x0 = await left();
+      const swipe = async () => {
+      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
       if (profileName === 'mobile') {
         // A swipe on a phone: touch events through the browser's own input, as a finger would.
         const cdp = await ctx.newCDPSession(page);
@@ -276,8 +290,25 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 12 }); await page.mouse.up();
       }
       await sleep(1000);
+      };
+      const x0 = await left();
+      await swipe();
       const c = await shot(page);
       out.drag[strips[i].blockId] = { idle: r3(idle), dragged: r3(changed(b, c, box)) }; remember(strips[i]);
+      // A part that changes by itself every few seconds (a slideshow fading to its next picture every 6.5 s) can
+      // do so during the swipe and be taken for one that follows the finger: De Bildung Academie's hero slideshow,
+      // which takes no swipes on the live page, was held as "drag-lost" on a phone (working set, 2026-12-23).
+      // A part that seemed to follow is watched for up to nine seconds more with nothing touching it; if it
+      // changes by itself, the swipe is made again just after such a change, while it is quiet, and that
+      // measure stands. PRESERVE_OFF=dragSelfPlays
+      if (idle < 0.01 && out.drag[strips[i].blockId].dragged >= DRAG_REACT && !ruleOff('dragSelfPlays')) {
+        for (let k = 0; k < 6; k++) {
+          const s1 = await shot(page); await sleep(1300); const s2 = await shot(page);
+          if (changed(s1, s2, box) < DRAG_REACT / 2) continue;
+          await sleep(1300); const b2 = await shot(page); await swipe(); const c2 = await shot(page);
+          Object.assign(out.drag[strips[i].blockId], { dragged: r3(changed(b2, c2, box)), self: true }); break;
+        }
+      }
       if (await left() !== x0) { out.drag[strips[i].blockId].pan = true; await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); }
       await page.mouse.move(0, 0);
     }
@@ -401,7 +432,9 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
       const b2 = await bar();
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
-      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null };
+      // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
+      const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -504,6 +537,11 @@ export function compareBehavior(live, copy, layout) {
   // Every platform but Squarespace for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
   if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
     && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
+  // A video in the copy left with an address that died with the tab it was saved from: it shows an empty player
+  // however the live page looked to the check. No comparison is needed, so every platform. (A Squarespace template's
+  // first-screen video, 2026-12-23: the player was saved twice, one for each range of widths, and only one was given
+  // the files. The check's browser could not play the live video either, so the live page looked just as still.)
+  if (!ruleOff('deadVideo')) for (const v of copy.videos || []) if (v.dead && v.at?.blockId && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `the video in ${v.at.blockId} has no file to play in the copy` });
   if (layout === 'desktop' && live.followers > 0 && copy.followers === 0) lost['hover-effect-lost'].push({ at: { blockId: 'page' }, detail: 'something that follows the mouse on the live page doesn\u2019t in the copy' });
   if (layout === 'desktop') for (const [k, f] of Object.entries(live.hover || {})) {
     const c = copy.hover?.[k];
@@ -531,7 +569,12 @@ export function compareBehavior(live, copy, layout) {
     if (c && colourGap(l, c) > BACK_GAP && Math.min(l[3], c[3]) >= Math.max(l[3], c[3]) * 0.7) lost['section-backdrop-differs'].push({ at: at(k), detail: `${k} has a rgb(${l.slice(0, 3).join(', ')}) backdrop while it is in view on the live page, rgb(${c.slice(0, 3).join(', ')}) in the copy` });
   }
   // A bar held across the window's top down the live page (at both depths looked at) that the copy holds at neither.
-  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
+  // Not where the copy's bar is one the capture saw slide away as the live page goes down and come back going up:
+  // whether such a bar is caught at the top depends on how long after each jump the page is looked at, and Altos
+  // Labs' phone header, which goes and comes back in the copy just as on live, was read held on live and away in the
+  // copy (custom-built sites, rounds 6 and 8, 2026-12-24). The direction itself is the capture's to record.
+  // PRESERVE_OFF=topBarDirection
+  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any && !(copy.top.dir && !ruleOff('topBarDirection'))) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
   // The other way round: no bar is across the top at either depth on the live page, and one is at both in the copy.
   // A header that slides away as the page goes down and comes back going up was never watched by the capture where
   // the window takes hold of it only after the first scroll, and the copy's header stayed over the page all the way

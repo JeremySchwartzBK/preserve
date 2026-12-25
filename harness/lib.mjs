@@ -41,12 +41,16 @@ export async function watchPointerMarks(page) {
     // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
     // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
     // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
-    let lx = null, ly = null, lt = 0;
+    let lx = null, ly = null, lt = 0, sx = 0, sy = 0, rolled = false;
+    for (const t of ['wheel', 'scroll']) window.addEventListener(t, () => { rolled = true; }, true);
     const arm = (ev) => {
       if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY;
-        // One move reaches the page as several events at one place (over, enter, move); on a slow machine they can come
-        // a task apart, so those right behind a real move are that move still.
-        if (same && performance.now() - lt > 80) return; if (!same) lt = performance.now(); }
+        // One move reaches the page as several events at one place (over, enter, move), and on a loaded machine the
+        // browser can tell the page what the pointer has come to rest on well after the move itself. All of that is
+        // the pointer's doing unless something has scrolled since. (A time limit, 80 ms and then 400 ms, was tried
+        // first: on a slow machine a menu opened on mouseenter still went unseen.)
+        if (same && (rolled || scrollX !== sx || scrollY !== sy)) return;
+        if (!same) { lt = performance.now(); sx = scrollX; sy = scrollY; rolled = false; } }
       const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
     };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
@@ -198,6 +202,11 @@ export const OVERLAY_SELECTORS = [
   // HubSpot's cookie sheet (the older bar and the newer banner) and Hotjar's survey and feedback boxes, which their
   // services add to the page's body (Webflow held-back run, 2026-12-11: Carbon Crusher's HubSpot sheet covered the top
   // of the phone copy and its menu button; Adsecura's Hotjar "Feedback" tab stayed pinned to the phone copy).
+  // Osano's consent manager (the newer one, its window and dialog named osano-cm-): it fades up from the foot of the
+  // phone page a few seconds in, after the capture had marked what it drops, and the check's look at the live page saw
+  // it slide in where the copy rightly has nothing, and held Sendwave for a missing entrance twice (custom-built sites,
+  // rounds 5 and 6, 2026-12-24).
+  '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
@@ -279,8 +288,15 @@ export function unlockPromoLock(sel) {
     }
     return false;
   };
+  // A lock the page puts on as it answers a press is its own, not the pop-up's: Yellowbox Shoes' phone menu opens by
+  // a class on <body> that also stops the page scrolling; with a sign-up pop-up set aside earlier, the class was taken
+  // off as "the pop-up's lock" the instant the menu button was pressed, the menu never showed, and the copy's phone
+  // menu did not open (Shopify working set, 2026-12-24). Classes and style written on the two roots within a moment
+  // of a real press are left alone. window.__pvNoPressLock switches it off.
+  const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
+    if (st.style) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
@@ -300,6 +316,7 @@ export function unlockPromoLock(sel) {
     // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
     // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
     for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      if (own.has(c)) continue;
       e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
     }
     return 0;
@@ -308,8 +325,16 @@ export function unlockPromoLock(sel) {
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
-    const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'] });
+    for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) window.addEventListener(t, (ev) => { if (ev.isTrusted && !window.__pvNoPressLock) st.at = performance.now(); }, true);
+    const words = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
+      const pressed = performance.now() - st.at < 700;
+      for (const r of recs) {
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
+      }
+      busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
   }
   return n;
 }
@@ -395,6 +420,43 @@ export async function passEntryScreens(page) {
   return passed;
 }
 
+// A page a smooth-scrolling library holds in place: the window itself cannot scroll (<html> and <body> overflow
+// hidden, or nothing below the window), and the whole page sits in one box pinned to the window (position fixed),
+// which the library's own code moves up as the wheel turns (Locomotive Scroll's smooth mode puts main.app so on
+// AvroKO's page; GSAP's ScrollSmoother holds its wrapper the same way). Our capture scrolls with the window, so
+// nothing below the first screen was seen as a visitor reaches it, and the copy, which runs none of that code, could
+// not be scrolled at all (a hand-run Preserve, 2026-12-23). The box is let go: it stands in the page's flow, the
+// window scrolls, and the library's moves of the box are overridden. Marked (data-pv-held on the box, data-pv-unheld
+// on <html>) so the copy lets it go the same way (build.mjs). The same on every look at the live page. Runs in the
+// page -> the box's tag and class, or '' when the page is not held.
+export function findHeldPage() {
+  const de = document.documentElement, b = document.body; if (!b) return '';
+  if (de.hasAttribute('data-pv-unheld')) return 'already';
+  const h = getComputedStyle(de), bs = getComputedStyle(b), vh = innerHeight, vw = innerWidth;
+  const cannot = /hidden|clip/.test(h.overflowY) || /hidden|clip/.test(bs.overflowY) || Math.max(de.scrollHeight, b.scrollHeight) <= vh + 50;
+  if (!cannot) return '';
+  const words = (b.innerText || '').length; if (words < 200) return '';
+  let box = null;
+  for (const e of b.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+    if (e.closest('[data-preserve-promo]')) continue;
+    const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < vw * 0.8 || r.height < vh + 300) continue;
+    if ((e.innerText || '').length < words * 0.5) continue;
+    box = e; break;
+  }
+  if (!box) return '';
+  box.setAttribute('data-pv-held', ''); de.setAttribute('data-pv-unheld', '');
+  return box.tagName.toLowerCase() + (box.classList[0] ? '.' + box.classList[0] : '');
+}
+export const UNHOLD_CSS = 'html[data-pv-unheld],html[data-pv-unheld] body{overflow:visible!important;height:auto!important}html[data-pv-unheld] [data-pv-held]{position:relative!important;transform:none!important;inset:auto!important}';
+// PRESERVE_OFF=unholdPage. Other platforms only. -> what was let go, or ''.
+export async function unholdPage(page) {
+  if (!otherPlatform() || ruleOff('unholdPage')) return '';
+  const got = await page.evaluate(findHeldPage).catch(() => '');
+  if (got) { await addStyle(page, UNHOLD_CSS); await sleep(300); }
+  return got === 'already' ? '' : got;
+}
+
 // A phone page with something wider than the screen gets a wider layout window in the browser (Gaia Baby: one banner
 // picture 480 px wide made the window 481 by 1039 on a 390 by 844 phone): a pinned section a "window" tall is taller,
 // the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
@@ -418,6 +480,14 @@ export async function phoneRootClip(page) {
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
 // white band under a see-through header, and only a real resize with the right number. The check's live picture had
 // that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+// The change of window size given to a page so its reveal library works out again where each part comes in (the
+// capture before it records entrances, and the check on the live page): one pixel taller. Not wider: a page whose
+// animations are set up per width takes a change of width as a change of breakpoint, and Webflow's newer (GSAP-based)
+// interactions, torn down there, never ran again, so a footer that slides in on a visitor's page stood still on ours
+// (Element451, custom-built sites, 2026-12-23). A pixel taller works the reveal library out again as well as the wider
+// one did (The Landmark Project's footer pictures, recorded the same). PRESERVE_OFF=nudgeHeight for the old way.
+export function nudgeSize(vp) { return ruleOff('nudgeHeight') ? { width: vp.width + 1, height: vp.height } : { width: vp.width, height: vp.height + 1 }; }
+
 export async function hideOverlays(page) {
   // The live page is first brought to the state the capture saves it in: parts whose start-up the site's own code
   // sometimes misses are started (lateStarts). Obsidian's live page showed a testimonials section on one load of the
@@ -435,10 +505,11 @@ export async function hideOverlays(page) {
   // whose sign-up layer had locked it was photographed one window tall, and the copy, which scrolls, was held for
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
+  await unholdPage(page).catch(() => '');  // a page a smooth-scrolling library holds, let go as in the capture
   await addStyle(page, OVERLAY_HIDE_CSS);
   await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
-  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
   // A notice that opens some seconds after the page: the marking above ran before it was there, and unless a list
   // names it, it then stood in every later look at the live page. A consent service's box opened five to eight
   // seconds in on Teale's live page (the copy rightly lacks it) and the copy was held for "21 parts that show up as
@@ -557,18 +628,32 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
 // aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
 // menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
-export function keepOwnLayers([recorded, fresh, byPress] = []) {
+export function keepOwnLayers([recorded, fresh, byPress, restStays, framesOut] = []) {
   let n = 0;
+  // A window that is only another site's frame (a chat app's window) is not rescued because a press of ours opened
+  // it: nothing in it can be kept, and left standing it covers what a visitor needs. Yellowbox Shoes' chat window,
+  // opened by our press on its bubble, filled the phone's window; marked as in the way, it was given back at once,
+  // the menu button stayed "covered", and the copy's phone menu did not open (2026-12-23). PRESERVE_OFF=frameWindowsOut
+  // (A film's player is content, not another site's window: a play button that opens a film in a window over the
+  // page is the page's own, and its window is given back like any other.)
+  const film = (f) => { try { return !!(window.__pvFilm && window.__pvFilm(f)); } catch { return false; } };
+  const framed = (e) => { if (framesOut === false) return false; const fs = e.tagName === 'IFRAME' ? [e] : [...e.querySelectorAll('iframe')]; return !!fs.length && !fs.some(film) && (e.tagName === 'IFRAME' || (e.innerText || '').trim().length < 40); };
   // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
   // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
   // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)
   const show = (e) => { if (!e.hasAttribute('data-pv-hide') && /display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); };
   const keep = (e) => { e.removeAttribute('data-preserve-promo'); show(e); n++; };
-  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas) keep(e); }
+  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas && !framed(e)) keep(e); }
   // And once the presses are saved (`recorded`): a marked layer that a saved press changes, pressed from a control
   // outside it (the menu button; never the layer's own close button), is that control's layer.
   if (recorded && byPress) { let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]'); } catch {}
     for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { const id = e.getAttribute('data-pv-at');
+      // (Not a layer that stood there as a pop-up before any press: a theme's shared backdrop, dimming the page behind
+      // its newsletter pop-up at load, is also what the search button raises. Little Big Bikes' backdrop lost its
+      // mark that way and the copy opened dimmed, with nothing to press on either layout, 2026-12-23.
+      // PRESERVE_OFF=promoAtRestStays)
+      if (restStays !== false && e.__pvPromoRest) continue;
+      if (framed(e)) continue;
       if (acts.some((s) => s && s.ch && s.ch[id] && (s.t || []).some((t) => { const c = document.querySelector('[data-pv-at="' + t + '"]'); return c && !e.contains(c); }))) keep(e); } }
   for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
     if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;
@@ -818,6 +903,24 @@ export function markPromos() {
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
+  // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
+  // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned
+  // box in a lower corner, in a very high layer, around a control that opens a dialog and is named for talking, with
+  // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
+    let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
+    if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
+    const r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (area < 400 || area > innerWidth * innerHeight * 0.08) continue;
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    let z = 0; for (let a = e; a && a !== document.documentElement; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0);
+    if (z < 1000 || e.querySelector('a[href],input,textarea,select,video,canvas')) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
   // A feedback service's tab: an add-on's own element put at the end of the page (a name with a dash, under <body>),
   // drawing a small control pinned to a side of the window inside its sealed part. New York Cares' live phone page
   // showed Usersnap's "Feedback" tab (<us-button>) on the right edge some visits and not others; the copy rightly had
@@ -828,7 +931,10 @@ export function markPromos() {
     const pinned = [...h.shadowRoot.querySelectorAll('*')].filter((x) => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden'; });
     if (!pinned.length) continue;
     const at = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.2 && (r.left < 4 || innerWidth - r.right < 4 || r.top + r.height / 2 > innerHeight * 0.55); };
-    if (pinned.every(at) && pinned.some((x) => x.getBoundingClientRect().width > 0)) { h.setAttribute('data-preserve-promo', ''); n++; }
+    // (Only the pinned parts that take up room are weighed: Usersnap's tab also keeps an empty pinned holder, nothing by
+    // nothing, and with it counted the tab was never marked; New York Cares, round 6, 2026-12-24.)
+    const shown = pinned.filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    if (shown.length && shown.every(at)) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and

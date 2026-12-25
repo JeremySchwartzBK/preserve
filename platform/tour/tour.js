@@ -44,9 +44,10 @@
     // Plum style (2026-11-20): our own copies of Inter and Newsreader, under names no site uses, served by the viewer.
     '@font-face{font-family:"Preserve Inter";src:url(/_p/fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}',
     '@font-face{font-family:"Preserve Newsreader";src:url(/_p/fonts/newsreader.woff2) format("woff2");font-weight:500;font-display:swap}',
+    '.pt-dim{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .45s ease}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
-    '.pt-dot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
-    '.pt-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
+    '.pt-dot{position:absolute;left:0;top:0;width:39px;height:39px;margin:-19.5px 0 0 -19.5px;border-radius:50%;border:3px solid #fff;background:#1d1a24;color:#fff;font:600 18px/33px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
+    '.pt-dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
     '.pt-dot.pt-on{background:#fff;color:#1d1a24;border-color:#1d1a24}',
     // On a dark part of the page the dot turns white (user testing, 2026-11-12), and dark again when open.
     '.pt-dot.pt-light{background:#fff;color:#1d1a24;border-color:#1d1a24}',
@@ -58,13 +59,22 @@
     '.pt-hidden .pt-dot{opacity:0;pointer-events:none}',
     '.pt-small .pt-dot,.pt-small .pt-pill,.pt-small .pt-card{display:none!important}',
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
-    '.pt-card{position:absolute;left:0;top:0;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
+    '.pt-card{position:absolute;left:0;top:0;z-index:4;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
     '.pt-page{margin-left:auto;padding-left:8px;font-size:12px;color:#6c6878;white-space:nowrap}',
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
     '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
     '.pt-end .pt-group:first-child{margin-top:4px}',
     '.pt-end .pt-title{margin-right:24px}',
+    // On a computer a stop's note has one home, joined to the Tour controls at the bottom left (Jeremy, 2026-12-24).
+    '.pt-cbar{display:flex;align-items:center;gap:2px;margin:12px -8px -4px;padding-top:6px;border-top:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:500}',
+    '.pt-cbar .pt-count{flex:1;text-align:center;opacity:.75}',
+    '.pt-cbar .pt-cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font:500 16px/1 "Preserve Inter",system-ui,sans-serif;color:inherit}',
+    '.pt-cbar .pt-cb.pt-cb-wide{width:auto;padding:0 10px;border-radius:15px;font-size:12.5px}',
+    '.pt-cbar .pt-cb:hover,.pt-cbar .pt-cb:focus-visible{background:rgba(127,127,127,.16)}',
+    '.pt-cbar .pt-cb[disabled]{opacity:.3;cursor:default;background:none}',
+    '.pt-cbar .pt-cx{font-size:13px;margin-left:2px}',
+    '.pt-card.pt-dock{position:fixed;left:12px!important;top:auto!important;transform-origin:left bottom}',
     '.pt-card.pt-sheet{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;position:fixed}',
     // A Tour stop's note (Jeremy, 2026-12-15/18): a quiet callout that sits beside what it describes, joined to it by a
     // fine line from the numbered pin. Two lines of text and "Read more"; Back and Next are text links. It takes the
@@ -96,7 +106,9 @@
     '.pt-cta svg{flex:none;width:14px;height:14px}',
     '.pt-x{position:absolute;top:8px;right:8px;border:0;background:none;line-height:0;color:#6c6878;cursor:pointer;padding:6px;border-radius:999px}',
     '.pt-x:hover{background:#f2f1f5;color:#1d1a24}',
-    '.pt-pill{position:fixed;left:12px;bottom:12px;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
+    // The pill, and the controls that take its place during a Tour, sit above the pins: a pin scrolling past passes
+    // behind it (Jeremy, 2026-12-23). Notes and the panel stay above the pill, as before.
+    '.pt-pill{position:fixed;left:12px;bottom:12px;z-index:3;pointer-events:auto;display:flex;align-items:center;gap:8px;background:#1d1a24;color:#fff;border:0;border-radius:999px;padding:9px 16px 9px 12px;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}',
     // Option A (Jeremy, 2026-12-05): the button says what it is, a little larger on a computer.
     '.pt-pill-big{font-size:15px;padding:11px 18px 11px 14px;gap:10px}',
     '.pt-pill .pt-meta{opacity:.7;font-weight:400}',
@@ -123,7 +135,7 @@
     '.pt-card.pt-ping::after{content:"";position:absolute;inset:-1px;border:2px solid currentColor;border-radius:inherit;pointer-events:none;opacity:0;animation:pt-ping .9s cubic-bezier(.2,.6,.3,1) .15s 2}',
     '@keyframes pt-ping{0%{opacity:.9;inset:-1px;border-width:3px}100%{opacity:0;inset:-18px;border-width:1px}}',
     '@media (prefers-reduced-motion:reduce){.pt-card.pt-ping::after{animation:none}}',
-    '.pt-panel{position:fixed;left:12px;bottom:62px;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
+    '.pt-panel{position:fixed;left:12px;bottom:62px;z-index:4;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
     '.pt-small .pt-panel{display:none!important}',
@@ -134,6 +146,7 @@
     '.pt-stops{list-style:none;margin:0 0 12px;padding:0}',
     '.pt-stops button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;font:inherit;color:#1d1a24;padding:8px 4px;border-radius:8px;cursor:pointer}',
     '.pt-stops button:hover{background:#f2f1f5}',
+    '.pt-ttl-n{display:flex;align-items:flex-start;gap:8px}.pt-ttl-n .pt-num{flex:0 0 22px;margin-top:-1px}',
     '.pt-num{flex:0 0 22px;height:22px;border-radius:50%;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}',
     '.pt-lead{margin:2px 0 12px;color:#4a4655}',
     '.pt-credits{margin:0;padding:0}',
@@ -234,7 +247,7 @@
     if (!A.sel) return { x: A.l, y: A.t };
     if (A.anchor) A = A.anchor;
     var k = scaleK();
-    return A.l > 34 * k ? { x: A.l - 17 * k, y: A.t + Math.min(A.h / 2, 14 * k) } : { x: A.l + 14 * k, y: A.t - 17 * k };
+    return A.l > 50 * k ? { x: A.l - 25 * k, y: A.t + Math.min(A.h / 2, 21 * k) } : { x: A.l + 21 * k, y: A.t - 25 * k }; // pin 39 px (Jeremy, 2026-12-24)
   }
 
   // Stops are numbered by where they sit on this layout: top to bottom, and left to right for stops level with each
@@ -333,7 +346,8 @@
       // Grown back by k in an embed so a pin is the same size however much the page is shrunk (see fit).
       d.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' + (k !== 1 ? ' scale(' + k + ')' : '');
       tone(d, p);
-      d.style.visibility = (p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
+      var framing = card && openIdx >= 0 && !phone() && card.classList.contains('pt-stop') && i !== openIdx; // the open stop's pin always shows (Jeremy, 2026-12-24)
+      d.style.visibility = (framing || p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
     });
     // The site's own menu is open: step out of the way entirely.
     layer.classList.toggle('pt-menu', document.body.classList.contains('header--menu-open'));
@@ -365,6 +379,16 @@
   function placeCard() {
     if (phone()) { card.classList.add('pt-sheet'); wire(); return; }
     card.classList.remove('pt-sheet');
+    // A stop's note on a computer: always in the same place, just above the Tour controls, with no line. The page moves
+    // to frame what the stop is about instead (bringIntoView), so the note never has to hunt for a spot (Jeremy,
+    // 2026-12-24: placing the note beside its subject looked like "us working hard").
+    if (openIdx >= 0 && card.classList.contains('pt-stop')) {
+      var kd = scaleK(); card.classList.add('pt-dock');
+      card.style.left = ''; card.style.top = ''; card.style.bottom = (DOCK_GAP * kd) + 'px';
+      card.style.transform = kd !== 1 ? 'scale(' + kd + ')' : '';
+      return;
+    }
+    card.classList.remove('pt-dock'); card.style.bottom = '';
     if (openIdx < 0) { var ks = scaleK(); card.style.left = Math.max(12 * ks, (innerWidth - card.offsetWidth * ks) / 2) + 'px'; card.style.top = Math.min(110, innerHeight / 8) * ks + 'px'; return; }
     var s = tour.spots[openIdx], whole = areaOf(s); if (!whole) return;
     var A = whole.sel ? (whole.anchor || (function (p) { return { l: p.x, t: p.y, r: p.x, b: p.y, w: 0, h: 0 }; })(point(s))) : whole;
@@ -439,7 +463,7 @@
     var k = scaleK(), g = 28 * k, m = 12 * k, top = Math.max(m, headerBottom() + 8 * k);
     var busy = busyBoxes().concat((others || []).map(function (x) { return { l: x.l, t: x.t, r: x.r, b: x.b, media: false }; })), pr = pill && pill.getBoundingClientRect();
     var pillBox = pr && pr.width ? { l: pr.left, t: pr.top, r: pr.right, b: pr.bottom } : null;
-    var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 16 * k, t: pin.y - 16 * k, r: pin.x + 16 * k, b: pin.y + 16 * k };
+    var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 24 * k, t: pin.y - 24 * k, r: pin.x + 24 * k, b: pin.y + 24 * k };
     // Spots all round the stop, a little further out each ring, so the nearest open one wins.
     var cand = [], step = 24 * k;
     // Each ring goes right round the stop, corners included, so open space off to one side of a pin is found too.
@@ -512,7 +536,7 @@
   function wire() {
     if (!wireSvg) { wireSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); wireSvg.setAttribute('class', 'pt-wire'); wireSvg.setAttribute('aria-hidden', 'true'); layer.insertBefore(wireSvg, layer.firstChild); }
     wireSvg.innerHTML = '';
-    if (!card || openIdx < 0 || !card.classList.contains('pt-stop')) return;
+    if (!card || openIdx < 0 || !card.classList.contains('pt-stop') || !phone()) return;
     var p = point(tour.spots[openIdx]); if (!p) return;
     var r = card.getBoundingClientRect(), k = scaleK();
     if (p.y < -20 || p.y > innerHeight + 20) return;
@@ -555,6 +579,7 @@
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
     openIdx = -1; atEnd = false;
     if (wireSvg) wireSvg.innerHTML = '';
+    if (typeof undim === 'function') undim();
     if (pill) pill.update();
   }
   function showCard(i, build) {
@@ -596,6 +621,8 @@
   // stops the scroll where it can. A pin the visitor taps where they can already see it leaves the page where it is.
   // What a stop is about, as a box on screen: the owner's selection (its first part when the whole selection is taller
   // than most of the window), or for a stop that only has a pin, the page block the pin sits on.
+  // Bottom of a docked note: where the Tour button sits, 12 px from the bottom (the note holds the controls).
+  var DOCK_GAP = 12;
   function subjectBox(s) {
     var A = areaOf(s); if (!A) return null;
     if (A.sel) return A.h <= innerHeight * 0.8 || !A.anchor ? A : A.anchor;
@@ -607,7 +634,95 @@
   // is taller than the window, the pin goes about a third of the way down instead, so what sits above the pin isn't
   // cut off (Jeremy, 2026-12-22: pins sat so near the top that their subject was lost above the window; 2026-12-04:
   // keep room to see what's below the pin).
+  // On a computer the page glides until what the stop is about sits in the clear part of the window: below the site's
+  // header, and above the docked note where the subject reaches into the note's column. A subject that fits sits a
+  // little above the middle of that room; a taller one starts at its top (Jeremy, 2026-12-24, framing).
+  function easeInOut(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+  function glide(to, then) {
+    to = Math.max(0, Math.min(to, document.documentElement.scrollHeight - innerHeight));
+    var from = scrollY, d = to - from;
+    if (Math.abs(d) < 2) return then();
+    if (reduce) { scrollTo(0, to); return setTimeout(then, 50); }
+    var ms = Math.min(1100, 550 + Math.abs(d) * 0.25), t0 = performance.now(), html = document.documentElement, was = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    (function step(now) {
+      var x = Math.min(1, (now - t0) / ms); scrollTo(0, from + d * easeInOut(x));
+      if (x < 1) requestAnimationFrame(step); else { html.style.scrollBehavior = was; then(); }
+    })(t0);
+  }
+  function frameIt(i, then, tapped) {
+    var s = tour.spots[i], S = subjectBox(s); if (!S) return then();
+    var k = scaleK(), top = headerBottom() + 24 * k, bottom = innerHeight - 24 * k;
+    // The note this stop will show: as tall as the one open now, less or plus the designer's button that only the
+    // last stop carries, so a subject that fits sits clear of the taller last note too.
+    var hasCta = function (j) { return j === tour.spots.length - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || ''); };
+    var cur = card && card.classList.contains('pt-stop') ? card : null, ctaH = 50;
+    var noteH = ((cur ? cur.offsetHeight - (cur.querySelector('.pt-cta') ? ctaH : 0) : 136) + (hasCta(i) ? ctaH : 0)) * k;
+    if (S.l < 12 * k + 290 * k + 16 * k) bottom = innerHeight - DOCK_GAP * k - noteH - 16 * k;
+    var h = S.b - S.t, room = bottom - top;
+    if (tapped && S.t >= top && S.b <= bottom) return then();
+    var want = h <= room ? top + (room - h) * 0.4 : top;
+    glide(scrollY + S.t - want, then);
+  }
+  // When a stop opens on a computer, the rest of the page dims for a moment so what the stop is about stands out, then
+  // the page comes back to normal after 2.5 seconds (Jeremy, 2026-12-24). A light page is dimmed less, with a soft edge,
+  // so it doesn't turn grey around the site's white boxes. The dim never takes taps.
+  var dimEl = null, dimFor = -1, dimTimer = 0;
+  // Whether the page around a subject is light: the first painted background behind its middle (the page's own when
+  // nothing nearer is painted).
+  function lightPage(S) {
+    var stack = S ? document.elementsFromPoint((S.l + S.r) / 2, Math.max(1, Math.min(innerHeight - 1, (S.t + S.b) / 2))) : [];
+    stack = stack.filter(function (e) { return !layer.contains(e); }).concat([document.body, document.documentElement]);
+    // Everything under that point, nearest first, so a site's own background layer counts before the page's.
+    for (var n = 0; n < stack.length; n++) {
+      var m = getComputedStyle(stack[n]).backgroundColor.match(/[\d.]+/g);
+      if (m && !(m.length > 3 && +m[3] < 0.5)) return (m[0] * 299 + m[1] * 587 + m[2] * 114) / 1000 > 140;
+    }
+    return true;
+  }
+  function undim() { clearTimeout(dimTimer); dimFor = -1; if (dimEl) dimEl.style.opacity = 0; }
+  // Every part the owner selected is lit, each through its own soft-edged opening in the dim (Jeremy, 2026-12-24: with
+  // several parts selected, only one was highlighted). A stop with only a pin lights the block the pin sits on.
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function sv(tag, at) { var e = document.createElementNS(SVGNS, tag); for (var a in at) e.setAttribute(a, at[a]); return e; }
+  function litBoxes(s) {
+    var A = areaOf(s);
+    if (A && A.sel && A.parts && A.parts.length) return A.parts;
+    var S = subjectBox(s); return S ? [S] : [];
+  }
+  function dimAround(i) {
+    if (!dimEl) {
+      dimEl = sv('svg', { 'class': 'pt-dim', 'aria-hidden': 'true' });
+      var defs = dimEl.appendChild(sv('defs', {}));
+      var blur = defs.appendChild(sv('filter', { id: 'pt-dim-soft', x: '-50%', y: '-50%', width: '200%', height: '200%' }));
+      dimEl._blur = blur.appendChild(sv('feGaussianBlur', { stdDeviation: '10' }));
+      var mask = defs.appendChild(sv('mask', { id: 'pt-dim-mask', maskUnits: 'userSpaceOnUse' }));
+      dimEl._all = mask.appendChild(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: '#fff' }));
+      dimEl._holes = mask.appendChild(sv('g', { fill: '#000', filter: 'url(#pt-dim-soft)' }));
+      dimEl._shade = dimEl.appendChild(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', mask: 'url(#pt-dim-mask)' }));
+      layer.insertBefore(dimEl, layer.firstChild);
+    }
+    var s = tour.spots[i], light = lightPage(subjectBox(s)), k = scaleK();
+    // A light page is dimmed less, with a softer edge, so it doesn't turn grey around the site's white boxes.
+    dimEl._shade.setAttribute('fill', light ? 'rgba(24,22,30,.16)' : 'rgba(0,0,0,.42)');
+    dimEl._blur.setAttribute('stdDeviation', String((light ? 11 : 7) * k));
+    dimFor = i; var pad = 14 * k, last = '';
+    (function follow() {
+      if (dimFor !== i) return;
+      var B = litBoxes(s); if (!B.length) return undim();
+      var key = B.map(function (b) { return [b.l, b.t, b.r, b.b].map(Math.round).join(','); }).join('|');
+      if (key !== last) {
+        last = key; dimEl._holes.textContent = '';
+        B.forEach(function (b) { dimEl._holes.appendChild(sv('rect', { x: b.l - pad, y: b.t - pad, width: b.r - b.l + 2 * pad, height: b.b - b.t + 2 * pad, rx: 10 * k })); });
+      }
+      requestAnimationFrame(follow);
+    })();
+    requestAnimationFrame(function () { if (dimFor === i) dimEl.style.opacity = 1; });
+    clearTimeout(dimTimer);
+    dimTimer = setTimeout(function () { if (dimFor !== i) return; dimEl.style.opacity = 0; setTimeout(function () { if (dimFor === i) dimFor = -1; }, 500); }, 2500);
+  }
   function bringIntoView(i, then, tapped) {
+    if (!phone()) { undim(); return frameIt(i, function () { then(); if (openIdx === i) dimAround(i); }, tapped); }
     var s = tour.spots[i], p = point(s);
     if (!p) return then();
     var k = scaleK(), top = Math.max(innerHeight * 0.05, headerBottom() + 16 * k);
@@ -679,16 +794,18 @@
       showCard(i, function (c) {
         c.classList.add('pt-stop'); if (!quiet) c.classList.add('pt-ping');
         c.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ' of ' + n);
-        c.appendChild(el('p', 'pt-title', s.title));
+        // The stop's number sits in the title, like its pin, in place of an "N of M" counter (Jeremy, 2026-12-24).
+        var ttl = c.appendChild(el('p', 'pt-title pt-ttl-n')); ttl.appendChild(el('span', 'pt-num', String(i + 1))); ttl.appendChild(el('span', '', s.title));
         var body = s.body ? c.appendChild(el('p', 'pt-body', s.body)) : null;
         // Two lines of the note show at first; Read more opens the rest, and the note finds room for its new size.
         var more = btn('Read more', 'pt-link pt-more', function () { c.classList.add('pt-full'); c._rel = null; placeCard(); });
         more.className = 'pt-link pt-more';
         // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
         // Read more then sits under the note, above the button, since it belongs to the note (Jeremy, 2026-12-18).
+        var cta = null;
         if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
           more.className += ' pt-more-solo'; c.appendChild(more);
-          var cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
+          cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
           cta.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>');
           cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
           c.appendChild(cta);
@@ -696,7 +813,6 @@
         var foot = el('div', 'pt-foot');
         if (!more.parentNode) foot.appendChild(more);
         var nav = el('span', 'pt-nav');
-        nav.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
         function link(text, fn, cls) { var b = btn(text, '', fn); b.className = 'pt-link' + (cls ? ' ' + cls : ''); return b; }
         if (i > 0) nav.appendChild(link('\u2190 Back', function () { open(i - 1, false, true); }));
         // The last stop leads on to the Team when there is any; otherwise it closes. Across pages: Next names the page
@@ -707,7 +823,22 @@
         else if ((tour.credits || []).length) nav.appendChild(link('Team \u2192', toTalent, 'pt-next'));
         else nav.appendChild(link('Done', close, 'pt-next'));
         foot.appendChild(nav);
-        c.appendChild(foot);
+        if (phone()) c.appendChild(foot);
+        else {
+          // On a computer the note and the Tour controls are one card (Jeremy, 2026-12-24, the framing mock-up):
+          // the title and note, then ← N of M → ✕ along its foot. Read more stays with the note, above the button.
+          if (!more.parentNode || more.parentNode === foot) { more.className += ' pt-more-solo'; if (cta && cta.parentNode) c.insertBefore(more, cta); else c.appendChild(more); }
+          var nextFn = last ? function () { goTo(homeId, 'pt-end'); } : i < n - 1 ? function () { open(i + 1, false, true); } : (tour.credits || []).length ? toTalent : null;
+          var bar = el('div', 'pt-cbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Tour controls');
+          function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
+          bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
+          bar.appendChild(el('span', 'pt-count'));
+          // When Next leaves this page, say where it goes, so the visitor isn't surprised by a new page.
+          var goes = last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '';
+          var nb = bar.appendChild(cb(goes ? goes + ' \u2192' : '\u2192', goes || (i < n - 1 ? 'Next' : 'Team'), nextFn)); nb.classList.add('pt-next'); if (goes) nb.classList.add('pt-cb-wide');
+          bar.appendChild(cb('\u2715', 'End tour', close)).classList.add('pt-cx');
+          c.appendChild(bar);
+        }
         c._after = function () { if (!body || body.scrollHeight <= body.clientHeight + 1) c.classList.add('pt-fits'); };
       });
     }, tapped);
@@ -728,8 +859,8 @@
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
       var on = openIdx >= 0 && !hidden && !phone() && !panel && n;
-      ctl.style.display = on ? '' : 'none';
-      if (on) controls(openIdx, n);
+      // On a computer the controls live inside the open stop's note (pt-cbar), so the separate bar stays hidden.
+      ctl.style.display = 'none';
       pill.style.display = !on && (n || c) ? '' : 'none';
       pill.innerHTML = '';
       pill.appendChild(el('i'));

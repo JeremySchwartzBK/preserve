@@ -35,6 +35,14 @@ try {
   assert.deepEqual(marks.next, ['arrow right'], 'the right arrow is "next": ' + JSON.stringify(marks));
   assert.deepEqual(marks.prev, ['arrow left'], 'the left one "previous"');
   assert.equal(marks.at, 'translateX(0px)', 'the page is put back on its first slide'); assert.ok(marks.dot, 'with its first dot on');
+  // A row that stops at its ends and switches its arrows off there: the arrows are then changing parts themselves, and
+  // were left out for it (Primitive's product row, 2026-12-24).
+  const p2 = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  await p2.setContent(html.replace('<button class="arrow left">', '<button class="arrow left disabled">').replace('.arrow.left{left:0}', '.arrow.left{left:0}.arrow.disabled{opacity:.3}')
+    .replace("function go(n){i=(n+4)%4;", "function go(n){i=Math.max(0,Math.min(3,n));document.querySelector('.arrow.left').classList.toggle('disabled',i===0);document.querySelector('.arrow.right').classList.toggle('disabled',i===3);"));
+  const r2 = (await recordGalleries(p2, { watchMs: 1500 })).find((x) => x.kind === 'hero-slider');
+  const m2 = await p2.evaluate(() => [document.querySelector('.arrow.right').hasAttribute('data-pv-gal-next'), document.querySelector('.arrow.left').hasAttribute('data-pv-gal-prev')]);
+  assert.deepEqual(m2, [true, true], 'arrows that switch off at the ends are found too: ' + JSON.stringify(r2));
   console.log('gallery found controls: ok');
 } finally { await b.close(); }
 process.exit(0);

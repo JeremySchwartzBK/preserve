@@ -130,7 +130,7 @@ export function brandFontCss(fonts) {
 // The studio's Adobe kit, when a brand font comes from it.
 export const brandKit = (b) => (b?.fonts && typeof b.fonts.kit === 'string' && /^[a-z0-9]{4,20}$/.test(b.fonts.kit) ? b.fonts.kit : null);
 
-const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
+const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com https://fast.wistia.net https://iframe.mediadelivery.net; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
 // Pages with an Adobe Fonts kit may load its stylesheet and fonts from Adobe (and Adobe's page-view counter).
 const withAdobe = (csp) => csp.replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://use.typekit.net https://p.typekit.net")

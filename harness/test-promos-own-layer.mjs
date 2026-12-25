@@ -54,4 +54,33 @@ try {
     assert.equal(n, 2); assert.deepEqual(got, [[false, 'none'], [false, 'block']], 'the layer hidden until its press stays hidden; the other shows again: ' + JSON.stringify(got));
     await p.close();
   }
+  // A layer that stood there as a pop-up before any press stays one, though a recorded press changes it too: a
+  // theme's shared backdrop behind its newsletter pop-up, which the search button also raises (Little Big Bikes).
+  {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await p.setContent(`<!doctype html><body><button data-pv-at="9">Search</button><div id="shade" data-pv-at="12" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0;background:rgba(0,0,0,.3)"></div>
+      <div id="drawer" data-pv-at="13" data-preserve-promo="1" style="display: none !important;position:fixed;inset:0">Menu</div>
+      <script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["9"],"ch":{"12":{"s":{"z-index":["8888","9998"]}},"13":{"c":[[],["open"]]}}}]</script></body>`);
+    await p.evaluate(() => { document.getElementById('shade').__pvPromoRest = 1; });
+    const n = await p.evaluate(keepOwnLayers, [true, false, true, true]);
+    const got = await p.evaluate(() => ['shade', 'drawer'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo')));
+    assert.equal(n, 1); assert.deepEqual(got, [true, false], 'the backdrop that was a pop-up at rest keeps its mark; the drawer a press opened loses it');
+    assert.equal(await p.evaluate(keepOwnLayers, [true, false, true, false]), 1, 'rule off: the backdrop loses its mark too');
+    await p.close();
+  }
+  // A window that is only another site's frame is not given back because a press of ours opened it (a chat app's
+  // window over the whole phone: Yellowbox Shoes); a drawer of the site's own still is.
+  {
+    const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await p.setContent(`<!doctype html><body><div id="chat" data-pv-at="9" data-preserve-promo="1" style="position:fixed;inset:0"><iframe title="Chat" style="width:100%;height:100%"></iframe><button aria-label="Close"></button></div>
+      <div id="drawer" data-pv-at="13" data-preserve-promo="1" style="position:fixed;inset:0"><a href="/shop">Shop all the things we make</a><a href="/about">About the people behind it</a></div></body>`);
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, true]), 1);
+    assert.deepEqual(await p.evaluate(() => ['chat', 'drawer'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo'))), [true, false], 'the chat frame stays marked; the drawer is given back');
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, false]), 1, 'rule off: the chat window is given back too');
+    // ...and a window that holds a film's player is the page's own (a play button's film window).
+    await p.evaluate(() => { document.getElementById('chat').setAttribute('data-preserve-promo', '1'); window.__pvFilm = (n) => n.tagName === 'IFRAME' && n.title === 'Film'; const d = document.createElement('div'); d.id = 'film'; d.setAttribute('data-pv-at', '20'); d.setAttribute('data-preserve-promo', '1'); d.innerHTML = '<iframe title="Film"></iframe>'; document.body.appendChild(d); });
+    assert.equal(await p.evaluate(keepOwnLayers, [false, true, true, true, true]), 1, 'the film window is given back');
+    assert.deepEqual(await p.evaluate(() => ['chat', 'film'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo'))), [true, false]);
+    await p.close();
+  }
 } finally { await browser.close(); }

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
 import { launch } from './lib.mjs';
-import { embedFilms, wistiaFilms, EMBED_SCRIPT } from './build.mjs';
+import { embedFilms, wistiaFilms, embedCovers, EMBED_SCRIPT } from './build.mjs';
 
 const $ = cheerio.load(`<!doctype html><body><input id="field">
 <div id="pad" style="height:1400px"></div>
@@ -86,6 +86,23 @@ try {
   assert.deepEqual(await wf('#wtap'), ['https://fast.wistia.net/embed/iframe/i8dwgmj3ei?autoPlay=true&playsinline=true'], 'a press starts it with sound');
   await page.evaluate(() => document.getElementById('wauto').scrollIntoView()); await page.waitForTimeout(600);
   assert.deepEqual(await wf('#wauto'), ['https://fast.wistia.net/embed/iframe/abc123xyz?autoPlay=true&playsinline=true&muted=true&silentAutoPlay=allow&endVideoBehavior=loop'], 'the silent one starts by itself, looping');
+  // A textless play button the site laid over the film (Guardian Direct's posterShield): a press on it starts the film.
+  const COV = '<div id="cpad" style="height:1400px"></div><div id="cv" style="position:relative;width:640px;height:360px"><div><div class="wistia_embed wistia_async_g11bh10b0t" style="width:100%;height:100%"></div></div>'
+    + '<button type="button" class="video_posterShield__N90Wu" aria-label="Play video: Maria" style="position:absolute;inset:0;width:100%;height:100%;z-index:5;background:transparent;border:0"></button>'
+    + '<button type="button" class="cta">Watch the story</button></div>';
+  process.env.PRESERVE_PLATFORM = 'any';
+  const $c = cheerio.load(`<!doctype html><body>${COV}</body>`);
+  assert.equal(wistiaFilms($c), 1); assert.equal(embedCovers($c), 1, 'the textless play button over it is tied to it');
+  assert.equal($c('.video_posterShield__N90Wu').attr('data-pv-embed-go'), $c('#cv .wistia_embed').attr('data-pv-embed-key'));
+  assert.equal($c('.cta').attr('data-pv-embed-go'), undefined, 'a button with words is left alone');
+  process.env.PRESERVE_OFF = 'embedCover'; const $c2 = cheerio.load(COV); wistiaFilms($c2); assert.equal(embedCovers($c2), 0, 'PRESERVE_OFF=embedCover'); delete process.env.PRESERVE_OFF;
+  if (was2 == null) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = was2;
+  await page.route('http://copy.test/cover', (r) => r.fulfill({ contentType: 'text/html', body: $c.html().replace('</body>', EMBED_SCRIPT + '</body>') }));
+  await page.goto('http://copy.test/cover'); await page.waitForTimeout(300);
+  await page.evaluate(() => document.getElementById('cv').scrollIntoView()); await page.waitForTimeout(200);
+  await page.click('.video_posterShield__N90Wu'); await page.waitForTimeout(300);
+  assert.deepEqual(await wf('#cv'), ['https://fast.wistia.net/embed/iframe/g11bh10b0t?autoPlay=true&playsinline=true'], 'a press on the button laid over it starts the film');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.video_posterShield__N90Wu')).pointerEvents), 'none', 'the button steps aside so the player can be used');
 } finally { await b.close(); }
 console.log('build-embed-films: ok');
 process.exit(0);
