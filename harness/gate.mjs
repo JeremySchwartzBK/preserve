@@ -14,7 +14,7 @@ import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
-import { probeControls, compareControls } from './controls.mjs';
+import { probeControls, compareControls, liveGapsOver } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
@@ -570,7 +570,10 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         info.controls = { ...(info.controls || {}), [prof]: { live: first.live, copy: first.copy } };
         let found = first.found;
         if (Object.values(found).some((l) => l.length)) {
-          const again = (await look()).found, key = (x) => x.detail;
+          // (Gaps mid-move are judged against the larger live reading of the two looks: controls.mjs liveGapsOver.)
+          const second = await look(), key = (x) => x.detail;
+          const again = { ...second.found, 'control-moves-differently': compareControls(liveGapsOver(first.live, second.live), second.copy, prof)['control-moves-differently'] };
+          found = { ...found, 'control-moves-differently': compareControls(liveGapsOver(second.live, first.live), first.copy, prof)['control-moves-differently'] };
           // The same finding on the second look; a press is judged by the same control, so its words match.
           found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
         }

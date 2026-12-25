@@ -408,9 +408,12 @@ async function layoutCss(base, stage, layout, report) {
     // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
     // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
     // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
-    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // Copies now come without the number, like any part the code builds.
+    // On every platform since 2026-12-25: a Squarespace site's own carousel (Swiper in a code block) builds its loop
+    // copies the same way, and the cards beside the middle one lost their own layer and shadow rules to their copies'
+    // (gap row 294). PRESERVE_OFF=pzNotCopiedAll puts Squarespace back as it was.
     // PRESERVE_OFF=pzNotCopied
-    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+    if ((otherPlatform() || !ruleOff('pzNotCopiedAll')) && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
       const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
       const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
       const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
@@ -787,7 +790,7 @@ async function layoutCss(base, stage, layout, report) {
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate(([C, NO_PLAIN_KIND]) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP]) => {
           const out = new Set();
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
@@ -812,9 +815,29 @@ async function layoutCss(base, stage, layout, report) {
               let n = 0; for (const t of twins) { const xs = t.querySelectorAll(sel); if (xs.length !== 1) continue; if (xs[0].hasAttribute('data-pz')) { out.add(+xs[0].getAttribute('data-pz')); n++; } }
               if (n) break;
             }
+            // And further up, by place: a list of courses keeps each trigger link four boxes inside its item (item >
+            // content > excerpt > paragraph > link) with another link in the paragraph beside it. The look above
+            // stopped at that neighbour, so only the course lit when the page was saved had its look written, and
+            // the section's background colour, which the site's stylesheet sets by the lit link, never changed in
+            // the copy when another course was pressed (Jeremy's review of spot check 4, 2026-12-24, gap row 288).
+            // Up to six boxes up, the part in the same place (the nth of its tag at each step) of each box of the
+            // same tag beside its own, until a level gives two or more. PRESERVE_OFF=ownerTwinsDeep
+            if (TWINS_DEEP) {
+              const nth = (x) => { let k = 1; for (let y = x.previousElementSibling; y; y = y.previousElementSibling) if (y.tagName === x.tagName) k++; return x.tagName.toLowerCase() + ':nth-of-type(' + k + ')'; };
+              const place = [];
+              for (let b = e, up = 0; b.parentElement && b !== document.body && up < 6; b = b.parentElement, up++) {
+                place.unshift(nth(b));
+                if (up === 0) continue;
+                const twins = [...b.parentElement.children].filter((x) => x !== b && x.tagName === b.tagName);
+                if (twins.length < 2) continue;
+                const sel = ':scope > ' + place.slice(1).join(' > ');
+                let n = 0; for (const t of twins.slice(0, 16)) { const x = t.querySelector(sel); if (x && x.tagName === e.tagName && x.hasAttribute('data-pz') && !x.classList.contains(C)) { out.add(+x.getAttribute('data-pz')); n++; } }
+                if (n >= 2) break;
+              }
+            }
           }
           return [...out].slice(0, 40);
-        }, [C, ruleOff('plainKind')]);
+        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);

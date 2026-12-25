@@ -359,6 +359,17 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
   return out;
 }
 
+// The live readings of two looks as one: each control's share of bare background mid-move is the larger of the two.
+// How much of a gliding row is bare in the photos hangs on the instant they are taken: Volatus' phone slideshow,
+// running back through its slides on "previous", read 0% on one look at the live page and 34% on the next, the copy
+// 34% every time, and the copy was held whenever the live page happened to read 0% twice (Webflow working set,
+// 2026-12-25). What the live page has once shown is what the copy is held to. PRESERVE_OFF=gapLiveBothLooks
+export function liveGapsOver(a, b) {
+  if (ruleOff('gapLiveBothLooks') || !a?.controls || !b?.controls) return b;
+  const controls = {};
+  for (const [k, v] of Object.entries(b.controls)) { const g = a.controls[k]?.gap; controls[k] = g != null && v?.gap != null && g > v.gap ? { ...v, gap: g } : v; }
+  return { ...b, controls };
+}
 // The copy against the live page, control by control.
 //   control-does-nothing      pressing it changes its part on the live page, not in the copy
 //   control-moves-differently the part shows much more bare background mid-move in the copy (pictures shrunk to strips)
