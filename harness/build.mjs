@@ -540,6 +540,12 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // live. Arrows move it along the path the live one took over time; where the live one could be dragged, a drag moves it
 // with the pointer (by a slide and its gap for each slide's width, as Squarespace's does) and lets go to the next slide
 // in the drag's direction once past 20 pixels. Slides out of view are parked, and what marks a slide as current, in view or out of view (aria-hidden, data-active) follows.
+// A slideshow saved resting on a later step than its first, opened in a window of another width than the one it was
+// saved in, is drawn for that width at once, not only at its first move or the first resize (which already redraws
+// such a one): the saved place of its row is in px of the saved width, and Hubcycle's
+// three self-playing phone carousels stood 120 px to the left on a 360 px phone until they first moved, cards cut off
+// (and the copy opened at 360 differed from the copy resized to 360; Webflow, 2026-12-25). window.__pvNoFitOpen
+// switches it off.
 const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
@@ -831,7 +837,7 @@ g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmedi
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
-if(trk)draw(cur,false);
+if(trk||(cur&&!window.__pvNoFitOpen&&cfg.w&&Math.abs(g.getBoundingClientRect().width/cfg.w-1)>=0.01))draw(cur,false);
 restart();
 });
 })();</script>`;
