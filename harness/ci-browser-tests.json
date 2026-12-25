@@ -347,6 +347,7 @@
   {"name": "A part that only moved up because the check hid a bar above it has not slid in", "file": "test-motion-bar-shift.mjs", "secs": 30},
   {"name": "A picture fading in as it loads is not an entrance", "file": "test-motion-picture-load.mjs", "secs": 60},
   {"name": "Words reaching into an empty spot are not a missing part", "file": "test-motion-blank-edge.mjs", "secs": 90},
+  {"name": "The end of a line that holds a contact stand-in is not read as missing", "file": "test-motion-stand-in-line.mjs", "secs": 120},
   {"name": "A silent film the site starts again goes round in the copy", "file": "test-capture-restarted-video.mjs", "secs": 10},
   {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 10},
   {"name": "A block pinned to the middle of the screen by its own height stays in the middle at other widths", "file": "test-self-height.mjs", "secs": 15},
