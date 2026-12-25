@@ -4343,6 +4343,21 @@ export async function steppingSets(page, { perScreenMs = 4000, maxScreens = 20 }
           break;
         }
       }
+      // Places a whole number of the parts' own widths (or heights) apart, as slides side by side are: the size they
+      // had here goes along, so the stand-in steps by the size they have at the window's width. Saved as plain
+      // distances, a slideshow of window-wide pictures overlapped or left gaps at every other width (a first-copy
+      // fix on a hotel group's opening slideshow, 2026-12-23). `window.__pvNoCycleUnit` turns it off.
+      if (!window.__pvNoCycleUnit && keys.includes('t')) {
+        // (The size as laid out, to a fraction of a pixel and whatever the part's own transform: a whole pixel off per
+        // slide would show as a seam.)
+        const size = (e) => { const c = getComputedStyle(e); return [parseFloat(c.width) || e.offsetWidth, parseFloat(c.height) || e.offsetHeight]; };
+        const [w, h] = size(K[0]), v0 = rests[0].L[0].v;
+        const whole = (x, u) => u >= 40 && Math.abs(x / u - Math.round(x / u)) <= 0.01 + 1.5 / u;
+        const dx = rests[0].L.map((l) => l.v[0] - v0[0]), dy = rests[0].L.map((l) => l.v[1] - v0[1]);
+        const ux = dx.some((x) => Math.abs(x) > 1) && K.every((e) => Math.abs(size(e)[0] - w) < 1) && dx.every((x) => whole(x, w));
+        const uy = dy.some((y) => Math.abs(y) > 1) && K.every((e) => Math.abs(size(e)[1] - h) < 1) && dy.every((y) => whole(y, h));
+        if (ux || uy) cy.u = [ux ? Math.round(w * 100) / 100 : 0, uy ? Math.round(h * 100) / 100 : 0];
+      }
       p.setAttribute('data-pv-cycle', JSON.stringify(cy));
       return { T, d, n: K.length, keys, arrows };
     }, [sel, otherPlatform() && !ruleOff('cycleArrows')]);
@@ -6641,6 +6656,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (ruleOff('cycleUnit')) await page.evaluate(() => { window.__pvNoCycleUnit = 1; }).catch(() => {});
     if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scenes')) (info.scenes ||= {})[prof] = await scenes(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('intros')) (info.intros ||= {})[prof] = await markIntros(page);

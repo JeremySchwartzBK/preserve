@@ -1608,6 +1608,9 @@ arm()})();</script>`;
 // steps on release past 40 px, the way AvroKO's hero springs to the next photo. The drag starts anywhere over the
 // set's visible box, since a layer the site lays over it can take the press (AvroKO's phone hero), and locks to
 // sideways after 6 px so an up-and-down swipe still scrolls the page. PRESERVE_OFF=cycleDrag
+// Places saved with the parts' size (u: [width, height],
+// 0 where it does not apply) are a whole number of that size apart: each distance is scaled to the size the part has
+// now, and set again, without a slide, when the window or the set changes size. PRESERVE_OFF=cycleUnit
 const CYCLE_SCRIPT = `<script id="preserve-cycle">(function(){
 var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,wrapJump=${!ruleOff('cycleWrapJump')},drag=${!ruleOff('cycleDrag')};
 [].forEach.call(document.querySelectorAll('[data-pv-cycle]'),function(p){var c;try{c=JSON.parse(p.getAttribute('data-pv-cycle'))}catch(x){return}
@@ -1616,12 +1619,15 @@ var at=K.map(function(e){return +e.getAttribute('data-pv-cyc')});
 var xy=function(t){var m=new DOMMatrix(t&&t!=='none'?t:undefined);return[m.m41,m.m42]};
 if(c.places[0].t){var used={},near=K.map(function(e){var a=xy(getComputedStyle(e).transform),b=-1,bd=1e9;c.places.forEach(function(q,j){var w=xy(q.t),dd=Math.hypot(a[0]-w[0],a[1]-w[1]);if(!used[j]&&dd<bd){bd=dd;b=j}});used[b]=1;return b});if(near.every(function(x){return x>=0}))at=near}
 var map={t:'transform',o:'opacity',vis:'visibility',z:'z-index'};
-function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',slide?'transform '+c.d+'ms cubic-bezier(.3,0,.2,1),opacity '+c.d+'ms ease':'none','important');for(var k in q)s.setProperty(map[k],q[k],'important')}
-K.forEach(function(e,i){put(e,at[i],false)});if(still)return;
+function tr(e,t){if(!c.u)return t;var m=new DOMMatrix(t&&t!=='none'?t:undefined);var g=getComputedStyle(e);if(c.u[0])m.m41*=(parseFloat(g.width)||e.offsetWidth)/c.u[0];if(c.u[1])m.m42*=(parseFloat(g.height)||e.offsetHeight)/c.u[1];return m.toString()}
+function put(e,j,slide){var q=c.places[j],s=e.style;s.setProperty('transition',slide?'transform '+c.d+'ms cubic-bezier(.3,0,.2,1),opacity '+c.d+'ms ease':'none','important');for(var k in q)s.setProperty(map[k],k==='t'?tr(e,q[k]):q[k],'important')}
+K.forEach(function(e,i){put(e,at[i],false)});
+if(c.u){var again=function(){K.forEach(function(e,i){put(e,at[i],false)})};addEventListener('resize',again);if(window.ResizeObserver)new ResizeObserver(again).observe(p)}
+if(still)return;
 var clip=function(){for(var a=p;a&&a!==document.body;a=a.parentElement){var s=getComputedStyle(a);if(s.overflowX!=='visible'||s.overflowY!=='visible'||s.clipPath!=='none')return a.getBoundingClientRect()}return p.getBoundingClientRect()};
 var off=function(r,C){return r.right<=C.left+1||r.left>=C.right-1||r.bottom<=C.top+1||r.top>=C.bottom-1};
 var inv=[];c.m.forEach(function(x,j){inv[x]=j});
-function go(dir){var C=clip();K.forEach(function(e,i){var j=dir<0?inv[at[i]]:c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(c.places[at[i]].t),w=xy(c.places[j].t),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})}
+function go(dir){var C=clip();K.forEach(function(e,i){var j=dir<0?inv[at[i]]:c.m[at[i]],slide=true;if(wrapJump&&c.places[j].t){var r=e.getBoundingClientRect(),a=xy(tr(e,c.places[at[i]].t)),w=xy(tr(e,c.places[j].t)),dx=w[0]-a[0],dy=w[1]-a[1],r2={left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};if(off(r,C)&&off(r2,C)&&Math.abs(dx)+Math.abs(dy)>Math.max(r.width,r.height)*1.5)slide=false}at[i]=j;put(e,j,slide)})}
 var tick=setInterval(function(){if(!document.hidden)go(1)},c.T);
 if(c.id!=null)[].forEach.call(document.querySelectorAll('[data-pv-cycn]'),function(b){var q=b.getAttribute('data-pv-cycn').split(':');if(+q[0]!==c.id)return;var dir=+q[1]||1,a=b.closest('a[href]'),h=null;b.style.cursor='pointer';
 b.addEventListener('pointerdown',function(){if(a&&a.hasAttribute('href')){h=a.getAttribute('href');a.removeAttribute('href');setTimeout(function(){if(h!=null){a.setAttribute('href',h);h=null}},600)}},true);
