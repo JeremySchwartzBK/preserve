@@ -545,6 +545,7 @@
   {"name": "own-css photos read a picture address held in a custom property whole", "file": "test-own-css-var-url.mjs", "secs": 110},
   {"name": "A picture named in a stylesheet file's custom property and used from the page is found", "file": "test-own-css-var-url-file.mjs", "secs": 120},
   {"name": "A rule switched by min-device-width is a width switch in our stylesheet", "file": "test-own-css-device-width.mjs", "secs": 120},
+  {"name": "Our browser does not ask picture hosts for JPEG XL", "file": "test-launch-no-jxl.mjs", "secs": 20},
   {"name": "A pointer-following glow keeps its colours when they are hex names", "file": "test-capture-follow-colours.mjs", "secs": 90},
   {"name": "A strip the page lets visitors pull sideways with the mouse is recorded on every platform", "file": "test-capture-drag-strip.mjs", "secs": 150},
   {"name": "A film a press opens in its own window starts there and stops when the window closes", "file": "test-build-opened-film.mjs", "secs": 5},

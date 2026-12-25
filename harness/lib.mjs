@@ -143,7 +143,13 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
+  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
+  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
+  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
+  // copy as those visitors do. PRESERVE_OFF=noJxl
+  const noJxl = (process.env.PRESERVE_OFF || '').split(',').includes('noJxl') ? '' : ',JXLImageFormat';
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
   // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
