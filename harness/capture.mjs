@@ -3157,6 +3157,8 @@ export function markSettingsScroll() {
 
 export async function scrollLinked(page) {
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
+  if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
+  if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3179,8 +3181,14 @@ export async function scrollLinked(page) {
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
   // (How each piece looks at each place is noted too: see the order of the pieces below.)
   const lookFirst = otherPlatform() && !ruleOff('scrollLookFirst');
+  // And on every platform the looks are noted for the count below: past the sixtieth piece, one whose look was seen
+  // to change on the walk down is still taken, up to two hundred. A page with three sections of words that drift in
+  // as it scrolls had the first two take all sixty places, and the third section's eighteen words, saved see-through
+  // and never looked at, stayed so: a whole screen of the copy stood blank where live brings its text in (Jeremy's
+  // review of spot check 4, 2026-12-24, gap row 286). The first sixty are chosen as before. PRESERVE_OFF=scrollMoversPast
+  const moversPast = !ruleOff('scrollMoversPast');
   const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst) await noteLook(); }
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
   // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
   // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
   // Sully's 135 lines of text went first and filled every place, and the customer-story film that grows to full width
@@ -3188,7 +3196,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3197,11 +3205,16 @@ export async function scrollLinked(page) {
     // section stood empty (spot check 4, 2026-12-18). What sits one or two levels inside such a piece is looked at
     // too, a few of them, beyond the usual count; those that do not change down the page are dropped as always.
     const inner = new Set();
+    // Each such piece gets a turn before any gets a second: with the first pieces on the page taking all sixteen
+    // places, the picture inside a later one (the photo in the line of text) was never looked at.
+    const turns = [];
     for (const e of window.__pvSL) {
       if (!e.isConnected || !hasNamed(e)) continue;
-      let c = 0;
-      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
+      let c = 0; const mine = [];
+      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || (window.__pvNoClipShare && inner.size >= 16)) break; if (window.__pvSL.has(d) || inner.has(d) || mine.includes(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; if (window.__pvNoClipShare) inner.add(d); else mine.push(d); c++; }
+      turns.push(mine);
     }
+    for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
     let k = 0, kin = 0;
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
@@ -3213,7 +3226,7 @@ export async function scrollLinked(page) {
     const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
     for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3233,7 +3246,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
@@ -3295,8 +3308,12 @@ export async function scrollLinked(page) {
     let clip = '';
     { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
       if (m && bw > 0 && bh > 0) { const v = m[1].trim().split(/\s+/);
-        if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
-          clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
+        // A cut written in hundredths of the box ("inset(-20% 50%)", a small photo in a line of text that opens from
+        // its middle as the page scrolls) is already in the unit kept here; only a cut in pixels was read, so that
+        // photo stayed shut in the copy for good (spot check 4 rerun, 2026-12-23).
+        const pc = !window.__pvNoClipShare;
+        if (v.length <= 4 && v.every((x) => (pc ? /^-?[\d.e-]+(px|%)?$/ : /^-?[\d.e-]+(px)?$/).test(x))) { const q = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+          clip = q.map((x, i) => x.endsWith('%') ? parseFloat(x) : parseFloat(x) / (i % 2 ? bw : bh) * 100).map((x) => Math.round(x * 100) / 100).join(' '); } } }
     return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
   })(e); }); return out; }, n);
   // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
@@ -3533,6 +3550,15 @@ export async function scrollLinked(page) {
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
       if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
+      // A piece whose written width AND height both change down the page (a picture that grows from a card to the
+      // whole window as the page scrolls): the record's fifth value is the width, and the height goes beside it as a
+      // record of its own. With the width alone the picture grew sideways only, and everything pinned to its box
+      // ended some 230 px short (a studio's opening picture, spot check 4 rerun, 2026-12-23). `window.__pvNoScrollBoth`
+      // (PRESERVE_OFF=scrollWidthHeight) leaves it out.
+      if (wq === 3 && varies(4) && !window.__pvNoScrollBoth) {
+        const hp = []; ys.forEach((y, j) => { const h = samples[j][i][4], last = hp[hp.length - 1], next = samples[j + 1] && samples[j + 1][i][4]; if (last && last[1] === h && next === h) return; hp.push([Math.round(y - top), h]); });
+        e.setAttribute('data-pv-scroll-h', JSON.stringify(hp)); e.setAttribute('data-pv-scroll-hu', (e.getAttribute('data-preserve-slh') || 'hpx').replace(/^h/, ''));
+      }
       // A move written as a share of the part's own size (translate(-50%, -50%) plus a few pixels of drift that
       // follow the scroll) is read here as pixels at this window's size. Played back as pixels in a narrower window,
       // where the part is smaller, it sat 77 px past the window's edge (Vino Disco's bottle picture at 1024 px,
