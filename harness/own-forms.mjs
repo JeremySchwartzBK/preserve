@@ -226,6 +226,10 @@ export function sampleMotions({ names, sizes, steps, prefix }) {
   const probes = sizes.map((z) => {
     const d = document.createElement('div');
     d.style.cssText = `position:fixed;left:0;top:0;width:${z}px;height:${z}px;visibility:hidden;pointer-events:none;font-size:16px`;
+    // The page may hide every empty box (div:empty{display:none}, as Shopify's Dawn themes do), and a box that is not
+    // drawn plays nothing: every motion read as standing still, ours matched it, and the copy's motions were written
+    // out flat (Glacier's swaying decorations, 2026-12-25).
+    d.style.setProperty('display', 'block', 'important');
     document.body.appendChild(d); return d;
   });
   const out = {};
@@ -274,6 +278,10 @@ export function sampleOwn({ jobs, sizes }) {
   const probes = sizes.map((z) => {
     const d = document.createElement('div');
     d.style.cssText = `position:fixed;left:0;top:0;width:${z}px;height:${z}px;visibility:hidden;pointer-events:none;font-size:16px`;
+    // The page may hide every empty box (div:empty{display:none}, as Shopify's Dawn themes do), and a box that is not
+    // drawn plays nothing: every motion read as standing still, ours matched it, and the copy's motions were written
+    // out flat (Glacier's swaying decorations, 2026-12-25).
+    d.style.setProperty('display', 'block', 'important');
     document.body.appendChild(d); return d;
   });
   try {
