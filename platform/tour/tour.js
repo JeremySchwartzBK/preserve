@@ -47,6 +47,8 @@
     '.pt-dim{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .45s ease}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.pt-dot{position:absolute;left:0;top:0;width:39px;height:39px;margin:-19.5px 0 0 -19.5px;border-radius:50%;border:3px solid #fff;background:#1d1a24;color:#fff;font:600 18px/33px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
+    // Phones keep the smaller pin (Jeremy, 2026-12-25); computers have the 50% bigger one.
+    '@media (max-width:767px){.pt-dot{width:26px;height:26px;margin:-13px 0 0 -13px;border-width:2px;font-size:12px;line-height:22px}.pt-dot::after{inset:-2px;border-width:2px}}',
     '.pt-dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
     '.pt-dot.pt-on{background:#fff;color:#1d1a24;border-color:#1d1a24}',
     // On a dark part of the page the dot turns white (user testing, 2026-11-12), and dark again when open.
@@ -247,7 +249,8 @@
     if (!A.sel) return { x: A.l, y: A.t };
     if (A.anchor) A = A.anchor;
     var k = scaleK();
-    return A.l > 50 * k ? { x: A.l - 25 * k, y: A.t + Math.min(A.h / 2, 21 * k) } : { x: A.l + 21 * k, y: A.t - 25 * k }; // pin 39 px (Jeremy, 2026-12-24)
+    var g = phone() ? 17 : 25, e = phone() ? 14 : 21; // pin 39 px on computers (Jeremy, 2026-12-24), 26 px on phones (2026-12-25)
+    return A.l > 2 * g * k ? { x: A.l - g * k, y: A.t + Math.min(A.h / 2, e * k) } : { x: A.l + e * k, y: A.t - g * k };
   }
 
   // Stops are numbered by where they sit on this layout: top to bottom, and left to right for stops level with each
@@ -463,7 +466,7 @@
     var k = scaleK(), g = 28 * k, m = 12 * k, top = Math.max(m, headerBottom() + 8 * k);
     var busy = busyBoxes().concat((others || []).map(function (x) { return { l: x.l, t: x.t, r: x.r, b: x.b, media: false }; })), pr = pill && pill.getBoundingClientRect();
     var pillBox = pr && pr.width ? { l: pr.left, t: pr.top, r: pr.right, b: pr.bottom } : null;
-    var pin = point(tour.spots[openIdx]), pinBox = pin && { l: pin.x - 24 * k, t: pin.y - 24 * k, r: pin.x + 24 * k, b: pin.y + 24 * k };
+    var pin = point(tour.spots[openIdx]), pr = (phone() ? 16 : 24) * k, pinBox = pin && { l: pin.x - pr, t: pin.y - pr, r: pin.x + pr, b: pin.y + pr };
     // Spots all round the stop, a little further out each ring, so the nearest open one wins.
     var cand = [], step = 24 * k;
     // Each ring goes right round the stop, corners included, so open space off to one side of a pin is found too.

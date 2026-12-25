@@ -24,6 +24,7 @@ assert.ok(await shown(desk, '.pt-pill:not(.pt-ctl)') && !(await shown(desk, '.pt
 await desk.click('.pt-pill:not(.pt-ctl)'); await desk.waitForTimeout(300);
 await desk.getByRole('button', { name: 'Start tour' }).click(); await desk.waitForTimeout(1200);
 // On a computer the note and the controls are one card (Jeremy, 2026-12-24): ← N of M → ✕ along the note's foot.
+assert.equal(Math.round(await desk.evaluate(() => document.querySelector('.pt-dot').getBoundingClientRect().width)), 39, 'computers have the bigger pin (Jeremy, 2026-12-24)');
 assert.ok(await shown(desk, '.pt-card .pt-cbar') && !(await shown(desk, '.pt-ctl')) && !(await shown(desk, '.pt-pill:not(.pt-ctl)')), 'a stop open: the controls are part of its note');
 assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '1', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'with its place in the Tour');
 assert.ok(await ping(desk), 'the note opened from Start tour pulses');
@@ -41,6 +42,7 @@ assert.ok(await ping(desk), 'a note opened from its pin pulses');
 
 const ph = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
 await ph.goto(base); await ph.waitForTimeout(400);
+assert.equal(Math.round(await ph.evaluate(() => document.querySelector('.pt-dot').getBoundingClientRect().width)), 26, 'phones keep the smaller pin (Jeremy, 2026-12-25)');
 await ph.evaluate(() => document.querySelectorAll('.pt-dot')[0].click()); await ph.waitForTimeout(1200);
 assert.ok(!(await shown(ph, '.pt-ctl')), 'on a phone the pill stays as it was');
 assert.ok(await ph.locator('.pt-card .pt-next').count(), 'and the note keeps its Back and Next');
