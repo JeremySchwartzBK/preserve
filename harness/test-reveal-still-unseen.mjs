@@ -29,7 +29,7 @@ try {
   };
   const on = await run();
   assert.ok(on && on.a[0].k.some((f) => f.opacity != null) && +on.a[0].k[on.a[0].k.length - 1].opacity === 1, 'the fade is the entrance kept: ' + JSON.stringify(on).slice(0, 300));
-  const off = await run('revealStillUnseen');
+  const off = await run('revealStillUnseen,revealLoopsLeft'); // (revealLoopsLeft alone reads the width step and the fade 700 ms on as one entrance in parts.)
   assert.ok(off && !off.a[0].k.some((f) => f.opacity != null) && off.a[0].k.some((f) => f.width), 'switch off: the width change is kept instead, as before: ' + JSON.stringify(off).slice(0, 300));
   console.log('reveal still unseen: ok');
 } finally { await browser.close(); srv.close(); }
