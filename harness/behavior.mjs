@@ -263,9 +263,14 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
           // shapes read as reacting to the mouse on the live page only, 2026-12-21) is compared where it went, not
           // where it was. A picture taken while the page was still moving tells nothing and is passed over.
-          const tb = await blockTops(page);
-          const sh = await shot(page);
-          const ta = await blockTops(page);
+          // Such a picture is taken again, twice at most, with the mouse where it is: on a page that shifts often one
+          // place of the grid may be the only one over a part that answers the mouse, and passing it over lost the
+          // hover altogether (the test for the waiting picture read 0 on the slow test machines, 2026-12-25).
+          // PRESERVE_OFF=idleFollowsShift
+          let tb = await blockTops(page);
+          let sh = await shot(page);
+          let ta = await blockTops(page);
+          for (let k = 0; k < 2 && !ruleOff('idleFollowsShift') && ta.some((t, i) => Math.abs(t - tb[i]) > 0.5); k++) { await sleep(450); tb = await blockTops(page); sh = await shot(page); ta = await blockTops(page); }
           if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
           blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }

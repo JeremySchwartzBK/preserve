@@ -12,10 +12,10 @@ import { probeBehavior, REACT, SCROLL_REACT } from './behavior.mjs';
 
 const stripes = 'repeating-linear-gradient(0deg,#c30 0 20px,#fd9 20px 40px)';
 const page = `<!doctype html><title>Home</title><body style="margin:0;background:#fff">
-<section data-section-id="hero" style="background:#fd9"><div id="grow" style="height:300px;transition:height .4s;background:#2a4"></div></section>
+<section data-section-id="hero" style="background:#fd9"><div id="grow" style="height:300px;transition:height .2s;background:#2a4"></div></section>
 <section data-section-id="app" style="position:relative;height:1200px;background:#fff">
 <div id="block-phones" style="position:absolute;left:80px;top:40px;width:500px;height:400px;background:${stripes}"></div>
-<div id="block-lift" style="position:absolute;left:700px;top:120px;width:300px;height:200px;background:${stripes};transition:transform .1s"></div>
+<div id="block-lift" style="position:absolute;left:700px;top:120px;width:620px;height:440px;background:${stripes};transition:transform .1s"></div>
 </section><section data-section-id="foot" style="height:1400px;background:#eee"></section>
 <style>#block-lift:hover{transform:translateY(-30px)}</style>
 <script>var big=false;setInterval(function(){big=!big;document.getElementById('grow').style.height=big?'312px':'300px'},1300);</script>`;
