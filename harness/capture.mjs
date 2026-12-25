@@ -2233,7 +2233,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, loopsLeft }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2249,7 +2249,7 @@ export async function scrollReveals(page) {
     const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
       const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
       // Only transitions: a script may be setting the look a little at a time, each step easing in over the part's
       // own transition, so the first transition seen ends barely on its way (protected.eu's phone cards, a Webflow
@@ -2286,7 +2286,7 @@ export async function scrollReveals(page) {
     // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
       // (Not before its starting look is noted: what earlier steps leave behind can start a transition in the first
       // frame, and the reading then failed on the missing look and lost every entrance; linker-agency.com's desktop,
       // Webflow thread, 2026-12-25.)
@@ -2300,8 +2300,20 @@ export async function scrollReveals(page) {
       const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
       if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
       const T = e.__pvTr;
-      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
-      if (now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      // (Ended, and watched a little longer: one that moves on again soon after is read on from there, an entrance in
+      // parts; one still doing so four seconds on, as apear.nl's wheel does, word by word with a pause between, is a
+      // motion that goes on too.)
+      // The page is held still meanwhile: a part that moves with the scroll (apear.nl's roadmap tiles) stands still
+      // then, and is an entrance as before; once the page has moved on, a change is the scroll's and the watch ends.
+      if (T.h && key !== T.k) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.t0 >= 4000) { delete e.__pvTr; e.__pvLoopOut = 1; return; } else delete T.h; }
+      if (T.h && !T.hd) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.h < 2500) { active++; return; } }
+      else if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
+      if (!T.h && now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      if (loopsLeft && !T.h && now - T.last >= 250) { T.h = now; T.hy = scrollY; active++; return; }
+      // Still moving after four seconds: a motion that goes on (a wheel of words a script turns at a steady pace,
+      // apear.nl, Webflow thread, 2026-12-25), not an entrance. Kept as one, it played once and stood still in the copy,
+      // and nothing else would take it. Left for the recorders of ongoing motion. PRESERVE_OFF=revealLoopsLeft
+      if (loopsLeft && now - T.last < 250) { delete e.__pvTr; e.__pvLoopOut = 1; return; }
       const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
       if (!vary.length) { delete e.__pvTr; return; }
@@ -2397,9 +2409,11 @@ export async function scrollReveals(page) {
       let end = performance.now() + 250; const stop = performance.now() + 1500;
       while (performance.now() < Math.min(end, stop) || (active && performance.now() < stop + 3000)) { fresh = 0; await frame(); all(); if (fresh) end = performance.now() + 150; }
     }
+    // (Those still watched once the foot is reached are seen out.)
+    for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2418,6 +2432,10 @@ export async function scrollReveals(page) {
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
   await sleep(600);
   await look();
+  // (And once more a little later: a part a script moves on by steps, holding still between them, as apear.nl's wheel
+  // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
+  const again = otherPlatform() && !ruleOff('revealLoopsLeft');
+  if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
   const n = await page.evaluate(({ own, first }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
