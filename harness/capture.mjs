@@ -4453,6 +4453,23 @@ export async function timedMotion(page, { hover = true } = {}) {
     // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
     // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
     // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
+    // A strip of the same kind beside one whose repeat is already known (same parent, tag and class names, same size,
+    // same speed) repeats the same way: the repeat is taken over instead of watched for again. Uptut's logos run in two
+    // such rows; the watch for the first used up the time and the second, with 8 s left of a 40 s round, was saved
+    // standing still beside a gliding one (widget-frozen; redo round, 2026-12-25). PRESERVE_OFF=tickLikeSibling
+    if (!(p2 > 0) && kind.k !== 'r' && !ruleOff('tickLikeSibling')) {
+      const sib = await page.evaluate(([s, k, v]) => {
+        const e = document.querySelector(s), par = e.parentElement; if (!par) return null;
+        for (const o of par.children) {
+          if (o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || !o.hasAttribute('data-pv-tick')) continue;
+          if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
+          let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
+          if (c && c.k === k && c.p > 0 && Math.sign(c.v) === Math.sign(v) && Math.abs(c.v - v) <= Math.abs(v) * 0.05) return { p: c.p, w: c.w ? 1 : 0 };
+        }
+        return null;
+      }, [sel, kind.k, kind.v]).catch(() => null);
+      if (sib) { p2 = sib.p; wrap = sib.w; if (process.env.PV_DEBUG_TM) console.log('timedMotion like sibling', i, p2); }
+    }
     if (!(p2 > 0) && kind.k !== 'r') {
       const ix = kind.k === 'x' ? 4 : 5, t0 = Date.now(); let prev = null;
       // Or each item, once it has left, is moved on by the strip's whole length to queue up behind the last one, and the
@@ -4481,7 +4498,8 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
       if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2, wrap ? 'items wrap' : '');
     }
-    if (!(p2 > 0)) continue;
+    // (No repeat found: its kind and speed are noted, in case a strip like it further on turns out to have one.)
+    if (!(p2 > 0)) { if (kind.k !== 'r' && !ruleOff('tickLikeSibling')) await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-preserve-tm-k', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100 }]).catch(() => {}); continue; }
     let hp = 0;
     if (hover) {
       const box = await page.locator(sel).boundingBox().catch(() => null);
@@ -4517,6 +4535,23 @@ export async function timedMotion(page, { hover = true } = {}) {
       if (left) e.setAttribute('data-pv-reveal', JSON.stringify(d)); else e.removeAttribute('data-pv-reveal'); }, sel).catch(() => {});
     kept++;
   }
+  // The same the other way round: a strip looked at before the one like it whose repeat was found takes it over now.
+  kept += await page.evaluate(() => {
+    let n = 0;
+    for (const e of document.querySelectorAll('[data-preserve-tm-k]')) {
+      let me; try { me = JSON.parse(e.getAttribute('data-preserve-tm-k')); } catch { me = null; }
+      e.removeAttribute('data-preserve-tm-k');
+      const par = e.parentElement; if (!me || !par || e.hasAttribute('data-pv-tick')) continue;
+      for (const o of par.children) {
+        if (o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || !o.hasAttribute('data-pv-tick')) continue;
+        if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
+        let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
+        if (!(c && c.k === me.k && c.p > 0 && Math.sign(c.v) === Math.sign(me.v) && Math.abs(c.v - me.v) <= Math.abs(me.v) * 0.05)) continue;
+        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}) })); n++; break;
+      }
+    }
+    return n;
+  }).catch(() => 0);
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
   await sleep(400);
   return kept;
