@@ -17,7 +17,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
 const run = async () => { await page.setContent(html); await scrollLinked(page); return page.evaluate(() => document.querySelectorAll('.char[data-pv-scroll]').length); };
 const on = await run();
-process.env.PRESERVE_OFF = 'scrollAlikeMore';
+process.env.PRESERVE_OFF = "scrollAlikeMore,scrollMoversPast";
 const off = await run();
 delete process.env.PRESERVE_OFF;
 await browser.close();

@@ -332,6 +332,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
       const idle = changed(a, b, box);
       const fr0 = await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => 0);
+      // A press that starts a film in its part has worked, however little of the picture has changed a second and
+      // a half in: Mini Mad Things' nine "Play media" buttons start their films in the copy as on the live store,
+      // where the press also swaps a still for the film and so changes most of the card; the copy's film was already
+      // in place, opens on a slow shot, and the copy was held for nine buttons that work (Shopify working set,
+      // 2026-12-25). Counted on both sides: films in the part that are running and drawn. PRESERVE_OFF=filmStartCounts
+      const running = () => ruleOff('filmStartCounts') ? 0 : c.frame.evaluate((n) => { const q = document.querySelector(`[data-pv-cpart="${n}"]`); return q ? [...q.querySelectorAll('video')].filter((v) => !v.paused && !v.ended && v.readyState >= 2 && v.currentTime > 0 && v.getBoundingClientRect().width >= 40).length : 0; }, c.part).catch(() => 0);
+      const pl0 = await running();
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
@@ -343,7 +350,8 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // still behind an empty frame: Guardian Direct's ten story films play in the copy by hand, and the copy was held
       // for "pressing play does nothing" (custom-built sites, rounds 7 to 9). PRESERVE_OFF=embedStartCounts
       const fr1 = ruleOff('embedStartCounts') ? fr0 : await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => fr0);
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      const pl1 = await running();
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }

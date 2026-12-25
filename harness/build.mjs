@@ -394,12 +394,28 @@ var fade=cfg.effect?cfg.effect==='fade':sw.classList.contains('swiper-fade');
 // slideshow, so the stack stood shifted aside, and a swipe emptied it (The Creator Accountant's reviews on a phone,
 // 2026-12-22). The look of each place in the stack is read off the saved cards and handed on as the stack turns.
 // A stack whose saved cards cannot be read is left as saved.
-var stack=cfg.effect==='cards'||(!cfg.effect&&sw.classList.contains('swiper-cards')),SL=null;
+// A fan of cards (Swiper's "creative" effect) is the same kind of thing: the row stays where the site put it, and each
+// card carries its own place, depth and size by how far it is from the one in front. Moved as a plain row, the whole
+// fan slid out of its box and the section stood empty, its arrows moving nothing into view (a studio's row of nine
+// cards with one in front and one behind on each side, spot check 4 rerun, 2026-12-23). Unlike a stack, a fan's cards
+// keep the width the site's rules give them (three to a row there, sized from the window), so each card's distance
+// along the row is read off the page as it stands, and the row's own position is left alone. data-pv-nofan (the
+// build's switch swiperFan) leaves such a row to the plain path.
+// Which card lies over which is taken as the page shows it when saved (the site's own rules can put the cards beside
+// the front one under the rest, so the card seen behind is the one two along), and set so that no rule of our
+// stylesheet for a card's saved state can put a card that has moved on back in its old layer.
+var fan=!sw.hasAttribute('data-pv-nofan')&&(cfg.effect==='creative'||(!cfg.effect&&sw.classList.contains('swiper-creative')));
+var stack=fan||cfg.effect==='cards'||(!cfg.effect&&sw.classList.contains('swiper-cards')),SL=null;
 if(stack){var a0=-1;sl.forEach(function(e,i){if(a0<0&&e.classList.contains('swiper-slide-active'))a0=i});SL={};var okS=a0>=0;
 sl.forEach(function(e,i){var m=/^translate3d\\((?:calc\\((-?[\\d.]+)%\\s*[-+]\\s*[\\d.]+px\\)|(-?[\\d.]+)%|-?[\\d.]+px)(,.*)$/.exec(e.style.transform||'');if(!m){okS=false;return}
-var sh=e.querySelector('.swiper-slide-shadow');SL[i-a0]={p:+(m[1]||m[2]||0),t:m[3],z:e.style.zIndex,s:sh?sh.style.opacity:''}});
+var sh=e.querySelector('.swiper-slide-shadow'),cz=fan?getComputedStyle(e).zIndex:'';SL[i-a0]={p:+(m[1]||m[2]||0),t:m[3],z:/^-?\\d+$/.test(cz)?cz:e.style.zIndex,s:sh?sh.style.opacity:''}});
 if(!okS)return}
-function look(k){if(SL[k])return SL[k];var ks=Object.keys(SL).map(Number),b=ks[0];ks.forEach(function(x){if(Math.abs(x-k)<Math.abs(b-k))b=x});return SL[b]}
+// A card further from the front than any saved one takes the look of the furthest saved on its side, and sits as many
+// layers further back as it is further away, the way Swiper counts the layers down card by card: given the same layer
+// as its neighbour, another card than on the live page showed behind the front one.
+function look(k){if(SL[k])return SL[k];var ks=Object.keys(SL).map(Number),b=ks[0];ks.forEach(function(x){if(Math.abs(x-k)<Math.abs(b-k))b=x});var L=SL[b],z=parseInt(L.z,10);
+return isNaN(z)?L:{p:L.p,t:L.t,s:L.s,z:String(z-Math.abs(k-b))}}
+var seen=stack&&sl.some(function(e){return e.classList.contains('swiper-slide-visible')});
 var still=fade||stack;
 function cw(){var w=sw.clientWidth;if(window.__pvSwPadOut)return w;var cs=getComputedStyle(sw);return Math.max(0,w-(parseInt(cs.paddingLeft,10)||0)-(parseInt(cs.paddingRight,10)||0))}
 var W0=cw(),w0=sl[0].getBoundingClientRect().width;
@@ -436,13 +452,13 @@ if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
 function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
-sl.forEach(function(e,i){if(!auto)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
+sl.forEach(function(e,i){if(!auto&&!fan)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
-if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(-i*sw1)+'px)'+L.t;e.style.zIndex=L.z;if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
+if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(fan?sl[0].offsetLeft-e.offsetLeft:-i*sw1)+'px)'+L.t;if(fan)e.style.setProperty('z-index',L.z,'important');else e.style.zIndex=L.z;if(seen&&fan)e.classList.toggle('swiper-slide-visible',Math.abs(i-cur)<=1);if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
 setOn(e,i===ac,tS,'swiper-slide-active')});
 var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
-else{wr.style.transform='translate3d(0px,0px,0px)'}
+else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(ac)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 var on=ri(ac)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
@@ -467,8 +483,12 @@ function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getEleme
 function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
 function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
-if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
-if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
+// Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
+// capture.mjs snapshotDom) moves each of them: such an arrow's press is kept from the page beyond it but not from
+// the other rows listening on it. window.__pvNoSharedArrows: the first arrow named for the row alone, as before.
+function arrows(a,first){var l=first?[first]:[];if(window.__pvNoSharedArrows||cfg.id==null)return l;[].forEach.call(document.querySelectorAll('['+a+'="'+cfg.id+'"],['+a+'-too~="'+cfg.id+'"]'),function(b){if(l.indexOf(b)<0)l.push(b)});return l}
+function bind(a,first,d){arrows(a,first).forEach(function(b){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();if(b.hasAttribute(a+'-too')&&!window.__pvNoSharedArrows)e.stopPropagation();else e.stopImmediatePropagation();go(cur+d);restart()},true)})}
+bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
@@ -1471,20 +1491,24 @@ var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev
 var st=null,fx=false;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement){var ps=getComputedStyle(x).position;if(ps==='sticky')st=x;if(ps==='fixed')fx=true}
 var sa=e.getAttribute('data-pv-scroll-a'),sb=sa!=null&&document.querySelector('[data-pv-sa="'+sa+'"]');if(sb)fx=false;
 var cl=null;try{cl=JSON.parse(e.getAttribute('data-pv-scroll-clip')||'null')}catch(x){}if(cl)cl=cl.map(function(c){return{y:c[0],v:String(c[1]).split(' ').map(Number)}}).filter(function(c){return c.v.length===4&&!c.v.some(isNaN)});
-items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),pc:(function(v){v=(v||'').split(',').map(Number);return v.length===4&&v[2]>0&&v[3]>0?v:null})(e.getAttribute('data-pv-scroll-pc')),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
+items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),hp:(function(){try{var h=JSON.parse(e.getAttribute('data-pv-scroll-h')||'null');return h&&h.length?h:null}catch(x){return null}})(),hu:e.getAttribute('data-pv-scroll-hu')||'px',pc:(function(v){v=(v||'').split(',').map(Number);return v.length===4&&v[2]>0&&v[3]>0?v:null})(e.getAttribute('data-pv-scroll-pc')),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r),k=t.k||0;return[t.sx*c,t.sx*n,0,0,t.sy*(k*c-n),t.sy*(k*n+c),0,0,0,0,1,0,t.x,t.y,0,1]}
 function clipAt(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.cl,i=0,v;
 if(s<=p[0].y)v=p[0].v;else if(s>=p[p.length-1].y)v=p[p.length-1].v;else{while(i<p.length-2&&p[i+1].y<s)i++;var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);v=A.v.map(function(a,j){return lerp(a,B.v[j],k)})}
 return'inset('+v.map(function(x){return(+x.toFixed(2))+'%'}).join(' ')+')'}
+// The written height of a piece whose width and height both follow the scroll (data-pv-scroll-h, beside the width in
+// the record): read at the same place down the page as the rest.
+function hAt(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.hp,i=0;
+if(s<=p[0][0])return p[0][1];if(s>=p[p.length-1][0])return p[p.length-1][1];while(i<p.length-2&&p[i+1][0]<s)i++;return lerp(p[i][1],p[i+1][1],(s-p[i][0])/((p[i+1][0]-p[i][0])||1))}
 function look(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.p,i=0;
 if(s<=p[0].y)return p[0];if(s>=p[p.length-1].y)return p[p.length-1];while(i<p.length-2&&p[i+1].y<s)i++;
 var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);if(A.t.raw!=null||B.t.raw!=null)return k<0.5?A:B;
 if(A.t.m3||B.t.m3){var ma=m3(A.t),mb=m3(B.t);return{t:{m3:ma.map(function(v,j){return lerp(v,mb[j],k)})},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
 return{t:{x:lerp(A.t.x,B.t.x,k),y:lerp(A.t.y,B.t.y,k),r:lerp(A.t.r,B.t.r,k),sx:lerp(A.t.sx,B.t.sx,k),sy:lerp(A.t.sy,B.t.sy,k),k:lerp(A.t.k||0,B.t.k||0,k),none:A.t.none&&B.t.none},o:lerp(A.o,B.o,k),b:lerp(A.b,B.b,k),w:lerp(A.w,B.w,k)}}
 function css(t){return t.none?'none':t.raw!=null?t.raw:t.m3?'matrix3d('+t.m3.map(function(v){return+v.toFixed(5)}).join(',')+')':'translate('+t.x.toFixed(2)+'px,'+t.y.toFixed(2)+'px) rotate('+(t.r*180/Math.PI).toFixed(3)+'deg) '+(t.k?'skewX('+(Math.atan(t.k)*180/Math.PI).toFixed(3)+'deg) ':'')+'scale('+t.sx.toFixed(4)+','+t.sy.toFixed(4)+')'}
-var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);if(it.pc&&!l.t.none&&l.t.raw==null&&!l.t.m3){var T={};for(var k in l.t)T[k]=l.t[k];T.x+=it.pc[0]/100*(it.e.offsetWidth-it.pc[2]);T.y+=it.pc[1]/100*(it.e.offsetHeight-it.pc[3]);l.t=T}it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important');if(it.cl)it.e.style.setProperty('clip-path',clipAt(it),'important');if(it.vz)it.e.style.setProperty('visibility',l.o>0.02?'visible':'hidden','important')});if(more)q();else tp=0}
+var raf=0,tp=0;function paint(now){raf=0;var dt=tp&&now?Math.min(100,now-tp):16,more=0;tp=now||0;items.forEach(function(it){if(it.sm){var y=scrollY;if(it.cur==null||!now)it.cur=y;else{it.cur+=(y-it.cur)*(1-Math.exp(-dt/it.sm));if(Math.abs(y-it.cur)<0.5)it.cur=y;else more=1}}var l=look(it);if(it.pc&&!l.t.none&&l.t.raw==null&&!l.t.m3){var T={};for(var k in l.t)T[k]=l.t[k];T.x+=it.pc[0]/100*(it.e.offsetWidth-it.pc[2]);T.y+=it.pc[1]/100*(it.e.offsetHeight-it.pc[3]);l.t=T}it.e.style.setProperty('transform',css(l.t),'important');it.e.style.setProperty('opacity',String(l.o),'important');if(it.hb)it.e.style.setProperty('filter',l.b>0.05?'blur('+l.b.toFixed(2)+'px)':'none','important');if(it.wu)it.e.style.setProperty(it.wu.charAt(0)==='h'?'height':'width',(+l.w.toFixed(3))+it.wu.replace(/^h/,''),'important');if(it.hp)it.e.style.setProperty('height',(+hAt(it).toFixed(3))+it.hu,'important');if(it.cl)it.e.style.setProperty('clip-path',clipAt(it),'important');if(it.vz)it.e.style.setProperty('visibility',l.o>0.02?'visible':'hidden','important')});if(more)q();else tp=0}
 function q(){if(!raf)raf=requestAnimationFrame(paint)}
 addEventListener('scroll',q,{passive:true});addEventListener('resize',q);paint();
 })();</script>`;
@@ -3096,6 +3120,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(MENU_SCRIPT);
       if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
+      if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
@@ -3166,7 +3191,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
-      if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w'); $('body').append(SETTINGS_FX_SCRIPT); }
+      if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);

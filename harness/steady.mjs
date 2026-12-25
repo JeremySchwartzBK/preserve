@@ -8,11 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { PROFILES, launch } from './lib.mjs';
 import { policyHeaders } from './policy.mjs';
 import { ruleOff } from './rules.mjs';
 import * as cheerio from 'cheerio';
-import { splitBack, relineFile } from './own-css.mjs';
+import { splitBack, relineFile, relineVerify } from './own-css.mjs';
 
 const SETTLE_MS = 4000;
 const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
@@ -258,7 +259,7 @@ export async function steady(stage, siteDir = null) {
     const file = path.join(stage, `${layout}.html`);
     if (fs.existsSync(file)) { const n = await splitBack(file, layout, null, { final: true }).catch(() => 0); if (n) (report.splitBack ||= {})[layout] = n; }
     // Line-split text that came back just now is marked for laying out again at other widths (own-css.mjs).
-    if (fs.existsSync(file)) { const m = relineFile(file, layout, null); if (m) (report.relined ||= {})[layout] = m; }
+    if (fs.existsSync(file)) { const m = relineFile(file, layout, null); const un = m ? await relineVerify(pathToFileURL(file).href, file, layout).catch(() => 0) : 0; if (m - un) (report.relined ||= {})[layout] = m - un; }
   }
   return report;
 }

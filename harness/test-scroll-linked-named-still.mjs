@@ -21,7 +21,9 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
 const run = async () => { await page.setContent(html); await scrollLinked(page); return page.evaluate(() => ['card', 'win'].map((id) => !!document.getElementById(id).getAttribute('data-pv-scroll'))); };
 const [card, win] = await run();
-process.env.PRESERVE_OFF = 'scrollNamedChanged';
+// (scrollMoversPast is switched off with it: that later rule records a piece past the sixtieth once it is seen to
+// move on the walk down, which the card is, so "as before" needs both off)
+process.env.PRESERVE_OFF = 'scrollNamedChanged,scrollMoversPast';
 const [cardOff] = await run();
 delete process.env.PRESERVE_OFF;
 await browser.close();
