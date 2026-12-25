@@ -1753,6 +1753,22 @@ export function quietStateLocks($) {
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
 // tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+// A part placed by its own height (capture.mjs markSelfHeight, data-pv-selfh): the offsets saved there are kept in step
+// with the part's height as it is now. Our stylesheet's value for the offset is read with ours taken off, and what
+// the height has gained or lost since the capture is added at the rate saved. At the capture's height nothing is
+// written. Runs when the part or the window changes size.
+export const SELF_HEIGHT_SCRIPT = `<script id="preserve-self-height">(function(){
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-selfh]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-selfh')),-1,-1])}catch(x){}});if(!L.length)return;
+function one(o){var e=o[0],c=o[1],h=e.offsetHeight,w=innerWidth+'x'+innerHeight;if(!h||(h===o[2]&&w===o[3]))return;o[2]=h;o[3]=w;
+for(var p in c.d)e.style.removeProperty(p);
+if(Math.abs(h-c.h)<0.6)return;var cs=getComputedStyle(e),set={};
+for(var p in c.d){var b=parseFloat(cs.getPropertyValue(p));if(isFinite(b))set[p]=+(b+c.d[p]*(h-c.h)).toFixed(2)}
+for(var p in set)e.style.setProperty(p,set[p]+'px','important')}
+function all(){L.forEach(one)}
+all();addEventListener('resize',all);
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){all()});L.forEach(function(o){ro.observe(o[0])})}
+})();</script>`;
+
 // Sizes the site's own script worked out from the window (capture.mjs widthSizes, data-pv-ws): each such part carries,
 // per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
 // read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
@@ -3129,6 +3145,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
       $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
       if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
+      if ($('[data-pv-selfh]').length) $('body').append(SELF_HEIGHT_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT.replace('var CW=1440;', `var CW=${PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width};`));
