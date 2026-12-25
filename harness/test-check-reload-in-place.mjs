@@ -15,12 +15,12 @@ const srv = http.createServer((q, r) => { const f = path.join(dir, decodeURIComp
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 try {
   const url = `http://127.0.0.1:${srv.address().port}/c/desktop.html`;
-  const on = await check(url, 'desktop', { refDir: dir, shotPrefix: 'a', isCopy: true });
+  const on = await check(url, 'desktop', { refDir: dir, shotPrefix: path.join(dir, 'a'), isCopy: true });
   assert.ok(!/reloading itself/.test(on.loadError || ''), `an address changed in place is no reload: ${on.loadError}`);
-  const real = await check(url.replace('desktop.html', 'again.html'), 'desktop', { refDir: dir, shotPrefix: 'c', isCopy: true });
+  const real = await check(url.replace('desktop.html', 'again.html'), 'desktop', { refDir: dir, shotPrefix: path.join(dir, 'c'), isCopy: true });
   assert.match(real.loadError || '', /reloading itself/, 'a page that loads itself again still counts');
   process.env.PRESERVE_OFF = 'reloadsByLoad';
-  const off = await check(url, 'desktop', { refDir: dir, shotPrefix: 'b', isCopy: true });
+  const off = await check(url, 'desktop', { refDir: dir, shotPrefix: path.join(dir, 'b'), isCopy: true });
   assert.match(off.loadError || '', /reloading itself/, 'switched off: counted as before');
   console.log('check reload in place: ok');
 } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
