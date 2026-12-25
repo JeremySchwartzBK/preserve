@@ -167,6 +167,7 @@
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
   {"name": "A slideshow that changes by itself is not taken for one that follows a swipe", "file": "test-behavior-drag-self-plays.mjs", "secs": 60},
+  {"name": "Check: what a part does under a resting pointer is not taken for a drag", "file": "test-behavior-drag-rests.mjs", "secs": 240},
   {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 30},
   {"name": "A carousel that only its arrows name is found and stepped", "file": "test-carousel-by-arrows.mjs", "secs": 30},
   {"name": "An arrow whose shared class names both sides goes to the side its label says", "file": "test-gallery-arrow-both-sides.mjs", "secs": 60},

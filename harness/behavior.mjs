@@ -282,9 +282,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     for (let i = 0; i < strips.length; i++) {
       const box = await page.evaluate(async (i) => { const e = document.querySelector(`[data-pv-strip="${i}"]`); e.scrollIntoView({ block: 'center' }); await new Promise((s) => setTimeout(s, 900)); const r = e.getBoundingClientRect(); return { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), w: Math.round(Math.min(r.width, innerWidth - Math.max(0, r.left))), h: Math.round(Math.min(r.height, innerHeight - Math.max(0, r.top))) }; }, i).catch(() => null);
       if (!box || box.w < 100 || box.h < 50) continue;
+      const cy = box.y + box.h / 2;
+      // With a mouse the pointer is still on the part when the drag ends, and what the part does under a resting
+      // pointer (a product card showing its second picture and a "quick view" button) is its hover, not a drag.
+      // SoccerMaxx's product grid, which takes no drag on the live page either, read as "moves when dragged" for that
+      // and its copy was held as drag-lost (Shopify working set, 2026-12-25). The pointer rests where the drag will
+      // end before the pictures it is compared with are taken, so only what the drag itself moves is left.
+      // PRESERVE_OFF=dragRestsFirst
+      if (profileName !== 'mobile' && !ruleOff('dragRestsFirst')) { await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 4 }); await sleep(900); }
       const a = await shot(page); await sleep(1300); const b = await shot(page);
       const idle = changed(a, b, box);
-      const cy = box.y + box.h / 2;
       // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
