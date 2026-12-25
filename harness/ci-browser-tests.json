@@ -156,6 +156,7 @@
   {"name": "Addresses inside owner code keep their quotes when swapped", "file": "test-owner-ref-escaped.mjs", "secs": 2},
   {"name": "Hints about the live site are left out of the copy", "file": "test-build-hint-links.mjs", "secs": 2},
   {"name": "Addresses relative to the page are made full before the copy moves folders", "file": "test-build-page-relative.mjs", "secs": 2},
+  {"name": "A picture size list written without spaces is taken apart as a browser does", "file": "test-build-srcset-no-space.mjs", "secs": 5},
   {"name": "A page-lock stylesheet inside a hidden menu is switched off", "file": "test-build-state-lock.mjs", "secs": 5},
   {"name": "A dropped pop-up does not leave the page dead to clicks", "file": "test-build-inert.mjs", "secs": 2},
   {"name": "A self-playing film saved as paused does not keep its still on top", "file": "test-build-playing-state.mjs", "secs": 2},

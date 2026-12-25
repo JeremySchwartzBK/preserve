@@ -11,6 +11,7 @@ import { rewriteUrls } from './server.mjs';
 import { OVERLAY_SELECTORS, PROFILES, otherPlatform, wbandCss, UNHOLD_CSS } from './lib.mjs';
 export { wbandCss };
 import { ruleOff } from './rules.mjs';
+import { srcsetParts } from './shown-picture.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
 import { MORE_SCRIPT } from './load-more.mjs';
@@ -3113,6 +3114,12 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         for (const a of ['srcset', 'data-srcset']) {
           $(`[${a}]`).each((_, el) => {
             const v = $(el).attr(a);
+            // The list is taken apart as a browser does (srcsetParts), not on "comma, space": Shopify's stock themes write
+            // it with no space after the comma, some with a comma in front (",//host/a.jpg?width=165 165w,//host/..."),
+            // and the whole list then read as ONE address relative to the page. Kidznbaby's ten brand logos were asked for
+            // at "/,/cdn/shop/..." in the copy and came out empty (round 5, 2026-12-25; fine before this step was added).
+            // PRESERVE_OFF=srcsetAsBrowser
+            if (!ruleOff('srcsetAsBrowser')) { $(el).attr(a, srcsetParts(v).map((part) => { const [u, ...d] = part.split(/\s+/); return [relative(u) ? full(u) : u, ...d].join(' '); }).join(', ')); return; }
             $(el).attr(a, v.split(/,\s+/).map((part) => { const [u, ...d] = part.trim().split(/\s+/); return [relative(u) ? full(u) : u, ...d].join(' '); }).join(', '));
           });
         }
