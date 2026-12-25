@@ -442,6 +442,12 @@
       // variables by "width < 50em"; neither was seen, so its hero at 1,024 wide took the wide layout (Webflow round 1, 2026-12-10).
       const add = (t) => {
         for (const m of t.matchAll(/(min|max)-width:\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === 'min' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
+        // The screen's width asked for by its old name (min-device-width: 370px): in the windows our looks are read in
+        // and in a phone's browser it is the window's width, so it switches a rule just as min-width does. It was not
+        // seen as a switch, 360 to 373 were read as one range from a window 373 wide, and Yellowbox's sale labels sat
+        // 3 px higher in the copy than on the live store below 370 (5.4% of the page at 360, copy held; Shopify working
+        // set, 2026-12-25). Other platforms (window.__ocDeviceWidth, set by own-css.mjs).
+        if (window.__ocDeviceWidth) for (const m of t.matchAll(/(min|max)-device-width:\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === 'min' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
         for (const m of t.matchAll(/(?<![\w-])width\s*(<=|>=|<|>)\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === '<' || m[1] === '>=' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
         for (const m of t.matchAll(/([\d.]+)(px|em|rem)\s*(<=|>=|<|>)\s*width(?![\w-])/g)) s.add(m[3] === '>' || m[3] === '<=' ? Math.ceil(px(m[1], m[2])) : Math.floor(px(m[1], m[2])) + 1);
         for (const m of t.matchAll(/(min|max)-aspect-ratio:\s*([\d.]+)(?:\s*\/\s*([\d.]+))?/g)) { const w = +m[2] / (+m[3] || 1) * innerHeight; s.add(m[1] === 'min' ? Math.ceil(w) : Math.floor(w) + 1); }

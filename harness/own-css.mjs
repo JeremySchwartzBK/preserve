@@ -166,6 +166,27 @@ function diffAll(rest, now, only) {
   return out;
 }
 
+// A picture's address held in a custom property that a stylesheet FILE declares ("[data-swatch=tan]{--swatch-image:
+// url(x.png)}", the file sitting in a/ beside x.png) and that a rule in the PAGE's own <style> uses: the browser looks
+// it up from the page's folder, not the file's, and does not find it. Read that way, the look we wrote for the part
+// named a picture that is not there (url(x.png) in our stylesheet, which sits in the page): Yellowbox's colour
+// swatches were empty circles at the widths where the file's rule wins, 5.5% of the page at 360 on three copies
+// running, and 47 addresses in its stylesheet led nowhere (Shopify working set, 2026-12-25). While looks are read and
+// while the two photos are taken, such an address in a stylesheet file is written whole, so it is found from
+// wherever it is used and our stylesheet names the file where it is. Not Squarespace until a site check there.
+// PRESERVE_OFF=ownCssVarUrlsFile
+const wholeVarUrls = async (ctx) => {
+  if (!otherPlatform() || ruleOff('ownCssVarUrlsFile')) return;
+  await ctx.route(/\.css(\?|$)/, async (route) => {
+    try {
+      const res = await route.fetch(); const at = route.request().url();
+      const body = (await res.text()).replace(/(--[\w-]+\s*:\s*url\(\s*["']?)([^)"'\s]+)/g, (m, a, u) => (/^(data:|blob:|#|[a-z][\w+.-]*:|\/\/)/i.test(u) ? m : `${a}${new URL(u, at).href}`));
+      await route.fulfill({ response: res, body });
+    } catch { await route.continue().catch(() => {}); }
+  });
+};
+
+
 // Text the site's code split into lines, set back by the build to how the page was sent for the kept code to split
 // again (build.mjs splitText): the page is opened once, and a text nobody has split by the time it has settled gets
 // the split form it was saved with (carried in data-pv-split1) written back into the file. Called twice: before our
@@ -182,6 +203,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   try {
     const ctx = await browser.newContext({ ...PROFILES[layout].context });
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await wholeVarUrls(ctx);
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
     await stayPut(page);
@@ -295,6 +317,7 @@ async function layoutCss(base, stage, layout, report) {
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await wholeVarUrls(ctx);
     // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
     // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read
     // with the name already on another word than the saved page marks, and the rules written for one class switched
@@ -331,6 +354,8 @@ async function layoutCss(base, stage, layout, report) {
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
     if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
+    // PRESERVE_OFF=deviceWidthSwitch
+    if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
     await page.addScriptTag({ content: ENGINE });
     // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
     // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
@@ -1182,6 +1207,7 @@ export async function shots(base, layout, name) {
     // parts when the page opens would build them again here, and those new parts carry none of our stylesheet's classes,
     // so the two photos would differ over parts no visitor sees (Samuel Sparrow's phone-menu links, which the copy keeps
     // and steady.mjs then freezes; 58-site re-run 2026-11-28). steady.mjs looks after code that builds parts.
+    await wholeVarUrls(ctx);
     await ctx.route(/\.html(\?|$)/, async (route) => {
       const res = await route.fetch();
       let body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');

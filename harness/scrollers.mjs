@@ -208,7 +208,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
     // Shopify held-back stores, 2026-12-23). Not Squarespace until a site check. PRESERVE_OFF=rowSecondMove,rowHoverHold
     const more = otherPlatform() && !ruleOff('rowSecondMove');
     if (more) await page.mouse.move(-1, -1).catch(() => {});
-    const auto = await page.evaluate(async ([ms, watchHere, moreMs]) => {
+    const auto = await page.evaluate(async ([ms, watchHere, moreMs, wrapToo]) => {
       const boxes = [...document.querySelectorAll('[data-pv-scq]')], t0 = performance.now(), seen = boxes.map(() => []);
       let last = boxes.map((e) => e.scrollLeft), moving = boxes.map(() => false);
       // How each row's items are named while it rests, for the name of the item it stands on (see "here" below): a
@@ -221,7 +221,10 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       const rests = boxes.map(() => []), still = boxes.map(() => 0), now = boxes.map(() => null);
       // A row that has moved once is watched on until it moves again (to moreMs in all): its rhythm is the time
       // between two moves, and one move alone says only when the watching began.
-      const once = () => seen.some((s) => { const f = s.filter((m) => m.length === 3 && m[2] - m[1] > 8); return f.length === 1 || (f.length === 0 && s.some((m) => m.length === 2)); });
+      // The move back from the last item to the first counts as one of the two (wrapToo): a watch that began on the
+      // last slide saw only that move, stopped there, and the row was saved as one that does not play (Tilezone's
+      // hero on phones, Shopify working set, 2026-12-25). PRESERVE_OFF=rowWrapCounts
+      const once = () => seen.some((s) => { const f = s.filter((m) => m.length === 3 && (wrapToo ? Math.abs(m[2] - m[1]) : m[2] - m[1]) > 8); return f.length === 1 || (f.length === 0 && s.some((m) => m.length === 2)); });
       const none = () => seen.every((s) => !s.length);
       while (performance.now() - t0 < ms || (performance.now() - t0 < moreMs && once()) || (moreMs && performance.now() - t0 < 9800 && none())) {
         await new Promise((r) => setTimeout(r, 100));
@@ -236,14 +239,16 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       const hereAOf = (i) => { const R = now[i] ? [...rests[i], now[i]] : rests[i]; for (let k = 1; k < R.length; k++) { const a = R[k - 1], b = R[k]; if (a.at === b.at) continue; const t = flips(a.att[a.at], b.att[a.at], a.att[b.at], b.att[b.at]); if (t.length) return t; } return null; };
       const step = (e) => { let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0]; const k = [...p.children].filter((c) => c.getBoundingClientRect().width > 8); if (k.length < 2) return 0; const d = k[1].getBoundingClientRect().left - k[0].getBoundingClientRect().left; return d > 8 ? d : 0; };
       return boxes.map((e, i) => ({ moves: seen[i].filter((m) => m.length === 3).map(([t, a, b]) => [Math.round(t), Math.round((b - a) * 10) / 10]), w: e.clientWidth, step: step(e), here: watchHere && items[i] ? hereOf(i) : null, hereA: watchHere === 2 && items[i] ? hereAOf(i) : null }));
-    }, [watchMs, cur, more ? watchMs + 9500 : 0]).catch(() => []);
+    }, [watchMs, cur, more ? watchMs + 9500 : 0, more && !ruleOff('rowWrapCounts')]).catch(() => []);
     if (process.env.PV_DEBUG_ROWS) console.error('row moves', JSON.stringify(auto.map((a) => a.moves)));
     const autos = new Map();
     auto.forEach((a, i) => {
       const fw = a.moves.filter(([, d]) => d > 8); if (!fw.length) return;
       // Its rhythm: the time between two moves, else how long the first one took to come (never under two seconds).
-      const ms = fw.length >= 2 ? fw[1][0] - fw[0][0] : fw[0][0];
-      autos.set(i, { ...(fw.length >= 2 ? { two: 1 } : {}), auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }), ...(a.here ? { cur: a.here } : {}), ...(a.hereA ? { curA: a.hereA } : {}) });
+      // With the move back to the first item among them, the rhythm is the time between any two moves in a row.
+      const mv = more && !ruleOff('rowWrapCounts') ? a.moves.filter(([, d]) => Math.abs(d) > 8) : fw;
+      const ms = mv.length >= 2 ? mv[1][0] - mv[0][0] : fw[0][0];
+      autos.set(i, { ...(mv.length >= 2 ? { two: 1 } : {}), auto: Math.max(2000, Math.round(ms / 250) * 250), autoBy: pressSize({ dx: fw[0][1], w: a.w, step: a.step, end: false }), ...(a.here ? { cur: a.here } : {}), ...(a.hereA ? { curA: a.hereA } : {}) });
     });
     // Does it wait while the pointer rests on it? Only where two moves gave its rhythm, and the row is in the window.
     for (const [i, a] of autos) {

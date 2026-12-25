@@ -1077,7 +1077,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1623,7 +1623,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
           // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
           // round 5, 2026-12-23.)
-          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
+          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle())); } return o; };
+          const good = (o) => new Set(o.filter((k) => k >= 0)).size - (o.filter((k) => k >= 0).length - new Set(o.filter((k) => k >= 0)).size);
+          at.push(...await pressAll(400));
+          // (Where some matched nothing or two landed on one slide, all are pressed once more with three times the rest,
+          // and the better reading is kept: on a machine that is busy the slide a press brings is not there yet at 400 ms.)
+          if (pickOrder && picks.length <= 20 && good(at) < picks.length) { const again = await pressAll(1200); if (good(again) >= good(at)) { at.length = 0; at.push(...again); res.pickSlow = 1; } }
+          // A picker read too soon on a slow machine matches no recorded slide. One row of pickers, one per slide, stands
+          // in the slides' order, so where three or more of them landed on slides that keep that order (each the next
+          // one round the ring from the one before; seven in ten of them at least), the others are given their place in it.
+          // SoccerMaxx's fourteen hero dots: thirteen matched when the recorder ran alone and none was kept in a full
+          // capture beside two others (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=pickerOrder
+          if (pickOrder) { const N = picks.length === round ? round : picks.length === states.length ? states.length : 0, base = N === round && round ? res.join : 0;
+            if (N >= 3) { const off = at.map((k, i) => (k >= base ? ((k - base - i) % N + N) % N : -1)), tally = new Map(); for (const v of off) if (v >= 0) tally.set(v, (tally.get(v) || 0) + 1);
+              const [o, cnt] = [...tally.entries()].sort((x, y) => y[1] - x[1])[0] || [0, 0];
+              if (cnt < N && cnt >= Math.max(3, Math.ceil(N * 0.7))) { for (let i = 0; i < N; i++) at[i] = base + (i + o) % N; res.pickFilled = N - cnt; } } }
+          if (window.__pvDbgPick) res.dbgPick = at.slice();
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
           // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
@@ -1842,7 +1857,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2218,7 +2233,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2355,7 +2370,13 @@ export async function scrollReveals(page) {
     // 650px on the way down, and was simply there in the copy; 2026-12-23). Up to three times the first height, for
     // a page that never ends.
     const bottom = () => (grow ? Math.min(Math.max(H, document.documentElement.scrollHeight - innerHeight), H * 3 + 3 * innerHeight) : H);
+    // A page slow to draw (Rebel Labs: some 225 steps down a tall page at about a second each, seven minutes a layout,
+    // and the copy ran out of time before it was made; held-back custom sites, 2026-12-25): once ten steps have taken
+    // over 600 ms each on average (any ten in a row), the steps are made two and a half times as long, once.
+    // PRESERVE_OFF=revealSlowSteps
+    let wS = performance.now(), nS = 0, wide = false;
     for (let y = step; y <= bottom() + step; y += step) {
+      if (slowWide && !wide && ++nS === 10) { if ((performance.now() - wS) / 10 > 600) { wide = true; step = Math.round(step * 2.5); window.__pvRevealWide = step; } nS = 0; wS = performance.now(); }
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       if (lateToo && Math.round(y / step) % 6 === 0) lateHidden();
       for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
@@ -2378,7 +2399,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2543,7 +2564,8 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 // and since the copy's reveal script passes over a part that is unseen, the hero had no buttons at all (custom-built
 // sites, round 4, 2026-12-23). Its end look is written on it. Not on Squarespace until a site check there.
 // PRESERVE_OFF=openingsAtEnd -> parts set
-export function openingsAtEnd(firstOnly = false) {
+export function openingsAtEnd(firstOnly = false, inlineToo = true) {
+  if (Array.isArray(firstOnly)) [firstOnly, inlineToo] = firstOnly;  // (as page.evaluate passes one argument)
   let n = 0;
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
@@ -2553,7 +2575,12 @@ export function openingsAtEnd(firstOnly = false) {
     // (Every animation of the opening: a fade and a move are two; see markIntros.)
     for (const x of c.a.slice(0, firstOnly ? 1 : c.a.length)) {
       const last = x.k[x.k.length - 1];
-      const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, cs[p]) !== norm(p, last[p]));
+      // (Its own written look too: the page may hold the part at its end only by an animation of its own over a look
+      // written as hidden, as Framer's appear effects do, at 0.001. What is saved is the written look, without the
+      // animation, so the part was saved hidden and the copy left it out of sight: Petra Labs' headline and hero
+      // picture, held-back custom sites, 2026-12-25. PRESERVE_OFF=openingsInlineEnd)
+      const own = (p) => inlineToo && e.style[p] !== '' && e.style[p] != null && norm(p, e.style[p]) !== norm(p, last[p]);
+      const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && (norm(p, cs[p]) !== norm(p, last[p]) || own(p)));
       for (const p of off) { e.style.setProperty(p.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), last[p]); any = 1; }
     }
     n += any;
@@ -3548,7 +3575,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3608,6 +3635,17 @@ export async function scrollDirection(page) {
     let Ld = els.map((e) => lookOf(e).join('|'));
     let up = await during(() => go(D, D - 100));
     let dn = await during(() => go(D - 100, D));
+    // A part one step up did not change: the site may want more than one scroll going up before it counts as "going
+    // up" (Petra Labs' Framer header leaves at once going down and comes back only on the second step up, so the jump
+    // back to the top left it away too and nothing seemed to change; the copy's bar never left, held-back custom
+    // sites, 2026-12-25). Three steps up and three down,
+    // read the same way. PRESERVE_OFF=dirLongerUp
+    let upLong = false;
+    if (longerUp && D >= 500 && els.some((e, i) => up[i].length === 1)) {
+      const up2 = await during(() => go(D - 100, D - 400));
+      const dn2 = await during(() => go(D - 400, D - 100));
+      els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+    }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
     // next slow one). What it looks like now is its going-down look: one more step up and down against that.
@@ -3636,8 +3674,10 @@ export async function scrollDirection(page) {
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
-    // How far down the page must be before going down counts: from the top, a little at a time.
-    scrollTo(0, 0); await wait(700);
+    // How far down the page must be before going down counts: from the top, a little at a time. (Back to the top a
+    // step at a time where one jump up is not taken as going up, as above.)
+    if (upLong) await go(D, 0); else scrollTo(0, 0);
+    await wait(700);
     const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
@@ -3667,7 +3707,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp')]);
   return r;
 }
 
@@ -6930,9 +6970,11 @@ export async function capture(url, outDir) {
     // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, ruleOff('introJsMove')).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
+    // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
