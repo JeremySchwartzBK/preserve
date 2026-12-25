@@ -2569,9 +2569,14 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   let n = 0;
   // (The holders' class names as the openings left them; see markIntros.)
   // (Only a holder of the same kind: its first class name the same.)
-  for (let [e, up, rv] of window.__pvIntroCls || []) { if (!e.isConnected) e = [...document.querySelectorAll('[data-pv-reveal]')].find((x) => x.getAttribute('data-pv-reveal') === rv); if (!e) continue;
-    let h = e.parentElement; for (const cls of up) { if (!h || h === document.body) break; const now = h.getAttribute('class') || '';
-      if (now !== cls && now.split(/\s+/)[0] === cls.split(/\s+/)[0]) { h.setAttribute('class', cls); n++; } h = h.parentElement; } }
+  for (let [e, up, rv, own] of window.__pvIntroCls || []) {
+    // (A part drawn anew is found by its opening, or else as the one part with its class names.)
+    if (!e.isConnected) { e = [...document.querySelectorAll('[data-pv-reveal]')].find((x) => x.getAttribute('data-pv-reveal') === rv);
+      if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
+    if (!e) continue;
+    // (At any depth: the start variant may hold the part at another depth than its own.)
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.split(/\s+/)[0];
+      const cls = k && up.find((c) => c.split(/\s+/)[0] === k); if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
@@ -2676,7 +2681,7 @@ export async function markIntros(page) {
       // PRESERVE_OFF=openingsLayoutKept
       // (Kept by the part, as the holders above it at each depth: a component set back to its start may be drawn anew,
       // and the holder then is another one in the same place.)
-      if (layoutKept) { const up = []; for (let h = e.parentElement, i = 0; h && h !== document.body && i < 6; h = h.parentElement, i++) up.push(h.getAttribute('class') || ''); (window.__pvIntroCls ||= []).push([e, up, JSON.stringify(rec)]); }
+      if (layoutKept) { const up = []; for (let h = e.parentElement, i = 0; h && h !== document.body && i < 6; h = h.parentElement, i++) up.push(h.getAttribute('class') || ''); (window.__pvIntroCls ||= []).push([e, up, JSON.stringify(rec), e.getAttribute('class') || '']); }
     }
     // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
     // the hero heading rises in) starts its first-screen openings when the screen lifts. The copy has no loading screen
