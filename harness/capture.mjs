@@ -1320,6 +1320,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
       // Its arrows: all of them get the copy's player (a block can hold one pair per layout); the one on screen is used here.
       const nexts = [...new Set([...g.querySelectorAll(nSel), ...block.querySelectorAll(nSel)])], prevs = [...new Set([...g.querySelectorAll(pSel), ...block.querySelectorAll(pSel)])];
+      // How each arrow stands before anything is pressed: whether it shows, and the display written on it (putArrowsRest).
+      for (const b of [...nexts, ...prevs]) if (!b.__pvArrow0) b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
       // An arrow that both lists take (Flickity's "flickity-prev-next-button previous" and "... next": its shared class
       // holds both words) goes to the side its label, or else its own class word, says: Bridgewater's previous arrow
       // was saved as both, so in the copy it stepped forward and back at once and did nothing (2026-12-23).
@@ -2842,6 +2844,12 @@ export function noteRest() {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
   // The page as it arrived, before anything was opened (unlockRoot).
   window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
+  // And how each part that reads as a slideshow's arrow stands on arrival (putArrowsRest): whether it shows, and the
+  // display written on it.
+  for (const b of document.querySelectorAll('[role="button"][aria-label],button[aria-label],a[aria-label]')) {
+    if (!/prev|next|slide|arrow/i.test(b.getAttribute('aria-label') + ' ' + (typeof b.className === 'string' ? b.className : ''))) continue;
+    b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
+  }
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   for (const e of document.body.querySelectorAll('*')) {
     if (e.closest('header, [id^="preserve"]')) continue;
@@ -2891,12 +2899,19 @@ export function unlockRoot() {
 // dimmed, after every tap (kintsugihealth.com's testimonials: Webflow's slider with a click handler on the window);
 // something later in capture made the slider draw itself again with no tap, and the phone copy was saved without
 // the arrow (held: "control-missing", working set 2026-12-25). The arrow is shown again as it was. -> how many.
+// So is an arrow that showed when the page arrived (noteRest), or before the recorder pressed anything, and was
+// hidden by the time the gallery had been recorded: on a fresh copy the same slider's redraw came before the
+// recording (capture's small change of the window's size is enough for Webflow's slider), the arrow was noted as
+// hidden and the copy was held again (2026-12-25). It gets the display it had then. PRESERVE_OFF=galleryArrowsStart
+// And it runs once more as the page is saved, after pressed parts are put back home: that is the last thing that can
+// write on an arrow that is also a pressed part. PRESERVE_OFF=galleryArrowsLate
 // PRESERVE_OFF=galleryArrowsRest
 export function putArrowsRest() {
   let n = 0;
   for (const b of document.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev]')) {
-    if (b.__pvArrowShown !== true || b.style.getPropertyValue('display') !== 'none') continue;
-    b.style.removeProperty('display');
+    const was = !window.__pvNoArrow0 && b.__pvArrow0;
+    if ((b.__pvArrowShown !== true && !(was && was[0])) || b.style.getPropertyValue('display') !== 'none') continue;
+    if (was && was[0] && was[1] && was[1] !== 'none') b.style.setProperty('display', was[1]); else b.style.removeProperty('display');
     if (getComputedStyle(b).display === 'none') { b.style.setProperty('display', 'none'); continue; }
     n++;
   }
@@ -7018,7 +7033,7 @@ export async function capture(url, outDir) {
     // after the window has settled (see dropMarkCopies).
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
-    if (!ruleOff('galleryArrowsRest')) { const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
+    if (!ruleOff('galleryArrowsRest')) { if (ruleOff('galleryArrowsStart')) await page.evaluate(() => { window.__pvNoArrow0 = 1; }).catch(() => {}); const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // (After any lock is off: a locked page has its own settings on the root. Phone copies. PRESERVE_OFF=bodyFlow.
     // Every platform since 2026-12-23: a Squarespace page with body{overflow-x:hidden;overflow-y:auto} in its custom
@@ -7054,7 +7069,7 @@ export async function capture(url, outDir) {
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
