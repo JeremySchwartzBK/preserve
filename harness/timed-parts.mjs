@@ -31,12 +31,14 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds') } = {}) {
-  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long]) => {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces') } = {}) {
+  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
     // Nothing changed twice since the page opened: no round to find.
-    if (tp) { tp.mo.disconnect(); if (performance.now() - tp.t0 >= quietMs && ![...tp.seen.values()].some((n) => n >= 2)) return { found: 0, why: 'no change seen' }; }
+    // Sets of tabs further down the page are looked at too (see below), so their being there keeps the watch on.
+    const tabLists = () => (tabPlaces ? [...document.querySelectorAll('[role="tablist"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 20 && e.querySelectorAll('[role="tab"]').length >= 2 && !e.closest(SKIP) && !e.closest('header, nav, [data-pv-promo]'); }).slice(0, 3) : []);
+    if (tp) { tp.mo.disconnect(); if (performance.now() - tp.t0 >= quietMs && ![...tp.seen.values()].some((n) => n >= 2) && !tabLists().length) return { found: 0, why: 'no change seen' }; }
     if (document.querySelector('html[data-pv-tparts]')) return { found: 0, why: 'already marked' };
     const cls = (e) => String(e.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).sort().join(' ');
     // Words count for a part that holds only words, and few of them: a line the code rewrites, not a feed.
@@ -108,10 +110,12 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       return M.size >= 2 && M.size <= 6 ? [...M.values()] : []; };
     const span = (h) => bursts[h[2][h[1] + h[0]]][0] - bursts[h[2][h[1]]][0];
     const fits = (H, R) => R.every((r) => { const q = span(H) / Math.max(1, span(r)); return q > 0.9 && Math.abs(q - Math.round(q)) < 0.06 * Math.max(1, Math.round(q)); });
-    const t0 = performance.now(); let hit = null, multi = null, more = 0;
+    let t0 = performance.now(), hit = null, multi = null, more = 0, place = 0;
+    const watch = async () => {
     while (performance.now() - t0 < maxMs + more && bursts.length < 120 && !over) {
       await sleep(250);
       if (!bursts.length && performance.now() - t0 > quietMs) break;
+      if (place && bursts.length < 2 && performance.now() - t0 > quietMs * 2) break;
       // (A burst still going is left to finish before the round is read.)
       if (!(bursts.length && performance.now() - bursts[bursts.length - 1][1] > 300)) continue;
       const H = round(), G = groups();
@@ -124,7 +128,24 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       // One place has its round and another is still on its way round: a while longer for that one.
       if (R.some(Boolean)) more = moreMs;
     }
+    };
+    await watch();
+    // A set of tabs that moves on by itself while it is in the window, and only then: nothing changes at the top of
+    // the page, where the watch is kept, so the copy stood on whichever tab the capture happened to catch, and that tab
+    // differed between the two layouts (Uptut, Webflow, a tool that steps through five tabs every six seconds once the
+    // set is in view; the phone copy was saved on tab 3 with the live page on tab 1; redo round, 2026-12-25). Where the
+    // page at rest shows no change, each set of tabs (the page's own role names; up to three) is brought to the middle
+    // of the window and watched the same way; what the scroll itself set off is left out. PRESERVE_OFF=timedTabPlaces
+    const y0 = scrollY;
+    if (!bursts.length && !over) for (const e of tabLists()) {
+      const r = e.getBoundingClientRect(); scrollTo({ top: Math.max(0, r.top + scrollY - Math.max(0, innerHeight - r.height) / 2), behavior: 'instant' });
+      await sleep(1200); P.clear(); bursts.length = 0; over = false; hit = multi = null; more = 0; place = 1; t0 = performance.now();
+      await watch();
+      if (hit || multi || round()) break;
+      P.clear(); bursts.length = 0; over = false;
+    }
     mo.disconnect();
+    if (place) scrollTo({ top: y0, behavior: 'instant' });
     if (over) return { found: 0, why: 'too many parts change' };
     if (!hit && !multi) { const H = round(), some = groups().map((g) => [g, round(g)]).filter((x) => x[1]);
       if (H && (!some.length || fits(H, some.map((x) => x[1])))) hit = H; else if (some.length) multi = some; else hit = H; }
@@ -173,8 +194,8 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     if (!done.length) return { found: 0, why };
     const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
-    return { found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
-  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    return { ...(place ? { place: 'tabs' } : {}), found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
+  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has
