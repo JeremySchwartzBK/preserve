@@ -86,6 +86,7 @@
   {"name": "Whole-page pictures stay as wide as the window", "file": "test-full-width.mjs", "secs": 3},
   {"name": "A full-page photo shows restarted entrances at their end", "file": "test-full-photo-resize.mjs", "secs": 15},
   {"name": "Our own stylesheet's check leaves out parts the owner's code would build again", "file": "test-own-css-owner.mjs", "secs": 28},
+  {"name": "Every course in a list gets the look its lit link gives the section, with the link four boxes inside its item", "file": "test-own-css-owner-twins-deep.mjs", "secs": 25},
   {"name": "Animated pictures, and parts laid over them, count as moving", "file": "test-motion-animated.mjs", "secs": 8},
   {"name": "Blocks that can't be seen, or sit over a slideshow, aren't judged by what's behind them", "file": "test-motion-hidden.mjs", "secs": 8},
   {"name": "A drawing inside something pinned is not an entrance", "file": "test-motion-pinned-drawing.mjs", "secs": 30},
