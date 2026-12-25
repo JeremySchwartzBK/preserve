@@ -11,7 +11,7 @@ import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
-import { resizeCheck } from './resize.mjs';
+import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
 import { probeControls, compareControls } from './controls.mjs';
@@ -637,7 +637,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }
-        const n1 = r.liveNoise?.firstScreen?.pct || 0, n2 = r.liveNoise?.fullPage?.pct || 0;
+        const nz = widthNoise(r, info.liveSelfDiff?.[prof]), n1 = nz.firstScreen, n2 = nz.fullPage;
         if (r.firstScreen && r.firstScreen.pct > LIMITS.firstScreenDiffPct + n1) off.push(`${prof} at ${r.width}px: ${r.firstScreen.pct}% of the first screen differs from the live page (allowed ${+(LIMITS.firstScreenDiffPct + n1).toFixed(1)}%)`);
         if (r.fullPage && r.fullPage.pct > LIMITS.fullPageDiffPct + n2) off.push(`${prof} at ${r.width}px: ${r.fullPage.pct}% of the page differs from the live page (allowed ${+(LIMITS.fullPageDiffPct + n2).toFixed(1)}%)`);
         const n3 = r.liveNoise?.resized?.pct || 0;
