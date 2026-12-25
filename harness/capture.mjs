@@ -6791,7 +6791,8 @@ export async function capture(url, outDir) {
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
     // An entry screen is answered first, as a visitor would (lib.mjs passEntryScreens).
     { const es = await passEntryScreens(page).catch(() => 0); if (es) (info.entryScreens ||= {})[prof] = es; }
-    if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
+    if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});
+    if (ruleOff('appButtonsUnseen')) await page.evaluate(() => { window.__pvNoAppBtnUnseen = 1; }).catch(() => {});   // …or only those still hidden   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
     // What each drop-down shows as the page opens, before any of our presses: noteSelects below, used by snapshotDom.
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble

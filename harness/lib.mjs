@@ -937,7 +937,11 @@ export function markPromos() {
       return outside; };
     const SAYS = /\b(chat|live ?chat|messenger|accessibility|a11y|rewards?|loyalty)\b/i;
     for (const e of document.querySelectorAll('body *')) {
-      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.1) continue;
+      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none') continue;
+      // One still waiting to be shown (BotPenguin's chat launcher on a Webflow site stays visibility:hidden for its
+      // first quarter minute, came in after the pop-ups were looked for and was saved as an entrance; Webflow working
+      // set, 2026-12-25) counts only by the name of an outside script, below. window.__pvNoAppBtnUnseen
+      const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
       if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
       const r = e.getBoundingClientRect();
@@ -954,7 +958,8 @@ export function markPromos() {
       for (const c of [...e.querySelectorAll('[id],[class]')].slice(0, 12)) for (const w of words((c.id || '') + ' ' + (c.getAttribute('class') || ''))) names.add(w);
       const said = [e, ...e.querySelectorAll('[aria-label],[title]')].map((x) => (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).join(' ') + ' ' + (e.innerText || '').slice(0, 80);
       const out = outsideNames();
-      if (!(addOn || [...names].some((w) => out.has(w)) || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
+      const named = [...names].some((w) => out.has(w));
+      if (unseen ? !named : !(addOn || named || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
       e.setAttribute('data-preserve-promo', ''); e.setAttribute('data-pv-appbtn', ''); n++;
     }
   }
