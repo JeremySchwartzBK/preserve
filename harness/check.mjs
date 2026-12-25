@@ -1010,8 +1010,14 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) consoleErrors.push(m.text().slice(0, 160)); });
   const out = { url, profile: profileName, spots: {} };
   await ctx.addInitScript(ANCHOR);
+  // Loads of a new document only: an address changed in place (history.replaceState) is no reload. Oscar Health's
+  // copy keeps a small owner script that writes a key into the address on opening, and the copy was failed as "keeps
+  // reloading itself" and never looked at (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=reloadsByLoad
   let navs = 0;
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) navs++; });
+  if (!ruleOff('reloadsByLoad')) { const cdp = await ctx.newCDPSession(page).catch(() => null);
+    if (cdp) { await cdp.send('Page.enable').catch(() => {}); const top = (await cdp.send('Page.getFrameTree').catch(() => null))?.frameTree?.frame?.id;
+      cdp.on('Page.navigatedWithinDocument', (e) => { if (!top || e.frameId === top) navs--; }); } }
   // Spots of one finding that land on the same place in a block are one spot, so no marker hides under another.
   const near = (a, b) => a.blockId === b.blockId && Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;
   const spot = (code, list) => { for (const p of list || []) { const cur = out.spots[code] || []; if (cur.length < 3 && !cur.some((q) => near(p, q))) out.spots[code] = [...cur, p]; } };

@@ -49,6 +49,20 @@ const sizedElements = () => [...document.querySelectorAll('body *')].map((el, i)
 // view (Squarespace's moving backgrounds) are missing: One Mag's "Responsibility" section came out as a black block in
 // the copy's picture (and in the live page's at another width) although both show it normally when scrolled to
 // (other-widths audit, 2026-11-28).
+// How much of the live page at another width is allowed to differ: the live page's own variation there (two live
+// visits at that width), and also how far the live page had moved from what was captured at the layout's own width
+// (the check's second live visit against the capture). A site that shows each visit one of two heroes (Mercury, an
+// experiment: the capture got the landscape hero, both later visits the dark one) was held for 52% of its first screen
+// at 1024 although its copy was the page as captured, since the two visits at 1024 agreed with each other
+// (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=widthsSelfNoise
+export function widthNoise(r, self) {
+  const own = ruleOff('widthsSelfNoise') ? {} : self || {};
+  return {
+    firstScreen: Math.max(r?.liveNoise?.firstScreen?.pct || 0, own.firstScreen?.pct || 0),
+    fullPage: Math.max(r?.liveNoise?.fullPage?.pct || 0, own.fullPage?.pct || 0),
+  };
+}
+
 export async function stitchedShot(page, file) {
   const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
   const tiles = [];
