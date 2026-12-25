@@ -354,6 +354,8 @@ async function layoutCss(base, stage, layout, report) {
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
     if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
+    // PRESERVE_OFF=deviceWidthSwitch
+    if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
     await page.addScriptTag({ content: ENGINE });
     // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
     // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
