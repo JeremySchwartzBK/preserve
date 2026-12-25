@@ -1152,6 +1152,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // end, and a whole-page picture draws pinned and sticky parts where the window last was, so Margaret Rajic's sticky
   // green panel and pinned header showed at the bottom of the copy and the page read as 18% different.
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(600);
+  // Debug knob: how one part and the parts holding it stand as the whole-page picture is taken.
+  if (process.env.PV_DEBUG_FULL_SEL) console.log('check full', profileName, JSON.stringify(await page.evaluate((sel) => { const o = []; for (let e = document.querySelector(sel); e && e !== document.documentElement; e = e.parentElement) { const c = getComputedStyle(e), r = e.getBoundingClientRect(); o.push([e.tagName + '.' + String(e.className).slice(0, 30), c.opacity, c.visibility, c.display, Math.round(r.width) + 'x' + Math.round(r.height), e.getAnimations().map((a) => a.playState + ':' + Math.round(a.currentTime)).join(','), e.tagName === 'IMG' ? [e.complete, e.naturalWidth, (e.currentSrc || '').slice(-20)] : (e.getAttribute('style') || '').slice(0, 60)]); } return o; }, process.env.PV_DEBUG_FULL_SEL).catch((e) => String(e))));
   await fullPageShot(page, { path: `${shotPrefix}-full-${profileName}.png` }).catch(() => {});
 
   // Mobile menu or desktop dropdown.

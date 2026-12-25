@@ -258,24 +258,45 @@ export function noteCountedNumbers(html) {
 export const COUNT_INIT = () => {
   if (window.__pvCount) return;
   const isNum = (t) => t.length > 0 && t.length <= 16 && /^[+\-−~<>≈$€£]?\s*\d[\d.,\s '’]*\s*[%+kKmMxX]?\+?$/.test(t);
-  const C = window.__pvCount = { seen: new Map(), isNum };
-  const note = (n) => {
+  const C = window.__pvCount = { seen: new Map(), first: new Map(), isNum };
+  const note = (n, old) => {
     let e = n && n.nodeType === 3 ? n.parentElement : n;
     // The outermost element whose whole text is the number.
     for (let k = 0; e && k < 3; k++) { const t = (e.textContent || '').trim(); if (!isNum(t)) { e = null; break; } const p = e.parentElement; if (p && (p.textContent || '').trim() === t && p !== document.body) e = p; else break; }
     if (!e || !e.isConnected) return;
     const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
+    // What it read before its first change, kept apart from the run of values (noteCountUps sets a page counter back to it).
+    if (old != null && !C.first.has(e) && isNum(String(old).trim())) C.first.set(e, String(old).trim());
     if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
   };
-  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target, m.type === 'characterData' ? m.oldValue : m.removedNodes.length === 1 && m.removedNodes[0].nodeType === 3 ? m.removedNodes[0].data : null); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
   if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
 };
-export function noteCountUps() {
+export function noteCountUps(pagers) {
   const C = window.__pvCount; if (!C) return 0;
   const val = (t) => { const m = t.replace(/[\s '’]/g, '').match(/\d[\d.,]*/); if (!m) return NaN; let d = m[0]; const last = Math.max(d.lastIndexOf('.'), d.lastIndexOf(',')); if (last >= 0 && d.length - last - 1 !== 3) d = d.slice(0, last).replace(/[.,]/g, '') + '.' + d.slice(last + 1); else d = d.replace(/[.,]/g, ''); return parseFloat(d); };
   let n = 0;
   for (const [e, l] of C.seen) {
-    if (!e.isConnected || l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
+    if (!e.isConnected) continue;
+    // "17 / 31" under a row of cards is where the row stands, not a figure counted up: the site's code rewrote it as our
+    // recorder moved the row, the moves read as a count from 18 to 31 over seven seconds, and Steeltown Garage's phone
+    // copy counted its page number up on arrival and then stood at "31 / 31" over a row on its first card; two more
+    // counters, moved too few times to read as counting, were saved at 17 and 9 (Shopify round 5, 2026-12-25). A
+    // number whose box reads "N / M" or "N of M" with it is never a count-up, and as the rows are back on their
+    // first card when the page is saved, it is set back to the first value it showed. Other platforms.
+    // PRESERVE_OFF=countNotPager
+    if (pagers) {
+      let box = null; for (let a = e.parentElement, k = 0; a && a !== document.body && k < 2; a = a.parentElement, k++) { if (/^\d+\s*(\/|of)\s*\d+$/i.test((a.textContent || '').replace(/\s+/g, ' ').trim())) { box = a; break; } }
+      if (box) {
+        const now = e.textContent.trim(), first = (C.first && C.first.get(e)) || l[0][1];
+        if (first !== now && C.isNum(first) && !e.children.length && (box.textContent || '').trim().startsWith(now)) {
+          e.textContent = first;
+          for (let a = e; a && a !== box.parentElement; a = a.parentElement) { const al = a.getAttribute('aria-label'); if (al && new RegExp('\\b' + now + '\\b').test(al)) a.setAttribute('aria-label', al.replace(new RegExp('\\b' + now + '\\b'), first)); }
+        }
+        continue;
+      }
+    }
+    if (l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
     const end = e.textContent.trim(); if (!C.isNum(end) || end !== l[l.length - 1][1]) continue;
     // The run that ended at the value the page shows now: back from the last text while each step keeps going the same way
     // and no step waits longer than a second and a half.
@@ -475,17 +496,33 @@ export function dropRebuiltGalleries() {
 export function markPlayButtons() {
   const out = [];
   const says = (b) => /^\s*play\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
-  for (const b of document.querySelectorAll('button, [role="button"]')) {
+  // A film of the same row that was already running when the page was saved (the capture's own passes had started it,
+  // and it is saved to start by itself) keeps its button too, where the button is one of a kind with buttons tied
+  // above: three of Mini Mad Things' nine cards were saved that way, their small "Play media" buttons stood there
+  // with nothing behind them, and the check held the copy for them (round 5, 2026-12-25). A lone button beside a
+  // film that starts by itself is still left alone: it may open something else. PRESERVE_OFF=playButtonKin
+  // (window.__pvNoPlayKin)
+  const kinds = new Set(), later = [];
+  const all = [...document.querySelectorAll('button, [role="button"]')];
+  all.push(null);
+  for (let bi = 0; bi < all.length; bi++) {
+    const b = all[bi];
+    if (b === null) { if (!window.__pvNoPlayKin) for (const k of later) if (kinds.has(k.b.className)) all.push(Object.assign(k.b, { __pvKin: 1 })); later.length = 0; continue; }
+    if (b.hasAttribute('data-pv-vplay')) continue;
     if (b.hasAttribute('data-pv-at') || b.hasAttribute('data-pv-film-b') || b.closest('[data-pv-film],[data-pv-film-on]') || !says(b)) continue;
     let h = b, vs = [];
     for (let i = 0; i < 3 && h.parentElement && !vs.length; i++) { h = h.parentElement; vs = [...h.querySelectorAll('video')]; }
     if (vs.length !== 1) continue;
     const v = vs[0];
-    if (v.controls || v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    const kin = b.__pvKin; delete b.__pvKin;
+    if (v.controls || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    if (!kin && (v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played'))) { if (b.className) later.push({ b }); continue; }
     const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
     let u; try { u = new URL(src, location.href); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
     b.setAttribute('data-pv-vplay', ''); v.setAttribute('data-pv-vbtn', ''); v.setAttribute('playsinline', '');
+    kinds.add(b.className);
+    if (kin) { if (b.style.display === 'none') b.setAttribute('data-pv-vplay', 'h'); if (!out.includes(u.href)) out.push(u.href); continue; }
     // A button the site's script hid once its film had loaded, while the film stands still: a visitor arriving sees the
     // button over the film's first picture, and without it the copy has nothing to press (all nine on Mini Mad Things'
     // phone page were saved with display none in their own style, 2026-12-25). It is shown again, and marked so the
@@ -2172,13 +2209,20 @@ export async function markInViewStates(page) {
     // gliding words, taken off as it comes into view). Saved from the top of the page the strip kept "paused" for
     // good and stood still in the copy (the scrolling text of Hikeep's and SoccerMaxx's phone pages; Shopify working
     // set, 2026-12-23). Such a mark is noted to be taken off (x: class names, ax: attributes). PRESERVE_OFF=inViewOffMarks
-    return await page.evaluate((offToo) => {
+    return await page.evaluate(([offToo, holdsToo]) => {
       window.__pvIvMo.disconnect();
       let n = 0;
       for (const [e, o] of window.__pvIv) {
-        if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+        // A part that only HOLDS entrances we replay still loses a mark it wears out of the window alone: the entrances
+        // are its pictures' and play inside it either way, and no visitor ever sees it with that mark. Glacier's strip
+        // of gliding maker logos kept "paused" because five of its pictures fade in as they load, and stood still in
+        // the copy (Shopify working set, 2026-12-25). Marks put ON in the window stay as they were: left alone there.
+        // Other platforms already. PRESERVE_OFF=inViewOffHolds
+        const holds = !!e.isConnected && !e.closest('[data-pv-reveal]') && !!e.querySelector('[data-pv-reveal]');
+        if (!e.isConnected || e.closest('[data-pv-reveal]') || (holds && !(offToo && holdsToo))) continue;
         const a = {}, c = [], x = [], ax = [];
         for (const k in o) { const t = o[k];
+          if (holds && !(t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff)) continue;
           if (offToo && t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff) { if (k[0] === 'c') x.push(k.slice(2)); else ax.push(k.slice(2)); continue; }
           if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
         if (!c.length && !Object.keys(a).length && !x.length && !ax.length) continue;
@@ -2193,7 +2237,7 @@ export async function markInViewStates(page) {
       }
       delete window.__pvIv; delete window.__pvIvMo;
       return n;
-    }, !ruleOff('inViewOffMarks'));
+    }, [!ruleOff('inViewOffMarks'), !ruleOff('inViewOffHolds')]);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
@@ -3687,7 +3731,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3801,11 +3845,25 @@ export async function scrollDirection(page) {
     // step at a time where one jump up is not taken as going up, as above.)
     if (upLong) await go(D, 0); else scrollTo(0, 0);
     await wait(700);
-    const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    let top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    // A part still away at the top after that jump: on some sites only scrolling up brings it back, and a page that
+    // lands on the top in one jump keeps it away, which no visitor's scroll does. Contourkin's phone bar slides out
+    // going down and back at the first step up; jumped to the top it stayed out, the look at the top never matched
+    // the look after a step up, nothing was recorded, and the copy opened with no bar at all, for good (Shopify
+    // round 5, 2026-12-25). The top is come to again as a visitor does, down a little and up in steps, and the
+    // capture is told to arrive that way before it saves the page (walkTop). Other platforms. PRESERVE_OFF=dirWalkTop
+    let walkTop = false;
+    const awayAtTop = () => picked.some((i) => top[i] !== key(up[i]));
+    if (walk && awayAtTop()) {
+      const y1 = Math.min(D, 600); await go(0, y1); await wait(300); await go(y1, 0, 50); await wait(700);
+      const t2 = els.map((e) => lookOf(e).join('|'));
+      if (picked.some((i) => t2[i] !== top[i])) { top = t2; walkTop = true; }
+    }
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
       picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
     }
+    if (walkTop) { await go(Math.round(scrollY / 50) * 50, 0, 50); await wait(500); }
     const frames = (F) => {
       const d = Math.max(16, F[F.length - 1][0] - F[1][0] + 16), t1 = F[1][0] - 16;
       const f = F.length <= 18 ? F : F.filter((_, i) => i === 0 || i % Math.ceil(F.length / 16) === 0 || i === F.length - 1);
@@ -3825,12 +3883,12 @@ export async function scrollDirection(page) {
         const vary = P.map((_, k) => new Set([...dn[i], ...up[i]].map((x) => x[1][k])).size > 1);
         return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
       };
-      if (!same(top[i], key(up[i]))) return;
+      if (!same(top[i], key(up[i]))) { if (window.__pvDebug) (window.__pvDirDbg = window.__pvDirDbg || []).push([els[i].tagName + '.' + String(els[i].className).slice(0, 40), top[i], key(up[i]), Ld[i]]); return; }
       els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
     });
     scrollTo(0, 0); await wait(700);
-    return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps')]);
+    return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop')]);
   return r;
 }
 
@@ -6919,7 +6977,8 @@ export async function capture(url, outDir) {
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
     // An entry screen is answered first, as a visitor would (lib.mjs passEntryScreens).
     { const es = await passEntryScreens(page).catch(() => 0); if (es) (info.entryScreens ||= {})[prof] = es; }
-    if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
+    if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});
+    if (ruleOff('appButtonsUnseen')) await page.evaluate(() => { window.__pvNoAppBtnUnseen = 1; }).catch(() => {});   // …or only those still hidden   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
     // What each drop-down shows as the page opens, before any of our presses: noteSelects below, used by snapshotDom.
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
@@ -7172,14 +7231,18 @@ export async function capture(url, outDir) {
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
+    // Where the direction recorder found that a jump to the top leaves a part away (walkTop, above), the top is come
+    // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
+    if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
+    if (ruleOff('playButtonKin')) await page.evaluate(() => { window.__pvNoPlayKin = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
-    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
+    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and

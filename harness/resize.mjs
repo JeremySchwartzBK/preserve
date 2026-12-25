@@ -77,6 +77,11 @@ export async function stitchedShot(page, file) {
     // as different down the page (Little Big Bikes, 12.5% at 1024 wide; Shopify working set, 2026-12-23). The copy
     // is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=stitchWaitsEntrances
     if (otherPlatform() && !ruleOff('stitchWaitsEntrances')) await page.evaluate(() => { const run = document.getAnimations().filter((a) => { try { const t = a.effect && a.effect.getComputedTiming(), e = a.effect && a.effect.target, r = e && e.getBoundingClientRect(); return a.playState === 'running' && t && isFinite(t.endTime) && t.endTime - (t.localTime || 0) < 4000 && r && r.bottom > 0 && r.top < innerHeight; } catch { return false; } }); return run.length ? Promise.race([Promise.all(run.map((a) => a.finished.catch(() => 0))), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => requestAnimationFrame(() => r(run.length)))) : 0; }).catch(() => 0);
+    // A picture that has only just come into the window is given up to two seconds to arrive: at 350 ms a lazy picture
+    // can still be on its way, and the screen is photographed with a bare place where a visitor sees the picture a
+    // moment later. The live page is photographed the same way. Not Squarespace until a site check there.
+    // PRESERVE_OFF=stitchWaitsPictures
+    if (otherPlatform() && !ruleOff('stitchWaitsPictures')) await page.evaluate(() => { const ims = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && (i.currentSrc || i.getAttribute('src')); }); return Promise.race([Promise.all(ims.map((i) => (i.complete ? Promise.resolve() : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })).then(() => i.decode().catch(() => 0)))), new Promise((r) => setTimeout(r, 2000))]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); }).catch(() => 0);
     const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;

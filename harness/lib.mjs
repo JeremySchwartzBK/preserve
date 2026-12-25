@@ -133,6 +133,27 @@ export const PROFILES = {
 
 PROFILES['mobile-4g'].context = PROFILES.mobile.context;
 
+// The switches our browser starts with.
+export function launchArgs() {
+  const off = (process.env.PRESERVE_OFF || '').split(',');
+  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
+  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
+  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
+  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
+  // copy as those visitors do. PRESERVE_OFF=noJxl
+  const noJxl = off.includes('noJxl') ? '' : ',JXLImageFormat';
+  const args = [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  // Drawing waits for pictures. A browser draws a large picture a moment after the rest of the page (it fills the
+  // place in once the picture is decoded), and a photo taken in between has a bare place where the page shows the
+  // picture. On a busy machine the check's whole-page photo of Penny Skateboards' phone copy lost one or two promo
+  // pictures time after time: the copy was held three times for 14% of the page differing, and once for differing
+  // from itself at 1024 wide. The same step by hand, switch off and on in turn under load: blank three runs of
+  // three without it, whole seven of seven with it (Shopify round 5, 2026-12-25). Nothing about the page changes,
+  // only when its pictures are drawn. Not on Squarespace until a site check there. PRESERVE_OFF=photoWaitsPictures
+  if (otherPlatform() && !off.includes('photoWaitsPictures')) args.push('--disable-checker-imaging');
+  return args;
+}
+
 export async function launch() {
   // PRESERVE_BROWSER_ENV_PROXY=1 leaves the proxy to the browser's own reading of the environment: on a test machine
   // whose proxy, given explicitly, kept Elfsight's reviews widget from loading (Claude's cloud container, 2026-12-11;
@@ -143,13 +164,7 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
-  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
-  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
-  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
-  // copy as those visitors do. PRESERVE_OFF=noJxl
-  const noJxl = (process.env.PRESERVE_OFF || '').split(',').includes('noJxl') ? '' : ',JXLImageFormat';
-  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: launchArgs() });
   // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
   // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
@@ -937,7 +952,11 @@ export function markPromos() {
       return outside; };
     const SAYS = /\b(chat|live ?chat|messenger|accessibility|a11y|rewards?|loyalty)\b/i;
     for (const e of document.querySelectorAll('body *')) {
-      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.1) continue;
+      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none') continue;
+      // One still waiting to be shown (BotPenguin's chat launcher on a Webflow site stays visibility:hidden for its
+      // first quarter minute, came in after the pop-ups were looked for and was saved as an entrance; Webflow working
+      // set, 2026-12-25) counts only by the name of an outside script, below. window.__pvNoAppBtnUnseen
+      const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
       if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
       const r = e.getBoundingClientRect();
@@ -954,7 +973,8 @@ export function markPromos() {
       for (const c of [...e.querySelectorAll('[id],[class]')].slice(0, 12)) for (const w of words((c.id || '') + ' ' + (c.getAttribute('class') || ''))) names.add(w);
       const said = [e, ...e.querySelectorAll('[aria-label],[title]')].map((x) => (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).join(' ') + ' ' + (e.innerText || '').slice(0, 80);
       const out = outsideNames();
-      if (!(addOn || [...names].some((w) => out.has(w)) || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
+      const named = [...names].some((w) => out.has(w));
+      if (unseen ? !named : !(addOn || named || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
       e.setAttribute('data-preserve-promo', ''); e.setAttribute('data-pv-appbtn', ''); n++;
     }
   }
@@ -1053,6 +1073,12 @@ export async function fullPageShot(page, opts = {}) {
     const on = () => { end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); }); };
     addEventListener('resize', on); window.__pvPhotoOff = () => { removeEventListener('resize', on); delete window.__pvPhotoOff; };
   }).catch(() => {});
+  // A picture marked to be decoded off the drawing path (decoding="async", which themes write on every picture) can be
+  // left out of a photo this tall: the browser drops what it had decoded as the drawing area grows and the photo is
+  // taken before the picture is ready again. One promo picture of Penny Skateboards' phone copy was blank in two
+  // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
+  // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
+  // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
   try {
     if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
     return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });

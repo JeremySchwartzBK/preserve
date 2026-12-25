@@ -12,7 +12,7 @@ const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executab
 try {
   const PAGE = `<!doctype html><html><head><style>body{margin:0}</style>
     <script src="https://cdn.reamaze.com/assets/reamaze.js"></script><script src="https://cdn.iubenda.com/aw/accessibility-widget.iife.js"></script>
-    <script src="https://static.joy.so/avada-joy.min.js?v=17"></script><script src="https://cdn.example-cdn.net/npm/swiper-bundle.min.js"></script><script src="/cdn/shop/t/9/assets/theme.js"></script></head><body>
+    <script src="https://static.joy.so/avada-joy.min.js?v=17"></script><script src="https://cdn.example-cdn.net/npm/swiper-bundle.min.js"></script><script src="/cdn/shop/t/9/assets/theme.js"></script><script src="https://cdn.botpenguin.com/website-bot.js"></script></head><body>
     <header style="height:60px;position:sticky;top:0">Shop <a href="/"><img alt="logo"></a></header>
     <button id="ownmenu" class="menu-toggle" style="position:fixed;top:12px;right:12px;width:44px;height:44px">Menu</button>
     <main><h1>New season</h1>${'<p>Four products and a story.</p>'.repeat(60)}
@@ -24,19 +24,24 @@ try {
     <div id="Avada-Joy_FloatingButton"><div><div style="position:fixed;left:0;bottom:0;width:0;height:17px"><button id="joy" style="position:relative;width:0;height:0;padding:0;border:0"><div id="joybtn" class="AvadaJoy-Launcher__Button" style="position:fixed;left:16px;bottom:80px;width:48px;height:48px"><svg width="24" height="24"></svg></div></button></div></div></div>
     <a id="whats" class="whatsapp-link" href="https://wa.me/15550100" style="position:fixed;left:16px;bottom:150px;width:48px;height:48px"><svg width="24" height="24"></svg></a>
     <button id="sound" class="sound-toggle" style="position:fixed;left:80px;bottom:20px;width:44px;height:44px;left:16px;bottom:220px"><svg width="24" height="24"></svg></button>
+    <botpenguin-root><div class="BotPenguin-chat"><div id="bplaunch" class="botpenguin-launcher-12 fade-in" style="position:fixed;right:20px;bottom:20px;width:109px;height:66px;cursor:pointer;visibility:hidden"><span class="botpenguin-launcher-image-12"><img alt=""></span></div></div></botpenguin-root>
+    <button id="later" class="sound-later" style="position:fixed;left:16px;bottom:300px;width:44px;height:44px;visibility:hidden"><svg width="24" height="24"></svg></button>
     </body></html>`;
-  const run = async (off) => {
+  const run = async (off, seenOnly) => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await p.route('**/*', (r) => (r.request().url() === 'https://shop.example/' ? r.fulfill({ contentType: 'text/html', body: PAGE }) : r.abort()));
     await p.goto('https://shop.example/', { waitUntil: 'domcontentloaded' });
     if (off) await p.evaluate(() => { window.__pvNoAppBtn = 1; });
+    if (seenOnly) await p.evaluate(() => { window.__pvNoAppBtnUnseen = 1; });
     await p.evaluate(markPromos);
     const got = await p.evaluate(() => [...document.querySelectorAll('[data-pv-appbtn]')].map((e) => e.id).sort());
     const all = await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id).sort());
     await p.close(); return { got, all };
   };
   const a = await run(false);
-  assert.deepEqual(a.got, ['acc', 'chat', 'joybtn', 'revtab'], `the four add-on buttons are left out, and only they (${a.got})`);
+  assert.deepEqual(a.got, ['acc', 'bplaunch', 'chat', 'joybtn', 'revtab'], `the add-on buttons are left out, and only they; one still waiting to be shown counts by its script's name (BotPenguin's launcher on a Webflow site, 2026-12-25), the site's own hidden button does not (${a.got})`);
+  const c = await run(false, true);
+  assert.deepEqual(c.got, ['acc', 'chat', 'joybtn', 'revtab'], `switch off: a hidden launcher is passed over as before (${c.got})`);
   assert.deepEqual(a.all, a.got, `nothing of the site's own is marked: its menu button, back-to-top link, sound switch, and a link out to a chat service (${a.all})`);
   const b = await run(true);
   assert.deepEqual(b.all, [], 'with the rule off they stay as before');

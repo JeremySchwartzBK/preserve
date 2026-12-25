@@ -209,6 +209,19 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const dx = Math.round(vw * 0.3), dy = Math.round(vh * 0.3);
       await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
       const fol = (await small()).filter(([i, x, y]) => p1.has(i) && Math.abs(x - p1.get(i)[0] - dx) < 40 && Math.abs(y - p1.get(i)[1] - dy) < 40).map(([i]) => i);
+      // The two looks are matched by the part itself, not by its place in the page's list of parts: a page that adds or
+      // drops a part between the looks (a slideshow moving on, a late add-on) shifts every later place, and among a few
+      // thousand small parts one always sits about as far from another as the mouse moved. SoccerMaxx's live page was
+      // read as having something that follows the mouse, its copy was not, and nothing on either follows it (Shopify
+      // working set, 2026-12-25). PRESERVE_OFF=followersBySelf
+      if (!ruleOff('followersBySelf')) {
+        await page.mouse.move(Math.round(vw * 0.3), Math.round(vh * 0.3), { steps: 6 }); await sleep(700);
+        await page.evaluate(() => { const M = window.__pvFol = new Map(); for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200) M.set(e, [r.left + r.width / 2, r.top + r.height / 2]); } });
+        await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
+        out.followers = await page.evaluate(([dx, dy]) => { const M = window.__pvFol || new Map(); delete window.__pvFol; const F = [];
+          for (const [e, [x0, y0]] of M) { if (!e.isConnected) continue; const r = e.getBoundingClientRect(); if (!(r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200)) continue; if (Math.abs(r.left + r.width / 2 - x0 - dx) < 40 && Math.abs(r.top + r.height / 2 - y0 - dy) < 40) F.push(e); }
+          let n = 0; for (const e of F) { if (F.some((o) => o !== e && o.contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, [dx, dy]).catch(() => 0);
+      } else
       out.followers = await page.evaluate((ids) => { const all = document.querySelectorAll('body *'); let n = 0; for (const i of ids) { const e = all[i]; if (!e || ids.some((j) => j !== i && all[j] && all[j].contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, fol);
       await page.mouse.move(0, 0);
       // Videos hidden while the mouse sweeps, as for the scroll pictures below: a video that held still while the probe
@@ -228,7 +241,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           blocks = await blocksOnScreen(page); t0 = await blockTops(page); base = await shot(page);
           const t1 = await blockTops(page); if (!t1.some((t, i) => Math.abs(t - t0[i]) > 0.5)) break; await sleep(700);
         }
-        await sleep(600); const idleShot = await shot(page);
+        // The waiting picture is read the same way as the pointer's: a block the page carried while we waited (the same
+        // slideshow above it changing height) is compared where it went, and a picture taken while the page was still
+        // moving is taken again. Compared in place, every block under such a slideshow read as "moves by itself" on a
+        // screen where the change fell inside the wait and was dropped from the hover results; where it fell so on
+        // every screen the pass came back empty (test-behavior-page-shift on the slow test machines, twice running,
+        // 2026-12-25). PRESERVE_OFF=idleFollowsShift
+        await sleep(600); let idleShot, ti = null;
+        if (ruleOff('idleFollowsShift')) idleShot = await shot(page);
+        else for (let k = 0; k < 3; k++) {
+          const ta = await blockTops(page); idleShot = await shot(page);
+          const tz = await blockTops(page); if (!tz.some((t, i) => Math.abs(t - ta[i]) > 0.5)) { ti = tz; break; } await sleep(500);
+        }
         const best = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -239,14 +263,20 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
           // shapes read as reacting to the mouse on the live page only, 2026-12-21) is compared where it went, not
           // where it was. A picture taken while the page was still moving tells nothing and is passed over.
-          const tb = await blockTops(page);
-          const sh = await shot(page);
-          const ta = await blockTops(page);
+          // Such a picture is taken again, twice at most, with the mouse where it is: on a page that shifts often one
+          // place of the grid may be the only one over a part that answers the mouse, and passing it over lost the
+          // hover altogether (the test for the waiting picture read 0 on the slow test machines, 2026-12-25).
+          // PRESERVE_OFF=idleFollowsShift
+          let tb = await blockTops(page);
+          let sh = await shot(page);
+          let ta = await blockTops(page);
+          for (let k = 0; k < 2 && !ruleOff('idleFollowsShift') && ta.some((t, i) => Math.abs(t - tb[i]) > 0.5); k++) { await sleep(450); tb = await blockTops(page); sh = await shot(page); ta = await blockTops(page); }
           if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
           blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }
-        for (const b of blocks) {
-          const idle = changed(base, idleShot, b);
+        for (const [bi, b] of blocks.entries()) {
+          const dyI = ti ? Math.round((ti[bi] ?? t0[bi]) - (t0[bi] ?? 0)) : 0;
+          const idle = changed(base, idleShot, b, 0, Math.abs(dyI) > 1 ? dyI : 0);
           if (idle > 0.01) continue; // moves by itself: probeMotion's job
           if (out.hover[b.id] == null || best[b.id] > out.hover[b.id]) { out.hover[b.id] = r3(best[b.id]); remember(b.at); }
         }
@@ -282,9 +312,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     for (let i = 0; i < strips.length; i++) {
       const box = await page.evaluate(async (i) => { const e = document.querySelector(`[data-pv-strip="${i}"]`); e.scrollIntoView({ block: 'center' }); await new Promise((s) => setTimeout(s, 900)); const r = e.getBoundingClientRect(); return { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), w: Math.round(Math.min(r.width, innerWidth - Math.max(0, r.left))), h: Math.round(Math.min(r.height, innerHeight - Math.max(0, r.top))) }; }, i).catch(() => null);
       if (!box || box.w < 100 || box.h < 50) continue;
+      const cy = box.y + box.h / 2;
+      // With a mouse the pointer is still on the part when the drag ends, and what the part does under a resting
+      // pointer (a product card showing its second picture and a "quick view" button) is its hover, not a drag.
+      // SoccerMaxx's product grid, which takes no drag on the live page either, read as "moves when dragged" for that
+      // and its copy was held as drag-lost (Shopify working set, 2026-12-25). The pointer rests where the drag will
+      // end before the pictures it is compared with are taken, so only what the drag itself moves is left.
+      // PRESERVE_OFF=dragRestsFirst
+      if (profileName !== 'mobile' && !ruleOff('dragRestsFirst')) { await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 4 }); await sleep(900); }
       const a = await shot(page); await sleep(1300); const b = await shot(page);
       const idle = changed(a, b, box);
-      const cy = box.y + box.h / 2;
       // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
