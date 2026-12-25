@@ -940,6 +940,26 @@ export async function loadPlaceholders(page) {
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
   const out = await recordGalleriesInPage(page, opts);
+  // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
+  // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
+  // moving part is given instead a glide of the length the site's moves took (the player lets a part's own glide move
+  // it), for its place, size and look.
+  await page.evaluate(() => document.querySelectorAll('[data-pv-gal]').forEach((g) => {
+    if (!g.__pvSelfRow) return; let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { return; }
+    delete c.tr; const ms = g.__pvSelfRow, glide = (t) => ['left', 'top', 'width', 'height', 'transform', 'opacity'].map((k) => k + ' ' + t + 'ms ease').join(', ');
+    // A part that comes round from one end of the row to the other jumps there, as on the live page, where it does so
+    // out of view: one that moves against the rest, or by more than half the row, takes a 1 ms glide (the player still
+    // leaves it to its own, so it doesn't sweep it across the others either).
+    const S = c.steps || [], W = g.getBoundingClientRect().width || 1;
+    const left = (st) => { const m = /(?:^|;)\s*left\s*:\s*(-?[\d.]+)(%|px)/.exec(st || ''); return m ? (m[2] === '%' ? +m[1] / 100 : +m[1] / W) : null; };
+    S.forEach((st, k) => {
+      const pv = S[(k - 1 + S.length) % S.length], ds = st.map((sl, j) => { const a = left(pv[j] && pv[j][1]), b = left(sl && sl[1]); return a === null || b === null ? null : b - a; });
+      const mv = ds.filter((d) => d !== null && Math.abs(d) > 0.002), sg = mv.filter((d) => d > 0).length >= mv.length / 2 ? 1 : -1;
+      st.forEach((sl, j) => { if (!Array.isArray(sl) || /(^|;)\s*transition\s*:/.test(sl[1] || '')) return; const d = ds[j], jump = d !== null && Math.abs(d) > 0.002 && (Math.sign(d) !== sg || Math.abs(d) > 0.5);
+        sl[1] = (sl[1] ? sl[1].replace(/;?\s*$/, '; ') : '') + 'transition: ' + glide(jump ? 1 : ms) + ';'; });
+    });
+    g.setAttribute('data-pv-gal', JSON.stringify(c));
+  })).catch(() => {});
   if (ruleOff('galleryTransit')) await page.evaluate(() => document.querySelectorAll('[data-pv-gal]').forEach((g) => { try { const c = JSON.parse(g.getAttribute('data-pv-gal')); if (c.tr) { delete c.tr; g.setAttribute('data-pv-gal', JSON.stringify(c)); } } catch {} })).catch(() => {});
   // Marketing pop-ups (the copy drops them) out of the way of the swipe tests below while they run: inKind's offer
   // drawer covered borrachito's full-screen phone reel, so the test never reached it ("not under the pointer"), the copy
@@ -1181,6 +1201,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const iv = B.slice(1).map((c, i) => c.t0 - B[i].t0).sort((x, y) => x - y), m = iv[iv.length >> 1];
         if (m < 1500 || iv.some((x) => Math.abs(x - m) > m * 0.25)) continue;
         const q = p.getBoundingClientRect(); if (q.width < 200 || q.height < 60 || !shown(p)) continue;
+        const ls = B.map((c) => c.last - c.t0).sort((x, y) => x - y); p.__pvSRms = Math.max(150, Math.min(2000, Math.round(ls[ls.length >> 1] / 10) * 10));
         rows.push(p);
       }
       // Rows side by side that keep step with each other (Snøhetta's cards and the row of their captions above them)
@@ -1189,7 +1210,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       for (const p of rows) {
         const twin = rows.some((o) => o !== p && o.parentElement === p.parentElement);
         const g = twin && p.parentElement !== document.body ? p.parentElement : p;
-        if (!cand.has(g) && ![...cand].some((c) => c !== g && c.contains(g))) { cand.add(g); byArrows.add(g); }
+        if (!cand.has(g) && ![...cand].some((c) => c !== g && c.contains(g))) { cand.add(g); byArrows.add(g); g.__pvSelfRow = Math.max(g.__pvSelfRow || 0, p.__pvSRms); }
       }
     }
     const byBlock = new Map();

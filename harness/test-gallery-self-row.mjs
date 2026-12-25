@@ -37,8 +37,18 @@ try {
   await copy.setContent('<!doctype html>' + saved.replace('</body>', GALLERY_SCRIPT + '</body>'));
   const at = () => copy.evaluate(() => [...document.querySelectorAll('.w-4')].map((e) => Math.round(e.getBoundingClientRect().left)).join(' '));
   await copy.waitForTimeout(300); const a = await at();
-  await copy.waitForTimeout(2600); const b = await at();
+  // It glides there, as the site's did, rather than jumping: on the way a card stands between its two places.
+  // One step, watched from just before it begins until it has ended.
+  let b = a; for (let t = 0; t < 120 && b === a; t++) { await copy.waitForTimeout(25); b = await at(); }
+  const seen = [0, 1, 2, 3].map(() => []); b.split(' ').forEach((x, j) => seen[j].push(+x));
+  for (let t = 0; t < 30; t++) { await copy.waitForTimeout(30); (await at()).split(' ').forEach((x, j) => seen[j].push(+x)); }
+  b = await at();
   assert.notEqual(b, a, 'the copy\'s row has stepped along: ' + a + ' -> ' + b);
-  console.log('gallery self row: ok', a, '->', b);
+  const A = a.split(' ').map(Number), Bn = b.split(' ').map(Number), d = A.map((x, j) => Bn[j] - x), sg = Math.sign(d.reduce((m, x) => m + Math.sign(x), 0));
+  const back = d.findIndex((x) => Math.sign(x) !== sg), on = seen.find((_, j) => j !== back);
+  assert.ok(new Set(on).size >= 3, 'and glided on its way: ' + on.join(', '));
+  // The card that comes round from one end to the other jumps there, as the site's does out of view.
+  assert.ok(back >= 0 && seen[back].every((x) => Math.abs(x - A[back]) <= 5 || Math.abs(x - Bn[back]) <= 5), 'the card coming round jumps, not sweeping across: ' + seen[back].join(', '));
+  console.log('gallery self row: ok', a, '->', b, 'via', new Set(on).size);
 } finally { await browser.close(); }
 process.exit(0);
