@@ -2148,13 +2148,20 @@ export async function markInViewStates(page) {
     // gliding words, taken off as it comes into view). Saved from the top of the page the strip kept "paused" for
     // good and stood still in the copy (the scrolling text of Hikeep's and SoccerMaxx's phone pages; Shopify working
     // set, 2026-12-23). Such a mark is noted to be taken off (x: class names, ax: attributes). PRESERVE_OFF=inViewOffMarks
-    return await page.evaluate((offToo) => {
+    return await page.evaluate(([offToo, holdsToo]) => {
       window.__pvIvMo.disconnect();
       let n = 0;
       for (const [e, o] of window.__pvIv) {
-        if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+        // A part that only HOLDS entrances we replay still loses a mark it wears out of the window alone: the entrances
+        // are its pictures' and play inside it either way, and no visitor ever sees it with that mark. Glacier's strip
+        // of gliding maker logos kept "paused" because five of its pictures fade in as they load, and stood still in
+        // the copy (Shopify working set, 2026-12-25). Marks put ON in the window stay as they were: left alone there.
+        // Other platforms already. PRESERVE_OFF=inViewOffHolds
+        const holds = !!e.isConnected && !e.closest('[data-pv-reveal]') && !!e.querySelector('[data-pv-reveal]');
+        if (!e.isConnected || e.closest('[data-pv-reveal]') || (holds && !(offToo && holdsToo))) continue;
         const a = {}, c = [], x = [], ax = [];
         for (const k in o) { const t = o[k];
+          if (holds && !(t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff)) continue;
           if (offToo && t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff) { if (k[0] === 'c') x.push(k.slice(2)); else ax.push(k.slice(2)); continue; }
           if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
         if (!c.length && !Object.keys(a).length && !x.length && !ax.length) continue;
@@ -2169,7 +2176,7 @@ export async function markInViewStates(page) {
       }
       delete window.__pvIv; delete window.__pvIvMo;
       return n;
-    }, !ruleOff('inViewOffMarks'));
+    }, [!ruleOff('inViewOffMarks'), !ruleOff('inViewOffHolds')]);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
