@@ -2227,6 +2227,10 @@ export async function scrollReveals(page) {
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
       if (e.__pvRv) return;
+      // (Not before its starting look is noted: what earlier steps leave behind can start a transition in the first
+      // frame, and the reading then failed on the missing look and lost every entrance; linker-agency.com's desktop,
+      // Webflow thread, 2026-12-25.)
+      if (!e.__pvL0) return;
       // A picture not fetched when we began has no size, and a shift written as a share of its size comes to nothing:
       // its arriving is not its entrance. How it looks once it has arrived is where it starts from.
       // Taken out of the page until now (see the candidates): how it looks in the first frame it is shown is where
