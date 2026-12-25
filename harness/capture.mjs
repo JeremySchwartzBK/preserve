@@ -341,6 +341,29 @@ export function noteMarks() {
   for (const e of document.body.querySelectorAll('*')) if ([...e.attributes].some((a) => a.name.startsWith('data-pv-'))) { L.push(note(e)); for (let x = e; x && x !== document.body && !C.has(x); x = x.parentElement) C.set(x, x.getAttribute('class') || ''); }
   return L.length;
 }
+// A carousel that fills its row with copies of its cards makes them anew when the window changes width, and a copy
+// made after the slideshow was recorded carries the card's own number in the record: one site's projects carousel
+// came out with a second set of its three cards, numbered like the first, and our player moved the copies instead,
+// so one card's picture and words lay over another's (spot check 4 rerun, 2026-12-23; the cure of 2026-12-19 covered
+// only copies made during the first tour of widths). The parts numbered when the recording ended are stamped
+// (stampGalleryParts); of two parts with one number in one slideshow, the unstamped one is a copy made since: it was
+// not on the page as it stood, so it is saved hidden and without the original's marks. Where neither or both are
+// stamped nothing is touched. PRESERVE_OFF=galleryMarkCopies
+export function stampGalleryParts() { for (const e of document.querySelectorAll('[data-pv-gi]')) e.__pvGi = 1; }
+export function dropMarkCopies() {
+  let k = 0;
+  for (const g of document.querySelectorAll('[data-pv-gal]')) {
+    const by = new Map();
+    for (const e of g.querySelectorAll('[data-pv-gi]')) { if (e.closest('[data-pv-gal]') !== g || e.hasAttribute('data-pv-ws-born')) continue; const n = e.getAttribute('data-pv-gi'); if (!by.has(n)) by.set(n, []); by.get(n).push(e); }
+    for (const L of by.values()) {
+      if (L.length < 2 || L.filter((e) => e.__pvGi).length !== 1) continue;
+      for (const e of L) { if (e.__pvGi) continue;
+        e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-ws-born', ''); k++;
+        for (const x of [e, ...e.querySelectorAll('[data-pv-gi],[data-pv-at]')]) { x.removeAttribute('data-pv-gi'); x.removeAttribute('data-pv-at'); } }
+    }
+  }
+  return k;
+}
 export function restoreMarks(keepNew = true) {
   const L = window.__pvMarks || []; delete window.__pvMarks;
   const C0 = window.__pvMarkCls || new Map(); delete window.__pvMarkCls;
@@ -521,6 +544,16 @@ export async function swipersToFirst() {
     if (w.realIndex === first) n++;
   }
   return n;
+}
+// What a drop-down shows is the page's state, not its markup: a form whose code picks "Select an option" (an entry
+// that is disabled and hidden, so the list itself never offers it) was saved without any entry marked as picked, and
+// the browser opening the copy picked the first one it may: the copy's form read "Very Urgent (start design in the
+// next 2 weeks)" and "Referral" as if someone had answered (spot check 4 rerun, 2026-12-23). The entry showing as the
+// page opens is noted here, before our presses, and snapshotDom writes it on the saved page; a drop-down that appears
+// later is saved as it shows then. PRESERVE_OFF=selectShown
+export function noteSelects() {
+  const m = (window.__pvSel ||= new WeakMap());
+  for (const s of document.querySelectorAll('select')) if (!m.has(s)) m.set(s, [...s.options].map((o) => o.selected));
 }
 export function snapshotDom() {
   // The words a rule was added with, where the read-back lost a value and the rule has not been changed since (the
@@ -705,6 +738,11 @@ export function snapshotDom() {
     const st = el.style, w = el.clientWidth, h = parseFloat(st.height);
     if (!/px$/.test(st.height) || st.width || !(w > 8 && h > 8)) continue;
     el.setAttribute('data-pv-ar', `${Math.round(w * 100) / 100} ${Math.round(h * 100) / 100}`);
+  }
+  if (!window.__pvNoSelects) for (const sel of document.querySelectorAll('select')) {
+    const was = window.__pvSel && window.__pvSel.get(sel), opts = [...sel.options];
+    const on = was && was.length === opts.length ? was : opts.map((o) => o.selected);
+    opts.forEach((o, i) => { if (on[i]) o.setAttribute('selected', ''); else o.removeAttribute('selected'); });
   }
   for (const img of document.querySelectorAll('img')) {
     if (img.currentSrc) img.setAttribute('data-preserve-current', img.currentSrc);
@@ -6527,6 +6565,8 @@ export async function capture(url, outDir) {
     // An entry screen is answered first, as a visitor would (lib.mjs passEntryScreens).
     { const es = await passEntryScreens(page).catch(() => 0); if (es) (info.entryScreens ||= {})[prof] = es; }
     if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
+    // What each drop-down shows as the page opens, before any of our presses: noteSelects below, used by snapshotDom.
+    if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
     if (ruleOff('formSheets')) await page.evaluate(() => { window.__pvNoFormSheets = 1; }).catch(() => {});   // PRESERVE_OFF=formSheets: a closable sheet with a form needs seven spots, as before
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
@@ -6592,6 +6632,7 @@ export async function capture(url, outDir) {
     // fourteen dots did nothing in the copy while the phone copy's worked (Shopify working set, 2026-12-23).
     // PRESERVE_OFF=galleryRoundRoom)
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, galleryRoom(recordLonger(pins)));
+    if (!ruleOff('galleryMarkCopies')) await page.evaluate(stampGalleryParts).catch(() => {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
     if (pins.length && !ruleOff('galleryFixes')) (info.galleryFixes ||= {})[prof] = await applyGalleryFixes(page, prof, pins);
     await page.evaluate((y) => scrollTo(0, y), y0); await sleep(500);
@@ -6750,6 +6791,9 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
+    // After every change of the window's width above, and as late as can be: a carousel makes its copies a moment
+    // after the window has settled (see dropMarkCopies).
+    if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // (After any lock is off: a locked page has its own settings on the root. Phone copies. PRESERVE_OFF=bodyFlow.
