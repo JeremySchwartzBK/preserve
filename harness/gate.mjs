@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -112,7 +112,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
   const browsers = [await launch()]; if (together) browsers.push(await launch());
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
   const settle = async (page) => {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     // The copy is never held to a bot check: this layout's live look is reported as missing instead.
     if (!(await pastBotWall(page, url, { waits: [8000, 20000] }))) throw new Error('the live page showed a bot check instead of the site');

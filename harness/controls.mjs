@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle } from './lib.mjs';
+import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -182,7 +182,7 @@ async function open(browser, url, prof, isCopy) {
   if (isCopy) await copyOnly(ctx);
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
-  await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+  await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
   await addStyle(page, 'html,body{scroll-behavior:auto!important}');

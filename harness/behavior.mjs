@@ -16,7 +16,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle, gotoSteady } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
@@ -118,7 +118,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
   const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, back: {}, at: {} };
   const remember = (at) => { if (at?.blockId && !out.at[at.blockId]) out.at[at.blockId] = at; };
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
@@ -327,7 +327,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     await page.keyboard.press('Escape').catch(() => {}); await sleep(400);
     if (!covered0 && await covered()) {
       out.reloaded = true;
-      await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+      await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
       await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
       if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
       await addStyle(page, 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}');
