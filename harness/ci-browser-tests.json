@@ -366,6 +366,7 @@
   {"name": "A scroll lock the page puts on in answer to a press is not taken for a pop-up's", "file": "test-promo-lock-press.mjs", "secs": 30},
   {"name": "A page a smooth-scrolling library holds in a pinned box is let go, in capture, copy and check", "file": "test-unhold-page.mjs", "secs": 5},
   {"name": "A widget's photo holds no open menu or floating player", "file": "test-still-nothing-over.mjs", "secs": 6},
+  {"name": "A widget the site draws anew before its photo is passed over, not the end of the capture", "file": "test-still-part-redrawn.mjs", "secs": 5},
   {"name": "A header switched by a class once the page scrolls keeps switching in the copy", "file": "test-header-scroll-class.mjs", "secs": 6},
   {"name": "A header that switches look by a data attribute on scroll does so in the copy", "file": "test-header-scroll-attr.mjs", "secs": 8},
   {"name": "A Squarespace video player caught half set up keeps its still and play button", "file": "test-video-player-finish.mjs", "secs": 6},

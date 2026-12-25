@@ -5199,7 +5199,9 @@ export async function shadowStills(page, outDir, prof, info) {
       // video app's pop-out player, pinned to the window from inside its shadow root) is not in the widget's place in
       // the page. Goondiwindi Cotton's video carousel was saved as a photo with the store's open "Sale" menu and the
       // app's docked mini player in it, and the check passed the copy (measuring thread, 2026-12-11).
-      if (other) {
+      // (Only while the part is still in the page: a site that draws a part anew after it was marked leaves no part
+      // with the mark, and reading its place stopped the whole capture; Harvey, a custom build, 2026-12-25.)
+      if (other && w) {
         const wr = w.getBoundingClientRect();
         for (const e of document.querySelectorAll('body *')) {
           if (getComputedStyle(e).position !== 'sticky' || e.contains(w) || w.contains(e)) continue;
