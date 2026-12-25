@@ -3534,7 +3534,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3594,6 +3594,17 @@ export async function scrollDirection(page) {
     let Ld = els.map((e) => lookOf(e).join('|'));
     let up = await during(() => go(D, D - 100));
     let dn = await during(() => go(D - 100, D));
+    // A part one step up did not change: the site may want more than one scroll going up before it counts as "going
+    // up" (Petra Labs' Framer header leaves at once going down and comes back only on the second step up, so the jump
+    // back to the top left it away too and nothing seemed to change; the copy's bar never left, held-back custom
+    // sites, 2026-12-25). Three steps up and three down,
+    // read the same way. PRESERVE_OFF=dirLongerUp
+    let upLong = false;
+    if (longerUp && D >= 500 && els.some((e, i) => up[i].length === 1)) {
+      const up2 = await during(() => go(D - 100, D - 400));
+      const dn2 = await during(() => go(D - 400, D - 100));
+      els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+    }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
     // next slow one). What it looks like now is its going-down look: one more step up and down against that.
@@ -3622,8 +3633,10 @@ export async function scrollDirection(page) {
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
-    // How far down the page must be before going down counts: from the top, a little at a time.
-    scrollTo(0, 0); await wait(700);
+    // How far down the page must be before going down counts: from the top, a little at a time. (Back to the top a
+    // step at a time where one jump up is not taken as going up, as above.)
+    if (upLong) await go(D, 0); else scrollTo(0, 0);
+    await wait(700);
     const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
@@ -3653,7 +3666,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp')]);
   return r;
 }
 
