@@ -25,7 +25,8 @@ const run = async () => {
   await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
   await page.waitForTimeout(1500);
   await markIntros(page);
-  await page.evaluate(() => { document.getElementById('w').className = 'wrap v-start'; });  // a later step sets it back
+  // A later step sets it back, drawing the holder anew (the part inside comes along).
+  await page.evaluate(() => { const w = document.getElementById('w'), n = document.createElement('div'); n.className = 'wrap v-start'; n.appendChild(document.getElementById('t')); w.replaceWith(n); n.id = 'w'; });
   await page.evaluate(openingsAtEnd, [false, true]);
   const r = await page.evaluate(() => ({ rv: !!document.getElementById('t').getAttribute('data-pv-reveal'), cls: document.getElementById('w').className, h: document.getElementById('t').getBoundingClientRect().height }));
   await ctx.close(); return r;
