@@ -436,6 +436,12 @@ var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),t
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
+// While our own tools read the copy (__pvStill) the site's own carousel, where it has taken over, is held too: its
+// self-play stopped and the row back on its first card. Our players stay at rest then and the site's did not, so a
+// row that glides on by itself stood somewhere else at each look, and a copy opened wide never matched the same copy
+// resized wide (Linker, Webflow: breaks-on-resize 2.6% and 3.5% from one Swiper row; redo round, 2026-12-25).
+// window.__pvNoOwnHold leaves it running.
+if(window.__pvStill&&!window.__pvNoOwnHold){var hn=0,hv=setInterval(function(){if(++hn>48)clearInterval(hv);var s=sw.swiper;if(!s)return;try{if(s.autoplay&&s.autoplay.stop)s.autoplay.stop();if(s.slideToLoop)s.slideToLoop(0,0,false);else if(s.slideTo)s.slideTo(0,0,false)}catch(x){}},250)}
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-cw())}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}

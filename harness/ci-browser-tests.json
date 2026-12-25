@@ -19,6 +19,7 @@
   {"name": "Arrows two carousels share move both, as on the live page", "file": "test-swiper-shared-arrows.mjs", "secs": 10},
   {"name": "A slideshow saved on a later step is drawn for the window's width when the copy opens", "file": "test-gallery-fit-at-open.mjs", "secs": 10},
   {"name": "A carousel the site moves several slides at a press moves by as many in the copy", "file": "test-swiper-groups.mjs", "secs": 10},
+  {"name": "A carousel the site's own code runs in the copy is held still for our tools", "file": "test-swiper-own-held-still.mjs", "secs": 30},
   {"name": "A menu panel a press adds goes back into its holder after the site draws the holder anew", "file": "test-acts-redrawn-holder.mjs", "secs": 30},
   {"name": "A layer a press left open that the site owns is hidden where it is", "file": "test-acts-left-open.mjs", "secs": 30},
   {"name": "A Load more press that only adds to the page where it stands is kept, one way", "file": "test-acts-load-more.mjs", "secs": 30},
