@@ -1,0 +1,55 @@
+// A finger swipe that starts on one of a slideshow's own arrows moves the slideshow. Webflow's slider lays its arrows
+// over the left and right parts of the slide, seen or not, and a swipe from there moves the live slider; the copy
+// ignored every touch that began on an arrow, so the right part of AI Fringe's quotes (arrows hidden) took no swipe on
+// a phone (gallery-drag-broken, Webflow working set, 2026-12-25). A tap on the arrow still steps once, and a mouse
+// press on an arrow stays the arrow's alone. window.__pvNoArrowSwipe switches it off.
+// Usage: node test-gallery-swipe-from-arrow.mjs
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'webflow';
+const { launch } = await import('./lib.mjs');
+const { recordGalleries } = await import('./capture.mjs');
+const { GALLERY_SCRIPT } = await import('./build.mjs');
+
+const SITE = `<script id="site">(function () {
+  var sl = [].slice.call(document.querySelectorAll('.w-slide')), i = 0;
+  var go = function (k) { i = (k + sl.length) % sl.length; sl.forEach(function (e) { e.style.transition = 'all, transform 500ms'; e.style.transform = 'translateX(' + (-300 * i) + 'px)'; }); };
+  document.querySelector('.w-slider-arrow-right').addEventListener('click', function () { go(i + 1); });
+  document.querySelector('.w-slider-arrow-left').addEventListener('click', function () { go(i - 1); });
+})();</script>`;
+const html = `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><style>.w-slider{position:relative;width:420px;height:300px}.w-slider-mask{overflow:hidden;white-space:nowrap;height:300px}
+.w-slide{display:inline-block;width:300px;height:300px;vertical-align:top}.w-slider-arrow-left,.w-slider-arrow-right{position:absolute;top:130px;width:40px;height:40px;cursor:pointer;background:#000}.w-slider-arrow-right{right:0}</style>
+<div class="w-slider"><div class="w-slider-mask">${[0, 1, 2, 3, 4].map((j) => `<div class="w-slide" style="transition: all; transform: translateX(0px); opacity: 1;background:hsl(${j * 70},60%,60%)"><div class="card"><h3>Slide ${j + 1}</h3></div></div>`).join('')}</div>
+<div class="w-slider-arrow-left" role="button" tabindex="0" aria-label="previous slide"></div><div class="w-slider-arrow-right" role="button" tabindex="0" aria-label="next slide"></div></div>${SITE}</body>`;
+
+const b = await launch();
+try {
+  const page = await b.newPage({ viewport: { width: 800, height: 500 } });
+  await page.setContent(html); await page.waitForTimeout(300);
+  const out = await recordGalleries(page, { maxMs: 60000 });
+  assert.ok(Array.isArray(out) && out.some((r) => r.strip), 'the slider is recorded as a strip: ' + JSON.stringify(out).slice(0, 300));
+  // As the capture saves a strip that moves on a slide once a swipe is let go (strip.swipe).
+  await page.evaluate(() => { const g = document.querySelector('[data-pv-gal]'), c = JSON.parse(g.getAttribute('data-pv-gal')); c.strip.swipe = 1; c.strip.drag = false; g.setAttribute('data-pv-gal', JSON.stringify(c)); });
+  // In the copy the arrows lie unseen over the sides of the slide, as Webflow's do.
+  const saved = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</style>', '.w-slider-arrow-left,.w-slider-arrow-right{top:0;width:110px;height:300px;opacity:0}</style>');
+  const run = async (off) => {
+    const ctx = await b.newContext({ viewport: { width: 800, height: 500 }, hasTouch: true });
+    const c = await ctx.newPage();
+    await c.setContent(saved.replace('</body>', (off ? '<script>window.__pvNoArrowSwipe=true</script>' : '') + GALLERY_SCRIPT + '</body>')); await c.waitForTimeout(300);
+    const at = () => c.evaluate(() => { const m = document.querySelector('.w-slider-mask').getBoundingClientRect(); return [...document.querySelectorAll('.w-slide')].findIndex((e) => Math.abs(e.getBoundingClientRect().left - m.left) < 3); });
+    const first = await at();
+    const cdp = await ctx.newCDPSession(c), pt = (x) => [{ x, y: 150 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(380) });
+    for (let k = 1; k <= 10; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(380 - 22 * k) }); await c.waitForTimeout(25); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await c.waitForTimeout(1200);
+    const swiped = await at();
+    await c.touchscreen.tap(380, 150); await c.waitForTimeout(1200);
+    const tapped = await at(); await ctx.close();
+    return { first, swiped, tapped };
+  };
+  const on = await run(false), off = await run(true);
+  if (process.env.DBG) console.log(JSON.stringify({ on, off }));
+  assert.equal(on.swiped, (on.first + 1) % 5, 'a swipe that starts on the arrow moves on one slide: ' + JSON.stringify(on));
+  assert.equal(on.tapped, (on.swiped + 1) % 5, 'a tap on the arrow still steps once');
+  assert.equal(off.swiped, off.first, 'with the rule off the swipe is ignored');
+  console.log('ok test-gallery-swipe-from-arrow');
+} finally { await b.close(); }
