@@ -2722,7 +2722,7 @@ function drivesTimedParts($, t) {
 // of one stop over the picture of another).
 function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
-  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); return 0; };
+  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); $('[data-pv-tpf]').removeAttr('data-pv-tpf'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
   // (More than one round on the page: c.more, each part saying which with g. One that is not a round is left out.)
   const rounds = [c, ...(Array.isArray(c.more) ? c.more : [])].map((r) => (r && r.n > 1 && Array.isArray(r.dt) ? r : null));

@@ -328,6 +328,7 @@
   {"name": "A strip that runs its length and jumps back is recorded as moving", "file": "test-tm-jump-back.mjs", "secs": 10},
   {"name": "A gliding strip beside one like it takes over its repeat", "file": "test-tm-like-sibling.mjs", "secs": 60},
   {"name": "Tabs that move on by themselves only while on screen go round in the copy", "file": "test-timed-parts-tabs-in-view.mjs", "secs": 60},
+  {"name": "A line that fills while its tab is the current one fills in the copy too", "file": "test-timed-parts-fills.mjs", "secs": 90},
   {"name": "A strip whose items wrap round one by one keeps moving in the copy", "file": "test-tm-items-wrap.mjs", "secs": 25},
   {"name": "Motion is watched over the whole page, with or without blocks", "file": "test-motion-cells.mjs", "secs": 90},
   {"name": "Parts that step between places keep stepping in the copy", "file": "test-stepping-set.mjs", "secs": 15},
