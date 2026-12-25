@@ -3544,7 +3544,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later]) => {
+  const r = await page.evaluate(async ([inner, longer, later, fine]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3595,7 +3595,7 @@ export async function scrollDirection(page) {
       }
       return F;
     };
-    const go = async (from, to) => { const d = to > from ? 100 : -100; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
+    const go = async (from, to, st = 100) => { const d = to > from ? st : -st; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
     const key = (f) => f[f.length - 1][1].join('|');
     scrollTo(0, 0); await wait(400);
     const L0 = els.map((e) => lookOf(e).join('|'));
@@ -3604,6 +3604,15 @@ export async function scrollDirection(page) {
     let Ld = els.map((e) => lookOf(e).join('|'));
     let up = await during(() => go(D, D - 100));
     let dn = await during(() => go(D - 100, D));
+    // Nothing answered the step up: some sites want to hear of the scroll more than once before they call it "going
+    // up". Glacier's top bar slides away going down and comes back going up, but only at the second scroll event the
+    // same way: one step of 100 px never brings it back, two of 50 px do. Nothing was recorded and the copy's bar
+    // stayed for good, over every screen (Shopify working set, 2026-12-25). The same step once more in four parts.
+    // Other platforms. PRESERVE_OFF=dirFineSteps
+    if (fine && !els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1)) {
+      up = await during(() => go(D, D - 100, 25));
+      dn = await during(() => go(D - 100, D, 25));
+    }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
     // next slow one). What it looks like now is its going-down look: one more step up and down against that.
@@ -3663,7 +3672,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirFineSteps')]);
   return r;
 }
 
