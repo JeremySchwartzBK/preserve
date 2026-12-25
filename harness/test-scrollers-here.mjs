@@ -10,11 +10,11 @@ import { recordScrollers, SCROLLER_SCRIPT } from './scrollers.mjs';
 
 const PAGE = `<!doctype html><html><head><style>body{margin:0}
 .show{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}.show>*{flex:0 0 900px;height:300px;scroll-snap-align:start}
-.slide .pic{height:100%;opacity:0;transition:opacity .2s}.slide.is-active .pic{opacity:1}
+.slide .pic{height:100%;opacity:0;transition:opacity .2s}.slide.is-active[aria-hidden="false"] .pic{opacity:1}
 </style></head><body>
-<slide-show><div class="show" id="show"><div class="slide is-active"><div class="pic" style="background:#246"></div></div><div class="slide"><div class="pic" style="background:#a63"></div></div><div class="slide"><div class="pic" style="background:#3a6"></div></div></div></slide-show>
+<slide-show><div class="show" id="show"><div class="slide is-active" aria-hidden="false" aria-label="1 of 3"><div class="pic" style="background:#246"></div></div><div class="slide" aria-hidden="true" tabindex="-1" aria-label="2 of 3"><div class="pic" style="background:#a63"></div></div><div class="slide" aria-hidden="true" tabindex="-1" aria-label="3 of 3"><div class="pic" style="background:#3a6"></div></div></div></slide-show>
 <div style="height:1500px"></div>
-<script>(function(){var s=document.getElementById('show'),k=[].slice.call(s.children),i=0;setInterval(function(){k[i].classList.add('leaving');setTimeout(function(){k[i].classList.remove('leaving','is-active');i=(i+1)%k.length;k[i].classList.add('is-active');s.scrollTo({left:i*900,behavior:'auto'})},200)},2000)})();</script>
+<script>(function(){var s=document.getElementById('show'),k=[].slice.call(s.children),i=0;setInterval(function(){k[i].classList.add('leaving');setTimeout(function(){k[i].classList.remove('leaving','is-active');k[i].setAttribute('aria-hidden','true');k[i].setAttribute('tabindex','-1');i=(i+1)%k.length;k[i].classList.add('is-active');k[i].setAttribute('aria-hidden','false');k[i].removeAttribute('tabindex');s.scrollTo({left:i*900,behavior:'auto'})},200)},2000)})();</script>
 </body></html>`;
 
 const browser = await chromium.launch({ executablePath: process.env.PRESERVE_CHROMIUM || undefined });
@@ -32,10 +32,15 @@ try {
     for (let t = 0; t < 30; t++) { await copy.waitForTimeout(200); seen.add(await copy.evaluate(() => { const s = document.getElementById('show'), i = Math.round(s.scrollLeft / 900); if (Math.abs(s.scrollLeft - i * 900) > 2) return 'moving'; return i + ':' + (+getComputedStyle(s.children[i].firstElementChild).opacity > 0.9 ? 'drawn' : 'empty'); })); }
     await copy.close(); return { rec, seen: [...seen].filter((x) => x !== 'moving').sort() };
   };
-  const a = await run(true);
+  const a = await run(2);
+  // The theme also says which slide shows with aria-hidden and takes the others out of the tab order, and its styles
+  // go by that (Opro's phone slideshow kept showing its first picture while the row moved, 2026-12-22).
+  assert.deepEqual([...a.rec.list[0].curA].sort(), [['aria-hidden', 'false', 'true'], ['tabindex', null, '-1']], JSON.stringify(a.rec.list));
   assert.deepEqual(a.rec.list[0].cur, ['is-active'], 'the name of the slide that shows is learned, not the one of the slide about to leave: ' + JSON.stringify(a.rec.list));
   assert.ok(a.seen.length >= 2, 'the copy plays: ' + a.seen);
   assert.ok(a.seen.every((x) => /:drawn$/.test(x)), 'every slide the copy rests on shows its picture: ' + a.seen);
+  const c = await run(true);
+  assert.ok(c.seen.some((x) => /:empty$/.test(x)), 'with the class name alone a slide comes by empty: ' + c.seen);
   const b = await run(false);
   assert.ok(b.seen.some((x) => /:empty$/.test(x)), 'without it a slide comes by empty: ' + b.seen);
   console.log('scrollers here: ok');

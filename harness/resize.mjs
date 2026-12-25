@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, addStyle, ENDLESS_MOTION_RECTS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
@@ -49,6 +49,20 @@ const sizedElements = () => [...document.querySelectorAll('body *')].map((el, i)
 // view (Squarespace's moving backgrounds) are missing: One Mag's "Responsibility" section came out as a black block in
 // the copy's picture (and in the live page's at another width) although both show it normally when scrolled to
 // (other-widths audit, 2026-11-28).
+// How much of the live page at another width is allowed to differ: the live page's own variation there (two live
+// visits at that width), and also how far the live page had moved from what was captured at the layout's own width
+// (the check's second live visit against the capture). A site that shows each visit one of two heroes (Mercury, an
+// experiment: the capture got the landscape hero, both later visits the dark one) was held for 52% of its first screen
+// at 1024 although its copy was the page as captured, since the two visits at 1024 agreed with each other
+// (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=widthsSelfNoise
+export function widthNoise(r, self) {
+  const own = ruleOff('widthsSelfNoise') ? {} : self || {};
+  return {
+    firstScreen: Math.max(r?.liveNoise?.firstScreen?.pct || 0, own.firstScreen?.pct || 0),
+    fullPage: Math.max(r?.liveNoise?.fullPage?.pct || 0, own.fullPage?.pct || 0),
+  };
+}
+
 export async function stitchedShot(page, file) {
   const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
   const tiles = [];
@@ -57,6 +71,12 @@ export async function stitchedShot(page, file) {
     // its old place when asked, so each screen was pasted where the last one had been and the picture repeated parts.
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), Math.min(y, Math.max(0, h - vh)));
     await sleep(350);
+    // An entrance the site plays each time a part comes into the window (a theme that fades its text in again at
+    // every arrival) is given time to end, up to a second and a half: at 350 ms the live page's headings were
+    // photographed half faded where the copy, whose entrances play once, showed them whole, and the two pages read
+    // as different down the page (Little Big Bikes, 12.5% at 1024 wide; Shopify working set, 2026-12-23). The copy
+    // is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=stitchWaitsEntrances
+    if (otherPlatform() && !ruleOff('stitchWaitsEntrances')) await page.evaluate(() => { const run = document.getAnimations().filter((a) => { try { const t = a.effect && a.effect.getComputedTiming(), e = a.effect && a.effect.target, r = e && e.getBoundingClientRect(); return a.playState === 'running' && t && isFinite(t.endTime) && t.endTime - (t.localTime || 0) < 4000 && r && r.bottom > 0 && r.top < innerHeight; } catch { return false; } }); return run.length ? Promise.race([Promise.all(run.map((a) => a.finished.catch(() => 0))), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => requestAnimationFrame(() => r(run.length)))) : 0; }).catch(() => 0);
     const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
@@ -88,9 +108,17 @@ export async function botCheckedBlocks(page) {
   return [...out];
 }
 
-export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {} } = {}) {
+export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {}, addTime = null } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
+  // Each width is four openings: the live page twice, the copy, and the copy resized. They were made one after the
+  // other, 183 to 304 seconds a page. Now two at a time, one of the live page beside one of the copy (which is
+  // served from this machine), so the owner's site still gets one visitor at a time and the two live pictures are
+  // still taken an opening apart: how much the live page differs from itself between them is what the comparison
+  // allows, and two pictures taken at the same moment would understate it. The copy's openings get a browser of
+  // their own. Only when the caller keeps the times per opening (addTime), since one stopwatch can't time two things.
+  const together = !!addTime && !ruleOff('widthsTogether');
+  const browser2 = together ? await launch() : null;
   const out = {};
   // The full page at the window's width: a few pixels sticking out sideways would otherwise widen the picture and
   // shift every row of the comparison.
@@ -109,7 +137,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     const c = PROFILES[prof].context;
     // The copy's page rules forbid it from fetching anything (connect-src 'none'), which also stopped the first-frame step
     // below from reading its own pictures, so copies kept moving pictures in these photos; the rules are set aside here.
-    const ctx = await browser.newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
+    const ctx = await (copy && browser2 ? browser2 : browser).newContext({ ...c, viewport: { width: startW || w, height: c.viewport.height }, ignoreHTTPSErrors: true, bypassCSP: copy });
     if (!copy) await routeFontSwaps(ctx, fontSwaps);
     if (copy) {
       await copyOnly(ctx);
@@ -128,7 +156,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     // Endless animations (Second Story's sliding strip of pictures) at their start, on the live page and in the copy:
     // otherwise each photo catches them at a different moment and the pages read as different (Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => null);
-    if (!copy) { await page.evaluate(markPromos).catch(() => 0); if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); await addStyle(page, OVERLAY_HIDE_CSS); await sleep(300); }
+    if (!copy) { await page.evaluate(markPromos).catch(() => 0); if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); await unholdPage(page).catch(() => ''); await addStyle(page, OVERLAY_HIDE_CSS); await phoneRootClip(page).catch(() => false); await sleep(300); }
     // With its bars gone the live page is given what any visitor's window gives it sooner or later, a real change of
     // width (one pixel wider and back), as the capture does before it reads measured heights (markMeasuredVars):
     // Horizon answers the bar going with a header-group height of 0 and a real resize with the header's own height,
@@ -160,8 +188,12 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         const r = { width: w };
         try {
           // The live page twice: how much it differs from itself (slideshows, animations) is allowed on top.
-          const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`, true); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); lap(`widths ${prof} ${w}: live`);
-          const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`, true); await live2.ctx.close(); lap(`widths ${prof} ${w}: live again`);
+          const timedAs = async (name, fn) => { const t = Date.now(); const v = await fn(); if (together) addTime(name, (Date.now() - t) / 1000); else lap(name); return v; };
+          const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
+          const doLive = () => timedAs(`widths ${prof} ${w}: live`, async () => { const live = await open(prof, w, url); const lf = await shot(live.page, `live-${w}`, true); const blocked = await botCheckedBlocks(live.page); await live.ctx.close(); return { lf, blocked }; });
+          const doLive2 = () => timedAs(`widths ${prof} ${w}: live again`, async () => { const live2 = await open(prof, w, url); const lf2 = await shot(live2.page, `live2-${w}`, true); await live2.ctx.close(); return lf2; });
+          const doMoved = () => timedAs(`widths ${prof} ${w}: copy resized`, async () => { const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); return mf; });
+          const doFresh = (blocked) => timedAs(`widths ${prof} ${w}: copy`, async () => {
           const fresh = await open(prof, w, `${copyBase}/${prof}`, { copy: true }); const cf = await shot(fresh.page, `copy-${w}`);
           const atW = await fresh.page.evaluate(sizedElements);
           // Slideshows that play on their own timer are left out of the live-against-copy comparison: the copy holds its
@@ -196,9 +228,17 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
             timed.push(...held); r.botCheckedLeftOut = held.length;
           }
-          await fresh.ctx.close(); lap(`widths ${prof} ${w}: copy`);
-          const dpr = PROFILES[prof].context.deviceScaleFactor || 1;
-          const moved = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW: BASE[prof] }); const mf = await shot(moved.page, `resized-${w}`); await moved.ctx.close(); lap(`widths ${prof} ${w}: copy resized`);
+          await fresh.ctx.close();
+          return { cf, atW, timed, drawn };
+          });
+          let lf, blocked, lf2, cf, atW, timed, drawn, mf;
+          if (together) {
+            [{ lf, blocked }, mf] = await Promise.all([doLive(), doMoved()]);
+            [lf2, { cf, atW, timed, drawn }] = await Promise.all([doLive2(), doFresh(blocked)]);
+            lap(null);
+          } else {
+            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn } = await doFresh(blocked)); mf = await doMoved();
+          }
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
           if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
@@ -223,7 +263,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
         (out[prof] ||= []).push(r);
       }
     }
-  } finally { await browser.close(); }
+  } finally { await browser.close(); if (browser2) await browser2.close(); }
   return out;
 }
 

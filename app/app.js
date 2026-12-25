@@ -5,6 +5,7 @@ import { store, PLANS } from './store.js';
 import { GOOGLE, HOME } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
 import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
+if (!store.real) window.__store = store;   // demo mode only: browser tests read the demo's Preserves
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -401,6 +402,7 @@ function newCopy() {
     <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
     <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
+  if (from?.err) { fail(from.err); newFrom = { url: from.url }; }
   // Up to the plan's number of extra pages from the same site (inner pages, Jeremy 2026-12-07), picked from its sitemap
   // once the address checks out. Offered only when the plan includes them (store.pageLimit).
   let picked = null;
@@ -437,6 +439,26 @@ function newCopy() {
   };
 }
 
+// The Preserve someone set up on the website cards before signing in: started as soon as they're signed in, then the
+// Dashboard with it underway, as after New Preserve. If it can't start (their plan's limit, say), New Preserve opens
+// with the address and says why.
+let websiteStarting = false;
+async function startFromWebsite(st) {
+  if (websiteStarting) return;
+  websiteStarting = true;
+  app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const pages = (Array.isArray(st.pages) ? st.pages : []).filter((p) => typeof p === 'string').slice(0, store.pageLimit?.() ?? 5);
+  const r = await store.create(st.url, pages);
+  websiteStarting = false;
+  if (r.error) { newFrom = { url: st.url, err: r.error }; location.hash = '#/new'; return route(); }
+  newFrom = null;
+  const adobe = store.adobeCheck && store.adobe && !store.adobe() && !adobeLater() ? store.adobeCheck(r.id) : Promise.resolve(false);
+  goDashboard();
+  underwayCard(store.copy(r.id), false, async () => {
+    if (await adobe && !store.adobe() && !$('#cdlg').open) { view.adobeAsked = r.id; adobeCard(null, { found: true }); }
+  });
+}
+
 // The page picker on New Preserve: menu pages first, the rest folded by section (a shop's products, a blog's posts),
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
@@ -471,7 +493,9 @@ function pagePicker(list, picked, limit, reset, bare = false) {
 // a background refresh never reloads it or scrolls it back to the top; only the side panel is redrawn.
 // Desktop is shown at a real 1440px desktop width, scaled down to fit, so the copy lays out as it would on a monitor.
 const DESKTOP_W = 1440, PHONE_W = 390;
-let view = { id: null, layout: innerWidth < 700 ? 'mobile' : 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
+// Review always opens on Desktop, on every device and every way in: the ready email, the dashboard, after a refinement
+// (Jeremy, 2026-12-22; phones used to open on Phone).
+let view = { id: null, layout: 'desktop', tab: null, pinFor: null, frameKey: null, flash: null, missing: [], fontShown: null, places: {} };
 const KIND_FOR = { check: 'issue', tour: 'tour' };
 // A layout as the Desktop / Phone switch names it: an issue's line used to say "desktop" or "mobile" (product QA, 2026-12-09).
 const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
@@ -495,6 +519,14 @@ const fontsNeedAnswer = (c) => fontsToCheck(c).length + (adobeToAnswer(c) ? 1 : 
 // its pages as tabs above the preview, like a spreadsheet's (Jeremy, 2026-12-07). Look and Feel and the Tour work on the
 // page on screen; Talent belongs to the whole Preserve. A pin saved before pages existed is on the home page.
 const pagesOf = (c) => (c?.pages?.length > 1 ? c.pages : null);
+// The page a frame address shows (/c/<id>/<page path>/<layout>), when the frame says where it is. A link inside the
+// Preserve can open another of its pages without the app's page tabs (Laura Nee, Jeremy 2026-12-23).
+function pageAtPath(c, path) {
+  const ps = pagesOf(c), m = typeof path === 'string' && /^\/c\/[^/]+\/(.*?)\/?(?:desktop|mobile)?\/?$/.exec(path);
+  if (!ps || !m) return null;
+  const want = decodeURIComponent(m[1]).replace(/^\/+|\/+$/g, '');
+  return ps.find((g) => (g.path || '') === want) || null;
+}
 const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page) || ps[0] : null; };
 const pinPage = (c, p) => p.pageId ?? pagesOf(c)?.[0].id;
 const pageName = (g) => (!g.path ? 'Home' : cap(g.path.split('/').at(-1).replace(/-/g, ' ')));
@@ -575,7 +607,8 @@ function copyPage(id) {
   if (ps) {
     pt.innerHTML = ps.map((g) => { const n = review && !g.leftOut ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
       return `<button data-pg="${esc(g.id)}" class="${g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('');
-    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) return; view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
+    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
+      view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
   }
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
@@ -608,7 +641,11 @@ function fitFrame() {
     fr.style.width = DESKTOP_W + 'px'; fr.style.height = fw.clientHeight / s + 'px';
     fr.style.transform = `scale(${s})`; fr.style.transformOrigin = '0 0';
   } else {
-    fr.style.width = PHONE_W + 'px'; fr.style.height = '100%'; fr.style.transform = '';
+    // The phone layout is drawn PHONE_W wide. On a phone the window is narrower than that (about 357 on Jeremy's
+    // iPhone), and the right edge was cut off (2026-12-22): it shrinks to fit, as the desktop layout does.
+    const s = Math.min(1, fw.clientWidth / PHONE_W);
+    fr.style.width = PHONE_W + 'px'; fr.style.height = s < 1 ? fw.clientHeight / s + 'px' : '100%';
+    fr.style.transform = s < 1 ? `scale(${s})` : ''; fr.style.transformOrigin = '0 0';
   }
 }
 addEventListener('resize', fitFrame);
@@ -773,6 +810,14 @@ function onFrameMessage(m, id) {
   if (m.source !== frameWin()) return;
   const d = m.data || {};
   const c = scoped(store.copy(id));
+  // The frame says which page it shows: a link inside the Preserve moves the page tab with it, so the tab, the issues
+  // listed and new pins all go with the page on screen.
+  const shown = d.type === 'preserve-ready' ? pageAtPath(c, d.page) : null;
+  if (shown && shown.id !== pageNow(c)?.id) {
+    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}`;
+    copyPage(id);
+    return onFrameMessage(m, id);
+  }
   if (d.type === 'preserve-ready') { view.fontShown = null; sendPins(c, true); if (store.fontCss) sendFonts(c, true); sendMode(); if (view.gotoAfter) { frameWin()?.postMessage({ type: 'preserve-scroll-to', ...view.gotoAfter }, '*'); view.gotoAfter = null; } }
   // Pins the page couldn't place (their block isn't there, e.g. after a refinement): tour stops are marked to move.
   if (d.type === 'preserve-missing') {
@@ -794,7 +839,7 @@ function onFrameMessage(m, id) {
     const forWhat = view.pinFor;
     view.pinFor = null; sendMode(); $('#hint').textContent = ''; $('#hint').hidden = true;
     noteDialog(forWhat, null, async (vals) => {
-      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: pageNow(c)?.id };
+      const pin = { blockId: d.blockId, x: d.x, y: d.y, layout: d.layout, label: d.label, pageId: (pageAtPath(c, d.page) || pageNow(c))?.id };
       markSaved({ kind: forWhat === 'tour' ? 'tour' : 'issue', body: vals.body });
       // The note shows in the list at once, marked "Saving…", until the save comes back (2 to 3 seconds); the list used
       // to stay unchanged until then, as if nothing had been captured (product QA, 2026-12-09; Jeremy agreed).
@@ -816,13 +861,17 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.fontShown &&
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.pinFor) { view.pinFor = null; sendMode(); if (view.id) copyPage(view.id); } });
 
 // A small form in a dialog (instead of the browser's prompt box). kind: issue | tour.
+// kind 'intro' is the Tour's intro card (a 'tour' row with meta.intro and no spot); editing one passes kind 'tour'.
 function noteDialog(kind, current, save) {
   const dlg = $('#dlg'), f = $('#dlgf');
-  const tour = kind === 'tour';
+  const intro = kind === 'intro' || !!current?.meta?.intro;
+  const tour = kind === 'tour' || intro;
   const fnote = kind === 'finding';
-  f.innerHTML = `<h2>${tour ? (current?.meta?.intro ? 'Intro card' : current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
-    ${tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
-    <label>${tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="4" required placeholder="${tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
+  // An intro card's title is optional: the card reads well as its words alone (Jeremy's Capital Group intro, 2026-12-23).
+  f.innerHTML = `<h2>${intro ? 'Intro card' : tour ? (current ? 'Edit tour stop' : 'New tour stop') : fnote ? 'Add a note' : 'What’s wrong here?'}</h2>
+    ${intro ? `<label>Title <span class="opt">optional</span><input name="title" value="${esc(current?.meta?.title || '')}" placeholder="The challenge in a few words"></label>`
+      : tour ? `<label>Title<input name="title" value="${esc(current?.meta?.title || '')}" placeholder="Layered hero portrait" required></label>` : ''}
+    <label>${intro ? 'Text' : tour ? 'Note' : fnote ? 'What do you see? Anything you add helps us fix it.' : 'Describe it in your own words'}<textarea name="body" rows="${intro ? 6 : 4}" required placeholder="${intro ? 'The project’s challenge and goals. Visitors read this before the stops.' : tour ? 'What visitors should notice here, and why it matters.' : fnote ? 'For example: on my site you can drag the pictures sideways.' : 'For example: this slideshow doesn’t move, or the logo is the wrong color.'}">${esc(current?.body || '')}</textarea></label>
     <div class="row end"><button class="btn secondary" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Save</button></div>`;
   f.onsubmit = (e) => { if (e.submitter?.value !== 'ok') return; const v = Object.fromEntries(new FormData(f));
     // Spaces alone used to close the box and save nothing, without a word (product QA, 2026-12-09).
@@ -872,7 +921,7 @@ function areaDone() {
     copyPage(id); return;
   }
   noteDialog('tour', null, async (vals) => {
-    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: pageNow(c)?.id };
+    const pin = { blockId: a.blockId, x: a.x, y: a.y, layout: a.layout, label: a.label, pageId: (pageAtPath(c, a.page) || pageNow(c))?.id };
     markSaved({ kind: 'tour', body: vals.body });
     const here = () => view.id === id && location.hash.includes(id);
     view.saving = { tab: 'tour', body: vals.body }; if (here()) copyPage(id);
@@ -1071,7 +1120,7 @@ function panel(c, review) {
     if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; markSaved({ id: pid }); store.setPinOrder(id, l); };
   P.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => reorder(b.dataset.up, -1)));
   P.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => reorder(b.dataset.down, 1)));
-  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Tour stop saved'); }); }));
+  P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast(p.meta?.intro ? 'Intro card saved' : 'Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
   on('#acc', () => oneAtATime(() => accept(id)));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));
@@ -1281,6 +1330,7 @@ function tourBody(c) {
     ${any ? `<p class="fgroup"><b>Your stops</b></p>${introBox(c)}${pinList(c, 'tour', { edit: true })}` : ''}`;
   const used = !!c.tourDraft;
   return `${used ? draftBox(c, 'status') : ''}${introBox(c)}
+    ${introOf(c) ? '' : `<p><button class="btn small secondary" id="addintro">${ic('plus')} Intro Card</button></p>`}
     <p>${pinButton('tour', `${ic('plus')} ${used ? 'Tour Stop Manually' : 'Tour Stop'}`)}</p>
     ${pinList(c, 'tour', { edit: true })}
     ${aiOffered(c) ? `<button class="tpath slim" data-tpath="ai"><span class="tpic">${SPARK}</span><span>Want a head start? <u>Generate with AI</u></span></button>` : ''}
@@ -1290,6 +1340,14 @@ function wireTourPath(c) {
   $('#panel').querySelectorAll('[data-tpath]').forEach((b) => (b.onclick = () => { view.tourPath = b.dataset.tpath; copyPage(c.id); }));
   const files = $('#tdfiles'); if (files) files.onclick = () => { view.draftFiles = true; copyPage(c.id); };
   const ce = $('#ctaedit'); if (ce) ce.onclick = () => { view.ctaOpen = true; copyPage(c.id); };
+  // "+ Intro Card" (Jeremy, 2026-12-23): a Tour drafted by hand gets the same intro card an AI draft offers, the first
+  // card visitors read. It has no spot on the page; the runner serves it with the stops (platform/runner.mjs syncServing).
+  const ai = $('#addintro');
+  if (ai) ai.onclick = () => noteDialog('intro', null, async (v) => {
+    if (introOf(c)) return toast('This Tour already has an intro card.');
+    const pid = await store.addPin(c.id, { kind: 'tour', body: v.body, meta: { intro: true, basis: 'designer', ...(v.title ? { title: v.title } : {}) } });
+    if (pid) { markSaved({ id: pid }); toast('Intro card saved'); }
+  });
 }
 // The AI draft, once per Preserve, ever (Jeremy, 2026-12-07: no rewrites). Offered until it has been asked for; then
 // the box gives way to how the draft is going, and to the suggestions once they arrive.
@@ -1316,11 +1374,12 @@ function draftBox(c, part) {
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
     <p class="fine">Keep the ones you like. Visitors only see what you keep.</p>
-    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
+    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true, introOf(c)) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
     ${sug.length > 1 ? '<p><button class="btn small secondary" id="tdall">Keep all</button></p>' : ''}</div>`;
 }
-const sugItem = (p, mark, intro) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
-  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button><button class="link" data-rm="${p.id}">Discard</button></span></li>`;
+// A Tour has one intro card: with one written by hand, the suggested intro replaces it instead of being kept beside it.
+const sugItem = (p, mark, intro, mine) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}${intro && mine ? `<button class="link" data-keep="${p.id}" data-swap="${mine.id}">Use instead of mine</button>` : `<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button>`}<button class="link" data-rm="${p.id}">Discard</button></span></li>`;
 // The kept intro card: first card of the Tour for visitors.
 function introBox(c) {
   const p = introOf(c);
@@ -1381,8 +1440,8 @@ function wireDraft(c) {
   const vc = $('#tdvoice'); if (vc) vc.onchange = () => { view.draftVoiceOff = !vc.checked; };
   const brm = $('#tdbriefrm'); if (brm) brm.onclick = () => { view.draftBrief = null; copyPage(c.id); };
   const all = $('#tdall');
-  if (all) all.onclick = () => store.keepAllPins(c.id).then(() => toast('Suggestions kept'));
-  P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = () => { markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
+  if (all) all.onclick = () => store.keepAllPins(c.id, { stopsOnly: !!introOf(c) }).then(() => toast('Suggestions kept'));
+  P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = async () => { if (b.dataset.swap) await store.removePin(c.id, b.dataset.swap); markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
   P.querySelectorAll('[data-skeep]').forEach((b) => (b.onclick = () => {
     const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
     noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });
@@ -1726,7 +1785,7 @@ function ctaSection(inTour) {
   // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
   if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
-    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>` : ''}</section>`;
+    ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>${ap.url ? `<p class="fine ctalink">Links to <a href="${esc(ap.url)}" target="_blank" rel="noopener">${esc(ap.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a></p>` : ''}` : ''}</section>`;
   const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
   return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
@@ -1762,6 +1821,9 @@ function wireStudioCta(again = settingsPage) {
     if (await saveCtaSetAll()) return;
     const err = await store.applyStudioCta();
     if (err) return toast(err);
+    // On a Preserve's Tour tab the fields close again once applied, back to the button and where it links (Jeremy,
+    // 2026-12-22: they used to stay open after the save, under the note that it was saved).
+    view.ctaOpen = false;
     toast('Tour CTA applied. It appears on your Tours within a few minutes.'); redraw();
   };
   if ($('#scclear')) $('#scclear').onclick = async () => {
@@ -1769,6 +1831,7 @@ function wireStudioCta(again = settingsPage) {
     clearTimeout(ctaSetTimer); await ctaSetSaving; ctaSetDraft = null;
     const err = await store.clearStudioCta();
     if (err) return toast(err);
+    view.ctaOpen = false;
     toast('Tour CTA cleared.'); redraw();
   };
 }
@@ -1800,6 +1863,18 @@ function keepTyping(draw) {
   el.value = was.v; el.focus();
   try { el.setSelectionRange(was.s, was.e); } catch {}
 }
+// A text box dragged bigger keeps that size. Every redraw (every five seconds while a Preserve is being made) drew it
+// again at its first size: the AI Tour's context box shrank back as Jeremy typed in it (2026-12-22). Its size is
+// noted when a drag ends and put back on the same box, by id or data- attribute, whenever the page is drawn again.
+const boxSizes = new Map();
+addEventListener('pointerup', () => app.querySelectorAll('textarea').forEach((t) => {
+  const k = boxKey(t);
+  if (k && (t.style.height || t.style.width)) boxSizes.set(k, { height: t.style.height, width: t.style.width });
+}));
+new MutationObserver(() => {
+  if (!boxSizes.size) return;
+  app.querySelectorAll('textarea').forEach((t) => { const z = boxSizes.get(boxKey(t)); if (z && !t.style.height && !t.style.width) Object.assign(t.style, z); });
+}).observe(app, { childList: true, subtree: true });
 // A box is found again by its id, or else by its first data- attribute (the brand color and font-name boxes).
 function boxKey(el) {
   if (el.id) return '#' + CSS.escape(el.id);
@@ -1881,7 +1956,7 @@ function guestCards(from) {
     <button class="btn wide" id="go" hidden>Next</button></form>
     <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>
     <p class="fine">Already have an account? <a href="#/" id="signin">Sign in</a></p></div></div></div>`;
-  wireGuest();
+  wireGuest(() => [...picked]);
   let step = 0, picked = new Set(), hasPages = false, url = '';
   const label = () => (step === 2 ? 'Start Preserve' : step === 1 ? 'Next' : 'Continue');
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = label(); };
@@ -1920,8 +1995,11 @@ function guestCards(from) {
   if (from?.url) look(); else show(0);
 }
 
-function wireGuest() {
-  const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), t: Date.now() })); } catch {} };
+// Signing in from the email card (Google, or "Sign in" for an existing account) carries the address and the pages
+// picked through sign-in, and go: the Preserve starts as soon as they're signed in and they land on the Dashboard with
+// it underway (Jeremy, 2026-12-22: the picks were lost and New Preserve opened instead).
+function wireGuest(picks = () => []) {
+  const keep = () => { try { localStorage.setItem('preserve.start', JSON.stringify({ url: $('#u').value.trim(), pages: picks(), go: true, t: Date.now() })); } catch {} };
   $('#g').onclick = async () => { keep(); const err = await store.signInGoogle(); if (err) { $('#err').textContent = err; $('#err').hidden = false; } };
   $('#signin').onclick = (e) => { e.preventDefault(); keep(); guestLeft = true; signIn(); };
   const em = $('#email'), hint = $('#typo');
@@ -2036,8 +2114,22 @@ let readyToken = null, guestLeft = false;
 })();
 async function readyArrival(t) {
   app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const was = store.me()?.email || null;
   const r = await store.readyLink(t);
-  if (r.copy) { location.hash = `#/copy/${r.copy}`; route(); return; }
+  if (r.copy) {
+    // Signed in as someone else before (Jeremy, 2026-12-23: another of his addresses): the link signs in as the
+    // email's owner. Wait until that account's Preserves are in, or the review would find nothing and fall back to
+    // the Dashboard, then say whose account this is now.
+    if (was) await new Promise((done) => {
+      const t0 = setTimeout(() => { off(); done(); }, 15000);
+      const off = store.onChange(() => { if (store.copy?.(r.copy)) { clearTimeout(t0); off(); done(); } });
+      if (store.copy?.(r.copy)) { clearTimeout(t0); off(); done(); }
+    });
+    location.hash = `#/copy/${r.copy}`; route();
+    const now = store.me()?.email;
+    if (was && now && now !== was) toast(`You’re now signed in as ${now}.`);
+    return;
+  }
   if (r.expired) return signIn({ email: r.email, note: 'That link has expired. We’ll email you a new one: it signs you in and takes you to your Preserve.' });
   signIn({ note: 'That link didn’t work. Sign in with your email to see your Preserve.' });
 }
@@ -2054,10 +2146,10 @@ async function readyArrival(t) {
 })();
 // The address waiting from the website, if any. It stays stored until New Preserve opens with it: signing in can move
 // the screen to the dashboard right after this first sends it to New Preserve.
-function startWaiting() {
+function startWaiting(whole = false) {
   try {
     const s = JSON.parse(localStorage.getItem('preserve.start') || 'null');
-    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return s.url;
+    if (s && typeof s.url === 'string' && Date.now() - s.t < 864e5) return whole ? s : s.url;
     localStorage.removeItem('preserve.start');
   } catch {}
   return null;
@@ -2069,13 +2161,22 @@ function route() {
   if (store.ready && !store.ready()) { app.innerHTML = '<div class="signin"><div class="spin big"></div></div>'; return; }
   if (readyToken) {
     const t = readyToken; readyToken = null;
-    if (!store.me()) return readyArrival(t);
-    location.hash = `#/copy/${t.split('.')[0]}`;   // already signed in: straight to it
+    const id = t.split('.')[0];
+    // Already signed in to the account it belongs to: straight to it. Signed in to another account: the link signs in
+    // as the account the email went to.
+    if (!store.me() || !store.copy?.(id)) return readyArrival(t);
+    location.hash = `#/copy/${id}`;
   }
   if (!store.me()) {
     if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
     if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }
     return signIn();
+  }
+  const go = startWaiting(true);
+  if (go?.go) {
+    // Taken off the shelf before anything else, so a second redraw (sign-in fires several) can't start it twice.
+    try { localStorage.removeItem('preserve.start'); } catch {}
+    return startFromWebsite(go);
   }
   const started = startWaiting();
   if (started) {
@@ -2093,7 +2194,7 @@ function route() {
   if (h !== '/') location.hash = '#/';
   dashboard();
 }
-addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; route(); });
+addEventListener('hashchange', () => { view.pinFor = null; view.flash = null; if (location.hash.startsWith('#/copy/')) view.layout = 'desktop'; route(); });
 store.onChange(route);
 route();
 

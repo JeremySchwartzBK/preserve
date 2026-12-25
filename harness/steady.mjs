@@ -10,8 +10,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { PROFILES, launch } from './lib.mjs';
 import { policyHeaders } from './policy.mjs';
+import { ruleOff } from './rules.mjs';
 import * as cheerio from 'cheerio';
-import { splitBack } from './own-css.mjs';
+import { splitBack, relineFile } from './own-css.mjs';
 
 const SETTLE_MS = 4000;
 const CT = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'application/javascript', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', ico: 'image/x-icon' };
@@ -202,7 +203,16 @@ export async function steady(stage, siteDir = null) {
         const isBuilt = (el) => built.some((k) => $(el).is(sel(k)));
         for (const k of built) $(sel(k)).filter((_, el) => !/^preserve-/.test($(el).attr('id') || '')).each((_, el) => {
           const own = $(el).children().filter((_, c) => !isBuilt(c));
-          if (own.length && /pin-spacer/.test($(el).attr('class') || '')) { own.removeAttr('data-pv-scroll'); $(el).replaceWith($(el).contents()); } else $(el).remove();
+          if (own.length && /pin-spacer/.test($(el).attr('class') || '')) {
+            // So do the moves recorded on parts inside it that were measured from this box (data-pv-scroll-a naming its
+            // data-pv-sa): with the box gone they have nothing to be measured from and played some 4,700 px late, over
+            // the code that holds the section and moves them itself (Acova's pinned features stood on the first of six
+            // with an empty progress bar where the live page had reached the last; Webflow clean test, 2026-12-23).
+            // PRESERVE_OFF=pinInnerMoves
+            const sa = $(el).attr('data-pv-sa');
+            if (sa != null && !ruleOff('pinInnerMoves')) $(el).find('[data-pv-scroll-a]').filter((_, c) => $(c).attr('data-pv-scroll-a') === sa).removeAttr('data-pv-scroll data-pv-scroll-a data-pv-scroll-s data-pv-scroll-vis');
+            own.removeAttr('data-pv-scroll'); $(el).replaceWith($(el).contents());
+          } else $(el).remove();
         });
         // A pinned layer the capture found part of the design (data-pv-fixed: the bird's box over the whole window) stays
         // known as such when the code builds it again, so the check doesn't take it for a marketing overlay.
@@ -247,6 +257,8 @@ export async function steady(stage, siteDir = null) {
   for (const layout of ['desktop', 'mobile']) {
     const file = path.join(stage, `${layout}.html`);
     if (fs.existsSync(file)) { const n = await splitBack(file, layout, null, { final: true }).catch(() => 0); if (n) (report.splitBack ||= {})[layout] = n; }
+    // Line-split text that came back just now is marked for laying out again at other widths (own-css.mjs).
+    if (fs.existsSync(file)) { const m = relineFile(file, layout, null); if (m) (report.relined ||= {})[layout] = m; }
   }
   return report;
 }

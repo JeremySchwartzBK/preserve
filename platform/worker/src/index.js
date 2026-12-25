@@ -50,17 +50,23 @@ const UI_SANS = '"Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif'
 const js = (s) => JSON.stringify(s).replace(/[\u0080-\uffff<>]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 // The "this is a snapshot" note for clicks on links, forms and checkout. Every Preserve page carries the copy of this
 // script from when it was made (harness/build.mjs REPLICA_SCRIPT), with that day's wording. The viewer swaps it for
-// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs. Copies name Squarespace's
+// this one, so all Preserves show today's wording. Keep the behaviour in step with build.mjs: everything from the
+// click listener on is the same text there and here, and harness/test-replica-in-step.mjs fails when it is not. Copies name Squarespace's
 // classes ps- where the live page says sqs- (the copy's own stylesheet), and that rename reaches the copy's own script
 // but not this one, so both names are listed: with only .sqs-add-to-cart-button, Add to cart did nothing in every
 // Preserve (BLS Child Development Center, Jeremy's spot check 2026-12-11; gap row 174), while the check, which served
 // the copy's own script, saw the note.
 const REPLICA_SCRIPT = `<script id="preserve-replica">(function(){
-var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');if(!a)return;
-if(a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action],[aria-controls]')||a.closest('[data-pv-actc]'))return;
+var SELF='[data-pv-gal],[data-pv-swiper],[data-pv-scr],[data-pv-tick],[data-pv-reveal],.slick-slider,.swiper,.flickity-enabled,.splide,.glide,.keen-slider';var t,LINK=${js(WORDING.linkNote)},FORM=${js(WORDING.formNote)};function toast(msg){if(!t){var f=document.createElement('style');f.textContent=${js(UI_FONTS)};document.head.appendChild(f);t=document.createElement('div');t.setAttribute('role','status');t.className='preserve-note';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s;z-index:2147483647;background:#1d1a24;color:#fff;font:500 14px/1.4 ${UI_SANS.replace(/"/g, '\\"')};padding:12px 18px;border-radius:14px;box-shadow:0 6px 24px rgba(29,26,36,.25);pointer-events:none;max-width:90vw;text-align:center';document.body.appendChild(t)}t.textContent=msg||FORM;var bg=document.elementFromPoint(innerWidth/2,innerHeight-40),c='';for(;bg&&bg.nodeType===1;bg=bg.parentElement){c=getComputedStyle(bg).backgroundColor;if(c&&!/rgba\\(.*,\\s*0\\)|transparent/.test(c))break;c=''}var m=(c||'rgb(255,255,255)').match(/\\d+/g)||[255,255,255],dark=(+m[0]*299+ +m[1]*587+ +m[2]*114)/1000<128;t.style.background=dark?'#fff':'#1d1a24';t.style.color=dark?'#1d1a24':'#fff';requestAnimationFrame(function(){t.style.opacity=1;t.style.transform='translateX(-50%)'});clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0;t.style.transform='translateX(-50%) translateY(20px)'},2600)}
+document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-pv-scr-by],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-swiper-next],[data-pv-swiper-prev]'))return;var a=e.target.closest&&e.target.closest('a[href],button[type=submit],input[type=submit],form button,[class*="klaviyo-form"] button,button[class*="form-button"],.sqs-add-to-cart-button,.ps-add-to-cart-button,[data-add-to-cart],.sqs-block-button-element,.ps-block-button-element');
+var b=a?(/^(BUTTON|INPUT)$/.test(a.tagName)?a:null):(e.target.closest&&e.target.closest('button,[role=button],input[type=button]'));if(b&&/\\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\\b/i.test(((b.textContent||'').trim().replace(/\\s+/g,' ').slice(0,60)||b.value||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('aria-label')||''))){a=b;var buy=1}
+if(!a)return;
+if(!buy&&a.tagName==='A'&&a.matches('[data-action]')&&!a.matches('[data-folder-id],[data-folder],.header-nav-folder-title')&&!a.closest('[data-pv-actc]')){var h0=a.getAttribute('href')||'';if(h0&&h0[0]!=='#'&&!/^javascript:/i.test(h0)&&!a.hasAttribute('data-pv-internal')){e.preventDefault();var ch=0,mo=new MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t.nodeType!==1)t=t.parentElement;if(!t||!t.closest(SELF))ch=1}});mo.observe(document.body,{subtree:true,childList:true,attributes:true});setTimeout(function(){mo.disconnect();if(!ch)toast(LINK)},350)}return}
+if((!buy&&a.matches('[data-folder-id],[data-folder],.header-nav-folder-title,[data-action]'))||a.closest('[data-pv-actc]')){if(buy)shown(a);return}
+if(a.tagName!=='A'&&a.hasAttribute('aria-controls')&&(!buy||a.hasAttribute('data-pv-at'))){if(buy)shown(a);return}
 if(a.tagName==='A'){if(a.hasAttribute('data-pv-internal'))return;var h=a.getAttribute('href')||'';if(h===''||h[0]==='#'||/^javascript:/i.test(h))return;var u=new URL(h,location.href);if(u.origin===location.origin&&u.pathname===location.pathname&&u.hash)return}
 e.preventDefault();e.stopImmediatePropagation();toast(a.tagName==='A'?LINK:FORM)},true);
+function shown(a){var id=a.getAttribute('aria-controls'),g=id&&document.getElementById(id),P=[[.5,.5],[.9,.5],[.1,.5],[.5,.9]],at=function(p){return document.elementFromPoint(innerWidth*p[0],innerHeight*p[1])},h=g?0:P.map(at);if(id&&!g)return;setTimeout(function(){if(g){var q=g.querySelectorAll('*');for(var i=0;i<q.length&&i<400;i++){var r=q[i].getBoundingClientRect();if(r.width>40&&r.height>40&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth)return}}else for(var k=0;k<P.length;k++)if(at(P[k])!==h[k])return;toast(FORM)},500)}
 document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediatePropagation();toast(FORM)},true);
 })();</script>`;
 export const currentReplica = (html) => html.replace(/<script id="preserve-replica">[\s\S]*?<\/script>/, () => REPLICA_SCRIPT);
@@ -124,7 +130,7 @@ export function brandFontCss(fonts) {
 // The studio's Adobe kit, when a brand font comes from it.
 export const brandKit = (b) => (b?.fonts && typeof b.fonts.kit === 'string' && /^[a-z0-9]{4,20}$/.test(b.fonts.kit) ? b.fonts.kit : null);
 
-const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
+const PRESERVE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com https://fast.wistia.net https://iframe.mediadelivery.net; connect-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
 // Pages with an Adobe Fonts kit may load its stylesheet and fonts from Adobe (and Adobe's page-view counter).
 const withAdobe = (csp) => csp.replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://use.typekit.net https://p.typekit.net")
@@ -174,9 +180,23 @@ function areaBridge() {
     var best = null;
     for (var a = e; a && a !== document.body; a = a.parentElement) if (isPart(a) && seen(a) && !big(a)) best = a;
     if (best) return frameOf(best) || best;
+    var pic = pictureAt(x, y); if (pic) return frameOf(pic) || pic;
     if (big(e) || !seen(e)) return null;
     for (var c = e; c.parentElement && c.parentElement !== document.body && seen(c.parentElement) && !big(c.parentElement) && area(c.parentElement) <= 2.2 * area(c); c = c.parentElement) {}
     return frameOf(c) || c;
+  }
+  // The picture under a point when what the pointer hits is a see-through layer laid over it (an image block's link
+  // overlay, a hero's text layer, a picture the site set to ignore the pointer): the smallest picture that holds the
+  // point. Pictures couldn't be clicked on such sites (Jeremy, 2026-12-23: a hero and large images; a footer's badges).
+  function pictureAt(x, y) {
+    var best = null, ba = Infinity;
+    document.querySelectorAll('img,picture,video,canvas,svg').forEach(function (m) {
+      if (layer.contains(m) || m.ownerSVGElement) return;
+      var r = m.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom || !seen(m) || r.width * r.height >= ba) return;
+      best = m; ba = r.width * r.height;
+    });
+    return best;
   }
   // A part inside a sliding strip (a carousel's track behind its window) is replaced by that window, which stays
   // put while the cards slide (Jeremy, 2026-12-18). The window is the nearest box that clips its contents and holds
@@ -328,7 +348,7 @@ if(d.type==='preserve-pins'){document.querySelectorAll('.preserve-pin').forEach(
 if(d.type==='preserve-fonts'){var fs=document.getElementById('preserve-fonts');if(!fs){fs=document.createElement('style');fs.id='preserve-fonts';document.body.appendChild(fs)}fs.textContent=d.css||'';var al=document.getElementById('preserve-adobe-live');if(al)al.media=d.adobeLive===false?'not all':'all'}
 if(d.type==='preserve-scroll-to'){var mk=d.n&&[].filter.call(document.querySelectorAll('.preserve-pin'),function(x){return x.getAttribute('data-n')===String(d.n)})[0],b=mk||find(d.blockId);if(b)b.scrollIntoView({behavior:'smooth',block:'center'})}
 if(d.type==='preserve-show-font'){var q=function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'')},want=q(d.name).slice(0,6),hit=[];document.querySelectorAll('.preserve-font-hit').forEach(function(x){x.classList.remove('preserve-font-hit')});if(want){document.querySelectorAll('body *').forEach(function(el){if(!el.childNodes.length||![].some.call(el.childNodes,function(n){return n.nodeType===3&&n.textContent.trim()}))return;if(q(getComputedStyle(el).fontFamily.split(',')[0]).indexOf(want)===0){el.classList.add('preserve-font-hit');hit.push(el)}});if(!document.getElementById('preserve-font-css')){var st=document.createElement('style');st.id='preserve-font-css';st.textContent='.preserve-font-hit{outline:2px solid #e8a33d!important;outline-offset:2px}';document.head.appendChild(st)}if(hit[0])hit[0].scrollIntoView({behavior:'smooth',block:'center'})}}});
-P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop'},'*')})();</script>`;
+P.postMessage({type:'preserve-ready',layout:innerWidth<768?'mobile':'desktop',page:location.pathname},'*')})();</script>`;
 
 // Visitors' Tour and Talent (stored under the older key `credits`): the copy's notes (KV tour:<id>, written by the runner from the app's database) plus the
 // small tour script (R2 platform/tour.js). Not added in the app's frame, which draws its own pins.

@@ -6,7 +6,7 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -17,8 +17,9 @@ import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, owne
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot, playerRefuses, fillsItsBox, stillHtml } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
+import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
 import { animationData, playerSource } from './lottie.mjs';
 import { lighterPng } from './png-lighter.mjs';
 
@@ -294,7 +295,9 @@ async function embedStills(layout, pageUrl) {
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
       out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
     }
-    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue; }
+    // A frame held out of the flow that drew nothing: its empty box stays out of the flow (embed-still.mjs heldOutOfFlow).
+    const pin = (!shot || refused || st.max - st.min < 12) && box && !fill && !ruleOff('blankOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
+    if (!shot || refused || st.max - st.min < 12) { out.push({ src, file: null, w: Math.round(box?.width || 0), h: Math.round(box?.height || 0), ...(fill ? { fill } : {}), ...(refused ? { refused } : {}), ...(pin ? { pin } : {}) }); continue; }
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
@@ -490,6 +493,21 @@ for (const layout of ['desktop', 'mobile']) {
     $(el).find('.plyr').removeClass('plyr--error');
     videosWired++;
   }
+  // A silent film a Mux player starts by itself (video.mjs findMuxFilms): the files saved from its stream take the
+  // player's place, as a plain film that starts, loops and stays silent as the player's preview does. Without them
+  // (a signed stream, one the converter could not read) the player stays the still below. Harvey's previews were
+  // stills (custom-built sites, round 4, 2026-12-23).
+  if (!ruleOff('muxFilms')) {
+    let saved = null;
+    const has = (u) => { if (!saved) { try { saved = new Set(Object.entries(JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'))).filter(([, e]) => e && e.status === 200 && e.type === 'video-file').map(([k]) => k)); } catch { saved = new Set(); } } return saved.has(u); };
+    for (const el of $(MUX_SEL).toArray()) {
+      const id = $(el).attr('playback-id') || '', mb = muxBase(id);
+      if (!findMuxFilms($.html(el)).length || !has(videoUrl(mb, vidW, 'mp4'))) continue;
+      const vb = mb.replace(/^https?:\/\//, `/${VARIANT}/x/`), file = (ext) => `${base}${vb}preserve-${vidW}.${ext}`;
+      $(el).replaceWith(`<video autoplay muted${$(el).is('[loop]') ? ' loop' : ''} playsinline webkit-playsinline preload="none" data-pv-defer poster="${file('jpg')}" style="display:block;width:100%;height:100%;object-fit:cover"><source data-pv-src="${file('webm')}" type="video/webm"><source data-pv-src="${file('mp4')}" type="video/mp4"></video>`);
+      videosWired++; stills.push({ layout, src: 'mux film', replaced: true });
+    }
+  }
   // Web-component widgets photographed during capture (see capture.mjs shadowStills): the picture takes their place.
   for (const el of $('[data-preserve-still]').toArray()) {
     const f = path.join(siteDir, 'stills', $(el).attr('data-preserve-still'));
@@ -504,8 +522,13 @@ for (const layout of ['desktop', 'mobile']) {
     // A block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills) keeps its own box, so it stays
     // where the layout puts it and pins, tour stops and credits still find it; only what's inside is replaced.
     if ($(el).is('[data-preserve-pin-still]')) { $(el).removeAttr('data-preserve-still').removeAttr('data-preserve-pin-still').empty().append(pic); stills.push({ layout, src: 'pinned block', replaced: true }); continue; }
-    $(el).replaceWith(pic);
-    stills.push({ layout, src: 'web component', replaced: true });
+    // A component whose own content is the site's page links (a menu) is noted on the picture that takes its place,
+    // for the check: a picture of a menu opens nothing, reacts to nothing and does not reflow, and a copy with its
+    // menu saved that way was passed as ready (Cranks and Coffee, Shopify working set, 2026-12-22).
+    const links = pageLinksIn($, el);
+    const noted = links >= 3 ? pic.replace('<img ', `<img data-pv-still-links="${links}" `) : pic;
+    $(el).replaceWith(noted);
+    stills.push({ layout, src: 'web component', replaced: true, ...(links >= 3 ? { links } : {}) });
   }
   // A box filmed during capture because no recorder could replay what it plays (box-films.mjs): the film of one
   // round lies over the box and plays on; what was inside keeps its room but is not shown.
@@ -547,7 +570,10 @@ for (const layout of ['desktop', 'mobile']) {
       srcs.push(`<source src="a/${fn}" type="${type}">`);
     }
     if (srcs.length) {
-      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
+      // A film of a see-through drawing is solid where the drawing was clear: it is trimmed to the part that was ever
+      // drawn on (capture.mjs canvasFilms notes the clear edges), so what the page shows around it is seen again.
+      const fc = ($(el).attr('data-preserve-film-clip') || '').split(' ').map(Number), trim = fc.length === 4 && fc.every((n) => n >= 0 && n < 100) && fc.some(Boolean) ? `;clip-path:inset(${fc.map((n) => n + '%').join(' ')})` : '';
+      $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none${trim}" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
       stills.push({ layout, src: 'canvas film', replaced: true });
       continue;
     }
@@ -574,7 +600,7 @@ for (const layout of ['desktop', 'mobile']) {
       if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
-      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');

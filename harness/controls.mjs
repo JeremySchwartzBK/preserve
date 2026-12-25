@@ -25,7 +25,7 @@ export const PRESS_REACT = 0.05;     // share of the window that must change aft
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
-const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop))\b/i;
+const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
@@ -44,6 +44,11 @@ function bare(a, r) {
   const px = (x, y) => { const i = (Math.min(a.height - 1, Math.max(0, y)) * a.width + Math.min(a.width - 1, Math.max(0, x))) * 4; return [a.data[i], a.data[i + 1], a.data[i + 2]]; };
   const cs = [px(r.x + 2, r.y + 2), px(r.x + r.w - 3, r.y + 2), px(r.x + 2, r.y + r.h - 3), px(r.x + r.w - 3, r.y + r.h - 3)];
   const bg = [0, 1, 2].map((k) => cs.map((c) => c[k]).sort((p, q) => p - q)[1]);
+  // Bare background shows at the corners themselves: where fewer than three of the four are that colour, the corners
+  // are pictures (one slide gliding out as the next glides in, each reaching its edge), and whatever in them happens
+  // to share a corner's colour is not a gap. Primitive Skate's hero read "62% bare mid-move" for a dark slide arriving
+  // beside a photograph, in a copy that glides just as the live page does. PRESERVE_OFF=bareCornersAgree
+  if (!ruleOff('bareCornersAgree') && cs.filter((c) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) <= PX).length < 3) return 0;
   let n = 0, c = 0;
   for (let y = Math.max(0, r.y); y < Math.min(a.height, r.y + r.h); y += 3)
     for (let x = Math.max(0, r.x); x < Math.min(a.width, r.x + r.w); x += 3) {
@@ -68,6 +73,10 @@ const FIND = (start) => {
     const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
     if (e.closest(`header, #header, .header, nav, footer, ${buy ? '' : 'form, '}[class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo]`)) continue;
     if (e.parentElement?.closest('[data-pv-ctl]')) continue;   // the button, not the arrow drawn inside it
+    // A map's own buttons (zoom, full screen, the map's kind) are part of the map, which a copy shows as it stood: the
+    // live map opens over the whole window on "Toggle fullscreen view" and the copy's does not, and Portsmouth Golf
+    // Centre's copy was held for that button alone (Webflow working set, 2026-12-23). PRESERVE_OFF=mapControls.
+    if (!window.__pvMapCtl && e.closest('.gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container')) continue;
     if (e.querySelector('button, [role="button"], a[href]')) continue;   // a wrapper around the buttons, not one
     // An arrow drawn beside the words of a link to another page is the link's own mark, not a control ("Learn More ->"):
     // on the live page a press starts the link's hover move, in the copy it shows the note, and Zalcore's seven card
@@ -75,6 +84,14 @@ const FIND = (start) => {
     // So is an arrow picture laid over a card that is one link, words or none (dgdm.fr's article cards), unless it is a button.
     const link = !buy && e.parentElement?.closest('a[href]');
     if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
+    // A link to another page drawn with an arrow mark of its own ("All articles" with class icon-top-right-arrow) is
+    // no slide arrow either: on the live page the site's router swaps the whole page in on a press, which read as the
+    // part moving 99%, while the copy shows its note, and Anduril was held for it (custom-built sites, round 9,
+    // 2026-12-25). Only a link whose own words are not next / previous. PRESERVE_OFF=arrowLinkWords
+    if (!buy && !window.__pvArrowLinkOk && e.matches('a[href]') && !/^(#|javascript:|$)/.test(e.getAttribute('href') || '')) {
+      const say = (e.textContent || '').trim().replace(/\s+/g, ' ');
+      if (/[a-z]{3}/i.test(say) && !/^(next|prev(ious)?|forward|back(ward)?)\b/i.test(say)) continue;
+    }
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
     // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
@@ -85,7 +102,17 @@ const FIND = (start) => {
     // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
     // copy was held for the dot of the slide already on show (2026-12-22).
     const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
-    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // An arrow whose words hold both sides (Flickity's shared class "flickity-prev-next-button" on its "next" arrow) goes
+    // to the side its label, or else its own class word, says: Bridgewater's next arrows were read as previous ones, so
+    // the check compared each with the copy's previous arrow and pressed it as one (custom-built sites, round 7,
+    // 2026-12-24); the copy's capture already reads them so (arrowBothSides). PRESERVE_OFF=arrowBothSidesCheck
+    let back = /prev|back|left/i.test(w);
+    if (back && /next|forward|right/i.test(w) && !window.__pvNoArrowBoth) {
+      const lab = `${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`, cls = ` ${String(e.getAttribute('class') || '').toLowerCase()} `;
+      const lb = /prev|back|left/i.test(lab), ln = /\bnext\b|forward|right/i.test(lab), cb = / (prev|previous|left|back) /.test(cls), cn = / (next|right|forward) /.test(cls);
+      if (lb !== ln) back = lb; else if (cb !== cn) back = cb;
+    }
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (back ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
@@ -121,6 +148,7 @@ const FIND = (start) => {
     const vw = innerWidth, vh = innerHeight;
     for (const e of document.querySelectorAll('body *')) {
       if (e.dataset.pvCtl != null || /^(INPUT|SELECT|TEXTAREA|LABEL|VIDEO|AUDIO|IFRAME|OPTION|SVG|PATH)$/i.test(e.tagName)) continue;
+      if (!window.__pvMapCtl && e.closest('.gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container')) continue;   // a map's own buttons (see above)
       // Pressable by what it is (a button, a tab, a link to a place on this page) or by the hand cursor the page gives
       // it. A site that draws its own cursor shows none at all, so the cursor can't be the only sign.
       const named = e.matches('button, [role="button"], [role="tab"], summary, a[href^="#"]');
@@ -184,6 +212,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
+      if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
+      if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
@@ -210,22 +241,47 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
           const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
+          // Bringing a button into view can slide the row it sits in: the row goes back where it stood afterwards, or
+          // its arrow, pressed later at the row's end, rightly does nothing here while the live row, never touched,
+          // moves (Tilezone's product row: six "Quick look" buttons, the last two beyond the row's edge; "moves it on
+          // the live page (43%), not in the copy (0%)", 2026-12-23). PRESERVE_OFF=buyRowsBack
+          const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
+          const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
           await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+          // A button that cannot be reached where it stands, on a slide of a row that has not come round or outside the
+          // window after all, is not pressed: the press would land on whatever lies there, and "no note" would be said
+          // of a button no visitor can press yet. Primitive Skate's product rows hold twelve "Add To Cart" buttons,
+          // four on show; the other slides' buttons read "does nothing" seven times over, while each shows the note
+          // when pressed by hand (2026-12-24). PRESERVE_OFF=buyReachable
+          if (!ruleOff('buyReachable') && !(await h.evaluate((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            if (!(r.width && r.height) || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+            const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); }).catch(() => true))) { await rowsBack(); continue; }
           // (A press that did not land, on a machine busy with other copies, is not a button without a note: one more
           // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
           // the next, 2026-12-22.)
           let note = false;
+          // A buy button whose press opens a window the capture recorded (a "Quick look" with the real product in it)
+          // has answered the press: the window is the answer, and no note is due. Tilezone's first "Quick look" was
+          // held for it, and the five after it too, pressed with that window still in the way (2026-12-24). A window
+          // here is something new at the window's middle that sits in a pinned layer. PRESERVE_OFF=buyOpensWindow
+          const mid = (set) => page.evaluate((set) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (set) { window.__pvMid = e; return false; }
+            const was = window.__pvMid; if (!e || e === was) return false;
+            for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
+            return false; }, set).catch(() => false);
           for (let t = 0; t < 2 && !note; t++) {
+            if (!ruleOff('buyOpensWindow')) await mid(true);
             await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700 + t * 800);
             note = page.url() === before && await page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+            if (!note && page.url() === before && !ruleOff('buyOpensWindow') && await mid(false)) { note = true; await page.keyboard.press('Escape').catch(() => {}); await sleep(400); if (await mid(false)) { await h.click({ timeout: 2000, force: true }).catch(() => {}); await sleep(400); } }
           }
           out.buy.push({ label: c.label, at: c.at, note });
           await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#preserve-replica-note, [data-preserve-replica]')?.remove()).catch(() => {});
+          await rowsBack();
         }
         continue;
       }
@@ -254,9 +310,20 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (c.kind === 'dot' && dotOf[pk] && dotOf[pk] !== c) continue;
       const rk = c.kind === 'dot' && dotKey[pk] ? dotKey[pk] : c.key;
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > 1) continue;
-      const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`), p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
+      let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
       await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+      // Which dot is lit is asked again now, the moment before the press: a slideshow that moves on by itself has
+      // moved on since its dots were listed, minutes of other presses ago, on the live page and in the copy alike. The
+      // dot chosen then as "not lit" was the lit one by now, the press rightly did nothing, and the copy was held for
+      // a dot that works (WePropel again, 2026-12-23, once its dots were lit right). PRESERVE_OFF=dotLitNow
+      if (c.kind === 'dot' && dotOf[pk] && !ruleOff('dotLitNow')) {
+        const ns = found.filter((x) => x.kind === 'dot' && x.frame === c.frame && `${x.fkey}|${x.part}|dot` === pk).map((x) => x.n);
+        const n = await c.frame.evaluate((ns) => { for (const n of ns) { const e = document.querySelector(`[data-pv-ctl="${n}"]`); if (!e) continue;
+          const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
+          if (!on) return n; } return null; }, ns).catch(() => null);
+        if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
+      }
       const bb = await p.boundingBox().catch(() => null), vp = page.viewportSize();
       if (!bb) continue;
       const box = { x: Math.max(0, Math.round(bb.x)), y: Math.max(0, Math.round(bb.y)), w: Math.round(Math.min(bb.width, vp.width - Math.max(0, bb.x))), h: Math.round(Math.min(bb.height, vp.height - Math.max(0, bb.y))) };
@@ -264,13 +331,19 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       await hold(c.frame);
       const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
       const idle = changed(a, b, box);
+      const fr0 = await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => 0);
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in
+      // the film's box) has worked, though the check, which lets the copy reach nothing outside it, sees only the
+      // still behind an empty frame: Guardian Direct's ten story films play in the copy by hand, and the copy was held
+      // for "pressing play does nothing" (custom-built sites, rounds 7 to 9). PRESERVE_OFF=embedStartCounts
+      const fr1 = ruleOff('embedStartCounts') ? fr0 : await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => fr0);
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
@@ -300,7 +373,11 @@ export function compareControls(live, copy, prof) {
     }
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
-    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE)
+    // Where the live part itself shows bare background mid-move (a row of product cards on a plain backdrop), the
+    // share swings with the instant of each photo: Cranks and Coffee's row, moving alike on both pages, read 40% in
+    // the copy and 28% live and the copy was held (Shopify working set, 2026-12-23). The copy's share must then also
+    // be twice the live one. PRESERVE_OFF=gapTwice
+    else if (l.gap != null && c.gap != null && c.reacted >= CONTROL_REACT && c.gap - Math.max(0, l.gap) >= GAP_MORE && (ruleOff('gapTwice') || c.gap >= 2 * Math.max(0, l.gap)))
       lost['control-moves-differently'].push({ at, detail: `${prof}: after pressing ${l.kind} in ${where(k)}, ${Math.round(c.gap * 100)}% of the part shows bare background mid-move in the copy, ${Math.round(Math.max(0, l.gap) * 100)}% on the live page` });
     const ls = l.style || {}, cs = c.style || {};
     const thin = ls.strokeWidth > 0 && cs.strokeWidth > 0 && Math.abs(ls.strokeWidth - cs.strokeWidth) / ls.strokeWidth > 0.25;
@@ -308,6 +385,11 @@ export function compareControls(live, copy, prof) {
     const paint = (ls.color !== cs.color && ls.stroke === 'none') || ls.background !== cs.background || (ls.stroke !== 'none' && ls.stroke !== cs.stroke);
     const faint = Math.abs((ls.opacity ?? 1) - (cs.opacity ?? 1)) > 0.3;
     const base = k.split('|').slice(0, 3).join('|');
+    // A dot that is lit on one page and not on the other is not compared by its drawing: a slideshow that moves on by
+    // itself stands on another slide by the time each page is read, and many themes draw the lit dot wider or darker.
+    // Tilezone's second dot read as "size 44x24 vs 24x24", lit on one side only (Shopify held-back stores,
+    // 2026-12-23). The part's other dots, lit alike on both pages, are still compared. PRESERVE_OFF=dotLitLooks
+    if (l.kind === 'dot' && !l.on !== !c.on && !ruleOff('dotLitLooks')) continue;
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {

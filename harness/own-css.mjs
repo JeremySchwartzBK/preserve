@@ -19,9 +19,49 @@ import { execFileSync } from 'node:child_process';
 import * as cheerio from 'cheerio';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle } from './lib.mjs';
+import { launch, PROFILES, sleep, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, ENDLESS_MOTION_RECTS, addStyle, fullPageShot, otherPlatform } from './lib.mjs';
+
+// A slideshow that the owner's kept code runs with the real Swiper, and that turns by itself, is held on the slide it
+// is on while the looks are read. Our own players hold still here (__pvStill); the real one kept turning, a slide
+// every few seconds through minutes of reading, so the look of each dot and slide was read on a different slide each
+// time and written under whatever state happened to be tried then: one dot came out lit for good and the dot of the
+// slide on show unlit (wepropel.org's testimonials, a slide every 6 s; Dec 23). Switch: PRESERVE_OFF=holdRealSwipers.
+export const HOLD_REAL_SWIPERS = () => {
+  let n = 0;
+  for (const e of document.querySelectorAll('.swiper, .swiper-container, [data-pv-swiper]')) {
+    try { const a = e.swiper && e.swiper.autoplay; if (a && a.running) { a.stop(); n++; } } catch {}
+  }
+  return n;
+};
+// And it is put back on the slide it showed when the looks at rest were read, each time the window has been resized:
+// a real Swiper with settings per window width starts over when a width crosses one of them, on another slide than
+// before (wepropel.org's testimonials: on its third slide when the look at rest was read, on its first after the
+// other widths had been tried). Every look read after that carried the move as well: "with the menu open, dot 1 is lit
+// and dot 3 is not", and so for each state, and in the copy the dot of the slide on show was unlit while another was
+// lit for good. The first call notes where each one is; later calls put it back. Switch: PRESERVE_OFF=realSwiperPlace.
+export const REAL_SWIPERS_BACK = () => {
+  let n = 0;
+  for (const e of document.querySelectorAll('.swiper, .swiper-container, [data-pv-swiper]')) {
+    try {
+      const s = e.swiper; if (!s || typeof s.realIndex !== 'number') continue;
+      if (typeof e.__pvAt !== 'number') { e.__pvAt = s.realIndex; continue; }
+      if (s.realIndex === e.__pvAt) continue;
+      if (s.params && s.params.loop && typeof s.slideToLoop === 'function') s.slideToLoop(e.__pvAt, 0, false); else s.slideTo(e.__pvAt, 0, false);
+      n++;
+    } catch {}
+  }
+  return n;
+};
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { ruleOff } from './rules.mjs';
+
+// A page that loads itself again when its window changes width ("on resize, if the width changed, reload": a snippet
+// site builders paste in so their own code starts afresh) left in the middle of our work: every look at other widths
+// ended with "Execution context was destroyed", no styles of ours were written, and the copy kept the site's own
+// (greaterstudio.com and capitalgroupdc.com, Webflow, 2026-12-23). Once a page of ours has loaded, it stays: a move
+// of the whole page to any address is refused. PRESERVE_OFF=ownCssStay
+const stayPut = async (page) => { if (ruleOff('ownCssStay')) return; await page.route('**/*', (route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? route.abort('aborted') : route.fallback())).catch(() => {}); };
+
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -144,6 +184,8 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
+    if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(1200);
     // Unsplit: it still holds as many elements as the text as sent did (splitting always adds boxes).
@@ -160,11 +202,84 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   return n;
 }
 
+// Text the site's code split into lines (GSAP SplitText, SplitType, Webflow's own text splitting) is saved as one
+// box a line, broken where the lines fell at the width the copy was made at. On the live page the code splits again
+// at every width; in the copy, where that code is not kept, the boxes stood as saved: in a narrower window each
+// line wrapped inside its own box ("Operating one of Western / Australia's / most strategically located /
+// processing / facilities", Gylden Resources, working set 2026-12-23; held as own-stylesheet-mismatch 23% at two
+// widths). Such texts are marked (data-pv-lines = the width the copy was made at) and RELINE_SCRIPT, in the copy,
+// lays the words out again whenever the window is another width: it asks the browser where the words break in a
+// box as wide as the text's, then moves the words between the line boxes, adding boxes like the last or taking
+// some away. At the width the copy was made at the saved lines are left as they are.
+// A text counts when every part in it is a span or div named as a line (a class word "line", "line1", "lines")
+// that holds words and nothing laid out as a block; a text of one line only where the name also says "split".
+// PRESERVE_OFF=reline
+const LINE_CLASS = /(^|[\s_-])line(s|\d+)?([\s_-]|$)/i;
+const INLINE_IN_LINE = new Set(['span', 'div', 'a', 'em', 'strong', 'b', 'i', 'u', 'mark', 'small', 'sup', 'sub', 'br', 'wbr', 'code', 'abbr']);
+export const RELINE_SCRIPT = `<script id="preserve-reline">(function(){
+if(window.__pvNoReline)return;
+var LN=/(^|[\\s_-])line(s|\\d+)?([\\s_-]|$)/i;
+function cn(e){var c=e.className;return String(c&&c.baseVal!=null?c.baseVal:c||'')}
+function ownText(e){for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&n.nodeValue.trim())return true;return false}
+function leaf(b){while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0])))b=b.children[0];return b}
+function boxes(p){return [].slice.call(p.children)}
+function chain(b){var l=[b];while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0]))){b=b.children[0];l.push(b)}return l}
+function units(p){var per=[],u=[],at=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);k++}});per.push(k)});return{u:u,per:per,at:at}}
+// Where the words break when nothing holds them in lines: the line boxes are laid out as plain running text for a
+// moment, in the text's own place (so its width is whatever the page gives it there), and each word's line is read.
+function breaks(p,x){var B=boxes(p),was=[],sp=[];
+B.forEach(function(b,i){chain(b).forEach(function(e){was.push([e,e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);e.style.setProperty('display','inline','important')});if(i){var t=document.createTextNode(' ');p.insertBefore(t,b);sp.push(t)}});
+var g=[],last=null,r=document.createRange();
+try{x.at.forEach(function(a){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
+var m=(q.top+q.bottom)/2;if(last===null||Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2)){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
+sp.forEach(function(t){t.remove()});was.forEach(function(w){if(w[1])w[0].style.setProperty('display',w[1],w[2]);else w[0].style.removeProperty('display')});return g}
+function lay(p){if(!p.offsetWidth)return;var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
+if(g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]}))return;
+var B=boxes(p);while(B.length<g.length){var c=B[B.length-1].cloneNode(true);c.removeAttribute('id');c.removeAttribute('data-pv-at');[].forEach.call(c.querySelectorAll('[id],[data-pv-at]'),function(e){e.removeAttribute('id');e.removeAttribute('data-pv-at')});p.appendChild(c);B.push(c)}
+while(B.length>g.length)B.pop().remove();
+var k=0;B.forEach(function(b,i){var l=leaf(b);while(l.firstChild)l.removeChild(l.firstChild);var t='';
+for(var j=0;j<g[i];j++,k++){var y=u[k];if(typeof y==='string')t+=(t?' ':'')+y;else{if(t){l.appendChild(document.createTextNode(t+' '));t=''}else if(l.firstChild)l.appendChild(document.createTextNode(' '));l.appendChild(y)}}
+if(t)l.appendChild(document.createTextNode((l.firstChild?' ':'')+t))});p.__pvRelined=1}
+var P=[].slice.call(document.querySelectorAll('[data-pv-lines]'));if(!P.length)return;
+function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
+run();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(run);
+var tm,lw=innerWidth;addEventListener('resize',function(){if(innerWidth===lw)return;lw=innerWidth;clearTimeout(tm);tm=setTimeout(run,120)});
+})();</script>`;
+// -> how many texts were marked; the script is put in once, ahead of the copy's entrance player where there is one.
+export function relineMark($, width) {
+  if (ruleOff('reline')) return 0;
+  let n = 0;
+  const isLine = (el) => el.type === 'tag' && /^(span|div)$/.test(el.name) && LINE_CLASS.test($(el).attr('class') || '') && $(el).text().trim();
+  $('body *').each((_, el) => {
+    const e = $(el); if (e.attr('data-pv-lines') != null) return;
+    const kids = e.children().toArray(); if (!kids.length || !kids.every(isLine)) return;
+    // One line alone only where its name also says it is split text ("gsap_split_line", "split-line"): a single box
+    // with "line" in its name is too often something else (a reviews add-on's "line-shortener", an icon).
+    if (kids.length === 1 && !/split/i.test($(kids[0]).attr('class') || '')) return;
+    if (e.contents().toArray().some((c) => c.type === 'text' && c.data.trim())) return;
+    if (isLine(el) && e.parent().children().toArray().every(isLine)) return;   // a line's own wrapper inside a split text
+    // Words only: nothing in a line that is laid out as its own block, no pictures, no controls.
+    if (kids.some((k) => $(k).find('*').toArray().some((d) => !INLINE_IN_LINE.has(d.name)))) return;
+    if (e.closest('[data-pv-lines],[data-pv-split],[data-pv-swiper],[data-pv-gal]').length) return;
+    e.attr('data-pv-lines', String(width)); n++;
+  });
+  if (n && !$('#preserve-reline').length) { const rv = $('#preserve-reveal'); if (rv.length) rv.first().before(RELINE_SCRIPT); else $('body').append(RELINE_SCRIPT); }
+  return n;
+}
+export function relineFile(file, layout, report) {
+  if (ruleOff('reline') || !fs.existsSync(file)) return 0;
+  const src = fs.readFileSync(file, 'utf8'); if (!LINE_CLASS.test(src)) return 0;
+  const $ = cheerio.load(src); const n = relineMark($, PROFILES[layout].context.viewport.width);
+  if (n) { fs.writeFileSync(file, $.html()); if (report) report.relined = (report.relined || 0) + n; }
+  return n;
+}
+
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
+  relineFile(file, layout, report);
   const src = fs.readFileSync(file, 'utf8');
   const $m = cheerio.load(src);
   const els = elements($m);
@@ -180,14 +295,42 @@ async function layoutCss(base, stage, layout, report) {
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
+    // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read
+    // with the name already on another word than the saved page marks, and the rules written for one class switched
+    // at a time carried the word change as well. The owner's long timers (a second or more) do not run in this page,
+    // so it stays as it was saved; short ones, which finish the code's own setting up, run as usual. The owner's code
+    // asks for its timers through these two names (build.mjs wraps it so).
+    if (!ruleOff('holdOwnerTimers')) await ctx.addInitScript(() => {
+      window.__pvOwnerTimeout = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setTimeout(fn, ms, ...a); };
+      window.__pvOwnerInterval = function (fn, ms, ...a) { return +ms >= 1000 ? 0 : window.setInterval(fn, ms, ...a); };
+    });
+    // A copy the owner's code makes of a part of the page (a row of logos repeated to fill a strip that slides without
+    // end) is not that part: the number we know each part by (data-pz) was copied along with everything else, and the
+    // look read last under a number was the one kept, so a part took the look of its last copy. Securily's logo
+    // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
+    // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
+    // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
+    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // PRESERVE_OFF=pzNotCopied
+    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+      const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
+      const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
+      const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
+    if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
+    const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
+    await swipersBack();
     await page.evaluate(() => document.fonts.ready);
     await sleep(500);
     const W = PROFILES[layout].context.viewport.width, H = PROFILES[layout].context.viewport.height;
     // At rest: every entrance animation finished (our motion script plays them from the "not yet shown" state).
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
+    if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
     await page.addScriptTag({ content: ENGINE });
     // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
     // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
@@ -220,7 +363,17 @@ async function layoutCss(base, stage, layout, report) {
       if (adopted.length) report.adopted = adopted.length;
     }
     report.collected = await page.evaluate(() => window.__oc.collect());
-    const rest = await page.evaluate(() => window.__oc.capture());
+    // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
+    // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the
+    // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
+    // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
+    // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
+    const [rest, liveCls] = await page.evaluate((ids) => {
+      const r = window.__oc.capture(), c = {};
+      for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
+      return [r, c];
+    }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
+    for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
     // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
     const present = new Set(await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => +e.getAttribute('data-pz'))));
@@ -244,7 +397,7 @@ async function layoutCss(base, stage, layout, report) {
         if (w >= hi) break;
       }
       bps.sort((a, b) => a - b);
-      await page.setViewportSize({ width: W, height: H }); await sleep(250);
+      await page.setViewportSize({ width: W, height: H }); await sleep(250); await swipersBack();
     }
     const ranges = [];
     let start = lo;
@@ -259,7 +412,7 @@ async function layoutCss(base, stage, layout, report) {
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
-      await page.setViewportSize({ width: w, height: H }); await sleep(250);
+      await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
       const now = await page.evaluate(() => window.__oc.capture());
       const d = diffAll(rest, now);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
@@ -267,7 +420,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
       if (Object.keys(di).length) inlineWidth.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, di });
     }
-    await page.setViewportSize({ width: W, height: H }); await sleep(250);
+    await page.setViewportSize({ width: W, height: H }); await sleep(250); await swipersBack();
     report.widths = ranges.map(([a, z]) => `${a}-${z}`);
 
     // Reduced motion (people who ask their system for less movement).
@@ -520,6 +673,8 @@ async function layoutCss(base, stage, layout, report) {
     const ownerCls = await page.evaluate(() => {
       const s = new Set();
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
+      // The same asked of jQuery (addClass('is-visible'), removeClass('in out')): names written out, one or several.
+      for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/\.\s*(?:add|remove|toggle)Class\(\s*['"]([\w\s-]+)['"]/g)) for (const c of m[1].split(/\s+/)) if (c) s.add(c);
       // A carousel the owner's kept code runs with the real Swiper (the element carries .swiper): Swiper moves its marks
       // along (the slide in view, the ones beside it, the dot that is lit) and sites style by them (Volatus's trips: the
       // slide in view full size and clear, the rest smaller and faded, the card's text shown only on the one in view).
@@ -533,12 +688,16 @@ async function layoutCss(base, stage, layout, report) {
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate((C) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND]) => {
           const out = new Set();
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
             const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
-            if (kind && e.parentElement) for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz'));
+            if (kind && e.parentElement) { for (const x of e.parentElement.querySelectorAll(':scope > .' + CSS.escape(kind))) if (x.hasAttribute('data-pz')) out.add(+x.getAttribute('data-pz')); }
+            // With no name of its own to tell its kind by (a row of plain <b> words of which one is "is-visible"),
+            // the ones beside it are those with the same tag: each is shown with the name too, or only the one that
+            // carried it when the page was saved ever gets the look that goes with it. A dozen at most.
+            else if (!kind && !NO_PLAIN_KIND && e.parentElement) { let n = 0; for (const x of e.parentElement.children) if (x !== e && x.tagName === e.tagName && x.hasAttribute('data-pz') && n++ < 12) out.add(+x.getAttribute('data-pz')); }
             // The same part of the boxes beside its own: a row of tabs is often a list whose items each wrap one plain
             // link (list > item > paragraph > link), so the links are not side by side and carry no class of their own.
             // Only the tab lit when the page was saved, and one the recorder happened to press, got the lit look; the
@@ -556,7 +715,7 @@ async function layoutCss(base, stage, layout, report) {
             }
           }
           return [...out].slice(0, 40);
-        }, C);
+        }, [C, ruleOff('plainKind')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);
@@ -662,23 +821,28 @@ async function layoutCss(base, stage, layout, report) {
     // data-pv-tps): the page at each stop other than the saved one, with that stop's class names and words on every
     // marked part, its look written as rules keyed on that stop.
     const tparts = ruleOff('timedParts') ? null : await page.evaluate(() => { try { return JSON.parse(document.documentElement.getAttribute('data-pv-tparts')); } catch { return null; } });
+    // (A page with more than one round, tparts.more: each round's parts carry its number, g, and its stop is named on
+    // an attribute of its own, data-pv-tps1 and so on; each is gone through with the others at their saved stops.)
     if (tparts && tparts.n > 1) {
-      let rules = 0, shown = 0; const cur = ((tparts.cur | 0) % tparts.n + tparts.n) % tparts.n;
-      const put = (k) => page.evaluate((k) => { for (const e of document.querySelectorAll('[data-pv-tp]')) { try { const p = JSON.parse(e.getAttribute('data-pv-tp')); if (!p.s || !p.s[k]) continue;
-        for (const x of p.v || []) e.classList.toggle(x, p.s[k].includes(x)); if (p.t && typeof p.t[k] === 'string' && !e.children.length && e.textContent !== p.t[k]) e.textContent = p.t[k]; } catch {} } }, k);
+      let rules = 0, shown = 0; const rounds = [tparts, ...(Array.isArray(tparts.more) ? tparts.more : [])].filter((r) => r && r.n > 1);
+      const put = (k, g) => page.evaluate(([k, g]) => { for (const e of document.querySelectorAll('[data-pv-tp]')) { try { const p = JSON.parse(e.getAttribute('data-pv-tp')); if (!p.s || !p.s[k] || (p.g | 0) !== g) continue;
+        for (const x of p.v || []) e.classList.toggle(x, p.s[k].includes(x)); if (p.t && typeof p.t[k] === 'string' && !e.children.length && e.textContent !== p.t[k]) e.textContent = p.t[k]; } catch {} } }, [k, g]);
       const drift = diffAll(rest, await capture());
       const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
-      for (let k = 0; k < tparts.n; k++) {
-        if (k === cur) continue;
-        await startObs(); await put(k); await sleep(60);
-        const ch = await endObs();
-        const d = diffAll(rest, await capture()); let any = false;
-        for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tps="${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; any = true; } }
-        if (any) shown++;
-        await revert(ch);
+      for (let g = 0; g < rounds.length; g++) {
+        const r = rounds[g], cur = ((r.cur | 0) % r.n + r.n) % r.n;
+        for (let k = 0; k < r.n; k++) {
+          if (k === cur) continue;
+          await startObs(); await put(k, g); await sleep(60);
+          const ch = await endObs();
+          const d = diffAll(rest, await capture()); let any = false;
+          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-tps${g || ''}="${k}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; any = true; } }
+          if (any) shown++;
+          await revert(ch);
+        }
+        await put(cur, g);
       }
-      await put(cur);
-      report.states.timedParts = { stops: tparts.n, shown, rules };
+      report.states.timedParts = { stops: tparts.n, shown, rules, ...(rounds.length > 1 ? { rounds: rounds.length } : {}) };
     }
 
     // Hover: each element a :hover rule can apply to, hovered in turn (it and its ancestors match :hover).
@@ -711,12 +875,19 @@ async function layoutCss(base, stage, layout, report) {
     const fontFaces = await page.evaluate(() => window.__oc.fontFaces());
 
     // Assemble. Elements styled alike share a class.
+    // A name the page already uses is passed over: the site's own classes stay on its parts (its code may look for
+    // them), so a rule written under one of them would dress every part that carries it. Art Explora has a class
+    // "z5" of its own (a stacking helper) on a call-to-action button, the copy's fifth shared look went to an arrow
+    // of an accessibility add-on, and the button took the arrow's rules: 20 px wide, pushed to the window's edge
+    // (Webflow working set, 2026-12-23). PRESERVE_OFF=ownNamesFree
+    const taken = new Set(ruleOff('ownNamesFree') ? [] : await page.evaluate(() => { const s = new Set(); for (const e of document.querySelectorAll('[class]')) for (const c of e.classList) if (/^[zu][0-9a-z]*$/.test(c)) s.add(c); return [...s]; }).catch(() => []));
+    let zn = 0; const zName = () => { let c; do c = 'z' + (zn++).toString(36); while (taken.has(c)); return c; };
     const sig = new Map(), classOf = {};
     let css = '';
     for (const i of Object.keys(rest).sort((a, b) => a - b)) {
       const key = Object.entries(rest[i]).map(([ps, d]) => ps + '|' + ser(d)).join('\n');
       if (!sig.has(key)) {
-        const cls = 'z' + sig.size.toString(36);
+        const cls = zName();
         sig.set(key, cls);
         for (const [ps, d] of Object.entries(rest[i])) css += `.${cls}${ps}{${ser(d)}}\n`;
       }
@@ -727,13 +898,22 @@ async function layoutCss(base, stage, layout, report) {
     // and each restyle of the page took seconds where the live site takes a hundredth. The copy scrolled in jerks
     // and its check ran out its hour (mark01.design, Webflow round f3, 2026-12-22). Of like rules the last is the
     // one kept, so which rule wins where two apply stays as it was.
-    const adoptedRules = [];
+    const adoptedRules = [], adoptedAt = adopted.length ? new Map(els.map((el, i) => [el, i])) : new Map();
     for (const g of adopted) {
       const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
       const root = `.u${g.p}>${name(g.tag, g.cls)}`;
       unique.add(g.p);
       for (const [ps, d] of Object.entries(rest[g.i] || {})) adoptedRules.push(`${root}${ps}{${ser(d)}}\n`);
-      for (const s of g.sub) if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`);
+      // Each part inside is named by the way down to it, with the names it carries now. (Until 2026-12-22 only a part
+      // with a class name of its own got a rule, written as "anywhere inside": the quote's words in a plain
+      // blockquote and the name in a plain <b> came out in the browser's default look.) Every step is named, so
+      // a part that carries one name more than its twin (the photo that is "on") outranks the twin's rule.
+      for (const s of g.sub) {
+        if (ruleOff('adoptedLiveNames')) { if (s.cls.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root} ${name(s.tag, s.cls)}${ps}{${ser(d)}}\n`); continue; }
+        const way = []; let top = false;
+        for (let x = els[s.j]; x; x = x.parent) { if (x === els[g.i]) { top = true; break; } const sx = g.sub.find((y) => y.j === adoptedAt.get(x)); way.unshift(name(x.tagName, sx ? sx.cls : [])); }
+        if (top && way.length) for (const [ps, d] of Object.entries(rest[s.j] || {})) adoptedRules.push(`${root}>${way.join('>')}${ps}{${ser(d)}}\n`);
+      }
     }
     {
       const last = new Map(adoptedRules.map((r, k) => [r, k]));
@@ -924,7 +1104,9 @@ async function layoutCss(base, stage, layout, report) {
     }
     list.forEach((el, i) => {
       const e = $(el);
-      const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).map(rename);
+      // (A class of the site's that is the very name one of our own per-part rules is written under comes off: those
+      // names are numbered by part and cannot step aside.)
+      const cls = (e.attr('class') || '').split(/\s+/).filter(Boolean).filter((c) => !(taken.has(c) && /^u\d+$/.test(c) && unique.has(+c.slice(1)))).map(rename);
       const j = twin[i] ?? i;
       if (classOf[j]) cls.push(classOf[j]);
       if (unique.has(j)) cls.push('u' + j);
@@ -1002,11 +1184,20 @@ export async function shots(base, layout, name) {
     // and steady.mjs then freezes; 58-site re-run 2026-11-28). steady.mjs looks after code that builds parts.
     await ctx.route(/\.html(\?|$)/, async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
+      let body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
+      // A picture's address held in a custom property on a part ("--heading-image: url(a/x.webp)") and used by a rule
+      // in a stylesheet file is looked up from that file's folder by the browser, not the page's, and is not found
+      // (a/a/x.webp). Our own stylesheet writes the address into its rule, so the copy shows the picture as the live
+      // site does, and the first photo, under the site's files, did not: Workgroup's large heading, drawn through a
+      // picture, was missing from it, 1.19% of the page at 1024, and a copy that was right was held (Shopify held-back
+      // stores, 2026-12-23). In both photos such an address is written whole. Not Squarespace until a site check
+      // there. PRESERVE_OFF=ownCssVarUrls
+      if (otherPlatform() && !ruleOff('ownCssVarUrls')) body = body.replace(/(--[\w-]+\s*:\s*url\((?:'|&quot;|&#39;)?)(a\/[^)'&\s]+)/g, (m, a, u) => `${a}${base}/${u}`);
       await route.fulfill({ response: res, body });
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/${name}`, { waitUntil: 'load', timeout: 60000 });
+    await stayPut(page);
     // Every image loaded before the photo, so lazy loading can't make the two differ.
     await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 15000)), Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }); }))]));
     // Animated pictures (GIFs saved as animated WebP) held on their first frame in both photos: otherwise each photo
@@ -1034,14 +1225,33 @@ export async function shots(base, layout, name) {
     });
     // Endless animations at their start in both photos (Second Story's sliding strip of pictures, Nov 18 showcase re-run).
     await page.evaluate(PAUSE_LOOPS, 'start').catch(() => 0);
+    // Entrance animations that have ended stay ended: a part whose box comes and goes (a full-page photo changes the
+    // window for a moment) starts its animation again from the start, and the photo caught Labaton's top bar faded out
+    // under the site's stylesheet but not under ours, whose replay of it had already finished: "own stylesheet
+    // mismatch" over a stylesheet that was right (custom-built sites, round 2, 2026-12-22). Ended, they now take no time.
+    // PRESERVE_OFF=ownCssEndedStay
+    if (!ruleOff('ownCssEndedStay')) await page.evaluate(() => {
+      for (const a of document.getAnimations()) {
+        const t = a.effect && a.effect.getTiming && a.effect.getTiming(), e = a.effect && a.effect.target;
+        if (!t || t.iterations === Infinity || a.playState !== 'finished' || !e || !e.style || !a.animationName) continue;
+        e.style.setProperty('animation-duration', '0s', 'important'); e.style.setProperty('animation-delay', '0s', 'important');
+      }
+    }).catch(() => 0);
     // Transitions off once the page has settled: a full-page photo resizes the window for a moment, sizes written with
     // the window width change, and text with a transition is caught part way through, at a different point each time
     // (Back Bipoc's hover list, 2-4% apart between two photos of the same copy; gap row 128). Settled parts don't move.
     await addStyle(page, '*,*::before,*::after{transition:none!important}');
     await ready(); await sleep(300);
+    // On other platforms the photo is taken the way the check takes its own (lib.mjs fullPageShot): the browser tells
+    // the page its window changed as it takes a photo taller than the window, and an entrance that starts over on
+    // that message is taken to its end. Dash Brand's pictures (a one-second "lazyanimation" wipe) started over at each
+    // photo under the store's stylesheet and not under ours, so the first showed empty boxes where the second showed
+    // the pictures, 6.45% of the page, and a copy that was right was held (Shopify held-back stores, 2026-12-23).
+    // Not Squarespace until a site check there. PRESERVE_OFF=ownCssPhotoResize
+    const full = () => (otherPlatform() && !ruleOff('ownCssPhotoResize') ? fullPageShot(page) : page.screenshot({ fullPage: true }));
     // A full-page photo can itself make images reload; take it until two in a row agree.
-    let shot = await page.screenshot({ fullPage: true });
-    for (let k = 0; k < 3; k++) { await ready(); await sleep(500 + 500 * k); const again = await page.screenshot({ fullPage: true }); if (again.equals(shot)) break; shot = again; }
+    let shot = await full();
+    for (let k = 0; k < 3; k++) { await ready(); await sleep(500 + 500 * k); const again = await full(); if (again.equals(shot)) break; shot = again; }
     // Where parts that an endless animation keeps moving show (lib.mjs ENDLESS_MOTION_RECTS): left out of the comparison
     // of the two photos. Set back to their start they still need not sit alike: the part may be moved by the page's own
     // animation under one stylesheet and by our recorded replay of it under the other, and the two begin a hair apart.
@@ -1054,8 +1264,8 @@ export async function shots(base, layout, name) {
     for (const w of EXTRA_WIDTHS[layout]) {
       await page.setViewportSize({ width: w, height: H0 }); await sleep(400);
       await ready(); await sleep(300);
-      let s = await page.screenshot({ fullPage: true });
-      for (let k = 0; k < 2; k++) { await ready(); await sleep(500); const again = await page.screenshot({ fullPage: true }); if (again.equals(s)) break; s = again; }
+      let s = await full();
+      for (let k = 0; k < 2; k++) { await ready(); await sleep(500); const again = await full(); if (again.equals(s)) break; s = again; }
       out.widths[w] = s; out.masks[w] = await moving();
     }
     await page.setViewportSize({ width: W0, height: H0 }); await sleep(400);
@@ -1123,7 +1333,28 @@ export async function ownCss(stage) {
   const DEAD = process.env.PRESERVE_PLATFORM === 'shopify' ? /\.(css|woff2?|ttf|otf|js|mjs)$/ : /\.(css|woff2?|ttf|otf)$/; // Shopify prototype: the theme's scripts too
   for (const f of fs.readdirSync(path.join(stage, 'a'))) if (DEAD.test(f) && !f.startsWith('alt-') && !html.includes(f)) { fs.rmSync(path.join(stage, 'a', f)); removed++; }
   report.removedFiles = removed;
+  if (!ruleOff('lateStylesheet')) { const n = lateStylesheetsOff(stage); if (n) report.lateStylesheets = n; }
   return report;
+}
+
+// A script the copy keeps can write a stylesheet link into the page as it runs (a library that adds its own
+// stylesheet from a public file store: `head.innerHTML += '<link rel="stylesheet" href="...">'`). The copy has one
+// stylesheet, ours, which already holds the look of everything on the page, and no file for that link to fetch; the
+// text alone had the copy held for "a stylesheet of the site's left" (Capital Group, a Wolf and Whale build,
+// 2026-12-23). In the script files beside the page, such a link is written as one that asks for nothing
+// (rel="preserve-off"): the script runs as before, the page it writes into is unchanged, no request is made.
+// -> how many links were changed. PRESERVE_OFF=lateStylesheet leaves the files alone.
+export function lateStylesheetsOff(stage) {
+  const dir = path.join(stage, 'a'); let n = 0;
+  if (!fs.existsSync(dir)) return 0;
+  for (const f of fs.readdirSync(dir)) {
+    if (!/\.m?js$/.test(f) || /\.b64\.js$/.test(f)) continue;
+    const file = path.join(dir, f), t = fs.readFileSync(file, 'utf8');
+    if (!/<link\b/i.test(t)) continue;
+    const out = t.replace(/(<link\b[^>]*?\brel=\\?["']?)stylesheet/gi, (m, pre) => { n++; return pre + 'preserve-off'; });
+    if (out !== t) fs.writeFileSync(file, out);
+  }
+  return n;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

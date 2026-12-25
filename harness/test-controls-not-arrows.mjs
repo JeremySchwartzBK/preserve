@@ -19,5 +19,34 @@ try {
   assert.equal(kinds.filter((k) => /^prev:/.test(k)).length, 1, JSON.stringify(kinds));
   assert.equal(kinds.filter((k) => /^next:/.test(k)).length, 1, JSON.stringify(kinds));
   assert.equal(kinds.length, 2, 'the badge and the preview link are not controls: ' + JSON.stringify(kinds));
+  // A map's own buttons are part of the map, not controls of the page (Portsmouth Golf Centre, 2026-12-23).
+  const q = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  const map = `<!doctype html><body><main><div class="gm-style" style="width:600px;height:400px;position:relative"><button class="gm-control-active gm-fullscreen-control" aria-label="Toggle fullscreen view" title="Toggle fullscreen view" style="width:40px;height:40px"></button>
+    <button aria-label="Zoom in" class="gm-control-active" style="width:40px;height:40px"></button></div>
+    <button class="video__play" aria-label="Play video" style="width:60px;height:60px"></button></main></body>`;
+  await q.setContent(map); await q.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  const m1 = (await q.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label);
+  assert.equal(m1.length, 1, 'only the film\'s play button is a control, the map\'s buttons are not: ' + JSON.stringify(m1));
+  await q.setContent(map); await q.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvMapCtl = 1');
+  const m0 = (await q.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label);
+  assert.equal(m0.length, 3, 'with the rule off the map\'s buttons are taken for controls again: ' + JSON.stringify(m0));
+  // Flickity's arrows share the class "flickity-prev-next-button": the next one is a next arrow, by its label, and
+  // a previous one by its own (Bridgewater, custom-built sites, round 7, 2026-12-24). PRESERVE_OFF=arrowBothSidesCheck.
+  const fl = `<!doctype html><body><main><button class="flickity-button flickity-prev-next-button previous" aria-label="Previous" style="width:40px;height:40px">&lt;</button>
+    <button class="flickity-button flickity-prev-next-button next" aria-label="Next" style="width:40px;height:40px">&gt;</button></main></body>`;
+  const r = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await r.setContent(fl); await r.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label).sort(), ['next:>', 'prev:<'], 'each Flickity arrow is read by its own side');
+  await r.setContent(fl); await r.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvNoArrowBoth = 1');
+  assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind).sort(), ['prev', 'prev'], 'with the rule off both read as previous again');
+  // A link to another page drawn with an arrow mark ("All articles", class icon-top-right-arrow) is no slide arrow; a
+  // link that says "Next" still is (Anduril, custom-built sites, round 9, 2026-12-25). PRESERVE_OFF=arrowLinkWords.
+  const al = `<!doctype html><body><main><a class="LinkButton icon-top-right-arrow link" href="/news" style="display:inline-block;width:120px;height:24px">All articles</a>
+    <a class="slider-arrow next" href="/page/2" style="display:inline-block;width:60px;height:24px">Next</a></main></body>`;
+  const t = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await t.setContent(al); await t.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await t.evaluate(FIND, 0)).map((c) => c.label), ['Next'], 'the page link is not an arrow, the "Next" link is');
+  await t.setContent(al); await t.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvArrowLinkOk = 1');
+  assert.equal((await t.evaluate(FIND, 0)).length, 2, 'with the rule off the page link is an arrow again');
   console.log('ok');
 } finally { await b.close(); }

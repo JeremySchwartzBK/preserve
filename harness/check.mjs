@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
@@ -436,7 +436,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // Parts that come in as they are scrolled to (slide or fade in, an underline drawn under a heading): where each
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
-    const LOOK = (below) => {
+    const LOOK = (arg) => {
+      const [below, replaced] = Array.isArray(arg) ? arg : [arg, true];
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       // The one picture that fills this part, if that is what it holds.
       const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
@@ -459,7 +460,25 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         if (e.__pvPin) continue;
         // (Whether such a drawn edge can change gradually at all: with no transition and no animation of its own, a
         // change of it happens in one instant. See "boot" below.)
-        let pa = '', paStill = true; for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+        // (Nor a small mark over a picture's frame, there until the picture has arrived: a lazy loader's spinner. Twenty-four
+        // of them going away read as parts "drawn in" on New York Cares, whose copy, its pictures simply there, had lost
+        // nothing: custom-built sites, round 2, 2026-12-22.)
+        const frame = e.tagName === 'IMG' || (e.getElementsByTagName('img').length + e.getElementsByTagName('video').length + e.getElementsByTagName('iframe').length === 1);
+        // (Nor any mark over such a frame while its picture is still on its way, whatever its size: over a small
+        // picture, the 48 by 48 faces in New York Cares' community cards, the spinner covers most of it and was read as
+        // six parts "drawn in" again: custom-built sites, round 4, 2026-12-23.)
+        // (Or still marked as on its way by the loader, a moment after it has arrived: Blazy's "is-b-loading" stays on New
+        // York Cares' face frames, its 30 px mark still up, until its own script catches up: custom-built sites, round 5.)
+        const LOADING = /(^|[\s_-])(is-)?(b-)?(lazy)?loading($|[\s_-])/i, cn = (x) => String(x.className?.baseVal ?? x.className ?? '');
+        const loading = frame && (() => { const m = e.tagName === 'IMG' ? e : e.querySelector('img,video'); return !!m && (LOADING.test(cn(e)) || LOADING.test(cn(m)) || (m.tagName === 'IMG' ? !(m.complete && m.naturalWidth) : m.readyState < 2)); })();
+        // (Nor any edge on a picture, film or frame itself: such a part draws none, whatever its styles say. A
+        // stylesheet that names one for every picture made each lazy picture's edge "appear" the
+        // moment the picture arrived, since it is passed over while loading, and two Instagram tiles read as "drawn
+        // in": Little Cup Coffee, Shopify working set, 2026-12-23. PRESERVE_OFF=replacedNoEdge)
+        const noEdge = replaced && /^(IMG|VIDEO|IFRAME|CANVAS)$/.test(e.tagName);
+        let pa = '', paStill = true; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
+          // (Nor one that turns for ever, whatever its size: a loader's spinner.)
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) continue;
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
@@ -481,7 +500,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
       return [...m].map(([k, v]) => [k, v]);
     };
-    const looks = (below = 0) => page.evaluate(LOOK, below).then((a) => new Map(a)).catch(() => new Map());
+    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge')]).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
@@ -493,7 +512,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook(0));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
@@ -617,8 +636,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
+        // (A cell a playing film reaches into without filling half of it is noted too: see gate.mjs heldStill.)
+        const byVideo = !onVideo && vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.2 * bl.w * bl.h);
         const prev = out[bl.key];
-        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}) };
+        if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}), ...(byVideo || prev?.byVideo ? { byVideo: true } : {}) };
+        else if (byVideo && !prev.byVideo) out[bl.key] = { ...prev, byVideo: true };
       }
       // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
       // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
@@ -629,6 +651,19 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const round = await page.evaluate(() => (document.documentElement.hasAttribute('data-pv-tparts') ? [...document.querySelectorAll('[data-pv-tp]')].map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2) : [])).catch(() => []);
         const over = round.length ? cells.filter((bl) => round.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h)) : [];
         if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+      }
+      // The same for a slideshow the copy turns by itself (our players: data-pv-swiper with autoplay, data-pv-gal with
+      // auto): which cells a turn changes depends on the slides it goes between. Four quotes of different lengths
+      // turned every four seconds on Penti's phone page, in the copy exactly as on the live page; the row under the
+      // short ones changes only when the long one comes or goes, the look at the copy fell between two short ones,
+      // and the copy was held as frozen there (2026-12-23). Slideshow by slideshow: where one is seen turning in any
+      // cell it covers, all the cells it covers count. PRESERVE_OFF=selfPlayCells
+      if (isCopy && !ruleOff('selfPlayCells')) {
+        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].filter((e) => { try { const c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); return !!(c && (c.autoplay || c.auto)); } catch { return false; } }).map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
+        for (const m of shows) {
+          const over = cells.filter((bl) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h);
+          if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+        }
       }
       for (const bl of blocks) {
         const frac = paths(bl);
@@ -658,7 +693,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (!A.size) continue;
       const ch = Math.round(vh / MOTION_ROWS), cw = (await page.evaluate(() => innerWidth)) / MOTION_COLS;
       const slid = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[6] !== b[6];
-      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || a[3] !== b[3] || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // An edge a part draws itself (::before / ::after) is the same edge when all that differs is a width a fiftieth
+      // off or less: the live page grew a scrollbar a moment after it opened, a header's backdrop went from 1440 to
+      // 1426 px wide, and the header read as "drawn in", which the copy, with nothing to wait for, could not match
+      // (Alias Mae, its last finding, Shopify working set 2026-12-22). PRESERVE_OFF=edgeWidthNoise
+      const edgeSame = (x, y) => { if (x === y) return true; if (ruleOff('edgeWidthNoise')) return false; const A = x.split(';'), B = y.split(';'); if (A.length !== B.length) return false;
+        return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || !edgeSame(a[3], b[3]) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
       // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
@@ -683,10 +724,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (!i) for (const [k, b] of B) { if (!ruleOff('bootSnap') && snap(k, b)) { A.set(k, b); continue; }
         if (!ruleOff('bootFlip') && boot(k, b)) { A.set(k, early[1].get(k)); continue; } const M = early.find((m) => changed(m.get(k), b)); if (M) A.set(k, M.get(k)); }
       const cand = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && slid(A.get(k), b)).map(([k]) => k);
-      const linked = new Set();
+      const linked = new Set(); let dipped = false;
       if (cand.length) {
         // On the first screen the page is at its top, so there the quarter screen is down and back up.
         const q = Math.round(vh / 4) * (i ? 1 : -1);
+        if (!i) dipped = true;
         // The page is given time to get there: a busy live page answered the wheel late, and a look taken before it
         // had moved made every such part seem to stay put.
         const y0 = await page.evaluate(() => scrollY), reach = async (y) => { for (let t = 0; t < 15 && Math.abs((await page.evaluate(() => scrollY)) - y) > 2; t++) await sleep(80); await sleep(260); };
@@ -705,6 +747,14 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const seems = [...B].filter(([k, b]) => changed(A.get(k), b) && !changed(b, C.get(k)) && !linked.has(k) && !beside(b)).map(([k]) => k);
       const selfMoving = new Set();
       if (seems.length) for (let t = 0; t < 2; t++) { await sleep(1600); const D = await looks(0.3); for (const k of seems) if (D.has(k) && changed(C.get(k) || B.get(k), D.get(k))) selfMoving.add(k); ahead = D; }
+      // That quarter screen down and back on the first screen is our own scroll, and it brings in whatever waits just
+      // below the window: a part that came in then met the next screen already in place, and since the detour is only
+      // taken when the first screen has something to ask about, the live page and the copy could differ in nothing but
+      // that. Spence's tab headings, 92 px below a phone's first screen, were held as an entrance the copy had lost
+      // while the copy played it exactly as the live page does (Shopify working set, 2026-12-22). Such a part goes on
+      // to the next screen as it stood before the detour. Not Squarespace until a site check there. PRESERVE_OFF=dipKeepsAhead
+      if (dipped && otherPlatform() && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
+      if (process.env.PV_DEBUG_ENT_SEL) { const ks = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.__pvLk).filter(Boolean), process.env.PV_DEBUG_ENT_SEL).catch(() => []); for (const k of ks) console.log('ENTSEL screen', i, JSON.stringify({ a: A.get(k), b: B.get(k), c: C.get(k), linked: linked.has(k), self: selfMoving.has(k), beside: B.has(k) && beside(B.get(k)), cand: cand.includes(k) })); }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
@@ -828,6 +878,28 @@ export async function countBrokenImages() {
 // lazily has no current file until it comes near the screen (a row's later cards, off to the right on a phone): it
 // is waiting, not blank (Escale, Shopify round 2). One whose file is missing is counted by countBrokenImages.
 // Does the page show nothing at all: no words, no picture, film, drawing or frame, no box with a background of its own?
+// Runs in the page: true when the window cannot scroll (overflow hidden or clip reaches it from <html>, or from
+// <body> when <html> leaves it alone) although the page is at least 300 px taller than the window.
+// Pictures on show that stand where a component full of the site's page links stood: the link count of each.
+export function picturedLinks() {
+  return [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 20 && r.height > 8 && s.visibility !== 'hidden' && s.display !== 'none'; }).map((e) => +e.getAttribute('data-pv-still-links'));
+}
+export function lockedPage() {
+  const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
+  const lock = /hidden|clip/.test(h.overflowY) || (h.overflowY === 'visible' && /hidden|clip/.test(b.overflowY));
+  if (lock && Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 300) return true;
+  // Or the whole page held in one box pinned to the window, which only the site's own smooth-scrolling code would
+  // move: the window has nothing to scroll, so the page above did not count it as locked, and AvroKO's copy, which
+  // could not be scrolled at all, was flagged only for a layer left over it (2026-12-23). PRESERVE_OFF=heldPageLocked
+  if (window.__pvNoHeldLock || Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > innerHeight + 50) return false;
+  const words = (document.body.innerText || '').length; if (words < 200) return false;
+  for (const e of document.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+    if (getComputedStyle(e).position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < innerWidth * 0.8 || r.height < innerHeight + 300) continue;
+    if ((e.innerText || '').length >= words * 0.5) return true;
+  }
+  return false;
+}
 export function emptyPage() {
   const b = document.body; if (!b) return true;
   if ((b.innerText || '').trim()) return false;
@@ -938,8 +1010,14 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) consoleErrors.push(m.text().slice(0, 160)); });
   const out = { url, profile: profileName, spots: {} };
   await ctx.addInitScript(ANCHOR);
+  // Loads of a new document only: an address changed in place (history.replaceState) is no reload. Oscar Health's
+  // copy keeps a small owner script that writes a key into the address on opening, and the copy was failed as "keeps
+  // reloading itself" and never looked at (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=reloadsByLoad
   let navs = 0;
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) navs++; });
+  if (!ruleOff('reloadsByLoad')) { const cdp = await ctx.newCDPSession(page).catch(() => null);
+    if (cdp) { await cdp.send('Page.enable').catch(() => {}); const top = (await cdp.send('Page.getFrameTree').catch(() => null))?.frameTree?.frame?.id;
+      cdp.on('Page.navigatedWithinDocument', (e) => { if (!top || e.frameId === top) navs--; }); } }
   // Spots of one finding that land on the same place in a block are one spot, so no marker hides under another.
   const near = (a, b) => a.blockId === b.blockId && Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;
   const spot = (code, list) => { for (const p of list || []) { const cur = out.spots[code] || []; if (cur.length < 3 && !cur.some((q) => near(p, q))) out.spots[code] = [...cur, p]; } };
@@ -967,20 +1045,54 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
     const empty = await page.evaluate(emptyPage).catch(() => false);
     if (empty) out.loadError = 'the copy shows an empty page: no words and no pictures';
   }
+  // Nor a copy a visitor cannot scroll: a pop-up's lock saved on <html> or <body> (overflow hidden for the window)
+  // while the page runs on below it. Every probe here scrolls by script, which a lock does not stop, so Girlfriend
+  // Collective's copy, held at its first screen for anyone with a wheel or a finger, came out "ready" (Shopify round 4,
+  // seen by eye 2026-12-22). Other platforms for now, until a look over stored Squarespace copies.
+  if (isCopy && !out.loadError && otherPlatform() && !ruleOff('copyScrolls')) {
+    if (ruleOff('heldPageLocked')) await page.evaluate(() => { window.__pvNoHeldLock = 1; }).catch(() => {});
+    const locked = await page.evaluate(lockedPage).catch(() => false);
+    if (locked) out.loadError = 'the copy cannot be scrolled: the page is locked at its first screen';
+  }
   // Marketing overlays still on screen. (Squarespace 7.0 parallax backgrounds are fixed layers too, but design, as are
   // layers capture found pinned over the live page with its marketing overlays hidden: data-pv-fixed.)
+  if (ruleOff('overlaySeeThrough')) await page.evaluate(() => { window.__pvNoSeeThrough = 1; }).catch(() => {});
+  if (ruleOff('overlayEmptyHolder')) await page.evaluate(() => { window.__pvNoEmptyHolder = 1; }).catch(() => {});
   out.overlaysVisible = await page.evaluate((sels) => {
     const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
     const named = [...document.querySelectorAll(sels.join(','))].filter(vis).map((e) => e.className.toString().slice(0, 40));
     // Pinned layers owner code builds again when the page opens (steady.mjs restart: data-pv-fixed-ids on its script).
     const built = new Set([...document.querySelectorAll('script[data-pv-fixed-ids]')].flatMap((x) => x.getAttribute('data-pv-fixed-ids').split(' ')));
-    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; const r = e.getBoundingClientRect();
+    // Not one that cannot be seen or touched: inside a see-through holder (opacity is not handed down in the element's
+    // own style, so the test above passes it) and letting taps through. The backdrop of a site's own closed window,
+    // the same on the live page, held myUbiquity's copy (clean test of never-seen Webflow sites, 2026-12-23).
+    // PRESERVE_OFF=overlaySeeThrough (window.__pvNoSeeThrough)
+    const unseen = (e) => { if (window.__pvNoSeeThrough || getComputedStyle(e).pointerEvents !== 'none') return false; for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) if (+getComputedStyle(a).opacity <= 0.05) return true; return false; };
+    // An empty holder covers only what its parts paint: a pinned box that lets taps through and paints nothing itself
+    // (no fill, picture, edge or blur) is measured by the largest part inside it that shows something in the window.
+    // A site's own closed menu drawer, a window-sized clear holder whose panel is parked beside the window, the same
+    // on the live page, held myUbiquity's copy once the drawer was kept (2026-12-23).
+    // PRESERVE_OFF=overlayEmptyHolder (window.__pvNoEmptyHolder)
+    const onWin = (r) => Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const paints = (e, s) => !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(s.backgroundColor) || s.backgroundImage !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth) > 0 || s.boxShadow !== 'none'
+      || /^(img|video|canvas|svg|iframe|picture|input|textarea|select|button)$/i.test(e.tagName) || [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+    const emptyHolder = (e, s) => !window.__pvNoEmptyHolder && s.pointerEvents === 'none' && !paints(e, s);
+    const shownIn = (e) => { let m = 0, n = 0; for (const c of e.querySelectorAll('*')) { if (++n > 1500) return Infinity; const cs = getComputedStyle(c); if (!vis(c) || !paints(c, cs)) continue;
+      let seen = true; for (let a = c.parentElement; a && a !== e; a = a.parentElement) { const as = getComputedStyle(a); if (as.display === 'none' || as.visibility === 'hidden' && cs.visibility !== 'visible' || +as.opacity <= 0.05) { seen = false; break; } }
+      if (seen) m = Math.max(m, onWin(c.getBoundingClientRect())); } return m; };
+    const big = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e) || unseen(e)) return false; const r = e.getBoundingClientRect();
+      if (emptyHolder(e, s) && shownIn(e) <= innerWidth * innerHeight * 0.3) return false;
       // (The share of the window it covers: a cart or quick-view drawer parked beside the window, slid out with a transform until it is opened, covers none of it. Gaia Baby's three drawers held its copy, Shopify round 4, 2026-12-22.)
       const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
       return on > innerWidth * innerHeight * 0.3 && !e.closest('header,#header,.header,[data-pv-fixed]') && ![...built].some((id) => e.closest(`[id="${CSS.escape(id)}"]`)) && !/parallax/i.test(e.className.toString()); }).map((e) => 'fixed:' + e.className.toString().slice(0, 40));
     return [...named, ...big].slice(0, 5);
   }, OVERLAY_SELECTORS);
   if (out.overlaysVisible.length) spot('overlay-left', await page.evaluate((sels) => [...document.querySelectorAll(sels.join(','))].filter((e) => e.getBoundingClientRect().width > 0).slice(0, 3).map((e) => window.__preserveAnchor(e)), OVERLAY_SELECTORS));
+  // A picture standing where a component full of the site's page links stood (export-static.mjs notes the count).
+  if (isCopy && otherPlatform() && !ruleOff('picturedLinks')) {
+    out.picturedLinks = await page.evaluate(picturedLinks);
+    if (out.picturedLinks.length) spot('links-saved-as-picture', await page.evaluate(() => [...document.querySelectorAll('img[data-pv-still-links]')].filter((e) => e.getBoundingClientRect().width > 20).slice(0, 3).map((e) => window.__preserveAnchor(e))));
+  }
   await page.screenshot({ path: `${shotPrefix}-${profileName}.png` });
   // Squarespace video can't play in the capture browser (no H.264), so the live reference shows a blank or an error
   // where the copy plays its saved video. Those areas are left out of the picture comparison. So is a YouTube or Vimeo
@@ -1004,6 +1116,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   out.videoMask.push(...await page.evaluate(ANIMATED_IMAGE_RECTS).catch(() => []));
   // And parts an endless animation keeps moving (lib.mjs ENDLESS_MOTION_RECTS).
   out.videoMask.push(...await page.evaluate(ENDLESS_MOTION_RECTS).catch(() => []));
+  // And rows the copy's player keeps drifting (lib.mjs DRIFT_STRIP_RECTS).
+  if (!ruleOff('driftLeftOut')) out.videoMask.push(...await page.evaluate(DRIFT_STRIP_RECTS).catch(() => []));
   // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
   out.videoMask.push(...await page.evaluate(TIMED_PART_RECTS).catch(() => []));
   const stuck = stuckList.length;
@@ -1110,8 +1224,11 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
       const before = page.url();
       out.replicaNotice = 'fail';
       for (let i = 0; i < 3 && page.url() === before; i++) {
-        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {}); await sleep(500);
-        if (page.url() === before && (await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count())) { out.replicaNotice = 'pass'; break; }
+        await page.locator('[data-preserve-probe]').click({ timeout: 3000, force: true }).catch(() => {});
+        // (The note on a link that might have a stand-in comes a third of a second after the tap, later on a busy
+        // machine: looked for over a second and a half, not once at half a second; Buzzclear's cart icon, 2026-12-22.)
+        let seen = 0; for (let k = 0; k < 6 && !seen && page.url() === before; k++) { await sleep(250); seen = await page.locator('text=/viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/').count().catch(() => 0); }
+        if (page.url() === before && seen) { out.replicaNotice = 'pass'; break; }
       }
       if (out.replicaNotice === 'fail' && page.url() === before) spot('replica-notice-missing', [await page.locator('[data-preserve-probe]').evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
     } else out.replicaNotice = 'n/a';

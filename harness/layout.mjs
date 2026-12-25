@@ -141,9 +141,11 @@ const measure = () => {
         // section) is on the page at one moment and past its edge the next: the largest logo showing was Brother's
         // on the live page and Lenovo's in the copy, and the same strip read as "142×80 px, 213×80 on the live page"
         // (Workgroup Store, Shopify held-back stores, 2026-12-22). Such pictures are noted whole, showing or not.
+        // The copy's strip may be one our gallery player drifts (data-pv-gal with a drift) where the live one runs on a
+        // stylesheet animation: that is a gliding strip too (the same store, a day later, still held).
         if (q0.width >= 24 && q0.height >= 24 && !p.classList.contains('preserve-embed-still')) {
           let mv = false;
-          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
+          for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || /"drift":[1-9]/.test(x.getAttribute('data-pv-gal') || '') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
           if (mv) glide.push([Math.round(q0.width), Math.round(q0.height)]);
         }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
@@ -181,7 +183,12 @@ const measure = () => {
       }).filter(Boolean);
       // Content running past the window's edges (after the cuts above: only what would show on a wider window).
       let spill = 0;
-      for (const q of paint) spill = Math.max(spill, q.x + q.w - vw, -q.x);
+      // Past the window as the device has it: a phone page with something wider than the screen gets a wider layout
+      // window (innerWidth 481 on a 390 px phone) and can be dragged sideways; measured against that, the live page's
+      // own overhang read as none and the same picture in the copy, whose window stays 390, as 90 px cut off (Gaia
+      // Baby's banner picture, 2026-12-22).
+      const dw = Math.min(vw, document.documentElement.clientWidth || vw);
+      for (const q of paint) spill = Math.max(spill, q.x + q.w - dw, -q.x);
       b.spill = Math.max(0, Math.round(spill));
       b.paint = paint.slice(0, 120);
       b.clipped = clipped; // some of its text is hidden inside a strip or cropped box (a carousel): lines aren't compared

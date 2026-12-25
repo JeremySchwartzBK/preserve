@@ -16,4 +16,13 @@ const st = (id) => ({ slide: $(`#${id} > .swiper-wrapper > .swiper-slide`).toArr
 assert.deepEqual(st('auto'), { slide: 1, dot: 0, cur: 1 }, 'self-playing: first real slide (after the loop copy) and first dot: ' + JSON.stringify(st('auto')));
 assert.deepEqual(st('still'), { slide: 3, dot: 2, cur: 1 }, 'not self-playing: left as saved');
 assert.deepEqual(st('inner'), { slide: 2, dot: 1, cur: 1 }, 'a carousel inside a slide keeps its own state');
+// An upright one: opened on its first slide when our player plays it ("vert"), left alone when it does not.
+{
+  const up = (id, cfg) => car(id, cfg, 2).replace('class="swiper"', 'class="swiper swiper-vertical"');
+  const $ = cheerio.load(`<body>${up('ours', { autoplay: 6000, loop: true, vert: 1 })}${up('theirs', { autoplay: 6000, loop: true })}</body>`);
+  openOnFirst($);
+  const dot = (id) => $(`#${id} > .swiper-pagination > .swiper-pagination-bullet`).toArray().findIndex((e) => $(e).hasClass('swiper-pagination-bullet-active'));
+  assert.equal(dot('ours'), 0, 'an upright slideshow our player plays opens on its first slide');
+  assert.equal(dot('theirs'), 2, 'one our player does not play stays as saved');
+}
 console.log('swiper-open-first: ok');

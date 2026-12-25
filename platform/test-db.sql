@@ -448,5 +448,21 @@ update email_settings set paused = true;
 set role preserve_runner;
 select t.fails($$select start_by_email('z@designer.co', 'https://email-site-9.com/', '{}', 'ip7')$$, 'starts-paused');
 reset role;
+-- An email for each refinement that finishes (schema-refine-email.sql): off until turned on, the newest round only,
+-- once, never while our team has the Preserve.
+insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
+  ((select r->>'copy' from st1), 2, 'https://x.com/', 'needs-review', 2, now() - interval '5 minutes');
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: off by default');
+update email_settings set refine_emails_from = now() - interval '1 hour';
+select t.is((select kind || ' ' || round || ' ' || email from refine_email_outbox()), 'ready 1 new2@designer.co', 'refine email: round 1 ready');
+update copy set manual_review_at = now() where id = (select r->>'copy' from st1);
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: not while our team has it');
+update copy set manual_review_at = null where id = (select r->>'copy' from st1);
+select mark_refine_emailed((select job_id from refine_email_outbox()));
+select t.is((select count(*) from refine_email_outbox()), 0::bigint, 'refine email: sent once');
+insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
+  ((select r->>'copy' from st1), 3, 'https://x.com/', 'failed', 3, now() - interval '1 minute');
+select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
+update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
 \echo database rules: all checks pass

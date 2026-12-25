@@ -16,6 +16,9 @@ assert.ok(/aspect-ratio:600\/300/.test(flat) && !/position:absolute/.test(flat) 
 assert.equal(stillHtml({ file: null, w: 600, h: 300 }), '<div class="preserve-embed-blank" style="width:100%;max-width:600px;height:300px"></div>', 'an empty box in the flow: as before');
 assert.ok(!/cursor:pointer/.test(stillHtml({ file: 'a/x.webp', w: 600, h: 300, refused: true })), 'a film that cannot be started does not look pressable');
 assert.equal(stillHtml({ file: null, w: 0, h: 0 }), '');
+// A film that will not play here is marked, so picture comparisons leave its still out as they do a film (lib.mjs VIDEO_AREAS).
+assert.ok(/ data-pv-film=""/.test(stillHtml({ file: 'a/x.webp', w: 600, h: 300, refused: true })) && !/data-pv-film/.test(flat), 'only the still of a film that refuses is marked');
+{ const { VIDEO_AREAS } = await import('./lib.mjs'); assert.ok(VIDEO_AREAS.split(',').map((x) => x.trim()).includes('[data-pv-film]')); }
 
 const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const browser = await launch();

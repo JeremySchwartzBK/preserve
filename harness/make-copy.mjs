@@ -24,7 +24,7 @@ import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
 import { stripOff } from './rules.mjs';
-import { loadPins, loadAllPins, trustCheckedFixes } from './pins.mjs';
+import { loadPins, loadAllPins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
 import { autoFix, autoFixOn } from './autofix.mjs';
@@ -62,7 +62,10 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), id, ..
 const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
 // How long one page's capture and build may take. Twenty minutes until 2026-12-19: the slowest that finished in the
 // five days before took 16, and two heavy sites were stopped at 20 on both tries and never got a copy at all.
-const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 30;
+// Thirty until 2026-12-23: a very long page (Curia Consulting, 25 screens on a desktop, more on a phone) takes each
+// walk down the page two to three minutes a layout with nothing hanging, 33 minutes in all, was stopped at 30 and got
+// no copy; given the time it came out ready. PRESERVE_CAPBUILD_CAP_MIN=30 restores the old limit.
+const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 45;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
 function run(cmd, argv, timeoutMs) {
@@ -195,7 +198,7 @@ async function finish() {
     const mine = kept.filter((k) => (k.page || '') === p.path);
     if (mine.length) { const r = await step('kept-fixes', () => keepFixes(mine, { copyDir: p.stage, log })); if (p.path === '') job.keptFixes = r; else (job.keptFixesPages ||= {})[p.path] = r; }
     if (loadAllPins().length) {
-      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log }));
+      const fixed = await step('fix-pins', () => fixPins(loadAllPins(), { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'pin-fix'), log, savedPages: pages.map((q) => q.url) }));
       job.pinFixes.push(...fixed.filter((x) => x.fixed).map((x) => ({ block_id: x.block_id, at: x.at, fix: x.fix || null, fixed: x.fixed, ...(p.path ? { page: p.path } : {}) })));
     }
   });
@@ -263,7 +266,7 @@ try {
     }
     await finish();
     // A pin whose own fix was checked against the live page and kept counts as fixed (pins.mjs).
-    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); }
+    for (const p of pages) { const mine = job.pinFixes.filter((x) => (x.page || '') === p.path); if (p.verdict.info?.pins && mine.length) p.verdict.info.pins = trustCheckedFixes(p.verdict.info.pins, mine); if (p.verdict.info?.pins) p.verdict.info.pins = pressesNeedAFix(p.verdict.info.pins, mine); }
     for (const p of pages) await forPage(p, async () => {
       // The AI looks at each suspected issue before the person does: false alarms out, real ones in plain words (ai-vet.mjs).
       if (p.verdict.reasons?.some((r) => r.spots?.length)) {
@@ -275,7 +278,7 @@ try {
       // Before the person's first look, what the check found gets refinement's own fix, page-wide findings too
       // (autofix.mjs, Part C, Jeremy 2026-12-07, widened 2026-12-15). Fixed ones never reach review; the rest show as usual.
       if (!REFINING && autoFixOn() && p.verdict.reasons?.length) {
-        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log })); }
+        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log, savedPages: pages.map((q) => q.url) })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }
     });

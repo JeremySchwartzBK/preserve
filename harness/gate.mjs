@@ -11,7 +11,7 @@ import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
-import { resizeCheck } from './resize.mjs';
+import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
 import { probeControls, compareControls } from './controls.mjs';
@@ -26,9 +26,25 @@ import { rulesRecord, ruleOff } from './rules.mjs';
 // on the live page and 1.4% in the copy, where it starts as it comes into view and so is at another point of its
 // round when looked at (Advalo, phone, 2026-12-22). Half of what counts as moving is enough here.
 // PRESERVE_OFF=stillMeansStill: only what counts as moving.
+// Nor the edge of something that moves in the copy too: a square of the window that barely moves on the live page
+// (under twice what counts as moving, and not under a film) is not held when the copy moves in a square touching it.
+// A slow shape drifting over Kelly Agency's first screen moved in the same squares on both, and its rim reached one
+// square more in the live page's look (2.7% of it) than in the copy's, then the other way round on the next look
+// (Webflow working set, 2026-12-23). PRESERVE_OFF=edgeOfMotion
 export const heldStill = (liveM, copyM) => {
   const stirs = (m) => !!m && (m.moving || (!ruleOff('stillMeansStill') && m.frac >= 0.01));
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]));
+  const edge = (k, m) => {
+    const c = /^cell:(\d+):(\d+)$/.exec(k); if (!c || ruleOff('edgeOfMotion') || m.overVideo || !(m.frac < 0.04)) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dr || dc) && stirs((copyM || {})[`cell:${+c[1] + dr}:${+c[2] + dc}`])) return true;
+    return false;
+  };
+  // Nor a square under a film on the live page that the same film, playing, reaches into in the copy: with the strip
+  // above the header left out of the copy the film sat 49 px higher there and filled 47% of the square in place of
+  // 64%, so the square did not count as "under a film", and the corner of the frame in it happened to be still
+  // between the look's pictures (Mackage, phone, Shopify working set, 2026-12-23). PRESERVE_OFF=filmReachesIn
+  // (On the live page the film may itself only reach into the square: both are then partly under one playing film.)
+  const film = (k, m) => !ruleOff('filmReachesIn') && !!(m.overVideo || m.byVideo) && !!(copyM[k].byVideo || copyM[k].overVideo);
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
@@ -73,6 +89,8 @@ const BEHAVIOR_TEXT = {
   'drag-lost': 'something that can be dragged or swiped on the live page doesn\u2019t move',
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
+  'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
+  'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
   'control-missing': 'arrows or dots a part has on the live page are missing',
@@ -84,9 +102,14 @@ const pinIds = () => [...new Set(loadPins().map((p) => p.block_id).filter(Boolea
 const withBrowser = async (f) => { const b = await launch(); try { return await f(b); } finally { await b.close(); } };
 
 const SUB_MAX_APART = 25;
-async function liveSelfDiff(url, siteDir, lap = () => {}) {
+export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null) {
   const out = {};
-  const browser = await launch();
+  // The two layouts are looked at side by side, each in a browser of its own: one after the other they were a third
+  // of the whole check (seven and a half minutes of twenty-four a page, live runner, four days to 2026-12-23), and
+  // neither needs the other. Each keeps its own clock for the timings. PRESERVE_OFF=liveLooksTogether: one after the
+  // other in one browser, as before.
+  const together = !!addTime && !ruleOff('liveLooksTogether');
+  const browsers = [await launch()]; if (together) browsers.push(await launch());
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
   const settle = async (page) => {
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
@@ -107,8 +130,8 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
   // measured without them, as before.
   const swaps = fontSwapsFor(siteDir);
   for (const f of ['desktop', 'mobile'].flatMap((p) => [`live-sub-${p}.png`, `live-sub-full-${p}.png`])) fs.rmSync(path.join(siteDir, f), { force: true });
-  try {
-    for (const prof of ['desktop', 'mobile']) {
+  const one = async (prof, browser, lap) => {
+    {
       const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
       const page = await ctx.newPage();
       try {
@@ -148,7 +171,13 @@ async function liveSelfDiff(url, siteDir, lap = () => {}) {
         await sctx.close(); lap(`live ${prof}: in substitute fonts`);
       }
     }
-  } finally { await browser.close(); }
+  };
+  const ownLap = () => { let at = Date.now(); return (name) => { const now = Date.now(); if (name) addTime(name, (now - at) / 1000); at = now; }; };
+  try {
+    if (together) await Promise.all(['desktop', 'mobile'].map((prof, i) => one(prof, browsers[i], ownLap())));
+    else for (const prof of ['desktop', 'mobile']) await one(prof, browsers[0], lap);
+  } finally { for (const b of browsers) await b.close().catch(() => {}); }
+  if (together) lap(null);
   return out;
 }
 
@@ -215,11 +244,12 @@ export function serve(root) {
         return fs.createReadStream(p, { start, end }).pipe(res);
       }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
-      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(p.endsWith('.html') ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop()) });
       // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
       // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
-      // BLS, 2026-12-11).
-      if (p.endsWith('.html')) return res.end(currentReplica(fs.readFileSync(p, 'utf8')));
+      // BLS, 2026-12-11), and sealed or not as the viewer seals it.
+      const page = p.endsWith('.html') ? currentReplica(fs.readFileSync(p, 'utf8')) : null;
+      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(page != null ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop(), page) });
+      if (page != null) return res.end(page);
       fs.createReadStream(p).pipe(res);
     }).listen(0, '127.0.0.1', () => resolve(srv));
   });
@@ -377,7 +407,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   const base = `http://127.0.0.1:${srv.address().port}`;
   info.layouts = {};
   mark('live-page');
-  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap);
+  const addTime = (name, secs) => { timingParts[name] = +((timingParts[name] || 0) + secs).toFixed(1); };
+  info.liveSelfDiff = await liveSelfDiff(url, siteDir, lap, addTime);
   for (const prof of ['desktop', 'mobile']) if (info.liveSelfDiff[prof]?.error) warnings.push(`second look at the live page (${prof}): ${info.liveSelfDiff[prof].error}`);
   try {
     for (const prof of ['desktop', 'mobile']) {
@@ -409,6 +440,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         else if (c.spots) delete c.spots['blocks-stay-invisible'];
       }
       if (c.overlaysVisible?.length) fail('overlay-left', L(c.overlaysVisible.join(', ')));
+      if (c.picturedLinks?.length) fail('links-saved-as-picture', L(`a part holding ${c.picturedLinks[0]} of the site\u2019s page links was saved as a picture`));
       if (c.mobileMenu === 'fail') {
         // Only when the same tap opens a menu on the live page: a button named for a menu that shows nothing there
         // either is the page as it stands (check.mjs probePhoneMenu). Anything but a plain "does not open" from the
@@ -601,11 +633,11 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
     const srv2 = await serve(path.dirname(copyDir));
     try {
       const fontSwaps = fontSwapsFor(siteDir);
-      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap });
+      info.resize = await resizeCheck(url, `http://127.0.0.1:${srv2.address().port}/${id}`, path.join(siteDir, 'resize'), { fontSwaps, lap, addTime });
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }
-        const n1 = r.liveNoise?.firstScreen?.pct || 0, n2 = r.liveNoise?.fullPage?.pct || 0;
+        const nz = widthNoise(r, info.liveSelfDiff?.[prof]), n1 = nz.firstScreen, n2 = nz.fullPage;
         if (r.firstScreen && r.firstScreen.pct > LIMITS.firstScreenDiffPct + n1) off.push(`${prof} at ${r.width}px: ${r.firstScreen.pct}% of the first screen differs from the live page (allowed ${+(LIMITS.firstScreenDiffPct + n1).toFixed(1)}%)`);
         if (r.fullPage && r.fullPage.pct > LIMITS.fullPageDiffPct + n2) off.push(`${prof} at ${r.width}px: ${r.fullPage.pct}% of the page differs from the live page (allowed ${+(LIMITS.fullPageDiffPct + n2).toFixed(1)}%)`);
         const n3 = r.liveNoise?.resized?.pct || 0;

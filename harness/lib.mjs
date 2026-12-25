@@ -30,32 +30,71 @@ export async function parkPointer(page, x = 1, y = 1) {
 // PRESERVE_OFF=pointerMarks
 export async function watchPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return;
-  await page.evaluate(() => {
+  await page.evaluate(([moved, openToo]) => {
     if (window.__pvPm) return;
-    const pm = window.__pvPm = { first: new Map(), last: new Map(), on: 0, gen: 0 };
+    // orig: each part's classes before the first change of any kind; tok: the class names the page wrote on it while
+    // answering the pointer; np: the names it wrote on it at any other time.
+    const pm = window.__pvPm = { orig: new Map(), tok: new Map(), np: new Map(), op: new Map(), on: 0, gen: 0 };
     // "Answering the pointer" lasts until the browser's next turn, or until a press begins (a press can arrive
     // before that turn does, and what it changes is not the pointer's doing).
-    const arm = () => { const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0); };
+    // Only a pointer that has itself moved counts. When the page scrolls beneath a resting pointer the browser also
+    // tells the page the pointer is over a new part, at the very place it was, and what the page writes then is the
+    // scroll's doing: Escale Designs' header takes "shopify-section-header-sticky" on the first scroll and keeps it,
+    // and with that put back the copy's header scrolled away with the page (2026-12-22). PRESERVE_OFF=pointerMoved
+    let lx = null, ly = null, lt = 0, sx = 0, sy = 0, rolled = false;
+    for (const t of ['wheel', 'scroll']) window.addEventListener(t, () => { rolled = true; }, true);
+    const arm = (ev) => {
+      if (moved && ev && typeof ev.clientX === 'number') { const same = ev.clientX === lx && ev.clientY === ly; lx = ev.clientX; ly = ev.clientY;
+        // One move reaches the page as several events at one place (over, enter, move), and on a loaded machine the
+        // browser can tell the page what the pointer has come to rest on well after the move itself. All of that is
+        // the pointer's doing unless something has scrolled since. (A time limit, 80 ms and then 400 ms, was tried
+        // first: on a slow machine a menu opened on mouseenter still went unseen.)
+        if (same && (rolled || scrollX !== sx || scrollY !== sy)) return;
+        if (!same) { lt = performance.now(); sx = scrollX; sy = scrollY; rolled = false; } }
+      const g = ++pm.gen; pm.on = 1; setTimeout(() => { if (pm.gen === g) pm.on = 0; }, 0);
+    };
     for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) window.addEventListener(t, arm, true);
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown', 'touchstart']) window.addEventListener(t, () => { pm.gen++; pm.on = 0; }, true);
+    const set = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const seen = new Map();
     new MutationObserver((recs) => {
       for (const r of recs) {
-        const e = r.target, now = e.getAttribute('class');
-        if (pm.on > 0) { if (!pm.first.has(e)) pm.first.set(e, r.oldValue); pm.last.set(e, now); }
+        // A fold-out the pointer opened (see unstickPointerMarks): how it stood first, and whether its last write
+        // came while the page was answering the pointer.
+        if (r.attributeName === 'open') { if (openToo && r.target.tagName === 'DETAILS') { const o = pm.op.get(r.target); if (o) o.last = pm.on > 0; else pm.op.set(r.target, { orig: r.oldValue != null, last: pm.on > 0 }); } continue; }
+        const e = r.target, was = set(seen.has(e) ? seen.get(e) : r.oldValue), now = set(e.getAttribute('class'));
+        if (!pm.orig.has(e)) pm.orig.set(e, r.oldValue);
+        seen.set(e, e.getAttribute('class'));
+        const into = pm.on > 0 ? pm.tok : pm.np; let m = into.get(e);
+        for (const t of new Set([...was, ...now])) if (was.has(t) !== now.has(t)) { if (!m) into.set(e, m = new Set()); m.add(t); }
       }
-    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-  }).catch(() => {});
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class', 'open'], attributeOldValue: true });
+  }, [!ruleOff('pointerMoved'), !ruleOff('pointerOpens')]).catch(() => {});
 }
+// Each class name the pointer's arrival wrote on a part goes back to how the part had it before anything changed. A
+// name it wrote that the page also wrote a moment later by a timer is the same switch finishing (Tenn Travel takes
+// the old column's "active" off a beat after the pointer has moved on, so "as it was before the pointer's first
+// write" had no column lit at all and the hero was saved white, 2026-12-22). A part on which the page has changed
+// any other name since (a press of ours, a slideshow's own class) is the page's own state and is left alone.
 export async function unstickPointerMarks(page) {
   if (!otherPlatform() || ruleOff('pointerMarks')) return 0;
   return page.evaluate(() => {
     const pm = window.__pvPm; if (!pm) return 0;
     let n = 0;
-    for (const [e, was] of pm.first) {
-      const now = e.getAttribute('class');
-      if (e.isConnected && now !== was && now === pm.last.get(e)) { if (was == null) e.removeAttribute('class'); else e.setAttribute('class', was); n++; }
+    for (const [e, toks] of pm.tok) {
+      if (!e.isConnected) continue;
+      const np = pm.np.get(e); if (np && [...np].some((t) => !toks.has(t))) continue;
+      const orig = new Set((pm.orig.get(e) || '').split(/\s+/).filter(Boolean)); let ch = 0;
+      for (const t of toks) if (e.classList.contains(t) !== orig.has(t)) { e.classList.toggle(t, orig.has(t)); ch = 1; }
+      if (ch && !e.getAttribute('class') && pm.orig.get(e) == null) e.removeAttribute('class');
+      n += ch;
     }
-    pm.first.clear(); pm.last.clear();
+    // The same for a fold-out (details) the pointer's arrival opened: a menu that opens under the pointer closes a
+    // beat after the pointer has gone, and a save that came first kept it open over the page (SoccerMaxx's "APPAREL"
+    // menu lay across the copy's hero and every screen below, 2026-12-23). One the page itself opened or shut last,
+    // by a timer or a press, is the page's own state. PRESERVE_OFF=pointerOpens
+    for (const [e, o] of pm.op) if (e.isConnected && o.last && e.hasAttribute('open') !== o.orig) { e.toggleAttribute('open', o.orig); n++; }
+    pm.tok.clear(); pm.np.clear(); pm.orig.clear(); pm.op.clear();
     return n;
   }).catch(() => 0);
 }
@@ -163,6 +202,11 @@ export const OVERLAY_SELECTORS = [
   // HubSpot's cookie sheet (the older bar and the newer banner) and Hotjar's survey and feedback boxes, which their
   // services add to the page's body (Webflow held-back run, 2026-12-11: Carbon Crusher's HubSpot sheet covered the top
   // of the phone copy and its menu button; Adsecura's Hotjar "Feedback" tab stayed pinned to the phone copy).
+  // Osano's consent manager (the newer one, its window and dialog named osano-cm-): it fades up from the foot of the
+  // phone page a few seconds in, after the capture had marked what it drops, and the check's look at the live page saw
+  // it slide in where the copy rightly has nothing, and held Sendwave for a missing entrance twice (custom-built sites,
+  // rounds 5 and 6, 2026-12-24).
+  '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
@@ -230,8 +274,8 @@ export async function addStyle(page, css) {
 // recorded as a visitor sees it, the header was saved in its scrolled look and the lock itself was saved, since the
 // page was already locked when capture noted how it arrived). We set the pop-up aside, so its lock goes with it: while
 // a known or marked pop-up covers at least half the window, style properties on <html> and <body> that stop the
-// page scrolling are taken off, each one only if the page stays free without it. Classes are left alone (the site's
-// own). Watches the two style attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
+// page scrolling are taken off, each one only if the page stays free without it. Where no style property is the lock,
+// a single class that is. Watches the two style and class attributes, so a pop-up that opens later is undone when it opens. Runs in the page;
 // sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
 export function unlockPromoLock(sel) {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
@@ -244,24 +288,53 @@ export function unlockPromoLock(sel) {
     }
     return false;
   };
+  // A lock the page puts on as it answers a press is its own, not the pop-up's: Yellowbox Shoes' phone menu opens by
+  // a class on <body> that also stops the page scrolling; with a sign-up pop-up set aside earlier, the class was taken
+  // off as "the pop-up's lock" the instant the menu button was pressed, the menu never showed, and the copy's phone
+  // menu did not open (Shopify working set, 2026-12-24). Classes and style written on the two roots within a moment
+  // of a real press are left alone. window.__pvNoPressLock switches it off.
+  const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
+    if (st.style) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
       if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
     }
+    // A lock that pins the body where the page stood (position fixed with top: -<how far down the page was>) leaves
+    // that "top" behind when only the pinning goes, and on a body the theme places itself the whole page is then
+    // drawn that far up: Little Big Bikes' theme locks with a class, "scroll-y-off", and writes top: -6895px beside
+    // it; with the class gone the capture's reference picture and the copy both opened on the footer, twelve findings
+    // where there had been two (Shopify held-back stores, 2026-12-22). The leftover goes too, and the page is put
+    // back where the lock had found it.
+    const back = () => { for (const e of [document.body, document.documentElement]) { const t = e.style.top; if (!/^-\d+(\.\d+)?px$/.test(t) || getComputedStyle(e).position === 'fixed') continue; e.style.removeProperty('top'); if (!e.getAttribute('style')) e.removeAttribute('style'); if (scrollY < 2) scrollTo(0, -parseFloat(t)); } };
     for (const [off] of undo) off();
-    if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
-    let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
-    return n;
+    if (!rootLocked()) { let n = 0; for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } } back(); return n; }
+    for (const [, on] of undo) on();
+    // The lock can be a class the pop-up's own code puts on <html> or <body> (Klaviyo's
+    // "klaviyo-prevent-body-scrolling"): the one class whose going frees the page goes with the pop-up. Girlfriend
+    // Collective's copy was saved with it and could not be scrolled by wheel or finger at all (2026-12-22).
+    for (const e of [document.body, document.documentElement]) for (const c of [...e.classList]) {
+      if (own.has(c)) continue;
+      e.classList.remove(c); if (!rootLocked()) { back(); return 1; } e.classList.add(c);
+    }
+    return 0;
   };
   const n = once();
   if (window.__pvPromoLockOn !== document.body) {
     window.__pvPromoLockOn = document.body;
     let runs = 0, busy = false;
-    const mo = new MutationObserver(() => { if (busy || runs > 20) return; busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
-    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style'] });
+    for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown']) window.addEventListener(t, (ev) => { if (ev.isTrusted && !window.__pvNoPressLock) st.at = performance.now(); }, true);
+    const words = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+    const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
+      const pressed = performance.now() - st.at < 700;
+      for (const r of recs) {
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
+      }
+      busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
+    for (const e of [document.documentElement, document.body]) mo.observe(e, { attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
   }
   return n;
 }
@@ -347,11 +420,74 @@ export async function passEntryScreens(page) {
   return passed;
 }
 
+// A page a smooth-scrolling library holds in place: the window itself cannot scroll (<html> and <body> overflow
+// hidden, or nothing below the window), and the whole page sits in one box pinned to the window (position fixed),
+// which the library's own code moves up as the wheel turns (Locomotive Scroll's smooth mode puts main.app so on
+// AvroKO's page; GSAP's ScrollSmoother holds its wrapper the same way). Our capture scrolls with the window, so
+// nothing below the first screen was seen as a visitor reaches it, and the copy, which runs none of that code, could
+// not be scrolled at all (a hand-run Preserve, 2026-12-23). The box is let go: it stands in the page's flow, the
+// window scrolls, and the library's moves of the box are overridden. Marked (data-pv-held on the box, data-pv-unheld
+// on <html>) so the copy lets it go the same way (build.mjs). The same on every look at the live page. Runs in the
+// page -> the box's tag and class, or '' when the page is not held.
+export function findHeldPage() {
+  const de = document.documentElement, b = document.body; if (!b) return '';
+  if (de.hasAttribute('data-pv-unheld')) return 'already';
+  const h = getComputedStyle(de), bs = getComputedStyle(b), vh = innerHeight, vw = innerWidth;
+  const cannot = /hidden|clip/.test(h.overflowY) || /hidden|clip/.test(bs.overflowY) || Math.max(de.scrollHeight, b.scrollHeight) <= vh + 50;
+  if (!cannot) return '';
+  const words = (b.innerText || '').length; if (words < 200) return '';
+  let box = null;
+  for (const e of b.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+    if (e.closest('[data-preserve-promo]')) continue;
+    const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < vw * 0.8 || r.height < vh + 300) continue;
+    if ((e.innerText || '').length < words * 0.5) continue;
+    box = e; break;
+  }
+  if (!box) return '';
+  box.setAttribute('data-pv-held', ''); de.setAttribute('data-pv-unheld', '');
+  return box.tagName.toLowerCase() + (box.classList[0] ? '.' + box.classList[0] : '');
+}
+export const UNHOLD_CSS = 'html[data-pv-unheld],html[data-pv-unheld] body{overflow:visible!important;height:auto!important}html[data-pv-unheld] [data-pv-held]{position:relative!important;transform:none!important;inset:auto!important}';
+// PRESERVE_OFF=unholdPage. Other platforms only. -> what was let go, or ''.
+export async function unholdPage(page) {
+  if (!otherPlatform() || ruleOff('unholdPage')) return '';
+  const got = await page.evaluate(findHeldPage).catch(() => '');
+  if (got) { await addStyle(page, UNHOLD_CSS); await sleep(300); }
+  return got === 'already' ? '' : got;
+}
+
+// A phone page with something wider than the screen gets a wider layout window in the browser (Gaia Baby: one banner
+// picture 480 px wide made the window 481 by 1039 on a 390 by 844 phone): a pinned section a "window" tall is taller,
+// the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
+// page clips sideways at its root (build.mjs CLIP_CSS), so its window is the phone's. Capture and every look the
+// check takes at the live page give the live page the same clip first, so both are the same window; the check held
+// the copy for four differences that were only this (2026-12-22). Other platforms, phone-sized windows only.
+// PRESERVE_OFF=phoneRootClip. -> true when the clip was needed.
+export async function phoneRootClip(page) {
+  if (!otherPlatform() || ruleOff('phoneRootClip')) return false;
+  const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
+  const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
+  if (!wide) return false;
+  // (On <body> alone where the page's scrolling is set there: see build.mjs CLIP_CSS. PRESERVE_OFF=bodyFlow)
+  const bodyFlow = !ruleOff('bodyFlow') && await page.evaluate(() => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return h.overflowX === 'visible' && h.overflowY === 'visible' && (b.overflowX !== 'visible' || b.overflowY !== 'visible'); }).catch(() => false);
+  await addStyle(page, bodyFlow ? 'body{overflow-x:clip}' : 'html,body{overflow-x:clip}'); await sleep(300);
+  return true;
+}
+
 // Hides them on a live page for the checks, the way a copy has them dropped. On every platform but Squarespace the
 // window then really changes width for a moment (one pixel and back), so the site's own code measures the page again
 // as it would for a visitor without the bar: Horizon answers the bar going with a header-group height of 0 and a
 // white band under a see-through header, and only a real resize with the right number. The check's live picture had
 // that band, so a copy with the same band passed (IE Galleryz, measuring K18, 2026-12-10).
+// The change of window size given to a page so its reveal library works out again where each part comes in (the
+// capture before it records entrances, and the check on the live page): one pixel taller. Not wider: a page whose
+// animations are set up per width takes a change of width as a change of breakpoint, and Webflow's newer (GSAP-based)
+// interactions, torn down there, never ran again, so a footer that slides in on a visitor's page stood still on ours
+// (Element451, custom-built sites, 2026-12-23). A pixel taller works the reveal library out again as well as the wider
+// one did (The Landmark Project's footer pictures, recorded the same). PRESERVE_OFF=nudgeHeight for the old way.
+export function nudgeSize(vp) { return ruleOff('nudgeHeight') ? { width: vp.width + 1, height: vp.height } : { width: vp.width, height: vp.height + 1 }; }
+
 export async function hideOverlays(page) {
   // The live page is first brought to the state the capture saves it in: parts whose start-up the site's own code
   // sometimes misses are started (lateStarts). Obsidian's live page showed a testimonials section on one load of the
@@ -369,10 +505,24 @@ export async function hideOverlays(page) {
   // whose sign-up layer had locked it was photographed one window tall, and the copy, which scrolls, was held for
   // "48% differs at other widths" (Lindsay Letters, 2026-12-21).
   if (otherPlatform()) await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0);
+  await unholdPage(page).catch(() => '');  // a page a smooth-scrolling library holds, let go as in the capture
   await addStyle(page, OVERLAY_HIDE_CSS);
+  await phoneRootClip(page).catch(() => false);
   const vp = otherPlatform() && page.viewportSize();
-  if (vp) { await page.setViewportSize({ width: vp.width + 1, height: vp.height }).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); }
+  // A notice that opens some seconds after the page: the marking above ran before it was there, and unless a list
+  // names it, it then stood in every later look at the live page. A consent service's box opened five to eight
+  // seconds in on Teale's live page (the copy rightly lacks it) and the copy was held for "21 parts that show up as
+  // you scroll on the live page" (clean test of never-seen Webflow sites, 2026-12-23). So the marking is repeated
+  // for a while after this step, every second and a half for twenty seconds, from our side (a page's own rules can
+  // forbid a timer of ours inside it). Not on Squarespace until a site check there. PRESERVE_OFF=lateOverlays
+  if (otherPlatform() && !ruleOff('lateOverlays') && !LATE_MARKED.has(page)) {
+    LATE_MARKED.add(page);
+    let n = 0; const t = setInterval(() => { if (++n > 13 || page.isClosed()) return clearInterval(t); page.evaluate(markPromos).catch(() => 0); }, 1500);
+    t.unref?.(); page.once('close', () => clearInterval(t));
+  }
 }
+const LATE_MARKED = new WeakSet();
 
 // An embed that another company's server draws, and that never arrived. A booking form is the case that started this
 // list: the restaurant's page carries a script from the booking service, which writes a small form into the page
@@ -468,7 +618,57 @@ export async function lateStarts(page, hints = LATE_STARTS) {
 // Two kinds: a layer over the whole window that dims the page (a modal popup or age check), and a small fixed element
 // (under a fifth of the screen) outside the header with a close button and offer wording, e.g. a "GET 25% OFF" tab. Marked elements are removed from the copy and hidden in
 // the live reference screenshots, so the comparison ignores them too.
+// A window of the site's own that one of its controls opens is not a marketing pop-up, however much it looks like one
+// while it stands open: Mackage's "Choose options" window (a dialog over a dimmed page) was open from our own press
+// when pop-ups were looked for, was marked, and the copy dropped it, so the one button whose press we had recorded
+// did nothing at all (Shopify working set, 2026-12-23). A marked layer that a control on the page names as what it
+// controls (aria-controls, or a link to its id) loses the mark: with `recorded`, only where both carry a recorded
+// press; with `fresh`, only layers marked since the caller noted the earlier ones (__pvPromoWas). Returns how many.
+// With `byPress` (and `fresh`), a freshly marked layer that a recorded press of ours changes (data-pv-at) is the site's
+// own as well, whether or not a control names it: My Ubiquity's phone menu drawer, opened by a plain link with no
+// aria-controls, stood open when a covered control had pop-ups looked for again, was marked, and the copy's phone
+// menu did not open (Webflow clean test, 2026-12-23). PRESERVE_OFF=ownLayerByPress
+export function keepOwnLayers([recorded, fresh, byPress, restStays, framesOut] = []) {
+  let n = 0;
+  // A window that is only another site's frame (a chat app's window) is not rescued because a press of ours opened
+  // it: nothing in it can be kept, and left standing it covers what a visitor needs. Yellowbox Shoes' chat window,
+  // opened by our press on its bubble, filled the phone's window; marked as in the way, it was given back at once,
+  // the menu button stayed "covered", and the copy's phone menu did not open (2026-12-23). PRESERVE_OFF=frameWindowsOut
+  // (A film's player is content, not another site's window: a play button that opens a film in a window over the
+  // page is the page's own, and its window is given back like any other.)
+  const film = (f) => { try { return !!(window.__pvFilm && window.__pvFilm(f)); } catch { return false; } };
+  const framed = (e) => { if (framesOut === false) return false; const fs = e.tagName === 'IFRAME' ? [e] : [...e.querySelectorAll('iframe')]; return !!fs.length && !fs.some(film) && (e.tagName === 'IFRAME' || (e.innerText || '').trim().length < 40); };
+  // (A layer a press adds to the page is kept hidden until that press, its own display in data-pv-hide: that hiding is
+  // the recorder's and stays. Little Cup Coffee's first Instagram film window, marked a pop-up while it stood open in
+  // mid-recording, was saved open over the whole phone page: black sections, films under a picture, 2026-12-23.)
+  const show = (e) => { if (!e.hasAttribute('data-pv-hide') && /display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); };
+  const keep = (e) => { e.removeAttribute('data-preserve-promo'); show(e); n++; };
+  if (fresh && byPress) for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { if (!e.__pvPromoWas && !framed(e)) keep(e); }
+  // And once the presses are saved (`recorded`): a marked layer that a saved press changes, pressed from a control
+  // outside it (the menu button; never the layer's own close button), is that control's layer.
+  if (recorded && byPress) { let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]'); } catch {}
+    for (const e of document.querySelectorAll('[data-preserve-promo][data-pv-at]')) { const id = e.getAttribute('data-pv-at');
+      // (Not a layer that stood there as a pop-up before any press: a theme's shared backdrop, dimming the page behind
+      // its newsletter pop-up at load, is also what the search button raises. Little Big Bikes' backdrop lost its
+      // mark that way and the copy opened dimmed, with nothing to press on either layout, 2026-12-23.
+      // PRESERVE_OFF=promoAtRestStays)
+      if (restStays !== false && e.__pvPromoRest) continue;
+      if (framed(e)) continue;
+      if (acts.some((s) => s && s.ch && s.ch[id] && (s.t || []).some((t) => { const c = document.querySelector('[data-pv-at="' + t + '"]'); return c && !e.contains(c); }))) keep(e); } }
+  for (const e of document.querySelectorAll('[data-preserve-promo][id]')) {
+    if ((recorded && !e.hasAttribute('data-pv-at')) || (fresh && e.__pvPromoWas)) continue;
+    let by = []; try { by = [...document.querySelectorAll(`[aria-controls~="${CSS.escape(e.id)}"],a[href="#${CSS.escape(e.id)}"]`)]; } catch {}
+    by = by.filter((b) => !e.contains(b) && (!recorded || b.hasAttribute('data-pv-at')));
+    if (!by.length) continue;
+    keep(e);
+  }
+  return n;
+}
+
 export function markPromos() {
+  // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
+  // site's header, not a pop-up, whatever else is in it (see where it is used).
+  const holdsSiteWays = (e) => !!(e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }));
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
   let n = 0;
@@ -533,21 +733,36 @@ export function markPromos() {
       // (Trustoo's sign-up pop-up, which opens on the first scroll: it stayed in Eastern Coffee Roasters' copy on both
       // sizes and the phone menu under it never opened; measuring thread, 2026-12-11). Not on Squarespace until a site check.
       const ownParts = (x) => !sqs && !!x.closest('[role="dialog"],[aria-modal="true"],dialog') && e.contains(x.closest('[role="dialog"],[aria-modal="true"],dialog'));
-      if ((!overDrop(e) && hits < Math.max(4, 7 - (total - hits))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
+      // A sheet that asks the visitor to write something and can be closed (a chat service's message form, slid up
+      // from a lower corner) is a pop-up at five spots of nine: B1 Bank's chat form opened by itself during the capture
+      // and covered the phone copy from under the top bar to the bottom, six spots, one short (custom-built sites,
+      // round 4, 2026-12-23). Not on Squarespace until a site check there. PRESERVE_OFF=formSheets (the capture
+      // sets window.__pvNoFormSheets)
+      const sheet = !sqs && !window.__pvNoFormSheets && !!e.querySelector('input:not([type="hidden"]):not([type="search"]),textarea') && closer(e);
+      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
+      // Nor the site's header with its phone menu open over the window: Primitive Skate's, built from plain boxes with
+      // no <nav>, took every tap while its menu stood open, was marked here, and the phone copy had no header at all
+      // (top-bar-not-held; Shopify working set, 2026-12-23). Not on Squarespace until a site check. PRESERVE_OFF is
+      // not readable in the page: the rule is part of holdsSiteWays.
+      if (!sqs && holdsSiteWays(e)) continue;
       const s = getComputedStyle(e);
       // A component that lets taps through itself and takes them inside (pointer-events: none on the element, a
       // window-sized layer within it): the taps above landed in it all the same. Consentmo's cookie sheet
       // (csm-cookie-consent, a common Shopify app) covered Chrome Industries' phone page all through the capture: no
       // press was ever tried and the phone menu never opened (Shopify measuring batch e, 2026-12-10).
       // Not on Squarespace until a site check there.
-      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
+      // A sheet's layer may be set by the box that holds it rather than by itself (B1 Bank's chat form: "auto" on the
+      // pinned box, the highest layer there is on its holder).
+      const lift = (x) => { let z = 0; for (let a = x; a && a !== document.body; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0); return z; };
+      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
       // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
       // page's 3,677. A page built inside one pinned box does not call itself a dialog. Not on Squarespace until a site check.
       const modal = !sqs && e.matches('dialog,[role="dialog"][aria-modal="true"]');
-      if (inside > Math.max(80, all * (modal ? 0.5 : 0.25))) continue;
+      // Such a sheet's phone field may carry a list of every country too (B1 Bank: 1,287 of the page's 2,220).
+      if (inside > Math.max(80, all * (modal ? 0.5 : sheet ? 0.6 : 0.25))) continue;
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++; if (overDrop(e)) dialogs++;
     }
@@ -634,14 +849,17 @@ export function markPromos() {
     // A pinned sign-up box: asks for an email address and has a way to close it (Escale Designs' "Get on our email
     // list", a third of the phone screen and so past the small-offer size below; Shopify round 1). A sign-up form
     // that is part of the page has no close button. Not on Squarespace for now, where its own pop-up is known by name.
-    if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // (Not the site's header, see below: Primitive Skate's phone header, with a sign-up field in its shut menu drawer,
+    // was still dropped whole by this rule; Shopify working set, 2026-12-23.)
+    const siteHeader = () => !SQS && holdsSiteWays(e);
+    if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn() && !siteHeader()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
     // site's header, whatever its message strip says: one built from plain boxes, with "Free shipping on orders
     // $120+" in the strip and a close button in its shut menu drawer, was dropped whole from Primitive Skate's phone
     // copy (Shopify held-back stores, 2026-12-22). Not on Squarespace until a site check there.
-    if (!SQS && (e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }))) continue;
+    if (siteHeader()) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
   // A cookie notice drawn wholly inside a component we can look into, by an element of the page that is not pinned
@@ -661,6 +879,111 @@ export function markPromos() {
     let t = ''; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = w.nextNode(); x; x = w.nextNode()) if (!/^(STYLE|SCRIPT|OPTION)$/.test(x.parentElement?.tagName || '')) t += x.nodeValue + ' ';
     t = t.replace(/\s+/g, ' ').trim();
     if (t && t.length < 2000 && COOKIES.test(t) && CONSENT.test(t) && root.querySelector('button,[role="button"],a')) { h.setAttribute('data-preserve-promo', ''); n++; }
+  }
+  // A chat service's bubble: a small box an add-on pins in a lower corner of the window, above everything, with
+  // nothing in it but the service's own frame. It is no part of the design, it comes up when it likes (Landbot's
+  // "proactive" message on WePropel showed some seconds in, so the live pictures lacked it and the copy had it), and
+  // pinned over the page it takes the presses meant for what is under it: the copy was held for slideshow dots that
+  // work, covered by the bubble (2026-12-23). Known by shape, not by name: pinned, under a fifth of the window, in a
+  // lower corner, a very high layer, no words or pictures of the page's own, only frames, and none of them a film,
+  // a map or a music player. Not on Squarespace until a site check there. PRESERVE_OFF=chatBubble (the capture sets
+  // window.__pvNoChat, so the copy keeps the bubble as before)
+  if (!SQS && !window.__pvNoChat) for (const f of document.querySelectorAll('iframe')) {
+    let e = null; for (let a = f.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
+    if (!e && getComputedStyle(f).position === 'fixed') e = f;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const s = getComputedStyle(e), r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (s.display === 'none' || s.visibility === 'hidden' || area < 900 || area > innerWidth * innerHeight * 0.2 || !(+s.zIndex >= 10000)) continue;
+    // In a lower corner: its middle in the lower part of the window, one side near a side of the window and the
+    // other not (a strip across the whole bottom is something else).
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    const frames = e === f ? [f] : [...e.querySelectorAll('iframe')];
+    if (frames.some((x) => /youtube|youtu\.be|vimeo|wistia|loom\.com|google\.[a-z.]+\/maps|maps\.google|spotify|soundcloud|mapbox/i.test(x.getAttribute('src') || ''))) continue;
+    if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  // An add-on's floating button drawn in the page itself: a chat bubble, an accessibility tool's button, a loyalty
+  // launcher, a "Reviews" tab on the window's side (Re:amaze on Yellowbox, iubenda on Premiata, Avada Joy on SoccerMaxx,
+  // Judge.me on Glacier; Shopify working set). Each opens a panel the add-on fetches when pressed, so it can never work
+  // in a copy, and a dead button pinned over every screen reads as broken; Jeremy decided 2026-12-24 that they are left
+  // out like marketing pop-ups. Known by where it comes from, not by a list of services: a small pinned box at a side
+  // or the bottom of the window, below the top of it, that is no part of the page's own layout (its place under <body>
+  // takes no room, or the platform marks it as an add-on's block), is not a link to a page, holds none of the site's
+  // ways around, and carries the name of a script the page loads from somewhere else (or says what such a tool says).
+  // Not on Squarespace until a site check there. PRESERVE_OFF=appButtons (the capture sets window.__pvNoAppBtn)
+  if (!SQS && !window.__pvNoAppBtn) {
+    const PLAIN = new Set(['button', 'widget', 'float', 'floating', 'fixed', 'wrapper', 'container', 'icon', 'left', 'right', 'bottom', 'launcher', 'trigger', 'only', 'default', 'base', 'root', 'main', 'open', 'close', 'closed', 'show', 'hide', 'hidden', 'visible', 'active', 'theme', 'shop', 'store', 'static', 'assets', 'asset', 'cdn', 'www', 'app', 'apps', 'api', 'web', 'site', 'page', 'pages', 'files', 'file', 'image', 'images', 'media', 'video', 'script', 'scripts', 'style', 'styles', 'font', 'fonts', 'shopify', 'webflow', 'google', 'googleapis', 'gstatic', 'googletagmanager', 'facebook', 'cloudfront', 'cloudflare', 'amazonaws', 'jsdelivr', 'unpkg', 'akamai', 'fastly', 'azureedge', 'website', 'global', 'modal', 'alert', 'content', 'section', 'block', 'item', 'link', 'text', 'label', 'header', 'footer', 'body', 'html', 'true', 'false', 'none', 'auto', 'custom', 'click', 'data', 'anchored', 'position', 'desktop', 'mobile', 'bundle', 'index', 'loader', 'embed', 'core', 'vendor', 'vendors', 'runtime', 'chunk', 'polyfill', 'polyfills', 'jquery', 'slider', 'swiper', 'player', 'popup', 'analytics', 'pixel', 'tracking', 'init', 'config', 'common', 'module', 'modules', 'lazy', 'load', 'icons', 'cart', 'menu', 'search', 'scroll', 'toggle', 'sound', 'cookie', 'cookies', 'point', 'points', 'inline', 'calculator']);
+    const words = (t) => String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !PLAIN.has(w));
+    const own = location.hostname.replace(/^www\./, '').split('.').slice(-2).join('.');
+    let outside = null;
+    const outsideNames = () => { if (outside) return outside; outside = new Set();
+      const urls = [...document.querySelectorAll('script[src],iframe[src],link[rel~="stylesheet"][href]')].map((x) => x.src || x.href);
+      try { for (const en of performance.getEntriesByType('resource')) if (/script|link|iframe|css/.test(en.initiatorType) || /\.(js|css)(\?|$)/.test(en.name)) urls.push(en.name); } catch { /* none */ }
+      for (const raw of urls) { let u; try { u = new URL(raw, location.href); } catch { continue; } if (!/^https?:$/.test(u.protocol)) continue;
+        const away = !(u.hostname === own || u.hostname.endsWith('.' + own));
+        if (away) for (const w of u.hostname.split('.').slice(0, -1)) for (const x of words(w)) outside.add(x);
+        // …and the file's own name, where the host's is too short to tell (static.joy.so/avada-joy.min.js, SoccerMaxx).
+        if (away && /\.js$/i.test(u.pathname)) for (const x of words(u.pathname.split('/').pop().replace(/\.[a-f0-9]{8,}\./i, '.'))) outside.add(x);
+        // The platform's own delivery network serves add-ons from a folder named for each (…/extensions/<id>/<name>/…).
+        const m = u.pathname.match(/\/extensions\/[^/]+\/([^/]+)\//); if (m) for (const x of words(m[1])) outside.add(x);
+      }
+      return outside; };
+    const SAYS = /\b(chat|live ?chat|messenger|accessibility|a11y|rewards?|loyalty)\b/i;
+    for (const e of document.querySelectorAll('body *')) {
+      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.1) continue;
+      const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
+      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
+      if (!(r.left < 48 || innerWidth - r.right < 48 || innerHeight - r.bottom < 48) || r.top + r.height / 2 < innerHeight * 0.3) continue;
+      if ([...(e.matches('a[href]') ? [e] : []), ...e.querySelectorAll('a[href]')].some((a) => !/^(#|javascript:|$)/i.test(a.getAttribute('href').trim()))) continue;
+      if (e.querySelector('input,textarea,select,video,nav,form') || holdsSiteWays(e)) continue;
+      if (!(e.matches('button,[role="button"]') || e.querySelector('button,[role="button"],svg,img,a') || s.cursor === 'pointer')) continue;
+      let top = e; while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+      const ts = getComputedStyle(top);
+      if (!addOn && !(top === e || ts.position === 'fixed' || ts.position === 'absolute' || top.getBoundingClientRect().height < 4)) continue;
+      const names = new Set(); for (let a = e; a && a !== document.body; a = a.parentElement) for (const w of words((a.id || '') + ' ' + (a.getAttribute('class') || ''))) names.add(w);
+      for (const c of [...e.querySelectorAll('[id],[class]')].slice(0, 12)) for (const w of words((c.id || '') + ' ' + (c.getAttribute('class') || ''))) names.add(w);
+      const said = [e, ...e.querySelectorAll('[aria-label],[title]')].map((x) => (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).join(' ') + ' ' + (e.innerText || '').slice(0, 80);
+      const out = outsideNames();
+      if (!(addOn || [...names].some((w) => out.has(w)) || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
+      e.setAttribute('data-preserve-promo', ''); e.setAttribute('data-pv-appbtn', ''); n++;
+    }
+  }
+  // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
+  // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
+  // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned
+  // box in a lower corner, in a very high layer, around a control that opens a dialog and is named for talking, with
+  // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
+    let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
+    if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
+    const r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (area < 400 || area > innerWidth * innerHeight * 0.08) continue;
+    const near = innerWidth * 0.15, atL = r.left < near, atR = innerWidth - r.right < near;
+    if (r.top + r.height / 2 < innerHeight * 0.55 || atL === atR) continue;
+    let z = 0; for (let a = e; a && a !== document.documentElement; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0);
+    if (z < 1000 || e.querySelector('a[href],input,textarea,select,video,canvas')) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  // A feedback service's tab: an add-on's own element put at the end of the page (a name with a dash, under <body>),
+  // drawing a small control pinned to a side of the window inside its sealed part. New York Cares' live phone page
+  // showed Usersnap's "Feedback" tab (<us-button>) on the right edge some visits and not others; the copy rightly had
+  // none, and the check held two screens as "empty in the copy" where it stood (custom-built sites, round 4,
+  // 2026-12-23). Marked like a chat bubble. Not on Squarespace until a site check there. PRESERVE_OFF=chatBubble
+  if (!SQS && !window.__pvNoChat) for (const h of document.body.children) {
+    if (!h.tagName.includes('-') || !h.shadowRoot || h.hasAttribute('data-preserve-promo')) continue;
+    const pinned = [...h.shadowRoot.querySelectorAll('*')].filter((x) => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden'; });
+    if (!pinned.length) continue;
+    const at = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height > 0 && r.width * r.height < innerWidth * innerHeight * 0.2 && (r.left < 4 || innerWidth - r.right < 4 || r.top + r.height / 2 > innerHeight * 0.55); };
+    // (Only the pinned parts that take up room are weighed: Usersnap's tab also keeps an empty pinned holder, nothing by
+    // nothing, and with it counted the tab was never marked; New York Cares, round 6, 2026-12-24.)
+    const shown = pinned.filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    if (shown.length && shown.every(at)) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
@@ -740,7 +1063,22 @@ export function isBotWall() {
   const RE = /verif(?:y|ying) (?:you are human|your browser|your connection)|connection needs to be verified|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|attention required|not available in your (?:country|region|location)/i;
   const text = (document.body ? document.body.innerText || '' : '').trim();
   const marks = !!document.querySelector('script[src*="challenge-platform"],script[src*="/cdn-cgi/challenge"],#challenge-form,#challenge-running,#cf-challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#blockify---container');
-  return text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400));
+  if (text.length < 1500 && document.querySelectorAll('img,video,nav,footer').length < 4 && (RE.test(document.title + ' ' + text) || (marks && text.length < 400))) return true;
+  // The same refusal laid over a page that did load: a blocking app's solid, window-filling pinned layer with a few
+  // words saying we may not come in (Segafredo's store, Mida's "Access Denied ... restrictions that prevent you from
+  // accessing the site", saved as the whole desktop copy while the phone copy got the store; 2026-12-22).
+  const AWAY = /access (?:is |has been )?denied|prevent you from accessing|not available in your (?:country|region|location)|(?:site|store|page) is (?:blocked|restricted|not available) (?:in|for) your/i;
+  const W = innerWidth, H = innerHeight;
+  for (const e of document.elementsFromPoint(W / 2, H / 2)) {
+    if (e === document.body || e === document.documentElement) break;
+    const c = getComputedStyle(e); if (c.position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < W * 0.95 || r.height < H * 0.95) continue;
+    const m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor), p = m ? m[1].split(/[ ,/]+/).map(Number) : [];
+    const solid = m && (p.length < 4 || p[3] >= 0.95) && +c.opacity >= 0.95;
+    const t = (e.innerText || '').trim();
+    if (solid && t.length < 400 && AWAY.test(t)) return true;
+  }
+  return false;
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
 // when the wall is still there: the caller must not save or compare what is on the page.
@@ -834,7 +1172,10 @@ export const ANIMATED_IMAGE_RECTS = async () => {
 // most of them and one look shows the film, the next a blank box or the still. The page's own video elements, an
 // embed given the provider's still (data-pv-embed), and a background video box: ours in the copy (data-pv-bgvideo),
 // the template's on the live page.
-export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
+// And the still of a film whose player will not play away from the site's own address (embed-still.mjs, data-pv-film):
+// the live page plays the film, or in the capture browser shows its player's empty box, where the copy shows the
+// still; a tenth of wepropel.org's page read as differing on that alone (Dec 23).
+export const VIDEO_AREAS = 'video, [data-pv-embed], [data-pv-film], [data-pv-bgvideo], .sqs-video-background[data-config-url], .ps-video-background[data-config-url], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
 // Where parts that an endless animation of the page's own styles keeps moving show on the page, in page coordinates.
 // Like a video or an animated picture, what a photo of one catches depends on the moment it is taken, so picture
 // comparisons leave them out (check.mjs videoMask); whether such a part moves in the copy as on the live page is for
@@ -870,6 +1211,29 @@ export const ENDLESS_MOTION_RECTS = (only) => {
     try {
       if (!s.querySelector('[id^="__lottie_element_"]') || s.closest('svg svg')) continue;
       const r = s.getBoundingClientRect(); if (r.width > 20 && r.height > 20) out.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+    } catch {}
+  }
+  return out;
+};
+
+// Where a row that the copy's own player keeps drifting sideways without rest shows (build.mjs GALLERY_SCRIPT, a strip
+// with "drift": a ticker the live page's code moved, so no animation of its styles shows it). Like a part an endless
+// animation moves, a photo catches it wherever it has got to, so picture comparisons leave it out (check.mjs
+// videoMask, own-css.mjs); that it moves as on the live page is for the motion check. Three such rows, a services
+// row and two rows of photos, made up nearly all of the 10.7% by which a copy that looked and moved like the live
+// page differed from it, and it was held on that alone (crreo.fr, Dec 23). The box is what shows of the row.
+export const DRIFT_STRIP_RECTS = () => {
+  const out = [];
+  for (const e of document.querySelectorAll('[data-pv-gal]')) {
+    try {
+      const c = JSON.parse(e.getAttribute('data-pv-gal')); if (!(c && c.strip && c.strip.drift)) continue;
+      const r = e.getBoundingClientRect(); let x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+      for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const cs = getComputedStyle(p); if (!/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) continue;
+        const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom);
+      }
+      x0 = Math.max(x0, 0); x1 = Math.min(x1, document.documentElement.clientWidth);
+      if (x1 - x0 > 20 && y1 - y0 > 20) out.push({ x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
     } catch {}
   }
   return out;
@@ -971,3 +1335,12 @@ export function lastWords(text) {
 // An address of a saved file named in owner code, quotes included: group 1 is the quote (with its backslash when the
 // code sits inside a string of its own), group 2 the address. export-static.mjs swaps group 2 for the copy's file.
 export const ownerRef = (variant) => new RegExp(`(\\\\?['"\`])(/${variant}/x/[^'"\`\\s\\\\]+)\\1`, 'g');
+// Rules for parts kept for other window widths (capture.mjs widthVariants): each shows only in its range of widths.
+export function wbandCss(bands) {
+  return [...new Set(bands)].map((b) => {
+    const [from, to] = b.split(','), sel = `[data-pv-wband="${b}"]`, out = [];
+    if (+from > 0) out.push(`@media (max-width:${+from - 0.02}px){${sel}{display:none!important}}`);
+    if (to !== '' && to !== undefined) out.push(`@media (min-width:${+to}px){${sel}{display:none!important}}`);
+    return out.join('');
+  }).join('');
+}
