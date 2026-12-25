@@ -435,6 +435,7 @@
   {"name": "Escape closes a window that lies over the control that opened it", "file": "test-acts-escape-covered.mjs", "secs": 45},
   {"name": "The first control of each kind is pressed even when time has run out", "file": "test-acts-first-of-kind.mjs", "secs": 25},
   {"name": "More parts of a kind of which one was kept are tried, past the usual time", "file": "test-acts-kept-kind-more.mjs", "secs": 90},
+  {"name": "A hover is saved for the part the pointer was sent to, though it moved", "file": "test-acts-hover-lands.mjs", "secs": 60},
   {"name": "A page of hover cards does not crowd out the one press after them", "file": "test-acts-kinds-first.mjs", "secs": 60},
   {"name": "Parts inside a section that is hidden as a whole keep their entrances", "file": "test-reveal-inside-holder.mjs", "secs": 25},
   {"name": "A header that sticks on scroll stays stuck in the copy", "file": "test-scroll-spy-stuck-header.mjs", "secs": 20},
