@@ -365,7 +365,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -530,6 +530,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // belongs to a part inside" below). Not on Squarespace until a site check. PRESERVE_OFF=hoverInnerOwn
     const kindH = (x) => x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), manyOf = new Map(), hin = new Set();
     const many = (x, y) => { if (!inner || x.k !== 'h') return false; const key = kindH(x); let m = manyOf.get(y); if (!m) manyOf.set(y, m = new Map()); if (!m.has(key)) m.set(key, list.filter((z) => z.k === 'h' && z.e !== y.e && y.e.contains(z.e) && kindH(z) === key).length); if (m.get(key) < 2) return false; hin.add(x.e); return true; };
+    const dbgE = dbgSel ? document.querySelector(dbgSel) : null; if (dbgSel) window.__pvDbgWhy = { found: !!dbgE, list: list.length, inList: list.filter((x) => x.e === dbgE).map((x) => x.k + ':' + x.why), boxOnly: [...boxOnly].some((x) => x.e === dbgE), under: list.filter((y) => dbgE && y.e !== dbgE && y.e.contains(dbgE)).map((y) => y.k + ' ' + y.e.tagName + '.' + String(y.e.className).slice(0, 40)).slice(0, 6) };
     const keep = list.filter((x) => !boxOnly.has(x) && !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e) && !many(x, y)));
     window.__pvHin = new Set(keep.filter((x) => hin.has(x.e)).map((x) => x.e));
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
@@ -543,19 +544,28 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       // PRESERVE_OFF=pressKindsFirst
       if (spread && keep.length > maxCand) {
         const kind = (x) => x.k + ' ' + x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), cnt = new Map(), pick = new Set();
+        // Before those, a press on a control that says what it opens (aria-controls, aria-expanded): up to two of a kind
+        // and twelve in all. A page with more kinds of part than places left the last kinds in the markup out however
+        // plain their purpose: SoccerMaxx's "Check availability at other stores" button, which opens a panel of the
+        // store's shops, came after 36 kinds of links that light up under the pointer, was never tried, and did
+        // nothing in the copy (Shopify working set, 2026-12-25). PRESERVE_OFF=pressOpenersFirst
+        const said = new Set();
+        if (openers) { const c2 = new Map(); for (const x of keep) { if (said.size >= 12) break; if (x.k !== 'c' || !x.e.matches('[aria-controls],[aria-expanded]')) continue; const n = c2.get(kind(x)) || 0; c2.set(kind(x), n + 1); if (n < 2) { said.add(x); pick.add(x); x.op = true; } } }
         for (const x of keep) { const n = cnt.get(kind(x)) || 0; cnt.set(kind(x), n + 1); if (n < 3 && pick.size < maxCand) pick.add(x); }
         for (const x of keep) { if (pick.size >= maxCand) break; pick.add(x); }
         // ...and of those kept the first of each kind is tried before any second (members of a set stay together):
         // with the tab in the list at last it was still the 35th try, and the time was up.
         const seenKind = new Set(), late = new Set();
-        for (const x of keep) { if (!pick.has(x) || x.e.hasAttribute('data-preserve-grp')) continue; if (seenKind.has(kind(x))) late.add(x); else seenKind.add(kind(x)); }
+        for (const x of keep) { if (!pick.has(x) || x.e.hasAttribute('data-preserve-grp')) continue; if (seenKind.has(kind(x)) && !said.has(x)) late.add(x); else seenKind.add(kind(x)); }
         const kept = keep.filter((x) => pick.has(x)), oo = new Map(kept.map((x, i) => [x, i]));
         kept.sort((x, y) => top(x) - top(y) || (late.has(x) ? 1 : 0) - (late.has(y) ? 1 : 0) || oo.get(x) - oo.get(y));
         keep.length = 0; keep.push(...kept);
       } else keep.splice(maxCand); }
+    if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers')]).catch(() => []);
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '']).catch(() => []);
+  if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
@@ -878,7 +888,16 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // the pressed menu (its framework's own, which we leave in place): "Products" then kept no hover state at all and
   // the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
   // (The hovers a sweep of the pointer found come last: effects, where the others are the menus a visitor needs.)
-  const order = [...cands.filter((c) => c.k === 'h' && c.why !== 'sweep'), ...cands.filter((c) => c.k !== 'h'), ...cands.filter((c) => c.k === 'h' && c.why === 'sweep')], hoverKept = new Set();
+  let order = [...cands.filter((c) => c.k === 'h' && c.why !== 'sweep'), ...cands.filter((c) => c.k !== 'h'), ...cands.filter((c) => c.k === 'h' && c.why === 'sweep')]; const hoverKept = new Set();
+  // The presses given a place because they say what they open (pressOpenersFirst, above) are tried right after the
+  // hovers at the top of the page, each behind its own hover if it has one: with its place alone SoccerMaxx's button
+  // was the 28th try, 236 s into a pass of 120 s. Other platforms.
+  if (SHOP && !ruleOff('pressOpenersFirst')) {
+    const ops = cands.filter((c) => c.k === 'c' && c.op && !c.top), first = [];
+    for (const c of ops) { const h = c.pair >= 0 ? cands[c.pair] : null; if (h && h.k === 'h' && !h.top && h.why !== 'sweep') first.push(h); first.push(c); }
+    if (first.length) { const F = new Set(first), tops = order.filter((c) => c.k === 'h' && c.why !== 'sweep' && c.top && !F.has(c)); const T = new Set(tops); order = [...tops, ...first, ...order.filter((c) => !F.has(c) && !T.has(c))]; }
+  }
+
   // The site's own router moving the page elsewhere in place (see the end of each press below), and sending it back.
   const routedAway = () => page.evaluate(() => location.pathname !== window.__pvPath0).catch(() => false);
   const routeBack = async () => {
