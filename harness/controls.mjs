@@ -84,6 +84,14 @@ const FIND = (start) => {
     // So is an arrow picture laid over a card that is one link, words or none (dgdm.fr's article cards), unless it is a button.
     const link = !buy && e.parentElement?.closest('a[href]');
     if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
+    // A link to another page drawn with an arrow mark of its own ("All articles" with class icon-top-right-arrow) is
+    // no slide arrow either: on the live page the site's router swaps the whole page in on a press, which read as the
+    // part moving 99%, while the copy shows its note, and Anduril was held for it (custom-built sites, round 9,
+    // 2026-12-25). Only a link whose own words are not next / previous. PRESERVE_OFF=arrowLinkWords
+    if (!buy && !window.__pvArrowLinkOk && e.matches('a[href]') && !/^(#|javascript:|$)/.test(e.getAttribute('href') || '')) {
+      const say = (e.textContent || '').trim().replace(/\s+/g, ' ');
+      if (/[a-z]{3}/i.test(say) && !/^(next|prev(ious)?|forward|back(ward)?)\b/i.test(say)) continue;
+    }
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
     // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
@@ -206,6 +214,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
+      if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }

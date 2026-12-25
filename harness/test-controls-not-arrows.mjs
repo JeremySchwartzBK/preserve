@@ -39,5 +39,14 @@ try {
   assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind + ':' + c.label).sort(), ['next:>', 'prev:<'], 'each Flickity arrow is read by its own side');
   await r.setContent(fl); await r.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvNoArrowBoth = 1');
   assert.deepEqual((await r.evaluate(FIND, 0)).map((c) => c.kind).sort(), ['prev', 'prev'], 'with the rule off both read as previous again');
+  // A link to another page drawn with an arrow mark ("All articles", class icon-top-right-arrow) is no slide arrow; a
+  // link that says "Next" still is (Anduril, custom-built sites, round 9, 2026-12-25). PRESERVE_OFF=arrowLinkWords.
+  const al = `<!doctype html><body><main><a class="LinkButton icon-top-right-arrow link" href="/news" style="display:inline-block;width:120px;height:24px">All articles</a>
+    <a class="slider-arrow next" href="/page/2" style="display:inline-block;width:60px;height:24px">Next</a></main></body>`;
+  const t = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await t.setContent(al); await t.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await t.evaluate(FIND, 0)).map((c) => c.label), ['Next'], 'the page link is not an arrow, the "Next" link is');
+  await t.setContent(al); await t.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvArrowLinkOk = 1');
+  assert.equal((await t.evaluate(FIND, 0)).length, 2, 'with the rule off the page link is an arrow again');
   console.log('ok');
 } finally { await b.close(); }
