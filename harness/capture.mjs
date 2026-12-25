@@ -496,17 +496,33 @@ export function dropRebuiltGalleries() {
 export function markPlayButtons() {
   const out = [];
   const says = (b) => /^\s*play\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
-  for (const b of document.querySelectorAll('button, [role="button"]')) {
+  // A film of the same row that was already running when the page was saved (the capture's own passes had started it,
+  // and it is saved to start by itself) keeps its button too, where the button is one of a kind with buttons tied
+  // above: three of Mini Mad Things' nine cards were saved that way, their small "Play media" buttons stood there
+  // with nothing behind them, and the check held the copy for them (round 5, 2026-12-25). A lone button beside a
+  // film that starts by itself is still left alone: it may open something else. PRESERVE_OFF=playButtonKin
+  // (window.__pvNoPlayKin)
+  const kinds = new Set(), later = [];
+  const all = [...document.querySelectorAll('button, [role="button"]')];
+  all.push(null);
+  for (let bi = 0; bi < all.length; bi++) {
+    const b = all[bi];
+    if (b === null) { if (!window.__pvNoPlayKin) for (const k of later) if (kinds.has(k.b.className)) all.push(Object.assign(k.b, { __pvKin: 1 })); later.length = 0; continue; }
+    if (b.hasAttribute('data-pv-vplay')) continue;
     if (b.hasAttribute('data-pv-at') || b.hasAttribute('data-pv-film-b') || b.closest('[data-pv-film],[data-pv-film-on]') || !says(b)) continue;
     let h = b, vs = [];
     for (let i = 0; i < 3 && h.parentElement && !vs.length; i++) { h = h.parentElement; vs = [...h.querySelectorAll('video')]; }
     if (vs.length !== 1) continue;
     const v = vs[0];
-    if (v.controls || v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    const kin = b.__pvKin; delete b.__pvKin;
+    if (v.controls || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    if (!kin && (v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played'))) { if (b.className) later.push({ b }); continue; }
     const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
     let u; try { u = new URL(src, location.href); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
     b.setAttribute('data-pv-vplay', ''); v.setAttribute('data-pv-vbtn', ''); v.setAttribute('playsinline', '');
+    kinds.add(b.className);
+    if (kin) { if (b.style.display === 'none') b.setAttribute('data-pv-vplay', 'h'); if (!out.includes(u.href)) out.push(u.href); continue; }
     // A button the site's script hid once its film had loaded, while the film stands still: a visitor arriving sees the
     // button over the film's first picture, and without it the copy has nothing to press (all nine on Mini Mad Things'
     // phone page were saved with display none in their own style, 2026-12-25). It is shown again, and marked so the
@@ -7144,6 +7160,7 @@ export async function capture(url, outDir) {
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
+    if (ruleOff('playButtonKin')) await page.evaluate(() => { window.__pvNoPlayKin = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
