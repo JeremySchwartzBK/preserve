@@ -12,7 +12,7 @@ const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executab
 try {
   const PAGE = `<!doctype html><html><head><style>body{margin:0}</style>
     <script src="https://cdn.reamaze.com/assets/reamaze.js"></script><script src="https://cdn.iubenda.com/aw/accessibility-widget.iife.js"></script>
-    <script src="https://cdn.shopify.com/extensions/0199-abc/avada-joy-431/assets/joy.js"></script><script src="/cdn/shop/t/9/assets/theme.js"></script></head><body>
+    <script src="https://static.joy.so/avada-joy.min.js?v=17"></script><script src="https://cdn.example-cdn.net/npm/swiper-bundle.min.js"></script><script src="/cdn/shop/t/9/assets/theme.js"></script></head><body>
     <header style="height:60px;position:sticky;top:0">Shop <a href="/"><img alt="logo"></a></header>
     <button id="ownmenu" class="menu-toggle" style="position:fixed;top:12px;right:12px;width:44px;height:44px">Menu</button>
     <main><h1>New season</h1>${'<p>Four products and a story.</p>'.repeat(60)}
