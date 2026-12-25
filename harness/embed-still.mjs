@@ -19,6 +19,11 @@ export async function providerStill(request, embed, w, h, { play: withPlay = tru
         const r = await request.get(`https://i.ytimg.com/vi/${v.id}/${n}.jpg`, { timeout: 20000 });
         if (r.ok()) { body = await r.body(); break; }
       }
+    } else if (v.p === 'wistia') {
+      // Wistia's own still for the film, named by its public oEmbed answer.
+      const r = await request.get(`https://fast.wistia.com/oembed?url=${encodeURIComponent(`https://fast.wistia.net/embed/iframe/${v.id}`)}&width=1920`, { timeout: 20000 });
+      const u = r.ok() ? (await r.json()).thumbnail_url : null;
+      if (u) { const q = await request.get(u, { timeout: 20000 }); if (q.ok()) body = await q.body(); }
     } else if (v.p === 'vimeo') {
       const r = await request.get(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${v.id}${v.h ? `/${v.h}` : ''}`)}&width=1920`, { timeout: 20000, ...(referer ? { headers: { referer } } : {}) });
       const u = r.ok() ? (await r.json()).thumbnail_url : null;

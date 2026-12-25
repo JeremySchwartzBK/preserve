@@ -288,8 +288,12 @@ async function embedStills(layout, pageUrl) {
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
     // still with our play button (gap row 130).
-    const emb = (blocked || refused || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
-    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused, ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
+    // A Wistia frame's photo here is of our server's answer, not of the film (Jane Street's hero showed the copy's own
+    // page shrunk into it, 2026-12-25): Wistia's own still is used whenever there is one. PRESERVE_OFF=embedWistiaFrame
+    const own = box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
+    const wistia = !ruleOff('embedWistiaFrame') && /"p":"wistia"/.test(own);
+    const emb = (blocked || refused || wistia || blankShot(st)) && box ? own : '';
+    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused && !(wistia && /"m":1/.test(emb)), ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;

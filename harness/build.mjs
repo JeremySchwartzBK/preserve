@@ -1136,6 +1136,10 @@ export function embedVideoId(html) {
   // plays by itself on the live page and was a still in the copy (Shopify working set, 2026-12-22). Not Squarespace
   // until a site check there. PRESERVE_OFF=embedBunny
   if (otherPlatform() && !ruleOff('embedBunny') && (m = /iframe\.mediadelivery\.net\/embed\/(\d+)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i.exec(u))) return { p: 'bunny', id: m[2], lib: m[1] };
+  // Wistia's player pasted in as a frame (fast.wistia.net/embed/iframe/<id>): Jane Street's hero film. Its still was a
+  // photo of the frame in our copy's server, which showed the copy's own page shrunk into the hero instead of the film
+  // (custom-built sites, held-back set, 2026-12-25). Other platforms only. PRESERVE_OFF=embedWistiaFrame
+  if (otherPlatform() && !ruleOff('embedWistiaFrame') && (m = /fast\.wistia\.(?:net|com)\/embed\/iframe\/([0-9a-z]{6,16})/i.exec(u))) return { p: 'wistia', id: m[1] };
   return null;
 }
 // A film that a press opens in a window of its own (a lightbox the page's code adds, with the provider's player in a
@@ -1158,21 +1162,36 @@ export function openedFilms($) {
   });
   return n;
 }
+// A Wistia frame's film settings, read from its page as the capture saved it ("autoPlay":"true", "muted":"true",
+// "endVideoBehavior":"loop", "silentAutoPlay"): keys lowercased, values true when "true".
+export function wistiaSettings(siteDir, url) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8'));
+    const u = /\/x\/[\w.-]+\//.test(url) && !/^https?:/.test(url) ? 'https://' + url.replace(/^.*?\/x\//, '') : url.replace(/^\/\//, 'https://');
+    const e = m[u] || m[u.split('?')[0]]; if (!e || !e.file) return null;
+    const t = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'), o = {};
+    for (const k of ['autoPlay', 'muted', 'silentAutoPlay']) { const v = (new RegExp(`"${k}":"?(true|false|allow)`).exec(t) || [])[1]; if (v) o[k.toLowerCase()] = v === 'true' || v === 'allow'; }
+    if (/"endVideoBehavior":"loop"/.test(t)) o.loop = true;
+    return o;
+  } catch { return null; }
+}
 // A Vimeo or YouTube player the owner pasted in as code (an embed block, a code block: Minnie Bird's franchise film,
 // 2026-12-21) was saved as a still with nothing behind it. Its box now starts the provider's player like a video block:
 // on a tap, or by itself once in view when the site's own address had it start by itself without sound (autoplay and
 // muted), muted and looping as the address asked. The still stays until the player draws over it.
-export function embedFilms($) {
+export function embedFilms($, { settings = () => null } = {}) {
   let n = 0;
   $('iframe').each((_, el) => {
     const f = $(el), box = f.parent();
     if (!box.length || box.is('body') || f.closest('[data-pv-embed],[data-pv-bgvideo]').length) return;
     const src = (f.attr('src') || f.attr('data-src') || '').replace(/&amp;/g, '&');
     const v = embedVideoId(`<iframe src="${src.replace(/"/g, '')}">`); if (!v) return;
-    const on = (k) => new RegExp(`[?&]${k}=(1|true)(&|$)`, 'i').test(src);
-    const auto = on('autoplay') && (on('muted') || on('mute') || on('background'));
+    // A Wistia frame keeps its film's settings in its own page (saved by the capture), not in its address.
+    const own = v.p === 'wistia' ? settings(src) || {} : {};
+    const on = (k) => new RegExp(`[?&]${k}=(1|true)(&|$)`, 'i').test(src) || own[k.toLowerCase()] === true;
+    const auto = on('autoplay') && (on('muted') || on('mute') || on('background') || own.silentautoplay === true);
     const t = (f.attr('title') || '').slice(0, 120);
-    box.attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t } : {}), ...(auto ? { m: 1, ...(on('loop') || on('background') ? { l: 1 } : {}) } : {}) }));
+    box.attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t } : {}), ...(auto ? { m: 1, ...(on('loop') || on('background') || own.loop ? { l: 1 } : {}) } : {}) }));
     if (auto) box.attr('data-pv-embed-auto', '');
     n++;
   });
@@ -3154,7 +3173,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
       });
       if (!ruleOff('openedFilms')) openedFilms($);
-      if (!ruleOff('embedFilms')) embedFilms($);
+      if (!ruleOff('embedFilms')) embedFilms($, { settings: (u) => wistiaSettings(siteDir, u) });
       wistiaFilms($);
       embedCovers($);
       if (filmToggles($)) $('body').append(FTOG_SCRIPT);

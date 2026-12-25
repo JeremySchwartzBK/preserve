@@ -596,6 +596,7 @@
   {"name": "A timed round of more than eight stops is found", "file": "test-timed-parts-long.mjs", "secs": 60},
   {"name": "The widths allowance takes in how far the live page moved from the capture", "file": "test-widths-self-noise.mjs", "secs": 5},
   {"name": "An address changed in place is no reload", "file": "test-check-reload-in-place.mjs", "secs": 40},
+  {"name": "A Wistia film pasted in as a frame plays as on the live page", "file": "test-build-wistia-frame.mjs", "secs": 5},
   {"name": "A pop-up that comes up late is set aside before a slideshow is tried with the pointer", "file": "test-capture-late-popup-swipe.mjs", "secs": 40},
   {"name": "Moves measured from a pin box the code builds again go with the box", "file": "test-steady-pin-inner-moves.mjs", "secs": 210},
   {"name": "Sizes that scale with the window keep their digits in our stylesheet", "file": "test-own-css-exact-numbers.mjs", "secs": 90},
