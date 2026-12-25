@@ -3650,7 +3650,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3764,11 +3764,25 @@ export async function scrollDirection(page) {
     // step at a time where one jump up is not taken as going up, as above.)
     if (upLong) await go(D, 0); else scrollTo(0, 0);
     await wait(700);
-    const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    let top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    // A part still away at the top after that jump: on some sites only scrolling up brings it back, and a page that
+    // lands on the top in one jump keeps it away, which no visitor's scroll does. Contourkin's phone bar slides out
+    // going down and back at the first step up; jumped to the top it stayed out, the look at the top never matched
+    // the look after a step up, nothing was recorded, and the copy opened with no bar at all, for good (Shopify
+    // round 5, 2026-12-25). The top is come to again as a visitor does, down a little and up in steps, and the
+    // capture is told to arrive that way before it saves the page (walkTop). Other platforms. PRESERVE_OFF=dirWalkTop
+    let walkTop = false;
+    const awayAtTop = () => picked.some((i) => top[i] !== key(up[i]));
+    if (walk && awayAtTop()) {
+      const y1 = Math.min(D, 600); await go(0, y1); await wait(300); await go(y1, 0, 50); await wait(700);
+      const t2 = els.map((e) => lookOf(e).join('|'));
+      if (picked.some((i) => t2[i] !== top[i])) { top = t2; walkTop = true; }
+    }
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
       picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
     }
+    if (walkTop) { await go(Math.round(scrollY / 50) * 50, 0, 50); await wait(500); }
     const frames = (F) => {
       const d = Math.max(16, F[F.length - 1][0] - F[1][0] + 16), t1 = F[1][0] - 16;
       const f = F.length <= 18 ? F : F.filter((_, i) => i === 0 || i % Math.ceil(F.length / 16) === 0 || i === F.length - 1);
@@ -3788,12 +3802,12 @@ export async function scrollDirection(page) {
         const vary = P.map((_, k) => new Set([...dn[i], ...up[i]].map((x) => x[1][k])).size > 1);
         return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
       };
-      if (!same(top[i], key(up[i]))) return;
+      if (!same(top[i], key(up[i]))) { if (window.__pvDebug) (window.__pvDirDbg = window.__pvDirDbg || []).push([els[i].tagName + '.' + String(els[i].className).slice(0, 40), top[i], key(up[i]), Ld[i]]); return; }
       els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
     });
     scrollTo(0, 0); await wait(700);
-    return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps')]);
+    return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop')]);
   return r;
 }
 
@@ -7101,6 +7115,9 @@ export async function capture(url, outDir) {
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
+    // Where the direction recorder found that a jump to the top leaves a part away (walkTop, above), the top is come
+    // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
+    if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
