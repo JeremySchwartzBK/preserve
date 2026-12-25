@@ -17,7 +17,7 @@ export const PRESERVE_CSP = [
   // Section background videos on Vimeo/YouTube play through the provider's own player (Jeremy 2026-11-17; build.mjs
   // BGVIDEO_SCRIPT). The viewer serves pages with such a video unsealed (the player can't start in a sealed page); the
   // quality check never starts the player (it runs with __pvStill), so its pages keep the seal.
-  "frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com",
+  "frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com https://fast.wistia.net https://iframe.mediadelivery.net",
   "connect-src 'none'",
   "worker-src 'none'",
   "object-src 'none'",
@@ -29,7 +29,12 @@ export const PRESERVE_CSP = [
 
 // Headers for one file of a Preserve, by its extension. A sealed page asks for its own files from no origin, so
 // every file allows any origin: fonts and images marked crossorigin load only that way. They are public anyway.
-export function policyHeaders(ext) {
-  if (ext === 'html') return { 'content-security-policy': PRESERVE_CSP };
+// A page is sealed as the viewer seals it (platform/worker/src/index.js): only one that runs the owner's kept code, and
+// never one whose films play through a provider's player (data-pv-embed, data-pv-bgvideo), which can't start in a
+// sealed page. Sealed always, the check's copy never started its stand-in players, and Guardian Direct's story films,
+// which play for visitors, read as "pressing play does nothing" (custom-built sites, rounds 7 to 9, 2026-12-25).
+// Given no page, sealed, as before.
+export function policyHeaders(ext, html = null) {
+  if (ext === 'html') return { 'content-security-policy': html == null || (html.includes('id="preserve-steady"') && !html.includes('data-pv-bgvideo=') && !html.includes('data-pv-embed=')) ? PRESERVE_CSP : PRESERVE_CSP.replace(/; sandbox .*$/, '') };
   return { 'access-control-allow-origin': '*' };
 }

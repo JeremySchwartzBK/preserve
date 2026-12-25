@@ -500,6 +500,23 @@ export const RULE_INIT = () => {
     };
   }
 };
+// A Swiper row that does not play by itself is saved on the slide the site opens on. Our recorders step it and press
+// its dots, and Gensler's hero, a looping row with no timer, was left on its third slide: every copy opened there,
+// at every width, while the live page stays on its first (custom-built sites, round 9, 2026-12-25). Swiper moves a
+// looping row on the next frame, so the move is waited for. Returns how many rows were put back. Other platforms
+// only. PRESERVE_OFF=swiperFirstSlide
+export async function swipersToFirst() {
+  let n = 0;
+  for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
+    const w = el.swiper; if (!w || !w.params || w.destroyed) continue;
+    const p = w.params, a = p.autoplay, on = a && (a === true || a.enabled !== false), first = Number.isFinite(+p.initialSlide) ? +p.initialSlide : 0;
+    if (on || !Number.isFinite(w.realIndex) || w.realIndex === first) continue;
+    try { if (p.loop && typeof w.slideToLoop === 'function') w.slideToLoop(first, 0, false); else w.slideTo(first, 0, false); } catch { continue; }
+    for (let k = 0; k < 10 && w.realIndex !== first; k++) await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+    if (w.realIndex === first) n++;
+  }
+  return n;
+}
 export function snapshotDom() {
   // The words a rule was added with, where the read-back lost a value and the rule has not been changed since (the
   // noted words read back the same as the rule does now).
@@ -6752,6 +6769,7 @@ export async function capture(url, outDir) {
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, ruleOff('introJsMove')).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
