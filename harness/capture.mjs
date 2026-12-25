@@ -258,24 +258,45 @@ export function noteCountedNumbers(html) {
 export const COUNT_INIT = () => {
   if (window.__pvCount) return;
   const isNum = (t) => t.length > 0 && t.length <= 16 && /^[+\-−~<>≈$€£]?\s*\d[\d.,\s '’]*\s*[%+kKmMxX]?\+?$/.test(t);
-  const C = window.__pvCount = { seen: new Map(), isNum };
-  const note = (n) => {
+  const C = window.__pvCount = { seen: new Map(), first: new Map(), isNum };
+  const note = (n, old) => {
     let e = n && n.nodeType === 3 ? n.parentElement : n;
     // The outermost element whose whole text is the number.
     for (let k = 0; e && k < 3; k++) { const t = (e.textContent || '').trim(); if (!isNum(t)) { e = null; break; } const p = e.parentElement; if (p && (p.textContent || '').trim() === t && p !== document.body) e = p; else break; }
     if (!e || !e.isConnected) return;
     const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
+    // What it read before its first change, kept apart from the run of values (noteCountUps sets a page counter back to it).
+    if (old != null && !C.first.has(e) && isNum(String(old).trim())) C.first.set(e, String(old).trim());
     if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
   };
-  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target, m.type === 'characterData' ? m.oldValue : m.removedNodes.length === 1 && m.removedNodes[0].nodeType === 3 ? m.removedNodes[0].data : null); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
   if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
 };
-export function noteCountUps() {
+export function noteCountUps(pagers) {
   const C = window.__pvCount; if (!C) return 0;
   const val = (t) => { const m = t.replace(/[\s '’]/g, '').match(/\d[\d.,]*/); if (!m) return NaN; let d = m[0]; const last = Math.max(d.lastIndexOf('.'), d.lastIndexOf(',')); if (last >= 0 && d.length - last - 1 !== 3) d = d.slice(0, last).replace(/[.,]/g, '') + '.' + d.slice(last + 1); else d = d.replace(/[.,]/g, ''); return parseFloat(d); };
   let n = 0;
   for (const [e, l] of C.seen) {
-    if (!e.isConnected || l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
+    if (!e.isConnected) continue;
+    // "17 / 31" under a row of cards is where the row stands, not a figure counted up: the site's code rewrote it as our
+    // recorder moved the row, the moves read as a count from 18 to 31 over seven seconds, and Steeltown Garage's phone
+    // copy counted its page number up on arrival and then stood at "31 / 31" over a row on its first card; two more
+    // counters, moved too few times to read as counting, were saved at 17 and 9 (Shopify round 5, 2026-12-25). A
+    // number whose box reads "N / M" or "N of M" with it is never a count-up, and as the rows are back on their
+    // first card when the page is saved, it is set back to the first value it showed. Other platforms.
+    // PRESERVE_OFF=countNotPager
+    if (pagers) {
+      let box = null; for (let a = e.parentElement, k = 0; a && a !== document.body && k < 2; a = a.parentElement, k++) { if (/^\d+\s*(\/|of)\s*\d+$/i.test((a.textContent || '').replace(/\s+/g, ' ').trim())) { box = a; break; } }
+      if (box) {
+        const now = e.textContent.trim(), first = (C.first && C.first.get(e)) || l[0][1];
+        if (first !== now && C.isNum(first) && !e.children.length && (box.textContent || '').trim().startsWith(now)) {
+          e.textContent = first;
+          for (let a = e; a && a !== box.parentElement; a = a.parentElement) { const al = a.getAttribute('aria-label'); if (al && new RegExp('\\b' + now + '\\b').test(al)) a.setAttribute('aria-label', al.replace(new RegExp('\\b' + now + '\\b'), first)); }
+        }
+        continue;
+      }
+    }
+    if (l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
     const end = e.textContent.trim(); if (!C.isNum(end) || end !== l[l.length - 1][1]) continue;
     // The run that ended at the value the page shows now: back from the last text while each step keeps going the same way
     // and no step waits longer than a second and a half.
@@ -7125,7 +7146,7 @@ export async function capture(url, outDir) {
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
-    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
+    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and
