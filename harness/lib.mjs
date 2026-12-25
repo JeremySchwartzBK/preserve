@@ -1031,6 +1031,25 @@ export function isBotWall() {
   }
   return false;
 }
+// Opens an address for the quality check, and asks again when the site answers "busy, try later". A site that limits
+// how often it answers gave one of the check's looks at the live page its "429 Too Many Requests" page; the check
+// compared the copy with that page and held a copy that was right (the prover's ship check, 2026-12-25, gap row 293).
+// Capture has asked again on these answers since 2026-12-18; the check's looks never did. An answer of 429 or 5xx is
+// waited out and asked for again, three times at most (PRESERVE_ERROR_WAITS, as in capture); what the last try gave
+// is returned either way. PRESERVE_OFF=liveErrorReload
+export async function gotoSteady(page, url, opts = {}) {
+  let resp = await page.goto(url, opts);
+  if (ruleOff('liveErrorReload')) return resp;
+  const bad = (r) => !!r && (r.status() === 429 || r.status() >= 500);
+  const waits = process.env.PRESERVE_ERROR_WAITS ? process.env.PRESERVE_ERROR_WAITS.split(',').map(Number) : [5000, 15000, 30000];
+  for (const w of waits) {
+    if (!bad(resp)) break;
+    await sleep(w);
+    const r2 = await page.goto(url, opts).catch(() => null);
+    if (r2) resp = r2;
+  }
+  return resp;
+}
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
 // when the wall is still there: the caller must not save or compare what is on the page.
 export async function pastBotWall(page, url, { waits = [8000, 20000, 45000] } = {}) {

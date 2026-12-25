@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip, gotoSteady } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
@@ -130,7 +130,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
       await ctx.addInitScript(() => { window.__pvStill = true; });
     }
     const page = await ctx.newPage();
-    await page.goto(target, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, target, { waitUntil: 'load', timeout: 90000 });
     if (!copy) await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     await sleep(2000);
     if (startW) { await page.setViewportSize({ width: w, height: c.viewport.height }); await sleep(1500); }

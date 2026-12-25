@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
@@ -167,7 +167,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
   const page = await ctx.newPage();
   const out = [];
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
@@ -397,7 +397,7 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   try {
     const page = await ctx.newPage();
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
     const look = (r, c) => page.evaluate(([r, c, rows, cols]) => {
       const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, top = r * ch - scrollY, left = c * cw, m = {};
       for (const e of document.body.getElementsByTagName('*')) {
@@ -513,7 +513,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
     await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
+    await gotoSteady(page, url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
     // How long after the first look the second was taken (the page's own timer, late on a busy machine).
@@ -834,7 +834,7 @@ export async function probeStuck(browser, url, profileName) {
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await hideOverlays(page).catch(() => {});
     await page.mouse.move(0, 0);
@@ -988,7 +988,7 @@ export async function probePhoneMenu(browser, url) {
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await hideOverlays(page).catch(() => {});
     return (await tapPhoneMenu(page)).state;
@@ -1016,7 +1016,7 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   const near = (a, b) => a.blockId === b.blockId && Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;
   const spot = (code, list) => { for (const p of list || []) { const cur = out.spots[code] || []; if (cur.length < 3 && !cur.some((q) => near(p, q))) out.spots[code] = [...cur, p]; } };
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 60000 });
   } catch (e) { out.loadError = String(e.message).split('\n')[0]; }
   await sleep(4000);
   // A page that keeps reloading itself (a copy flipping between its phone and computer layouts) can't be checked.
