@@ -1077,7 +1077,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1561,16 +1561,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (mh > 20) for (let a = sp; a; a = a.parentElement) { if (/px$/.test(a.style.height) && Math.abs(parseFloat(a.style.height) - mh) < 1.5) { a.setAttribute('data-pv-fith', String(id)); sp.setAttribute('data-pv-fitp', String(id)); } if (a === g) break; } }
       // Back to the first slide, as the page was before (kept for the swipe test, which may need it again).
       const home = () => {
+        // Only what differs is written (homeDiff): a part that is one of the site's own components starts over when
+        // it is taken out of the page and put back, or when a setting on it is written, even with the value it had.
+        // Going home a second time, with every part already there, put each slide of SoccerMaxx's hero back in its
+        // place; each "animate-element" then set itself to its not-yet-shown look (scale 1.3) and waited for a cue
+        // that never came, and the page was saved that way: the copy opened on a picture a third too large, 27% of
+        // the first screen (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=homeOnlyDiffers
         for (const i of moving) {
           const [c, st, at] = states[0][i], e = els[i];
-          if (c) e.setAttribute('class', c); else e.removeAttribute('class');
-          if (st) e.setAttribute('style', st); else e.removeAttribute('style');
-          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40) e.removeAttribute(a.name);
-          for (const kv of at ? at.split('\u001f') : []) { const k = kv.indexOf('='); e.setAttribute(kv.slice(0, k), kv.slice(k + 1)); }
+          if (!homeDiff || (e.getAttribute('class') || '') !== (c || '')) { if (c) e.setAttribute('class', c); else e.removeAttribute('class'); }
+          if (!homeDiff || (e.getAttribute('style') || '') !== (st || '')) { if (st) e.setAttribute('style', st); else e.removeAttribute('style'); }
+          const want = new Map((at ? at.split('\u001f') : []).map((kv) => { const k = kv.indexOf('='); return [kv.slice(0, k), kv.slice(k + 1)]; }));
+          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40 && !(homeDiff && want.get(a.name) === a.value)) e.removeAttribute(a.name);
+          for (const [k, v] of want) if (!homeDiff || e.getAttribute(k) !== v) e.setAttribute(k, v);
         }
         const pa = (i) => els[i].parentElement || par0[i];
         const parents = new Set(moving.map(pa).filter(Boolean));
-        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
+        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) { const before = p.children[states[0][i][3]] || null; if (homeDiff && (before === els[i] || (els[i].parentElement === p && els[i].nextElementSibling === before && before !== null))) continue; if (homeDiff && before === null && els[i].parentElement === p && !els[i].nextElementSibling) continue; p.insertBefore(els[i], before); } }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
         for (const k of markCh) { if (marks[0][k]) markEls[k].setAttribute('style', marks[0][k]); else markEls[k].removeAttribute('style'); }
       };
@@ -1857,7 +1864,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:

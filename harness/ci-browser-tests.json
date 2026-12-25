@@ -232,6 +232,7 @@
   {"name": "Slide pickers beside a slideshow jump to their slide in the copy", "file": "test-gallery-pickers.mjs", "secs": 8},
   {"name": "One dot per slide of a round that joins late jumps to its slide in the copy", "file": "test-gallery-pickers-round.mjs", "secs": 30},
   {"name": "Slideshow pickers read on a busy machine: a slower second pass, and the order the others keep", "file": "test-gallery-pickers-slow.mjs", "secs": 120},
+  {"name": "Going back to a slideshow's first slide writes only what differs, so the site's own parts do not start over", "file": "test-gallery-home-differs.mjs", "secs": 150},
   {"name": "Dots of a slideshow that plays by itself in stages are read once it rests", "file": "test-gallery-pickers-staged.mjs", "secs": 90},
   {"name": "The slideshow recorder has room for a second round of a long slideshow", "file": "test-gallery-round-room.mjs", "secs": 20},
   {"name": "A slideshow that played on before recording still opens on its first slide", "file": "test-capture-opening-slide.mjs", "secs": 6},
