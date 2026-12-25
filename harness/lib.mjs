@@ -1033,6 +1033,9 @@ export function passwordPage(html, finalUrl, seen = []) {
   return /(?<![\w-])(?:sqs-slide-container|squarespace-locked|lock-screen|password-page)(?![\w-])/i.test(html) && !/<main|<article/i.test(html);
 }
 
+// In the page: pictures are decoded as they are drawn until window.__pvDecBack() puts their own marking back (see
+// fullPageShot below; resize.mjs stitchedShot uses it too).
+export const DECODE_AS_DRAWN = `(() => { if (window.__pvDecBack) return; const back = []; for (const i of document.images) { if (i.decoding === 'sync') continue; back.push([i, i.getAttribute('decoding')]); i.decoding = 'sync'; } window.__pvDecBack = () => { for (const [i, v] of back) { if (v == null) i.removeAttribute('decoding'); else i.setAttribute('decoding', v); } delete window.__pvDecBack; }; })()`;
 // A whole-page picture as wide as the window, never wider. Something that sticks out past the right edge for a
 // moment (State of Sage's spaced-out header title, 2026-11-27) made the picture of the live phone page four times
 // as wide as the window; shrunk to the comparison width, the live page then looked a quarter as long as the copy
@@ -1060,7 +1063,7 @@ export async function fullPageShot(page, opts = {}) {
   // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
   // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
   const dec = otherPlatform() && !ruleOff('photoDecodeSync');
-  if (dec) await page.evaluate(() => { const back = []; for (const i of document.images) { if (i.decoding === 'sync') continue; back.push([i, i.getAttribute('decoding')]); i.decoding = 'sync'; } window.__pvDecBack = () => { for (const [i, v] of back) { if (v == null) i.removeAttribute('decoding'); else i.setAttribute('decoding', v); } delete window.__pvDecBack; }; }).catch(() => {});
+  if (dec) await page.evaluate(DECODE_AS_DRAWN).catch(() => {});
   try {
     if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
     return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
