@@ -2266,7 +2266,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2282,7 +2282,7 @@ export async function scrollReveals(page) {
     const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
       const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
       // Only transitions: a script may be setting the look a little at a time, each step easing in over the part's
       // own transition, so the first transition seen ends barely on its way (protected.eu's phone cards, a Webflow
@@ -2319,7 +2319,7 @@ export async function scrollReveals(page) {
     // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
       // (Not before its starting look is noted: what earlier steps leave behind can start a transition in the first
       // frame, and the reading then failed on the missing look and lost every entrance; linker-agency.com's desktop,
       // Webflow thread, 2026-12-25.)
@@ -2333,8 +2333,20 @@ export async function scrollReveals(page) {
       const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
       if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
       const T = e.__pvTr;
-      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
-      if (now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      // (Ended, and watched a little longer: one that moves on again soon after is read on from there, an entrance in
+      // parts; one still doing so four seconds on, as apear.nl's wheel does, word by word with a pause between, is a
+      // motion that goes on too.)
+      // The page is held still meanwhile: a part that moves with the scroll (apear.nl's roadmap tiles) stands still
+      // then, and is an entrance as before; once the page has moved on, a change is the scroll's and the watch ends.
+      if (T.h && key !== T.k) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.t0 >= 4000) { delete e.__pvTr; e.__pvLoopOut = 1; return; } else delete T.h; }
+      if (T.h && !T.hd) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.h < 2500) { active++; return; } }
+      else if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
+      if (!T.h && now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      if (loopsLeft && !T.h && now - T.last >= 250) { T.h = now; T.hy = scrollY; active++; return; }
+      // Still moving after four seconds: a motion that goes on (a wheel of words a script turns at a steady pace,
+      // apear.nl, Webflow thread, 2026-12-25), not an entrance. Kept as one, it played once and stood still in the copy,
+      // and nothing else would take it. Left for the recorders of ongoing motion. PRESERVE_OFF=revealLoopsLeft
+      if (loopsLeft && now - T.last < 250) { delete e.__pvTr; e.__pvLoopOut = 1; return; }
       const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
       if (!vary.length) { delete e.__pvTr; return; }
@@ -2436,9 +2448,11 @@ export async function scrollReveals(page) {
       let end = performance.now() + 250; const stop = performance.now() + 1500;
       while (performance.now() < Math.min(end, stop) || (active && performance.now() < stop + 3000)) { fresh = 0; await frame(); all(); if (fresh) end = performance.now() + 150; }
     }
+    // (Those still watched once the foot is reached are seen out.)
+    for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2457,6 +2471,10 @@ export async function scrollReveals(page) {
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
   await sleep(600);
   await look();
+  // (And once more a little later: a part a script moves on by steps, holding still between them, as apear.nl's wheel
+  // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
+  const again = otherPlatform() && !ruleOff('revealLoopsLeft');
+  if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
   const n = await page.evaluate(({ own, first }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
@@ -2606,6 +2624,16 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   if (Array.isArray(firstOnly)) [firstOnly, inlineToo] = firstOnly;  // (as page.evaluate passes one argument)
   let n = 0;
+  // (The holders' class names as the openings left them; see markIntros.)
+  // (Only a holder of the same kind: its first class name the same.)
+  for (let [e, up, rv, own] of window.__pvIntroCls || []) {
+    // (A part drawn anew is found by its opening, or else as the one part with its class names.)
+    if (!e.isConnected) { e = [...document.querySelectorAll('[data-pv-reveal]')].find((x) => x.getAttribute('data-pv-reveal') === rv);
+      if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
+    if (!e) continue;
+    // (At any depth: the start variant may hold the part at another depth than its own.)
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.split(/\s+/)[0];
+      const cls = k && up.find((c) => c.split(/\s+/)[0] === k); if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
@@ -2640,7 +2668,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2702,6 +2730,15 @@ export async function markIntros(page) {
         l.a = l.a.filter(moves); if (!l.a.length) continue;
       }
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
+      // The class names of what holds it, as the opening has left them: a component that plays its opening by moving
+      // from a start variant to its own (Framer: "Desktop - Start" to "Desktop", the opening a layout animation from
+      // the one's sizes to the other's) can be set back to its start by later steps, and the copy then plays the
+      // opening into the start's sizes (Petra Labs' four cream tiles, slid away on the live page, stayed over the hero
+      // picture; held-back custom sites, 2026-12-25). Written back as the page is saved (openingsAtEnd).
+      // PRESERVE_OFF=openingsLayoutKept
+      // (Kept by the part, as the holders above it at each depth: a component set back to its start may be drawn anew,
+      // and the holder then is another one in the same place.)
+      if (layoutKept) { const up = []; for (let h = e.parentElement, i = 0; h && h !== document.body && i < 6; h = h.parentElement, i++) up.push(h.getAttribute('class') || ''); (window.__pvIntroCls ||= []).push([e, up, JSON.stringify(rec), e.getAttribute('class') || '']); }
     }
     // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
     // the hero heading rises in) starts its first-screen openings when the screen lifts. The copy has no loading screen
@@ -2717,7 +2754,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -3246,7 +3283,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3265,7 +3302,7 @@ export async function scrollLinked(page) {
       turns.push(mine);
     }
     for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
-    let k = 0, kin = 0;
+    let k = 0, kin = 0, alike = 0; const kinds = new Map();
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
     const named = [...window.__pvSL].filter((e) => e.isConnected && hasNamed(e));
@@ -3276,7 +3313,12 @@ export async function scrollLinked(page) {
     const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
     for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1)) continue;
+      // (Past the sixty, more of a kind already taken: a headline split into letters that each brighten as the page
+      // scrolls (Tarakshlaw's 133 letters, a Webflow site) had sixty brighten in the copy and the rest stay dim; the walk
+      // down saw them unchanged, so the rule for parts seen moving did not take them. Up to 240 more parts of the same tag
+      // and class as two taken. Other platforms only. PRESERVE_OFF=scrollAlikeMore)
+      const kind = e.tagName + '.' + (typeof e.className === 'string' ? e.className : '');
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < 240)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3293,10 +3335,12 @@ export async function scrollLinked(page) {
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
+      else if (k - kin >= 60) alike++;
+      kinds.set(kind, (kinds.get(kind) || 0) + 1);
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
