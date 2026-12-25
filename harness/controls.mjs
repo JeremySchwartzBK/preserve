@@ -84,6 +84,14 @@ const FIND = (start) => {
     // So is an arrow picture laid over a card that is one link, words or none (dgdm.fr's article cards), unless it is a button.
     const link = !buy && e.parentElement?.closest('a[href]');
     if (link && !/^(#|javascript:|$)/.test(link.getAttribute('href') || '') && ((link.textContent || '').trim().length > (e.textContent || '').trim().length || !e.matches('button, [role="button"], [tabindex]'))) continue;
+    // A link to another page drawn with an arrow mark of its own ("All articles" with class icon-top-right-arrow) is
+    // no slide arrow either: on the live page the site's router swaps the whole page in on a press, which read as the
+    // part moving 99%, while the copy shows its note, and Anduril was held for it (custom-built sites, round 9,
+    // 2026-12-25). Only a link whose own words are not next / previous. PRESERVE_OFF=arrowLinkWords
+    if (!buy && !window.__pvArrowLinkOk && e.matches('a[href]') && !/^(#|javascript:|$)/.test(e.getAttribute('href') || '')) {
+      const say = (e.textContent || '').trim().replace(/\s+/g, ' ');
+      if (/[a-z]{3}/i.test(say) && !/^(next|prev(ious)?|forward|back(ward)?)\b/i.test(say)) continue;
+    }
     const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
     // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
@@ -94,7 +102,17 @@ const FIND = (start) => {
     // Mouthguards' were pressed as plain buttons, so the rule for the lit dot below never reached them and the
     // copy was held for the dot of the slide already on show (2026-12-22).
     const says = /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(text) || /\b(go to |load |show |view )?slide \d+( of \d+)?\b/i.test(e.getAttribute('aria-label') || '');
-    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (/prev|back|left/i.test(w) ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
+    // An arrow whose words hold both sides (Flickity's shared class "flickity-prev-next-button" on its "next" arrow) goes
+    // to the side its label, or else its own class word, says: Bridgewater's next arrows were read as previous ones, so
+    // the check compared each with the copy's previous arrow and pressed it as one (custom-built sites, round 7,
+    // 2026-12-24); the copy's capture already reads them so (arrowBothSides). PRESERVE_OFF=arrowBothSidesCheck
+    let back = /prev|back|left/i.test(w);
+    if (back && /next|forward|right/i.test(w) && !window.__pvNoArrowBoth) {
+      const lab = `${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`, cls = ` ${String(e.getAttribute('class') || '').toLowerCase()} `;
+      const lb = /prev|back|left/i.test(lab), ln = /\bnext\b|forward|right/i.test(lab), cb = / (prev|previous|left|back) /.test(cls), cn = / (next|right|forward) /.test(cls);
+      if (lb !== ln) back = lb; else if (cb !== cn) back = cb;
+    }
+    const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (back ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
@@ -195,6 +213,8 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
+      if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
@@ -311,13 +331,19 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       await hold(c.frame);
       const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
       const idle = changed(a, b, box);
+      const fr0 = await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => 0);
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in
+      // the film's box) has worked, though the check, which lets the copy reach nothing outside it, sees only the
+      // still behind an empty frame: Guardian Direct's ten story films play in the copy by hand, and the copy was held
+      // for "pressing play does nothing" (custom-built sites, rounds 7 to 9). PRESERVE_OFF=embedStartCounts
+      const fr1 = ruleOff('embedStartCounts') ? fr0 : await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => fr0);
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }

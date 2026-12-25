@@ -212,7 +212,13 @@ export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
   // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
-  if (otherPlatform() && !ruleOff('leftOpenNew')) await page.evaluate(() => { window.__pvBase = new WeakSet(document.body.querySelectorAll('*')); }).catch(() => {});
+  // (With the pointer off the page first: a menu that opens on hover, opened by where the steps before left the
+  // pointer, was already in the page here and so counted as the page's own; Amby's Resources menu, a Framer site,
+  // was saved open over the top of every desktop screen. Other platforms only. PRESERVE_OFF=basePointerOff)
+  if (otherPlatform() && !ruleOff('leftOpenNew')) {
+    if (!ruleOff('basePointerOff')) { await page.mouse.move(-2, Math.round((page.viewportSize() || { height: 800 }).height / 2)).catch(() => {}); await sleep(700); }
+    await page.evaluate(() => { const all = document.body.querySelectorAll('*'); window.__pvBase = new WeakSet(all); window.__pvBaseSig = new Set([...all].map((e) => e.tagName + '.' + (e.getAttribute('class') || ''))); }).catch(() => {});
+  }
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   // Every platform but Squarespace: a marketing pop-up that takes itself out of the page at the first tap anywhere
   // (Klaviyo's sign-up form closes on a tap outside it) is not "part of the page" the press replaced. The first
@@ -314,7 +320,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   return marks;
 }
 
-async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null } = {}) {
+async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null, skipSigs = null } = {}) {
   // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
   // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
   budgetMs *= Math.min(6, Math.max(1, +process.env.PRESERVE_INTERACT_TIME || 1));
@@ -553,6 +559,9 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
+  // Presses a capture before this one found to lead to another page for good (capture.mjs leftSkipPress), left out.
+  const sigOf = (c) => [c.k, c.tag, c.lab || '', c.cls || ''].join('|');
+  if (skipSigs && skipSigs.length) { const n0 = cands.length; cands.splice(0, cands.length, ...cands.filter((c) => !skipSigs.includes(sigOf(c)))); out.skippedLeft = n0 - cands.length; }
   out.candidates = cands.length;
   // A part seen changing in those few seconds stands for the whole of what moves with it: flora.ai's hero runs a 25 s
   // loop, and the parts it had not reached yet in the watch (its picture, its row of chips) still read as a hover
@@ -579,17 +588,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     }).catch(() => {});
   }
   async function record() {
-  await page.evaluate(() => {
+  await page.evaluate((scriptHref) => {
+    window.__pvScriptHref = scriptHref;
     window.__pvOpen = window.open; window.open = () => { window.__pvNavs++; return null; };
     window.__pvNavs = 0;
     // Where the page is: a site whose own router changes pages in place (Next.js and the like) moves the address
     // without loading a new document (see "goes to another page" below).
     window.__pvPath0 = location.pathname;
     // Last in line: a link click no script took over would have gone to another page (counted, then stopped).
-    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !/^#/.test(a.getAttribute('href') || '') && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
+    // (Not a link whose address is a script, "javascript:void(0)": it goes nowhere. Gensler's phone menu button is one;
+    // counted as leaving, it was left out, and the menu it opened stayed over the page and covered every control
+    // after it; custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=scriptHrefStays)
+    window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); const h = a ? (a.getAttribute('href') || '') : ''; if (a && !/^#/.test(h) && !(window.__pvScriptHref && /^\s*javascript:/i.test(h)) && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
     addEventListener('click', window.__pvStopNav);
     window.__pvStopSub = (e) => e.preventDefault(); addEventListener('submit', window.__pvStopSub, true);
-  });
+  }, otherPlatform() && !ruleOff('scriptHrefStays'));
   // A film a press opens in a window that was on the page all along: the page's code only adds the provider's player
   // (a frame) to it. Frames are otherwise left out of what a press adds, so the window came back empty in the copy
   // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame
@@ -943,6 +956,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
+    const fp0 = films0 ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('data-pv-fplay'))).catch(() => null) : null;
     // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
     // sits in is not what the press is for, see "film" below.)
     const filmsSeen0 = films0 && !ruleOff('filmOpensWithPress') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; for (let e = v; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.05) return false; } return true; })).catch(() => null) : null;
@@ -1068,7 +1082,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     if (went) out.goto = (out.goto || 0) + 1;
-    const filmOnly = film && (ruleOff('filmPressShows') || !((s.n || s.added) && seen >= 0.08));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
+    // A press that tells the page it opened something (its own aria-expanded now "true") opens that, whatever share of
+    // the window it showed by the time we looked: Boom Supersonic's phone menu slides in over the films it pauses, and
+    // in a full capture it had shown less than the share above when the shot was taken (round 6, 2026-12-24).
+    // PRESERVE_OFF=filmPressExpands
+    const expands = film && !ruleOff('filmPressExpands') && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); return !!e && e.getAttribute('aria-expanded') === 'true'; }, c.i).catch(() => false);
+    const filmOnly = film && (ruleOff('filmPressShows') || !(((s.n || s.added) && seen >= 0.08) || (expands && (s.n || s.added))));   // PRESERVE_OFF=filmPressShows: a film-changing press is left out even when it shows more
     if (left) skip('goes to another page');
     else if (went) { skip('scrolls the page'); }
     // (Not one that also opens something over much of the window: Boom Supersonic's phone menu pauses the films behind
@@ -1385,7 +1404,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // back into the page the router had drawn, and only then sending the router back, set insitro.com's script
     // running without end and froze the tab (custom-built sites, round 1, 2026-12-22). The router then draws the
     // first page itself, and our undo only puts back what is still ours to put back.
-    if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+    if (left && await routedAway() && !(await routeBack())) { out.error = 'the page went to another page while we clicked'; out.leftBy = sigOf(c); break; }
     // The film is set going again by the site's own control first, so its marks stay the site's (see "film" above);
     // failing that, by hand.
     if (filmOnly) {
@@ -1399,6 +1418,10 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // the window shows, and stops it when the window closes; the saved film stood there waiting for its own play
     // button. PRESERVE_OFF=filmPlaysOnOpen)
     if (!film && films0 && filmsSeen0) await page.evaluate(([was, seen, note]) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < was.length && seen[k] === false && v.paused !== was[k]) { if (was[k]) { if (note) v.setAttribute('data-pv-fplay', ''); v.pause(); } else v.play().catch(() => {}); } }), [films0, filmsSeen0, !ruleOff('filmPlaysOnOpen')]).catch(() => {});
+    // (Only for a press that is kept: one left out has no window in the copy to start the film, which stood still
+    // for good. Gensler's phone hero, whose arrow presses were left out, kept two of its slide films waiting so; custom-
+    // built sites, round 6, 2026-12-24. PRESERVE_OFF=fplayKeptOnly)
+    if (!keep && fp0 && !ruleOff('fplayKeptOnly')) await page.evaluate((fp0) => [...document.querySelectorAll('video')].forEach((v, k) => { if (k < fp0.length && !fp0[k]) v.removeAttribute('data-pv-fplay'); }), fp0).catch(() => {});
     if (dismiss != null) {
       const ok = await page.evaluate((i) => {
         const t = document.querySelector(`[data-preserve-ic~="${i}"]`), gone = window.__pvDis || []; window.__pvDis = null;
@@ -1421,7 +1444,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     if (c.k === 'c' && await routedAway()) {
       if (states.length > kept0) { states.length = kept0; } else if (out.skipped[last] > 0) out.skipped[last]--;
       skip('goes to another page');
-      if (!(await routeBack())) { out.error = 'the page went to another page while we clicked'; break; }
+      if (!(await routeBack())) { out.error = 'the page went to another page while we clicked'; out.leftBy = sigOf(c); break; }
     }
     await page.evaluate(() => document.querySelectorAll('[data-preserve-noise]').forEach((e) => e.removeAttribute('data-preserve-noise')));
   }
@@ -1552,14 +1575,34 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   // surface in it. Other platforms only.
   if (otherPlatform() && !ruleOff('leftOpenNew')) {
     await sleep(400);
-    const n = await page.evaluate(() => {
+    // (Also a menu hanging from a bar the window holds: stacked lower than 10 itself, but inside a pinned bar that is,
+    // and inside a part one of our kept presses changes. Amby's Resources menu, a Framer site, hangs at stacking 9
+    // from a header that its other menus' presses change; the pointer passing on its way to them opened it, and it was
+    // saved open over the top of every screen of the desktop copy (custom-built sites, round 8, 2026-12-24). A part
+    // we keep is out of the page here, so only what the site drew around it is looked at. PRESERVE_OFF=leftPinnedDrop)
+    const n = await page.evaluate(([faintOk, pinOk, ruleOff_leftNewKind]) => {
       const base = window.__pvBase; if (!base) return 0;
       const owned = (n) => { try { for (const k of Object.keys(n)) if ((k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) return true; } catch {} return false; };
       const fresh = (e) => !base.has(e) && !(e.parentElement && !base.has(e.parentElement) && e.parentElement !== document.body);
       let k = 0;
       for (const e of document.body.querySelectorAll('*')) try {
-        if (base.has(e) || !fresh(e) || !owned(e) || e.closest('[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
-        const s = getComputedStyle(e); if (!/^(absolute|fixed)$/.test(s.position) || !(parseInt(s.zIndex, 10) >= 10)) continue;
+        // (Or a part of a kind the page did not hold before any press, though what it hangs from is new too: a framework
+        // that draws its header anew for a hover draws the menu inside the new one, and Amby's Resources menu, its
+        // parent new as well, was passed over and saved open with a card lit. A part redrawn as it was, a logo in a
+        // header drawn again, is of a kind the page held. With the menu rule below. PRESERVE_OFF=leftNewKind)
+        const newKind = pinOk && !ruleOff_leftNewKind && window.__pvBaseSig && !window.__pvBaseSig.has(e.tagName + '.' + (e.getAttribute('class') || ''));
+        if (base.has(e) || !(fresh(e) || newKind) || !owned(e) || e.closest(pinOk ? '[data-pv-hide],[data-preserve-promo],[data-preserve-busy]' : '[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
+        // (Parts of ours inside it do not keep it: the cards in Amby's open menu had hovers of their own recorded, which
+        // play only while the menu shows, and the copy opened with the menu out and one card lit.)
+        if (pinOk && e.hasAttribute('data-pv-at')) continue;
+        const s = getComputedStyle(e); if (!/^(absolute|fixed)$/.test(s.position)) continue;
+        const pinZ = () => { let z = -1; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) { const q = getComputedStyle(x); if (/^(fixed|sticky)$/.test(q.position)) z = Math.max(z, parseInt(q.zIndex, 10) || 0); } return z; };
+        // (Also, at any stacking, a layer faded all the way out that still takes taps: the header Pluto Aerospace's
+        // menu draws over its own, left at opacity 0 in front of the menu button once our presses had closed the menu
+        // (live it goes when the menu closes), so in the copy the button under it could not be pressed; custom-built
+        // sites, round 8, 2026-12-24. PRESERVE_OFF=leftFaintNew)
+        const faint = faintOk && +s.opacity < 0.05 && s.pointerEvents !== 'none' && !!e.querySelector('a[href],button,[role=button]');
+        if (!faint && !(parseInt(s.zIndex, 10) >= 10) && !(pinOk && pinZ() >= 10 && !!e.querySelector('a[href],button,[role=button]'))) continue;
         // (Fading in still counts: under load the menu was at opacity 0 here, and fully in by the time the page was saved.)
         if (!e.checkVisibility({ visibilityProperty: true })) continue;
         const r = e.getBoundingClientRect(); if (r.width * r.height < 400 || r.width * r.height > innerWidth * innerHeight * 0.6) continue;
@@ -1567,7 +1610,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-leftopen', ''); k++;
       } catch {}
       return k;
-    }).catch(() => 0);
+    }, [!ruleOff('leftFaintNew'), !ruleOff('leftPinnedDrop'), ruleOff('leftNewKind')]).catch(() => 0);
     if (n) out.leftOpenNew = n;
   }
   return out;

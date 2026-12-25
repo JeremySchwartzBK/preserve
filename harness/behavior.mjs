@@ -432,7 +432,9 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
       const b2 = await bar();
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
-      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null };
+      // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
+      const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -567,7 +569,12 @@ export function compareBehavior(live, copy, layout) {
     if (c && colourGap(l, c) > BACK_GAP && Math.min(l[3], c[3]) >= Math.max(l[3], c[3]) * 0.7) lost['section-backdrop-differs'].push({ at: at(k), detail: `${k} has a rgb(${l.slice(0, 3).join(', ')}) backdrop while it is in view on the live page, rgb(${c.slice(0, 3).join(', ')}) in the copy` });
   }
   // A bar held across the window's top down the live page (at both depths looked at) that the copy holds at neither.
-  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
+  // Not where the copy's bar is one the capture saw slide away as the live page goes down and come back going up:
+  // whether such a bar is caught at the top depends on how long after each jump the page is looked at, and Altos
+  // Labs' phone header, which goes and comes back in the copy just as on live, was read held on live and away in the
+  // copy (custom-built sites, rounds 6 and 8, 2026-12-24). The direction itself is the capture's to record.
+  // PRESERVE_OFF=topBarDirection
+  if (live.top?.held && live.top.tall && copy.top && copy.top.tall && !copy.top.any && !(copy.top.dir && !ruleOff('topBarDirection'))) lost['top-bar-not-held'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall stays at the top of the window as the live page scrolls, none does in the copy` });
   // The other way round: no bar is across the top at either depth on the live page, and one is at both in the copy.
   // A header that slides away as the page goes down and comes back going up was never watched by the capture where
   // the window takes hold of it only after the first scroll, and the copy's header stayed over the page all the way

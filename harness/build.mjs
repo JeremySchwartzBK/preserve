@@ -67,10 +67,18 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 // set, 2026-12-22). The part's own finite animations are taken to their end before "unseen" is judged: one that
 // its styles really hold unseen still is, and is left alone as before. Opening records (f of -3) are untouched.
 // PRESERVE_OFF=revealOwnEntrance
+// And off Squarespace, a part whose entrance has played stays at the entrance's end, though it was saved at its start:
+// Amby's cards and headings (a Framer site, whose appear effects had not run on them when the page was saved) rose
+// into view as you scrolled and vanished again the moment their entrance ended, and most of the desktop copy stood
+// empty (custom-built sites, every round, 2026-12-24). The end look is written on the part where the saved look
+// differs; a move a scroll effect of ours drives is left to it. PRESERVE_OFF=revealEndKept
 function revealScript() {
-  if (!otherPlatform() || ruleOff('revealOwnEntrance')) return REVEAL_SCRIPT;
+  let s = REVEAL_SCRIPT;
+  if (otherPlatform() && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
+    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
+  if (!otherPlatform() || ruleOff('revealOwnEntrance')) return s;
   const a = 'if(c.f<0&&unseen(el))return;';
-  return REVEAL_SCRIPT.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
+  return s.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
 }
 const CARD_REVEAL_SCRIPT = `<script id="preserve-card-reveal">(function(){
 var figs=[].slice.call(document.querySelectorAll('figure.individual-text-animation-slide-up'));if(!figs.length)return;
@@ -1215,6 +1223,39 @@ export function embedCovers($) {
   });
   return n;
 }
+// A film's own play / pause button (Altos Labs' hero "Play / Pause video", 2026-12-25): capture leaves it unpressed
+// (interact.mjs filmControls), so in the copy it did nothing and the film could not be stopped. A button or
+// role=button, not a link, saying play or pause in under 40 letters, with a film within five parts of it (not across a
+// recorded slideshow), is tied to that film (data-pv-ftog / data-pv-fkey); a press in the copy starts or stops it.
+// Other platforms only. PRESERVE_OFF=filmToggles
+export function filmToggles($) {
+  if (!otherPlatform() || ruleOff('filmToggles') || !$('video').length) return 0;
+  let n = 0;
+  $('button,[role="button"]').each((_, el) => {
+    const b = $(el);
+    if (b.attr('data-pv-ftog') || b.is('[data-pv-vplay],[data-pv-at],[data-pv-film-b]') || b.closest('a[href]').length || b.attr('data-pv-embed-go') || b.find('video').length) return;
+    const say = `${b.attr('aria-label') || ''} ${b.attr('title') || ''} ${b.text()}`.replace(/\s+/g, ' ').trim();
+    if (!(say.length < 40 && /\b(play|pause)\b/i.test(say))) return;
+    let film = null;
+    for (let up = b.parent(), k = 0; up.length && !up.is('body') && k < 5 && !film; up = up.parent(), k++) {
+      if (up.is('[data-pv-gal]')) break;
+      const v = up.find('video').first(); if (v.length) film = v;
+    }
+    if (!film) return;
+    const key = film.attr('data-pv-fkey') || `f${n}`; film.attr('data-pv-fkey', key); b.attr('data-pv-ftog', key); n++;
+  });
+  return n;
+}
+export const FTOG_SCRIPT = `<script id="preserve-ftog">(function(){
+if(window.__pvStill)return;
+function hit(e){var t=e.target&&e.target.closest?e.target.closest('[data-pv-ftog]'):null;if(!t)return;
+var v=document.querySelector('video[data-pv-fkey="'+t.getAttribute('data-pv-ftog')+'"]');if(!v)return;
+e.preventDefault();e.stopImmediatePropagation();
+if(v.paused){v.__pvHeld=0;var p=v.play();if(p&&p.catch)p.catch(function(){})}else{v.__pvHeld=1;v.pause()}
+t.setAttribute('aria-pressed',v.paused?'true':'false')}
+document.addEventListener('click',hit,true);
+})();</script>`;
+
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -1634,6 +1675,22 @@ function fixSharedAdds($) {
   } catch {}
 }
 
+// A part that a recorded press adds (a menu, a dialog) can bring a stylesheet of its own that holds the whole page
+// still while it is open (Framer's "stop scroll" <style>: html, body { overflow: hidden }). Kept in the copy hidden
+// with its part, that stylesheet still applied, and the copy could not be scrolled at all (Amby's phone copy, a Framer
+// site, custom-built sites, round 7, 2026-12-24). Such a stylesheet inside a part hidden at rest is switched off; the
+// page then scrolls while that part is open too, as most do. PRESERVE_OFF=stateLockStyles
+export function quietStateLocks($) {
+  if (ruleOff('stateLockStyles')) return 0;
+  let n = 0;
+  $('[data-pv-hide] style').each((_, el) => {
+    const t = $(el).html() || '';
+    if (!/(^|[\s,}])(html|body)\b[^{]*\{[^}]*overflow(-y)?\s*:\s*(hidden|clip)/i.test(t)) return;
+    $(el).attr('media', 'not all').attr('data-pv-lockoff', ''); n++;
+  });
+  return n;
+}
+
 // A press recorded on a carousel's own arrow (a Swiper's, marked data-pv-swiper-next / -prev at capture) is the
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
@@ -1760,6 +1817,16 @@ export function dropCarouselArrowActs($) {
 // data-pv-dismissed on the box): pressed in the copy, the box goes, as on the site. It stays gone until the page is
 // opened again, as there.
 const DISMISS_SCRIPT = `<script id="preserve-dismiss">document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-pv-dismiss]');if(!b)return;var h=b.closest('[data-pv-dismissed]');if(!h)return;h.style.setProperty('display','none','important');e.preventDefault();e.stopPropagation()},true);</script>`;
+
+// A tap on a part no one can see goes on to the press of ours under it. A site can keep a second, see-through copy of
+// its header over the first (Pluto Aerospace's phone header, a Framer site: the copy over the menu button is at
+// opacity 0, and live its own button opens the menu as well); in the copy that one has no press of ours, so the menu
+// never opened (custom-built sites, round 8, 2026-12-24). Other platforms only. PRESERVE_OFF=faintTapPass
+const FAINT_TAP_SCRIPT = `<script id="preserve-faint-tap">(function(){
+function faint(e){for(var a=e;a&&a!==document.body&&a!==document.documentElement;a=a.parentElement){var s=getComputedStyle(a);if(+s.opacity<0.05||s.visibility==='hidden')return true}return false}
+document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!faint(t))return;
+var l=document.elementsFromPoint(e.clientX,e.clientY);for(var k=0;k<l.length;k++){var c=l[k].closest&&l[k].closest('[data-pv-actc]');if(c&&!t.contains(c)&&!faint(c)){e.preventDefault();e.stopPropagation();c.click();return}}},true);
+})();</script>`;
 
 const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
@@ -1934,12 +2001,13 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 // Keen's header turns navy and shows its links past 100 px): each marked class is on from its depth down, off above.
 // A mark written "@name=value" is a data attribute that takes that value from its depth down and the value the page was
 // saved with above it (Horizon's data-sticky-state). A mark written "!name" is a class that goes off from its depth down.
+// One written "~property=value" is a look the site's script writes on the part, on from its depth down (Sully's glass header).
 // Parts the site draws only for a range of window widths (capture.mjs widthVariants): each shows inside its range and
 // nowhere else. data-pv-wband="from,to", "to" empty for no end.
 const HEADER_SCROLL_SCRIPT = `<script id="preserve-header-scroll">(function(){
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-hscroll]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-hscroll'))])}catch(x){}});
 if(!E.length)return;
-function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)==='!'){p[0].classList.toggle(t.slice(1),y<c[1]);return}if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
+function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)==='~'){var j=t.indexOf('='),q=t.slice(1,j),v=t.slice(j+1),st=p[0].style;if(c[2]===undefined)c[2]=st.getPropertyValue(q)===v?null:st.getPropertyValue(q);if(y>=c[1])st.setProperty(q,v);else if(st.getPropertyValue(q)===v){if(c[2])st.setProperty(q,c[2]);else st.removeProperty(q)}return}if(t.charAt(0)==='!'){p[0].classList.toggle(t.slice(1),y<c[1]);return}if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
 var k=t.indexOf('='),a=t.slice(1,k),on=t.slice(k+1);if(c[2]===undefined)c[2]=p[0].getAttribute(a)===on?null:p[0].getAttribute(a);
 if(y>=c[1])p[0].setAttribute(a,on);else if(p[0].getAttribute(a)===on){if(c[2]===null)p[0].removeAttribute(a);else p[0].setAttribute(a,c[2])}})})}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;
@@ -2821,7 +2889,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -3083,6 +3151,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('embedFilms')) embedFilms($);
       wistiaFilms($);
       embedCovers($);
+      if (filmToggles($)) $('body').append(FTOG_SCRIPT);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
@@ -3093,10 +3162,12 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('html[data-pv-tparts]').length && settleTimedParts($)) $('body').append(TPARTS_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
+      quietStateLocks($);
       if ($('#preserve-acts-data').length) {
         dropCarouselArrowActs($);
         fixSharedAdds($);
         $('body').append(ACT_SCRIPT);
+        if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);

@@ -44,6 +44,8 @@
     // Plum style (2026-11-20): our own copies of Inter and Newsreader, under names no site uses, served by the viewer.
     '@font-face{font-family:"Preserve Inter";src:url(/_p/fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}',
     '@font-face{font-family:"Preserve Newsreader";src:url(/_p/fonts/newsreader.woff2) format("woff2");font-weight:500;font-display:swap}',
+    '.pt-dim{position:fixed;left:0;top:0;width:0;height:0;border-radius:10px;pointer-events:none;opacity:0;transition:opacity .45s ease;box-shadow:0 0 0 200vmax rgba(0,0,0,.42);filter:blur(14px)}',
+    '.pt-dim.pt-dim-light{box-shadow:0 0 0 200vmax rgba(24,22,30,.16);filter:blur(22px)}',
     '.pt-layer{position:fixed;inset:0;pointer-events:none;z-index:2147483600;font:400 15px/1.45 "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.pt-dot{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #fff;background:#1d1a24;color:#fff;font:600 12px/22px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:0;transition:opacity .2s}',
     '.pt-dot::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
@@ -65,6 +67,15 @@
     '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
     '.pt-end .pt-group:first-child{margin-top:4px}',
     '.pt-end .pt-title{margin-right:24px}',
+    // On a computer a stop's note has one home, joined to the Tour controls at the bottom left (Jeremy, 2026-12-24).
+    '.pt-cbar{display:flex;align-items:center;gap:2px;margin:12px -8px -4px;padding-top:6px;border-top:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:500}',
+    '.pt-cbar .pt-count{flex:1;text-align:center;opacity:.75}',
+    '.pt-cbar .pt-cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font:500 16px/1 "Preserve Inter",system-ui,sans-serif;color:inherit}',
+    '.pt-cbar .pt-cb.pt-cb-wide{width:auto;padding:0 10px;border-radius:15px;font-size:12.5px}',
+    '.pt-cbar .pt-cb:hover,.pt-cbar .pt-cb:focus-visible{background:rgba(127,127,127,.16)}',
+    '.pt-cbar .pt-cb[disabled]{opacity:.3;cursor:default;background:none}',
+    '.pt-cbar .pt-cx{font-size:13px;margin-left:2px}',
+    '.pt-card.pt-dock{position:fixed;left:12px!important;top:auto!important;transform-origin:left bottom}',
     '.pt-card.pt-sheet{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto;max-width:none;position:fixed}',
     // A Tour stop's note (Jeremy, 2026-12-15/18): a quiet callout that sits beside what it describes, joined to it by a
     // fine line from the numbered pin. Two lines of text and "Read more"; Back and Next are text links. It takes the
@@ -217,7 +228,7 @@
       sels.forEach(function (q) {
         var e = null; try { e = document.querySelector(q); } catch (err) {}
         var x = e && tight(e); if (!x || (!x.width && !x.height)) return; x = inView(e, x);
-        parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big, el: e });
+        parts.push({ l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height, media: isMedia(e), big: x.width * x.height > big });
         l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom);
       });
       // The note and pin go by the first part the owner picked that isn't a whole backdrop (a section, a full-width
@@ -335,7 +346,8 @@
       // Grown back by k in an embed so a pin is the same size however much the page is shrunk (see fit).
       d.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)' + (k !== 1 ? ' scale(' + k + ')' : '');
       tone(d, p);
-      d.style.visibility = (p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
+      var framing = card && openIdx >= 0 && !phone() && card.classList.contains('pt-stop') && i !== openIdx; // the open stop's pin always shows (Jeremy, 2026-12-24)
+      d.style.visibility = (framing || p.y < -20 || p.y > innerHeight + 20 || covered(s, p)) ? 'hidden' : '';
     });
     // The site's own menu is open: step out of the way entirely.
     layer.classList.toggle('pt-menu', document.body.classList.contains('header--menu-open'));
@@ -367,6 +379,16 @@
   function placeCard() {
     if (phone()) { card.classList.add('pt-sheet'); wire(); return; }
     card.classList.remove('pt-sheet');
+    // A stop's note on a computer: always in the same place, just above the Tour controls, with no line. The page moves
+    // to frame what the stop is about instead (bringIntoView), so the note never has to hunt for a spot (Jeremy,
+    // 2026-12-24: placing the note beside its subject looked like "us working hard").
+    if (openIdx >= 0 && card.classList.contains('pt-stop')) {
+      var kd = scaleK(); card.classList.add('pt-dock');
+      card.style.left = ''; card.style.top = ''; card.style.bottom = (DOCK_GAP * kd) + 'px';
+      card.style.transform = kd !== 1 ? 'scale(' + kd + ')' : '';
+      return;
+    }
+    card.classList.remove('pt-dock'); card.style.bottom = '';
     if (openIdx < 0) { var ks = scaleK(); card.style.left = Math.max(12 * ks, (innerWidth - card.offsetWidth * ks) / 2) + 'px'; card.style.top = Math.min(110, innerHeight / 8) * ks + 'px'; return; }
     var s = tour.spots[openIdx], whole = areaOf(s); if (!whole) return;
     var A = whole.sel ? (whole.anchor || (function (p) { return { l: p.x, t: p.y, r: p.x, b: p.y, w: 0, h: 0 }; })(point(s))) : whole;
@@ -381,33 +403,12 @@
       if (inView && (y < m || y + h > innerHeight - m)) rel = null;
     } else rel = null;
     if (!rel) {
-      var c = chooseSpot(A, w, h, (whole.parts || []).filter(function (x) { return !x.big && x !== A; }).concat(kin(whole)));
+      var c = chooseSpot(A, w, h, (whole.parts || []).filter(function (x) { return !x.big && x !== A; }));
       x = c.x; y = c.y;
       card._rel = { dx: x - A.l, dy: y - A.t, W: innerWidth, H: innerHeight, w: w, h: h };
     }
     card.style.transform = ''; card.style.left = x + 'px'; card.style.top = y + 'px';
     wire();
-  }
-  // The subject's own kin: the other cards of a row or grid the stop picks one of. A note on the next card reads as
-  // being about that card (Jeremy, 2026-12-23, Capital Group's history cards), so they are kept clear like text.
-  function kin(whole) {
-    var out = [];
-    (whole.parts || []).forEach(function (x) {
-      // Only for a card-sized part, and only siblings shaped like it: a row of like things, not a heading's neighbours.
-      var e = x.el; if (x.big || !e || !e.parentElement || x.w < 120 || x.h < 80) return;
-      [].forEach.call(e.parentElement.children, function (c) {
-        if (c === e || layer.contains(c)) return;
-        // Measured by what the card holds, not its box: cards in a row are often stretched to the tallest one.
-        var raw = c.getBoundingClientRect(), u = null;
-        [].forEach.call(c.children, function (d) { var z = d.getBoundingClientRect(); if (!z.width || !z.height) return; u = u ? { left: Math.min(u.left, z.left), top: Math.min(u.top, z.top), right: Math.max(u.right, z.right), bottom: Math.max(u.bottom, z.bottom) } : { left: z.left, top: z.top, right: z.right, bottom: z.bottom }; });
-        u = u || raw;
-        var q = inView(c, { left: Math.max(raw.left, u.left), top: Math.max(raw.top, u.top), right: Math.min(raw.right, u.right), bottom: Math.min(raw.bottom, u.bottom) });
-        // One slid out of sight behind its window is no card on screen.
-        if (c.tagName !== e.tagName || raw.width < x.w * 0.6 || raw.width > x.w * 1.6 || q.right - q.left > raw.width + 1 || q.right - q.left < x.w * 0.5 || q.bottom - q.top < 24 || q.bottom < 0 || q.top > innerHeight || q.right < 0 || q.left > innerWidth) return;
-        out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom });
-      });
-    });
-    return out.slice(0, 40);
   }
   // Text, pictures and controls on screen, as boxes a note should stay off. Anything as big as most of the window is a
   // backdrop, not a thing to avoid. Read only when a spot is being chosen.
@@ -424,16 +425,9 @@
       if (r.width * r.height > big && !(media && e.tagName !== 'IFRAME')) continue;
       // A saved widget is a sealed frame: we can't see its text, so it counts as text (2026-12-10).
       if (e.tagName === 'IFRAME') media = false;
-      // Hidden by a see-through parent (a closed pop-up's film) is not on screen.
-      if (!shown(e)) continue;
+      if (getComputedStyle(e).visibility === 'hidden') continue;
       out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, media: media });
     }
-    // Text is text whatever holds it: a site built with plain boxes (Webflow, custom builds) puts sentences straight in
-    // a div, which the list above misses, so every line of visible text on screen counts too, measured tight.
-    // And a site's own thin rules (a 1 px line between sections or columns) read as part of the page: a note laid
-    // across one looks dropped on the design (Jeremy, 2026-12-23, Capital Group). Crossing one is still better than
-    // sitting on a picture, and far better than covering text.
-    textRuns(out); rules(out);
     // The page's own panels too: boxes with a fill, a picture behind them, a border or a shadow (a card, a logo
     // grid's cells, a dark band). A note on blank page reads as a note; on a panel it reads as part of the site
     // (Jeremy, 2026-12-22). They count like pictures: avoided while open space is near, never worse than text.
@@ -452,54 +446,9 @@
       if (cs.visibility === 'hidden' || +cs.opacity < 0.2) continue;
       var fill = solid(cs.backgroundColor) && cs.backgroundColor !== bg, shot = cs.backgroundImage !== 'none';
       var line = ['Top', 'Right', 'Bottom', 'Left'].some(function (sd) { return parseFloat(cs['border' + sd + 'Width']) >= 1 && solid(cs['border' + sd + 'Color']); });
-      if ((fill || shot || line || cs.boxShadow !== 'none') && shown(b)) out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
+      if (fill || shot || line || cs.boxShadow !== 'none') out.push({ l: q.left, t: q.top, r: q.right, b: q.bottom, media: true });
     }
     return out;
-  }
-  function shown(e) {
-    for (var a = e; a && a.nodeType === 1 && a !== document.body; a = a.parentElement) {
-      // A part still fading in counts (it is about to show); a closed pop-up (see-through and not taking clicks) doesn't.
-      var cs = getComputedStyle(a); if (cs.display === 'none' || cs.visibility === 'hidden' || (+cs.opacity < 0.05 && cs.pointerEvents === 'none')) return false;
-    }
-    return true;
-  }
-  function textRuns(out) {
-    var tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), t, n = 0, last = null, ok = false, rg = document.createRange();
-    while ((t = tw.nextNode()) && n < 3000) {
-      if (!/\S/.test(t.nodeValue)) continue;
-      var e = t.parentElement; if (!e || layer.contains(e) || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName)) continue;
-      if (e !== last) { last = e; var q = e.getBoundingClientRect(); ok = q.bottom > 0 && q.top < innerHeight && q.right > 0 && q.left < innerWidth && shown(e); }
-      if (!ok) continue;
-      rg.selectNodeContents(t); var rs = rg.getClientRects();
-      for (var i = 0; i < rs.length; i++) { var r = rs[i]; if (r.width < 2 || r.height < 4 || r.bottom < 0 || r.top > innerHeight) continue; n++; out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, media: false }); }
-    }
-  }
-  function rules(out) {
-    var all = document.querySelectorAll('hr,div,span,section,li,ul,a,header,footer,nav');
-    for (var i = 0, c = 0; i < all.length && c < 4000; i++) {
-      var e = all[i]; if (layer.contains(e)) continue;
-      var r = e.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-      c++;
-      var thinH = r.height <= 3 && r.width >= 40, thinV = r.width <= 3 && r.height >= 40, cs;
-      if (thinH || thinV || e.tagName === 'HR') {
-        cs = getComputedStyle(e);
-        if ((solid(cs.backgroundColor) || parseFloat(cs.borderTopWidth) >= 1 || parseFloat(cs.borderLeftWidth) >= 1) && shown(e)) out.push({ l: r.left, t: r.top - 2, r: r.right, b: r.bottom + 2, media: false, rule: true });
-        continue;
-      }
-      // A box drawn with a border on one side only is a rule along that side.
-      if (r.width < 40 || r.height < 12) continue;
-      cs = getComputedStyle(e);
-      ['Top', 'Bottom', 'Left', 'Right'].forEach(function (sd) {
-        var w = parseFloat(cs['border' + sd + 'Width']); if (!(w >= 1) || !solid(cs['border' + sd + 'Color']) || cs['border' + sd + 'Style'] === 'none') return;
-        var all4 = ['Top', 'Bottom', 'Left', 'Right'].every(function (o) { return parseFloat(cs['border' + o + 'Width']) >= 1; });
-        if (all4) return;
-        if (sd === 'Top') out.push({ l: r.left, t: r.top - 2, r: r.right, b: r.top + w + 2, media: false, rule: true });
-        else if (sd === 'Bottom') out.push({ l: r.left, t: r.bottom - w - 2, r: r.right, b: r.bottom + 2, media: false, rule: true });
-        else if (sd === 'Left') out.push({ l: r.left - 2, t: r.top, r: r.left + w + 2, b: r.bottom, media: false, rule: true });
-        else out.push({ l: r.right - w - 2, t: r.top, r: r.right + 2, b: r.bottom, media: false, rule: true });
-      });
-    }
   }
   function solid(c) { var m = c && c.match(/[\d.]+/g); return !!m && (m.length < 4 || +m[3] > 0.5); }
   // The colour of the page behind everything: the body's, else the root's, else white.
@@ -528,47 +477,29 @@
         !hits(n, area, 12 * k) && !(pinBox && hits(n, pinBox, 4 * k)) && !(pillBox && hits(n, pillBox, 16 * k));
     }
     // How much of the note would lie on the page's text (and, in the first pass, its pictures).
-    function over(n, pass) {
+    function over(n, mediaOk) {
       var s = 0;
       for (var i = 0; i < busy.length; i++) {
-        var q = busy[i]; if ((pass >= 1 && q.rule) || (pass >= 2 && q.media)) continue;
+        var q = busy[i]; if (mediaOk && q.media) continue;
         var ix = Math.min(n.r, q.r + 8 * k) - Math.max(n.l, q.l - 8 * k), iy = Math.min(n.b, q.b + 8 * k) - Math.max(n.t, q.t - 8 * k);
         if (ix > 0 && iy > 0) s += ix * iy;
       }
       return s;
     }
-    // How far the line from the pin to a note at n would run over text, in 8 px steps: a line struck through a heading
-    // reads as crossing it out (2026-12-23, Torst's "Beyond the Beer").
-    var words = busy.filter(function (q) { return !q.media && !q.rule; });
-    function across(n) {
-      if (!pin) return 0;
-      var i16 = 16 * k, by = Math.min(Math.max(pin.y, n.t + i16), n.b - i16), e;
-      if (n.l >= pin.x) e = [n.l, by]; else if (n.r <= pin.x) e = [n.r, by]; else if (n.t >= pin.y) e = [pin.x, n.t]; else e = [pin.x, n.b];
-      var segs = [[pin.x, pin.y, pin.x, e[1]], [pin.x, e[1], e[0], e[1]]], hitsN = 0;
-      segs.forEach(function (g) {
-        var len = Math.abs(g[2] - g[0]) + Math.abs(g[3] - g[1]), steps = Math.floor(len / (8 * k));
-        for (var j = 1; j < steps; j++) {
-          var x = g[0] + (g[2] - g[0]) * j / steps, y = g[1] + (g[3] - g[1]) * j / steps;
-          if (Math.hypot(x - pin.x, y - pin.y) < 16 * k) continue;
-          for (var w2 = 0; w2 < words.length; w2++) { var q = words[w2]; if (x > q.l && x < q.r && y > q.t && y < q.b) { hitsN++; break; } }
-        }
-      });
-      return hitsN;
-    }
     // Nearest first; among equally near spots, the one level with the stop, so the line runs straight.
     function dist(n) { var dx = Math.max(A.l - n.r, n.l - A.r, 0), dy = Math.max(A.t - n.b, n.t - A.b, 0); return dx + dy * 1.3 + Math.abs((n.t + n.b) - (A.t + A.b)) * 0.15; }
-    // Open space first; then across a thin rule of the site's; then space with only pictures under it (never text);
-    // then, when every spot near the stop covers some text, the one that covers the least.
+    // Open space first; then space with only pictures under it (never text); then, when every spot near the stop
+    // covers some text, the one that covers the least.
     var best = null, bs = 1e18;
-    for (var pass = 0; pass < 4 && !best; pass++) {
+    for (var pass = 0; pass < 3 && !best; pass++) {
       cand.forEach(function (c) {
         var n = { l: c[0], t: c[1], r: c[0] + w, b: c[1] + h };
         if (!inside(n)) return;
-        var o = over(n, pass);
-        if (pass < 3 && o > 0) return;
+        var o = over(n, pass > 0);
+        if (pass < 2 && o > 0) return;
         // and on the pin's side of the stop where there's room, so the line from the pin stays short.
         var pd = pin ? Math.max(n.l - pin.x, pin.x - n.r, 0) + Math.max(n.t - pin.y, pin.y - n.b, 0) : 0;
-        var sc = (pass === 3 ? o * 4 : 0) + dist(n) + pd * 0.6 + c[2] * 6 + across(n) * 30;
+        var sc = (pass === 2 ? o * 4 : 0) + dist(n) + pd * 0.6 + c[2] * 6;
         if (sc < bs) { bs = sc; best = n; }
       });
     }
@@ -605,43 +536,28 @@
   function wire() {
     if (!wireSvg) { wireSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); wireSvg.setAttribute('class', 'pt-wire'); wireSvg.setAttribute('aria-hidden', 'true'); layer.insertBefore(wireSvg, layer.firstChild); }
     wireSvg.innerHTML = '';
-    if (!card || openIdx < 0 || !card.classList.contains('pt-stop')) return;
+    if (!card || openIdx < 0 || !card.classList.contains('pt-stop') || !phone()) return;
     var p = point(tour.spots[openIdx]); if (!p) return;
     var r = card.getBoundingClientRect(), k = scaleK();
     if (p.y < -20 || p.y > innerHeight + 20) return;
-    // When the note sits on the far side of what the stop is about, the line never runs across the subject itself
-    // (Jeremy, 2026-12-18): it goes round it, from the pin along the nearer edge to the note, so it still starts at
-    // the pin. A short stub from the subject's far side read as joined to nothing (Jeremy, 2026-12-23).
-    var Aw = areaOf(tour.spots[openIdx]), An = Aw && Aw.sel && Aw.anchor, e6 = 6 * k, i16 = 16 * k, pts = null, b;
-    function clampY(y) { return Math.min(Math.max(y, r.top + i16), r.bottom - i16); }
-    function clampX(x) { return Math.min(Math.max(x, r.left + i16), r.right - i16); }
+    // When the note sits on the far side of what the stop is about, the line leaves from that side, so it never runs
+    // across the subject itself (Jeremy, 2026-12-18); the pin still marks it.
+    var Aw = areaOf(tour.spots[openIdx]), An = Aw && Aw.sel && Aw.anchor, e6 = 6 * k;
     if (An) {
-      var acrossX = (r.left >= An.r && p.x < An.r) || (r.right <= An.l && p.x > An.l);
-      var acrossY = !acrossX && ((r.top >= An.b && p.y < An.b) || (r.bottom <= An.t && p.y > An.t));
-      if (acrossX) {
-        var ye = (p.y - An.t <= An.b - p.y) ? Math.min(p.y, An.t - e6) : Math.max(p.y, An.b + e6), bx = r.left >= An.r ? r.left : r.right;
-        var by = clampY(ye);
-        pts = [[p.x, p.y], [p.x, ye]];
-        if (Math.abs(by - ye) < 2) pts.push([bx, ye]);
-        else { var mx = r.left >= An.r ? Math.max(An.r + e6, Math.min(bx - 14 * k, (An.r + bx) / 2)) : Math.min(An.l - e6, Math.max(bx + 14 * k, (An.l + bx) / 2)); pts.push([mx, ye], [mx, by], [bx, by]); }
-      } else if (acrossY) {
-        var xe = (p.x - An.l <= An.r - p.x) ? Math.min(p.x, An.l - e6) : Math.max(p.x, An.r + e6), byy = r.top >= An.b ? r.top : r.bottom;
-        var bxx = clampX(xe);
-        pts = [[p.x, p.y], [xe, p.y]];
-        if (Math.abs(bxx - xe) < 2) pts.push([xe, byy]);
-        else { var my = r.top >= An.b ? Math.max(An.b + e6, Math.min(byy - 14 * k, (An.b + byy) / 2)) : Math.min(An.t - e6, Math.max(byy + 14 * k, (An.t + byy) / 2)); pts.push([xe, my], [bxx, my], [bxx, byy]); }
-      }
-      if (pts) { pts = pts.filter(function (q, i) { return i === 0 || Math.abs(q[0] - pts[i - 1][0]) + Math.abs(q[1] - pts[i - 1][1]) > 0.5; }); b = pts[pts.length - 1]; }
+      var cy = Math.min(Math.max((r.top + r.bottom) / 2, An.t + 4 * k), An.b - 4 * k), cx = Math.min(Math.max((r.left + r.right) / 2, An.l + 4 * k), An.r - 4 * k);
+      if (r.left >= An.r && p.x < An.r) p = { x: An.r + e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
+      else if (r.right <= An.l && p.x > An.l) p = { x: An.l - e6, y: Math.min(Math.max(cy, r.top + 16 * k), r.bottom - 16 * k) };
+      else if (r.top >= An.b && p.y < An.b && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.b + e6 };
+      else if (r.bottom <= An.t && p.y > An.t && !(r.left >= p.x || r.right <= p.x)) p = { x: cx, y: An.t - e6 };
     }
-    if (!pts) {
-      if (r.left >= p.x) b = [r.left, clampY(p.y)];
-      else if (r.right <= p.x) b = [r.right, clampY(p.y)];
-      else if (r.top >= p.y) b = [p.x, r.top];
-      else if (r.bottom <= p.y) b = [p.x, r.bottom];
-      else return;
-      pts = Math.abs(b[1] - p.y) < 2 || Math.abs(b[0] - p.x) < 2 ? [[p.x, p.y], b] : [[p.x, p.y], [p.x, b[1]], b];
-    }
+    var a, b;
+    if (r.left >= p.x) b = [r.left, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
+    else if (r.right <= p.x) b = [r.right, Math.min(Math.max(p.y, r.top + 16 * k), r.bottom - 16 * k)];
+    else if (r.top >= p.y) b = [p.x, r.top];
+    else if (r.bottom <= p.y) b = [p.x, r.bottom];
+    else return;
     if (phone() && Math.abs(b[1] - p.y) > 90 * k) return;
+    var pts = Math.abs(b[1] - p.y) < 2 || Math.abs(b[0] - p.x) < 2 ? [[p.x, p.y], b] : [[p.x, p.y], [p.x, b[1]], b];
     var ln = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     ln.setAttribute('points', pts.map(function (q) { return q.join(','); }).join(' '));
     ln.setAttribute('fill', 'none'); ln.setAttribute('stroke', getComputedStyle(card).color); ln.setAttribute('stroke-width', String(1.25 * k));
@@ -663,6 +579,7 @@
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
     openIdx = -1; atEnd = false;
     if (wireSvg) wireSvg.innerHTML = '';
+    if (typeof undim === 'function') undim();
     if (pill) pill.update();
   }
   function showCard(i, build) {
@@ -704,6 +621,8 @@
   // stops the scroll where it can. A pin the visitor taps where they can already see it leaves the page where it is.
   // What a stop is about, as a box on screen: the owner's selection (its first part when the whole selection is taller
   // than most of the window), or for a stop that only has a pin, the page block the pin sits on.
+  // Bottom of a docked note: where the Tour button sits, 12 px from the bottom (the note holds the controls).
+  var DOCK_GAP = 12;
   function subjectBox(s) {
     var A = areaOf(s); if (!A) return null;
     if (A.sel) return A.h <= innerHeight * 0.8 || !A.anchor ? A : A.anchor;
@@ -715,7 +634,70 @@
   // is taller than the window, the pin goes about a third of the way down instead, so what sits above the pin isn't
   // cut off (Jeremy, 2026-12-22: pins sat so near the top that their subject was lost above the window; 2026-12-04:
   // keep room to see what's below the pin).
+  // On a computer the page glides until what the stop is about sits in the clear part of the window: below the site's
+  // header, and above the docked note where the subject reaches into the note's column. A subject that fits sits a
+  // little above the middle of that room; a taller one starts at its top (Jeremy, 2026-12-24, framing).
+  function easeInOut(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+  function glide(to, then) {
+    to = Math.max(0, Math.min(to, document.documentElement.scrollHeight - innerHeight));
+    var from = scrollY, d = to - from;
+    if (Math.abs(d) < 2) return then();
+    if (reduce) { scrollTo(0, to); return setTimeout(then, 50); }
+    var ms = Math.min(1100, 550 + Math.abs(d) * 0.25), t0 = performance.now(), html = document.documentElement, was = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    (function step(now) {
+      var x = Math.min(1, (now - t0) / ms); scrollTo(0, from + d * easeInOut(x));
+      if (x < 1) requestAnimationFrame(step); else { html.style.scrollBehavior = was; then(); }
+    })(t0);
+  }
+  function frameIt(i, then, tapped) {
+    var s = tour.spots[i], S = subjectBox(s); if (!S) return then();
+    var k = scaleK(), top = headerBottom() + 24 * k, bottom = innerHeight - 24 * k;
+    // The note this stop will show: as tall as the one open now, less or plus the designer's button that only the
+    // last stop carries, so a subject that fits sits clear of the taller last note too.
+    var hasCta = function (j) { return j === tour.spots.length - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || ''); };
+    var cur = card && card.classList.contains('pt-stop') ? card : null, ctaH = 50;
+    var noteH = ((cur ? cur.offsetHeight - (cur.querySelector('.pt-cta') ? ctaH : 0) : 136) + (hasCta(i) ? ctaH : 0)) * k;
+    if (S.l < 12 * k + 290 * k + 16 * k) bottom = innerHeight - DOCK_GAP * k - noteH - 16 * k;
+    var h = S.b - S.t, room = bottom - top;
+    if (tapped && S.t >= top && S.b <= bottom) return then();
+    var want = h <= room ? top + (room - h) * 0.4 : top;
+    glide(scrollY + S.t - want, then);
+  }
+  // When a stop opens on a computer, the rest of the page dims for a moment so what the stop is about stands out, then
+  // the page comes back to normal after 2.5 seconds (Jeremy, 2026-12-24). A light page is dimmed less, with a soft edge,
+  // so it doesn't turn grey around the site's white boxes. The dim never takes taps.
+  var dimEl = null, dimFor = -1, dimTimer = 0;
+  // Whether the page around a subject is light: the first painted background behind its middle (the page's own when
+  // nothing nearer is painted).
+  function lightPage(S) {
+    var stack = S ? document.elementsFromPoint((S.l + S.r) / 2, Math.max(1, Math.min(innerHeight - 1, (S.t + S.b) / 2))) : [];
+    stack = stack.filter(function (e) { return !layer.contains(e); }).concat([document.body, document.documentElement]);
+    // Everything under that point, nearest first, so a site's own background layer counts before the page's.
+    for (var n = 0; n < stack.length; n++) {
+      var m = getComputedStyle(stack[n]).backgroundColor.match(/[\d.]+/g);
+      if (m && !(m.length > 3 && +m[3] < 0.5)) return (m[0] * 299 + m[1] * 587 + m[2] * 114) / 1000 > 140;
+    }
+    return true;
+  }
+  function undim() { clearTimeout(dimTimer); dimFor = -1; if (dimEl) dimEl.style.opacity = 0; }
+  function dimAround(i) {
+    if (!dimEl) { dimEl = el('div', 'pt-dim'); dimEl.setAttribute('aria-hidden', 'true'); layer.insertBefore(dimEl, layer.firstChild); }
+    dimEl.classList.toggle('pt-dim-light', lightPage(subjectBox(tour.spots[i])));
+    dimFor = i; var pad = 14 * scaleK();
+    (function follow() {
+      if (dimFor !== i) return;
+      var S = subjectBox(tour.spots[i]); if (!S) return undim();
+      dimEl.style.left = (S.l - pad) + 'px'; dimEl.style.top = (S.t - pad) + 'px';
+      dimEl.style.width = (S.r - S.l + 2 * pad) + 'px'; dimEl.style.height = (S.b - S.t + 2 * pad) + 'px';
+      requestAnimationFrame(follow);
+    })();
+    requestAnimationFrame(function () { if (dimFor === i) dimEl.style.opacity = 1; });
+    clearTimeout(dimTimer);
+    dimTimer = setTimeout(function () { if (dimFor !== i) return; dimEl.style.opacity = 0; setTimeout(function () { if (dimFor === i) dimFor = -1; }, 500); }, 2500);
+  }
   function bringIntoView(i, then, tapped) {
+    if (!phone()) { undim(); return frameIt(i, function () { then(); if (openIdx === i) dimAround(i); }, tapped); }
     var s = tour.spots[i], p = point(s);
     if (!p) return then();
     var k = scaleK(), top = Math.max(innerHeight * 0.05, headerBottom() + 16 * k);
@@ -794,9 +776,10 @@
         more.className = 'pt-link pt-more';
         // The last stop carries the designer's one button, which opens their link in a new tab (Jeremy, 2026-12-03).
         // Read more then sits under the note, above the button, since it belongs to the note (Jeremy, 2026-12-18).
+        var cta = null;
         if (i === n - 1 && tour.cta && /^https?:\/\//i.test(tour.cta.url || '')) {
           more.className += ' pt-more-solo'; c.appendChild(more);
-          var cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
+          cta = el('a', 'pt-cta'); cta.appendChild(el('span', '', tour.cta.label || 'Get in touch'));
           cta.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>');
           cta.href = tour.cta.url; cta.target = '_blank'; cta.rel = 'noopener noreferrer';
           c.appendChild(cta);
@@ -815,7 +798,22 @@
         else if ((tour.credits || []).length) nav.appendChild(link('Team \u2192', toTalent, 'pt-next'));
         else nav.appendChild(link('Done', close, 'pt-next'));
         foot.appendChild(nav);
-        c.appendChild(foot);
+        if (phone()) c.appendChild(foot);
+        else {
+          // On a computer the note and the Tour controls are one card (Jeremy, 2026-12-24, the framing mock-up):
+          // the title and note, then ← N of M → ✕ along its foot. Read more stays with the note, above the button.
+          if (!more.parentNode || more.parentNode === foot) { more.className += ' pt-more-solo'; if (cta && cta.parentNode) c.insertBefore(more, cta); else c.appendChild(more); }
+          var nextFn = last ? function () { goTo(homeId, 'pt-end'); } : i < n - 1 ? function () { open(i + 1, false, true); } : (tour.credits || []).length ? toTalent : null;
+          var bar = el('div', 'pt-cbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Tour controls');
+          function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
+          bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
+          bar.appendChild(el('span', 'pt-count', (i + 1) + ' of ' + n));
+          // When Next leaves this page, say where it goes, so the visitor isn't surprised by a new page.
+          var goes = last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '';
+          var nb = bar.appendChild(cb(goes ? goes + ' \u2192' : '\u2192', goes || (i < n - 1 ? 'Next' : 'Team'), nextFn)); nb.classList.add('pt-next'); if (goes) nb.classList.add('pt-cb-wide');
+          bar.appendChild(cb('\u2715', 'End tour', close)).classList.add('pt-cx');
+          c.appendChild(bar);
+        }
         c._after = function () { if (!body || body.scrollHeight <= body.clientHeight + 1) c.classList.add('pt-fits'); };
       });
     }, tapped);
@@ -836,8 +834,8 @@
     pill.update = function () {
       var n = tour.spots.length, c = (tour.credits || []).length;
       var on = openIdx >= 0 && !hidden && !phone() && !panel && n;
-      ctl.style.display = on ? '' : 'none';
-      if (on) controls(openIdx, n);
+      // On a computer the controls live inside the open stop's note (pt-cbar), so the separate bar stays hidden.
+      ctl.style.display = 'none';
       pill.style.display = !on && (n || c) ? '' : 'none';
       pill.innerHTML = '';
       pill.appendChild(el('i'));

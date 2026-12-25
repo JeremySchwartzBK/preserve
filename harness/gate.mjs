@@ -244,11 +244,12 @@ export function serve(root) {
         return fs.createReadStream(p, { start, end }).pipe(res);
       }
       // With the rules visitors get (policy.mjs), so the check sees what they see.
-      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(p.endsWith('.html') ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop()) });
       // A page goes out as the viewer sends it: with today's preview-note script in place of the one the copy was
       // made with, so the check presses what visitors press (Add to cart passed the check and did nothing for visitors,
-      // BLS, 2026-12-11).
-      if (p.endsWith('.html')) return res.end(currentReplica(fs.readFileSync(p, 'utf8')));
+      // BLS, 2026-12-11), and sealed or not as the viewer seals it.
+      const page = p.endsWith('.html') ? currentReplica(fs.readFileSync(p, 'utf8')) : null;
+      res.writeHead(200, { 'content-type': CT[p.split('.').pop()] || 'application/octet-stream', ...(page != null ? {} : { 'accept-ranges': 'bytes', 'content-length': size }), ...policyHeaders(p.split('.').pop(), page) });
+      if (page != null) return res.end(page);
       fs.createReadStream(p).pipe(res);
     }).listen(0, '127.0.0.1', () => resolve(srv));
   });

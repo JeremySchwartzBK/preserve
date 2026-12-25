@@ -16,8 +16,8 @@ const html = (held, short) => `<!doctype html><html><head><meta name="viewport" 
 section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
 <div id="hd"><a href="/">Store</a></div>
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
-<script>${held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
-for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -34,6 +34,11 @@ try {
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
   assert.deepEqual(compareBehavior(live, lost, 'desktop')['top-bar-stays'], [], 'nor one only the live page holds');
   process.env.PRESERVE_OFF = 'topBarStays'; assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
+  // A copy whose bar the capture saw turn with the scroll's direction, away at both depths (Altos Labs, 2026-12-24).
+  const ld = await probe('lostdir', true);
+  assert.equal(ld.top.dir, true, 'the direction bar is seen: ' + JSON.stringify(ld.top));
+  assert.deepEqual(compareBehavior(live, ld, 'desktop')['top-bar-not-held'], [], 'a bar that turns with the direction is not this finding');
+  process.env.PRESERVE_OFF = 'topBarDirection'; assert.equal(compareBehavior(live, ld, 'desktop')['top-bar-not-held'].length, 1, 'rule off'); delete process.env.PRESERVE_OFF;
   const ls = await probe('liveshort', false), cs = await probe('lostshort', true);
   assert.deepEqual(compareBehavior(ls, cs, 'desktop')['top-bar-not-held'], [], 'a page too short to look twice is left alone');
   process.env.PRESERVE_OFF = 'topBarHeld';
