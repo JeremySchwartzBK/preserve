@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'any';
 const { launch } = await import('./lib.mjs');
-const { recordGalleries, putArrowsRest } = await import('./capture.mjs');
+const { recordGalleries, putArrowsRest, noteRest } = await import('./capture.mjs');
 const cards = Array.from({ length: 5 }, (_, i) => `<div class="card" style="flex:0 0 400px;height:240px;background:hsl(${i * 60},60%,70%)">Story ${i + 1}</div>`).join('');
 const slider = (id, prevStyle) => `<div class="carousel" id="${id}"><div class="flickity-viewport"><div class="flickity-slider" style="transform:translateX(0px)">${cards}</div></div>
 <button class="flickity-button flickity-prev-next-button previous" type="button" aria-label="Previous" style="${prevStyle}" onclick="go('${id}',-1)">‹</button>
@@ -36,6 +36,19 @@ try {
   await q.setContent(html.replace('display: flex; opacity: 0.5;', 'display: none;'));
   await recordGalleries(q, { watchMs: 1500 });
   assert.equal(await q.evaluate(putArrowsRest), 0, 'an arrow that was hidden when recorded is left hidden');
+  // An arrow that showed when the page arrived and that the slider hid before it was recorded (a redraw with no
+  // tap, as after capture's small change of the window's size) gets the display it had on arrival.
+  const c = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  await c.setContent(html);
+  await c.evaluate(noteRest);
+  await c.evaluate(() => { document.querySelector('#a .previous').style.display = 'none'; });
+  await recordGalleries(c, { watchMs: 1500 });
+  assert.equal(await c.evaluate(() => getComputedStyle(document.querySelector('#a .previous')).display), 'none');
+  await c.evaluate(() => { window.__pvNoArrow0 = 1; });
+  assert.equal(await c.evaluate(putArrowsRest), 0, 'with the rule off it stays hidden');
+  await c.evaluate(() => { delete window.__pvNoArrow0; });
+  assert.equal(await c.evaluate(putArrowsRest), 1, 'the arrow hidden before the recording is shown again');
+  assert.equal(await c.evaluate(() => document.querySelector('#a .previous').style.display), 'flex');
   console.log('gallery arrows rest: ok');
 } finally { await b.close(); }
 process.exit(0);

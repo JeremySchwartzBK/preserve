@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launch } from './lib.mjs';
 import { serve } from './gate.mjs';
-import { probeControls, compareControls } from './controls.mjs';
+import { probeControls, compareControls, liveGapsOver } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 
 let failed = 0;
@@ -56,6 +56,11 @@ try {
     ok('40% against 28% live is the instant of the photo, not a fault', !compareControls(mk(0.28), mk(0.4), 'desktop')['control-moves-differently'].length);
     ok('60% against 28% live is still caught', compareControls(mk(0.28), mk(0.6), 'desktop')['control-moves-differently'].length > 0);
     ok('25% against none live is still caught', compareControls(mk(0), mk(0.25), 'desktop')['control-moves-differently'].length > 0); }
+  // Two looks at the live page: the larger of its two readings is what the copy is held to.
+  { const mk = (gap) => ({ controls: { 'f|p|prev|0': { kind: 'prev', label: 'Previous', at: { blockId: 'p' }, style: {}, idle: 0, reacted: 0.5, gap } }, counts: {} });
+    ok('34% in the copy against 0% live on this look is caught on its own', compareControls(mk(0), mk(0.34), 'desktop')['control-moves-differently'].length > 0);
+    ok('and is not, once the live page read 34% on the other look', !compareControls(liveGapsOver(mk(0.34), mk(0)), mk(0.34), 'desktop')['control-moves-differently'].length);
+    ok('a live page that read 0% both times still holds the copy', compareControls(liveGapsOver(mk(0), mk(0)), mk(0.34), 'desktop')['control-moves-differently'].length > 0); }
   const lk = await probeControls(b, `${base}/linked/desktop`, 'desktop');
   ok('an arrow drawn inside a link to another page, beside its words or as a picture on a card, is not a control', !Object.keys(lk.counts).some((k) => /^page\|s3\|/.test(k)) && (lk.counts['page|s1|dot'] || 0) === 3);
   ok('the buy button shows the preview note in the copy', !same['buy-button-no-note'].length);
