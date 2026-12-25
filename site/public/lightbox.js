@@ -52,7 +52,9 @@
     '.pvlb-spin{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px;border:3px solid rgba(0,0,0,.12);border-top-color:rgba(0,0,0,.55);border-radius:50%;animation:pvlb-spin .8s linear infinite}' +
     '@keyframes pvlb-spin{to{transform:rotate(360deg)}}' +
     // Phones: full screen under a slim bar.
-    '.pvlb-touch{justify-content:flex-start;background:#111}' +
+    // iOS Safari sizes inset:0 to the screen with its toolbars showing, so once they shrink a strip of the page
+    // behind showed below. 100dvh follows the toolbars, and the shadow fills any gap that is left.
+    '.pvlb-touch{justify-content:flex-start;background:#111;bottom:auto;height:100vh;height:100dvh;box-shadow:0 0 0 100vmax #111}' +
     '.pvlb-touch .pvlb-top{height:48px;padding:0 6px 0 16px;background:#111}' +
     '.pvlb-touch .pvlb-panel{border-radius:0;box-shadow:none;width:100%;flex:1}' +
     '.pvlb-touch .pvlb-x{background:none;width:44px;height:44px}' +
