@@ -176,9 +176,21 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const s0 = await shot(page); await sleep(1200); const s1 = await shot(page);
       const v = await page.evaluate(videoState, [i, !ruleOff('filmTakesPointer')]).catch(() => null);
       if (!v) continue;
+      // A film the page starts only once it comes into view (a theme's own watcher, the file fetched then) can need
+      // longer than this look gives it, and how long differs from one visit to the next: Yellowbox's four phone films
+      // read playing/not playing differently on the live page and the copy while all of them play on both (Shopify
+      // working set, 2026-12-25). One that has not moved yet is given up to four more seconds, on both sides alike.
+      // PRESERVE_OFF=filmSlowStart
+      if (!v.playing && !v.dead && !ruleOff('filmSlowStart')) {
+        for (let k = 0; k < 8 && !v.playing; k++) {
+          await sleep(500);
+          v.playing = await page.evaluate((i) => { const el = document.querySelector(`video[data-pv-vid="${i}"]`); return !!el && !el.paused && !el.ended && el.currentTime > +el.dataset.pvT0 + 0.3; }, i).catch(() => false);
+        }
+        if (v.playing) v.slow = 1;
+      }
       // A video that plays while nothing in its place on screen changes is covered, whatever covers it (a still with
       // pointer-events:none doesn't show up under the pointer).
-      v.screenChanged = r3(changed(s0, s1, box));
+      v.screenChanged = r3(changed(s0, v.slow ? await shot(page) : s1, box));
       if (v.playing && !v.hiddenBy && v.screenChanged < 0.003) v.hiddenBy = 'something drawn over it';
       out.videos.push(v); remember(v.at);
     }
