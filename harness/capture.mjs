@@ -4468,7 +4468,39 @@ export async function timedMotion(page, { hover = true } = {}) {
         return 0;
       }, [sel, kind.k]);
       const watchMs = Math.min(40000, Math.max(8000, tEnd - Date.now()));
-      while (Date.now() - t0 < watchMs) {
+      // Or the strip is one of two or more alike set side by side, each carried along the same way: what shows repeats
+      // every time they have gone the distance from one to the next, whenever the code puts them back. Sapporo's row
+      // of social photos (Webflow, 2026-12-25) is three lists of thirty-nine photos, each 14,976 px long and moved at
+      // 125 px a second: two minutes to the jump back, far past the watch, so the row was saved standing still and
+      // the copy held for it. The distance to its twin is the repeat, with no wait. PRESERVE_OFF=tickTwinLen
+      if (!ruleOff('tickTwinLen')) p2 = await page.evaluate(([s, ax]) => {
+        const e = document.querySelector(s), M = (x) => { const m = (getComputedStyle(x).transform.match(/-?[\d.e-]+/g) || []).map(Number); return m.length === 6 ? (ax === 'x' ? m[4] : m[5]) : null; };
+        if (e.hasAttribute('data-pv-tick')) return -1;   // a twin's mark already: one speed for the whole row
+        const size = ax === 'x' ? e.offsetWidth : e.offsetHeight, me = M(e); if (!(size > 0) || me === null) return 0;
+        if (!e.childElementCount) return 0;
+        // (The twin may sit one or two parts up: each list alone in a wrapper of its own, the wrappers side by side.)
+        let u = e; const up = [];
+        for (let k = 0; k < 3; k++) {
+          for (const w of [u.nextElementSibling, u.previousElementSibling]) {
+            let o = w; if (!o || o.tagName !== u.tagName) continue;
+            for (let q = up.length - 1; q >= 0 && o; q--) o = o.childElementCount === 1 && o.firstElementChild.tagName === up[q] ? o.firstElementChild : null;
+            if (!o || o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || o.childElementCount !== e.childElementCount) continue;
+            const os = ax === 'x' ? o.offsetWidth : o.offsetHeight, mo = M(o); if (Math.abs(os - size) > 1 || mo === null || Math.abs(mo - me) > 2) continue;
+            const a = e.getBoundingClientRect(), z = o.getBoundingClientRect(), d = Math.abs(ax === 'x' ? z.left - a.left : z.top - a.top);
+            if (d >= size * 0.98 && d <= size * 1.2) {
+              // (Every strip of the row takes the first one's mark: one of them gliding beside two that stand would be worse than none.)
+              for (const x of u.parentElement.children) { let t = x.tagName === u.tagName ? x : null; for (let q = up.length - 1; q >= 0 && t; q--) t = t.childElementCount === 1 && t.firstElementChild.tagName === up[q] ? t.firstElementChild : null;
+                if (t && t !== e && t.tagName === e.tagName && (t.getAttribute('class') || '') === (e.getAttribute('class') || '') && t.childElementCount === e.childElementCount && Math.abs((ax === 'x' ? t.offsetWidth : t.offsetHeight) - size) <= 1 && M(t) !== null && Math.abs(M(t) - me) <= 2) t.setAttribute('data-preserve-tm-tw', ''); }
+              return Math.round(d * 100) / 100;
+            }
+          }
+          const par = u.parentElement; if (!par || par === document.body || par.childElementCount !== 1) break;
+          up.push(u.tagName); u = par;
+        }
+        return 0;
+      }, [sel, kind.k]).catch(() => 0) || p2;
+      if (p2 === -1) continue;
+      while (!(p2 > 0) && Date.now() - t0 < watchMs) {
         const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
         const cur = await read();
         if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
@@ -4507,6 +4539,7 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
     }
     await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
     // tried to move it, and the row shook on the spot before it set off (ramp.com's three rows of reviews, Jeremy's
