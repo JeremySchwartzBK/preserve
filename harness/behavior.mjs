@@ -241,7 +241,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           blocks = await blocksOnScreen(page); t0 = await blockTops(page); base = await shot(page);
           const t1 = await blockTops(page); if (!t1.some((t, i) => Math.abs(t - t0[i]) > 0.5)) break; await sleep(700);
         }
-        await sleep(600); const idleShot = await shot(page);
+        // The waiting picture is read the same way as the pointer's: a block the page carried while we waited (the same
+        // slideshow above it changing height) is compared where it went, and a picture taken while the page was still
+        // moving is taken again. Compared in place, every block under such a slideshow read as "moves by itself" on a
+        // screen where the change fell inside the wait and was dropped from the hover results; where it fell so on
+        // every screen the pass came back empty (test-behavior-page-shift on the slow test machines, twice running,
+        // 2026-12-25). PRESERVE_OFF=idleFollowsShift
+        await sleep(600); let idleShot, ti = null;
+        if (ruleOff('idleFollowsShift')) idleShot = await shot(page);
+        else for (let k = 0; k < 3; k++) {
+          const ta = await blockTops(page); idleShot = await shot(page);
+          const tz = await blockTops(page); if (!tz.some((t, i) => Math.abs(t - ta[i]) > 0.5)) { ti = tz; break; } await sleep(500);
+        }
         const best = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -258,8 +269,9 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
           blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }
-        for (const b of blocks) {
-          const idle = changed(base, idleShot, b);
+        for (const [bi, b] of blocks.entries()) {
+          const dyI = ti ? Math.round((ti[bi] ?? t0[bi]) - (t0[bi] ?? 0)) : 0;
+          const idle = changed(base, idleShot, b, 0, Math.abs(dyI) > 1 ? dyI : 0);
           if (idle > 0.01) continue; // moves by itself: probeMotion's job
           if (out.hover[b.id] == null || best[b.id] > out.hover[b.id]) { out.hover[b.id] = r3(best[b.id]); remember(b.at); }
         }

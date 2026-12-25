@@ -126,6 +126,7 @@
   {"name": "A Vimeo or YouTube film in its provider's player is not watched for moving by itself", "file": "test-motion-film-frame.mjs", "secs": 30},
   {"name": "Hover pictures leave videos out", "file": "test-behavior-hover-video.mjs", "secs": 24},
   {"name": "A part the page itself moves (a slideshow above changing height) is no hover or scroll effect; a hover that lifts its block still counts", "file": "test-behavior-page-shift.mjs", "secs": 60},
+  {"name": "The hover check sees a hover effect on a page that keeps shifting by itself", "file": "test-behavior-idle-shift.mjs", "secs": 300},
   {"name": "The other-widths check pictures the whole page as a visitor scrolling sees it", "file": "test-resize-stitch.mjs", "secs": 2},
   {"name": "The stitched whole-page picture draws the header once, at the top", "file": "test-resize-stitch-fixed.mjs", "secs": 2},
   {"name": "The stitched whole-page picture is right on a page that scrolls smoothly", "file": "test-resize-stitch-smooth.mjs", "secs": 2},
