@@ -25,14 +25,14 @@ await desk.click('.pt-pill:not(.pt-ctl)'); await desk.waitForTimeout(300);
 await desk.getByRole('button', { name: 'Start tour' }).click(); await desk.waitForTimeout(1200);
 // On a computer the note and the controls are one card (Jeremy, 2026-12-24): ← N of M → ✕ along the note's foot.
 assert.ok(await shown(desk, '.pt-card .pt-cbar') && !(await shown(desk, '.pt-ctl')) && !(await shown(desk, '.pt-pill:not(.pt-ctl)')), 'a stop open: the controls are part of its note');
-assert.match(await desk.locator('.pt-cbar').textContent(), /1 of 3/, 'with its place in the Tour');
+assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '1', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'with its place in the Tour');
 assert.ok(await ping(desk), 'the note opened from Start tour pulses');
 assert.equal(await desk.locator('.pt-cbar [aria-label=Back]').isDisabled(), true, 'no Back on the first stop');
 await desk.click('.pt-cbar [aria-label=Next]'); await desk.waitForTimeout(1200);
-assert.match(await desk.locator('.pt-cbar').textContent(), /2 of 3/, 'Next opens the next stop');
+assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '2', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'Next opens the next stop');
 assert.ok(!(await ping(desk)), 'without a pulse: the visitor is already looking at the note');
 await desk.click('.pt-cbar [aria-label=Next]'); await desk.waitForTimeout(1200);
-assert.match(await desk.locator('.pt-cbar').textContent(), /3 of 3/, 'and the one after');
+assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '3', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'and the one after');
 assert.equal(await desk.locator('.pt-cbar [aria-label=Team]').count(), 1, 'on the last stop Next leads to the Team');
 await desk.click('.pt-cbar [aria-label="End tour"]'); await desk.waitForTimeout(400);
 assert.ok(!(await shown(desk, '.pt-card')) && await shown(desk, '.pt-pill:not(.pt-ctl)') && !(await shown(desk, '.pt-ctl')), 'ending closes the note and brings the pill back');
