@@ -537,6 +537,7 @@
   {"name": "A strip the page lets visitors pull sideways with the mouse is recorded on every platform", "file": "test-capture-drag-strip.mjs", "secs": 150},
   {"name": "A film a press opens in its own window starts there and stops when the window closes", "file": "test-build-opened-film.mjs", "secs": 5},
   {"name": "A Vimeo or YouTube player pasted in as code plays in the copy: by itself when the site muted it to, else on a tap", "file": "test-build-embed-films.mjs", "secs": 5},
+  {"name": "A film's own play / pause button stops and starts it in the copy", "file": "test-build-film-toggles.mjs", "secs": 5},
   {"name": "Parts that trade their content on a timer keep trading it in the copy", "file": "test-swaps.mjs", "secs": 25},
   {"name": "Cards that trade places and keep changing inside are kept as a film of one round", "file": "test-box-film.mjs", "secs": 5},
   {"name": "A film over a box of a set size follows the window", "file": "test-box-film-fit.mjs", "secs": 20},

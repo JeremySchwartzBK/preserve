@@ -1223,6 +1223,39 @@ export function embedCovers($) {
   });
   return n;
 }
+// A film's own play / pause button (Altos Labs' hero "Play / Pause video", 2026-12-25): capture leaves it unpressed
+// (interact.mjs filmControls), so in the copy it did nothing and the film could not be stopped. A button or
+// role=button, not a link, saying play or pause in under 40 letters, with a film within five parts of it (not across a
+// recorded slideshow), is tied to that film (data-pv-ftog / data-pv-fkey); a press in the copy starts or stops it.
+// Other platforms only. PRESERVE_OFF=filmToggles
+export function filmToggles($) {
+  if (!otherPlatform() || ruleOff('filmToggles') || !$('video').length) return 0;
+  let n = 0;
+  $('button,[role="button"]').each((_, el) => {
+    const b = $(el);
+    if (b.attr('data-pv-ftog') || b.is('[data-pv-vplay],[data-pv-at],[data-pv-film-b]') || b.closest('a[href]').length || b.attr('data-pv-embed-go') || b.find('video').length) return;
+    const say = `${b.attr('aria-label') || ''} ${b.attr('title') || ''} ${b.text()}`.replace(/\s+/g, ' ').trim();
+    if (!(say.length < 40 && /\b(play|pause)\b/i.test(say))) return;
+    let film = null;
+    for (let up = b.parent(), k = 0; up.length && !up.is('body') && k < 5 && !film; up = up.parent(), k++) {
+      if (up.is('[data-pv-gal]')) break;
+      const v = up.find('video').first(); if (v.length) film = v;
+    }
+    if (!film) return;
+    const key = film.attr('data-pv-fkey') || `f${n}`; film.attr('data-pv-fkey', key); b.attr('data-pv-ftog', key); n++;
+  });
+  return n;
+}
+export const FTOG_SCRIPT = `<script id="preserve-ftog">(function(){
+if(window.__pvStill)return;
+function hit(e){var t=e.target&&e.target.closest?e.target.closest('[data-pv-ftog]'):null;if(!t)return;
+var v=document.querySelector('video[data-pv-fkey="'+t.getAttribute('data-pv-ftog')+'"]');if(!v)return;
+e.preventDefault();e.stopImmediatePropagation();
+if(v.paused){v.__pvHeld=0;var p=v.play();if(p&&p.catch)p.catch(function(){})}else{v.__pvHeld=1;v.pause()}
+t.setAttribute('aria-pressed',v.paused?'true':'false')}
+document.addEventListener('click',hit,true);
+})();</script>`;
+
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -3118,6 +3151,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('embedFilms')) embedFilms($);
       wistiaFilms($);
       embedCovers($);
+      if (filmToggles($)) $('body').append(FTOG_SCRIPT);
       if ($('[data-pv-embed]').length) $('body').append(EMBED_SCRIPT);
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
