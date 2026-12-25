@@ -1007,9 +1007,15 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function canvasStillFill(style, cboxAttr, ptr) {
   if (ptr || !/position\s*:\s*absolute/.test(style || '')) return '';
   const cbox = (cboxAttr || '').split(',').map(Number);
-  if (!(cbox.length === 4 && cbox.every(Number.isFinite))) return ';left:0;top:0;width:100%;height:100%';
+  // (The picture is an <img> where the page had a <canvas>, so the site's rules for pictures now reach it. The usual
+  // "img { max-width: 100% }" squeezed Mobility Lab's phone hero, a canvas nearly four times as wide as its section,
+  // back to the section's width: the picture stood wholly off the left edge, and being loaded only when near the
+  // window, never loaded at all, so the copy's first screen was white (Webflow held-back sites, 2026-12-25). The box
+  // the canvas had is not held to those limits. PRESERVE_OFF=canvasStillLimits)
+  const free = ruleOff('canvasStillLimits') ? '' : ';max-width:none;max-height:none';
+  if (!(cbox.length === 4 && cbox.every(Number.isFinite))) return ';left:0;top:0;width:100%;height:100%' + free;
   const shift = /(^|;)\s*transform\s*:\s*(translate(3d|X|Y)?\([^()]*\)\s*)+(;|$)/i.test(style);
-  return `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%${shift ? ';transform:none' : ''}`;
+  return `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%${shift ? ';transform:none' : ''}${free}`;
 }
 
 // Is the page fetched before copying a lock screen asking for a password? Told by the lock screen's own marks, as

@@ -685,7 +685,13 @@ if(cfg.pick&&!window.__pvNoStripPick)[].forEach.call(ctl('[data-pv-gal-pick^="'+
 b.addEventListener('click',function(e){if(away())return;e.preventDefault();e.stopImmediatePropagation();var dd=S.cur[k]-(tgt!==null?tgt:Math.round(pos));if(S.inf){var M=S.loop||N;dd=((dd%M)+M)%M;if(dd>M/2)dd-=M}if(dd)move(dd);auto()},true)});
 var timer=null;function auto(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;timer=setTimeout(function tick(){if(!document.hidden&&!d0)step(1);timer=setTimeout(tick,cfg.auto)},cfg.auto)}
 var d0=null,drag=false;
-if(S.drag){g.addEventListener('pointerdown',function(e){if(e.button||(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]')))return;d0={x:e.clientX,y:e.clientY,on:false,p:pos};drag=false},true);
+// (A finger may start a swipe on one of the gallery's own arrows: Webflow's slider lays its arrows over the left and
+// right fifths of the slide, seen or not, and a swipe from there moves the live slider. AI Fringe's quotes hide
+// their arrows, so the right part of each quote took no swipe in the phone copy (gallery-drag-broken, Webflow
+// working set, 2026-12-25). A mouse press on an arrow is still the arrow's alone: its click would follow the drag.
+// window.__pvNoArrowSwipe switches it off.)
+function onArrow(e){return !!(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]'))}
+if(S.drag){g.addEventListener('pointerdown',function(e){if(e.button||(onArrow(e)&&(e.pointerType!=='touch'||window.__pvNoArrowSwipe)))return;d0={x:e.clientX,y:e.clientY,on:false,p:pos};drag=false},true);
 g.addEventListener('pointermove',function(e){if(!d0)return;var dx=e.clientX-d0.x,dy=e.clientY-d0.y;
 if(!d0.on){if(Math.abs(dx)<6)return;if(Math.abs(dy)>Math.abs(dx)){d0=null;return}d0.on=true;drag=true;cancelAnimationFrame(raf);tgt=null;d0.p=pos;clearTimeout(timer);try{g.setPointerCapture(e.pointerId)}catch(x){}}
 pos=lim(inv(off(d0.p)-dx*(S.gap>0&&L>N*S.gap?L/(L-N*S.gap):1),d0.p));paint()},true);
@@ -701,7 +707,7 @@ g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y'}
 // A strip that doesn't follow the finger but moves on a slide once a swipe is let go (capture.mjs strip.swipe):
 // Squarespace's full-screen reel on a phone.
-else if(S.swipe){var w0=null;g.addEventListener('pointerdown',function(e){if(e.button||(e.target.closest&&e.target.closest('[data-pv-gal-next],[data-pv-gal-prev]')))return;w0={x:e.clientX,y:e.clientY};drag=false},true);
+else if(S.swipe){var w0=null;g.addEventListener('pointerdown',function(e){if(e.button||(onArrow(e)&&(e.pointerType!=='touch'||window.__pvNoArrowSwipe)))return;w0={x:e.clientX,y:e.clientY};drag=false},true);
 g.addEventListener('pointermove',function(e){if(w0&&Math.abs(e.clientX-w0.x)>8)drag=true},true);
 g.addEventListener('pointerup',function(e){if(!w0)return;var dx=e.clientX-w0.x,dy=e.clientY-w0.y;w0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){step(dx<0?1:-1);auto()}},true);
 g.addEventListener('pointercancel',function(){w0=null},true);
