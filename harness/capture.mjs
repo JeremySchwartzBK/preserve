@@ -2868,7 +2868,7 @@ export function putRest() {
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
-  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
+  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
     if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
     else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
@@ -3699,12 +3699,39 @@ export async function headerScroll(page) {
   // header by writing a pale glass background and a blur on it, not by a class, and Sully's copy kept a clear header
   // with light links over the pale page. Noted "~property=value", on from its depth down. PRESERVE_OFF=headerScrollStyle)
   const sty = same && !ruleOff('headerScrollStyle');
-  const read = () => page.evaluate(([attrs, same, sty]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
+  // (And a height the site's script writes on a part, or takes off it: Primitive Skate's phone header folds its
+  // search row away once the page has left the top by writing "height: 0px" on the row's box and taking the height
+  // off the box under it, no class changed; the copy's header stayed 124 px tall where the live one is 89 (Shopify
+  // working set, 2026-12-25). Noted "~height=value", and "~height=" where the part carries none.
+  // PRESERVE_OFF=headerScrollHeight)
+  const hgt = sty && !ruleOff('headerScrollHeight');
+  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
-    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty]);
-  await page.evaluate(() => { delete window.__pvHsId; }).catch(() => {});
-  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty, hgt]);
+  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; }).catch(() => {});
+  // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
+  // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
+  // held at the top of the window; nothing of it was watched (Shopify working set, 2026-12-25). Other platforms.
+  // PRESERVE_OFF=headerByPlace
+  if (attrs && !ruleOff('headerByPlace')) await page.evaluate(() => {
+    if (document.getElementById('header') || document.querySelector('header')) return;
+    const home = (a) => { try { const u = new URL(a.href, location.href); return u.origin === location.origin && u.pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
+    let best = null;
+    for (const e of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      if (e.closest('[data-preserve-promo]') || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = e.getBoundingClientRect();
+      if (r.top > 4 || r.bottom < 30 || r.width < innerWidth * 0.9 || r.height > innerHeight * 0.4) continue;
+      if (![...e.querySelectorAll('a[href]')].some(home) && !e.querySelector('nav, [role="navigation"]')) continue;
+      if (!best || best.contains(e) === false && !e.contains(best)) { if (!best) best = e; } else if (e.contains(best)) best = e;
+    }
+    if (best) window.__pvHdrRoot = best;
+  }).catch(() => {});
+  // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
+  // a height read half way, "34.7px", is no state of the header.)
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); let r = await read(); if (!hgt) return r;
+    for (let k = 0; k < 5; k++) { await sleep(200); const r2 = await read(); const eq = JSON.stringify(r2) === JSON.stringify(r); r = r2; if (eq) break; } return r; };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
   const H = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
@@ -3761,7 +3788,7 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*')], by = new Map();
     const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
