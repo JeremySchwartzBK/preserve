@@ -3731,7 +3731,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3812,6 +3812,12 @@ export async function scrollDirection(page) {
       const up2 = await during(() => go(D - 100, D - 400));
       const dn2 = await during(() => go(D - 400, D - 100));
       els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+      // The longer way ends a step short of where it began; the passes below take the page to stand where the first
+      // pass left it. From a step short their step up moved nothing, their step down hid the bar that the way back had
+      // just hidden, and every part read as unchanged both ways: Tote Label's phone top bar, which the first pass had
+      // read rightly, was dropped, and in the copy it stayed showing all the way down the page (round 5,
+      // 2026-12-25). The page is taken back down that last step. PRESERVE_OFF=dirBackToDepth
+      if (back) { await go(D - 100, D); await wait(350); }
     }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
@@ -3888,7 +3894,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth')]);
   return r;
 }
 
