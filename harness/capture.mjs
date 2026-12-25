@@ -1077,7 +1077,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1561,16 +1561,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (mh > 20) for (let a = sp; a; a = a.parentElement) { if (/px$/.test(a.style.height) && Math.abs(parseFloat(a.style.height) - mh) < 1.5) { a.setAttribute('data-pv-fith', String(id)); sp.setAttribute('data-pv-fitp', String(id)); } if (a === g) break; } }
       // Back to the first slide, as the page was before (kept for the swipe test, which may need it again).
       const home = () => {
+        // Only what differs is written (homeDiff): a part that is one of the site's own components starts over when
+        // it is taken out of the page and put back, or when a setting on it is written, even with the value it had.
+        // Going home a second time, with every part already there, put each slide of SoccerMaxx's hero back in its
+        // place; each "animate-element" then set itself to its not-yet-shown look (scale 1.3) and waited for a cue
+        // that never came, and the page was saved that way: the copy opened on a picture a third too large, 27% of
+        // the first screen (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=homeOnlyDiffers
         for (const i of moving) {
           const [c, st, at] = states[0][i], e = els[i];
-          if (c) e.setAttribute('class', c); else e.removeAttribute('class');
-          if (st) e.setAttribute('style', st); else e.removeAttribute('style');
-          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40) e.removeAttribute(a.name);
-          for (const kv of at ? at.split('\u001f') : []) { const k = kv.indexOf('='); e.setAttribute(kv.slice(0, k), kv.slice(k + 1)); }
+          if (!homeDiff || (e.getAttribute('class') || '') !== (c || '')) { if (c) e.setAttribute('class', c); else e.removeAttribute('class'); }
+          if (!homeDiff || (e.getAttribute('style') || '') !== (st || '')) { if (st) e.setAttribute('style', st); else e.removeAttribute('style'); }
+          const want = new Map((at ? at.split('\u001f') : []).map((kv) => { const k = kv.indexOf('='); return [kv.slice(0, k), kv.slice(k + 1)]; }));
+          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40 && !(homeDiff && want.get(a.name) === a.value)) e.removeAttribute(a.name);
+          for (const [k, v] of want) if (!homeDiff || e.getAttribute(k) !== v) e.setAttribute(k, v);
         }
         const pa = (i) => els[i].parentElement || par0[i];
         const parents = new Set(moving.map(pa).filter(Boolean));
-        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
+        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) { const before = p.children[states[0][i][3]] || null; if (homeDiff && (before === els[i] || (els[i].parentElement === p && els[i].nextElementSibling === before && before !== null))) continue; if (homeDiff && before === null && els[i].parentElement === p && !els[i].nextElementSibling) continue; p.insertBefore(els[i], before); } }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
         for (const k of markCh) { if (marks[0][k]) markEls[k].setAttribute('style', marks[0][k]); else markEls[k].removeAttribute('style'); }
       };
@@ -1859,7 +1866,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2235,7 +2242,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2307,6 +2314,12 @@ export async function scrollReveals(page) {
       const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
       if (!vary.length) { delete e.__pvTr; return; }
+      // A change that leaves the part as unseen as it was is not its entrance: a row of product cards waiting at
+      // nothing is given its width by the row's script as the row nears the window, and only then fades in card by
+      // card. The width was kept as the "entrance" (234 px to 420 px in a frame) and the fade lost, so Aruwant's
+      // lower product row was simply there in the copy (Shopify working set, 2026-12-25). Where it stands now is
+      // where it starts from, and the watch goes on. Other platforms. PRESERVE_OFF=revealStillUnseen
+      if (unseenNot && !vary.includes('opacity') && parseFloat(L[0]) <= 0.02) { delete e.__pvTr; e.__pvL0 = L; e.__pvL0k = key; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
       e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
@@ -2401,7 +2414,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2891,7 +2904,7 @@ export function putRest() {
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
-  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
+  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
     if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
     else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
@@ -3593,7 +3606,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3644,7 +3657,7 @@ export async function scrollDirection(page) {
       }
       return F;
     };
-    const go = async (from, to) => { const d = to > from ? 100 : -100; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
+    const go = async (from, to, st = 100) => { const d = to > from ? st : -st; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
     const key = (f) => f[f.length - 1][1].join('|');
     scrollTo(0, 0); await wait(400);
     const L0 = els.map((e) => lookOf(e).join('|'));
@@ -3653,12 +3666,23 @@ export async function scrollDirection(page) {
     let Ld = els.map((e) => lookOf(e).join('|'));
     let up = await during(() => go(D, D - 100));
     let dn = await during(() => go(D - 100, D));
+    // Nothing answered the step up: some sites want to hear of the scroll more than once before they call it "going
+    // up". Glacier's top bar slides away going down and comes back going up, but only at the second scroll event the
+    // same way: one step of 100 px never brings it back, two of 50 px do. Nothing was recorded and the copy's bar
+    // stayed for good, over every screen (Shopify working set, 2026-12-25). The same step once more in four parts.
+    // Other platforms. PRESERVE_OFF=dirFineSteps
+    let upLong = false;
+    if (fine && !els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1)) {
+      up = await during(() => go(D, D - 100, 25));
+      dn = await during(() => go(D - 100, D, 25));
+      // Answered now: the way back to the top is walked too, as below, not jumped.
+      if (els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1)) upLong = true;
+    }
     // A part one step up did not change: the site may want more than one scroll going up before it counts as "going
     // up" (Petra Labs' Framer header leaves at once going down and comes back only on the second step up, so the jump
     // back to the top left it away too and nothing seemed to change; the copy's bar never left, held-back custom
     // sites, 2026-12-25). Three steps up and three down,
     // read the same way. PRESERVE_OFF=dirLongerUp
-    let upLong = false;
     if (longerUp && D >= 500 && els.some((e, i) => up[i].length === 1)) {
       const up2 = await during(() => go(D - 100, D - 400));
       const dn2 = await during(() => go(D - 400, D - 100));
@@ -3725,7 +3749,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps')]);
   return r;
 }
 
@@ -3752,12 +3776,39 @@ export async function headerScroll(page) {
   // header by writing a pale glass background and a blur on it, not by a class, and Sully's copy kept a clear header
   // with light links over the pale page. Noted "~property=value", on from its depth down. PRESERVE_OFF=headerScrollStyle)
   const sty = same && !ruleOff('headerScrollStyle');
-  const read = () => page.evaluate(([attrs, same, sty]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
+  // (And a height the site's script writes on a part, or takes off it: Primitive Skate's phone header folds its
+  // search row away once the page has left the top by writing "height: 0px" on the row's box and taking the height
+  // off the box under it, no class changed; the copy's header stayed 124 px tall where the live one is 89 (Shopify
+  // working set, 2026-12-25). Noted "~height=value", and "~height=" where the part carries none.
+  // PRESERVE_OFF=headerScrollHeight)
+  const hgt = sty && !ruleOff('headerScrollHeight');
+  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
-    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty]);
-  await page.evaluate(() => { delete window.__pvHsId; }).catch(() => {});
-  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty, hgt]);
+  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; }).catch(() => {});
+  // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
+  // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
+  // held at the top of the window; nothing of it was watched (Shopify working set, 2026-12-25). Other platforms.
+  // PRESERVE_OFF=headerByPlace
+  if (attrs && !ruleOff('headerByPlace')) await page.evaluate(() => {
+    if (document.getElementById('header') || document.querySelector('header')) return;
+    const home = (a) => { try { const u = new URL(a.href, location.href); return u.origin === location.origin && u.pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
+    let best = null;
+    for (const e of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      if (e.closest('[data-preserve-promo]') || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = e.getBoundingClientRect();
+      if (r.top > 4 || r.bottom < 30 || r.width < innerWidth * 0.9 || r.height > innerHeight * 0.4) continue;
+      if (![...e.querySelectorAll('a[href]')].some(home) && !e.querySelector('nav, [role="navigation"]')) continue;
+      if (!best || best.contains(e) === false && !e.contains(best)) { if (!best) best = e; } else if (e.contains(best)) best = e;
+    }
+    if (best) window.__pvHdrRoot = best;
+  }).catch(() => {});
+  // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
+  // a height read half way, "34.7px", is no state of the header.)
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); let r = await read(); if (!hgt) return r;
+    for (let k = 0; k < 5; k++) { await sleep(200); const r2 = await read(); const eq = JSON.stringify(r2) === JSON.stringify(r); r = r2; if (eq) break; } return r; };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
   const H = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
@@ -3814,7 +3865,7 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*')], by = new Map();
     const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));

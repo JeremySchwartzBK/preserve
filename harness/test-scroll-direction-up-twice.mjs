@@ -1,7 +1,7 @@
 // A bar that leaves at once going down and comes back only on the second scroll going up (Petra Labs' Framer header,
 // held-back custom sites, 2026-12-25). The direction recorder's one step up brought nothing back, and the jump to the
 // top left the bar away too, so nothing seemed to change: nothing was kept and the copy's bar never left. Three steps
-// up and down, and back to the top a step at a time, find it. With PRESERVE_OFF=dirLongerUp they do not.
+// up and down, and back to the top a step at a time, find it. With PRESERVE_OFF=dirLongerUp,dirFineSteps they do not (finer steps up find it as well).
 // Usage: node test-scroll-direction-up-twice.mjs
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
   for (const off of [true, false]) {
-    if (off) process.env.PRESERVE_OFF = 'dirLongerUp'; else delete process.env.PRESERVE_OFF;
+    if (off) process.env.PRESERVE_OFF = 'dirLongerUp,dirFineSteps'; else delete process.env.PRESERVE_OFF;
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     await page.goto(base + '/', { waitUntil: 'load' }); await sleep(300);
     const r = await scrollDirection(page);
