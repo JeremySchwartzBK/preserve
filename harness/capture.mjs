@@ -2218,7 +2218,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2242,7 +2242,12 @@ export async function scrollReveals(page) {
       // unseen; Webflow thread, 2026-12-24). The look is read frame by frame until it holds still instead, which
       // gives a plain transition's course just as well. (Short ones only, a second at most: a long one is kept as the
       // browser lists it, since the reading stops after four seconds.) PRESERVE_OFF=revealTransitionsTracked
-      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
+      // (Unless the reading shows nothing at all while they run: a transition of a size the part's look doesn't show as
+      // its own, such as the width of an underline drawn by a part inside it. Half way through with nothing seen, the
+      // browser's own list is taken, as before; betterpetpro.com's "Get Started" underline came in on the live page and
+      // was simply there in the copy, Webflow thread, 2026-12-25. PRESERVE_OFF=revealTrackSeen)
+      const unseen = !e.__pvTr && seenTrack && lookOf(e).join('|') === e.__pvL0k && as.every((x) => +x.currentTime >= +x.effect.getTiming().duration / 2);
+      if (trTrack && !unseen && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
@@ -2267,6 +2272,10 @@ export async function scrollReveals(page) {
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
       if (e.__pvRv) return;
+      // (Not before its starting look is noted: what earlier steps leave behind can start a transition in the first
+      // frame, and the reading then failed on the missing look and lost every entrance; linker-agency.com's desktop,
+      // Webflow thread, 2026-12-25.)
+      if (!e.__pvL0) return;
       // A picture not fetched when we began has no size, and a shift written as a share of its size comes to nothing:
       // its arriving is not its entrance. How it looks once it has arrived is where it starts from.
       // Taken out of the page until now (see the candidates): how it looks in the first frame it is shown is where
@@ -2369,7 +2378,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2565,7 +2574,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2615,6 +2624,17 @@ export async function markIntros(page) {
           l.a.push({ k: [{ offset: 0, easing: 'linear', [p]: a0 }, { offset: 1, easing: 'linear', [p]: a1 }], d, dl, e: 'cubic-bezier(0.25, 1, 0.5, 1)', n: 1, dir: 'normal', fin: 1, js: 1 });
         }
       }
+      // An opening whose frames all draw the same (none to the matrix that moves nothing, in one frame) changes nothing
+      // a visitor sees, but its end is written over the part when it finishes, and that outranked the part's own player:
+      // fondationrilke.ch's header, which hides as the page is scrolled down, stayed at the top in the copy (Webflow
+      // thread, 2026-12-25). PRESERVE_OFF=introSameDropped
+      if (sameOut) {
+        const norm = (p, v) => { v = String(v); if (p === 'transform') { if (v === 'none') return 'id'; try { const m = new DOMMatrix(v); return m.isIdentity ? 'id' : m.toString(); } catch { return v; } }
+          if (v === 'none') return p === 'scale' ? '1' : p === 'translate' ? '0px' : p === 'rotate' ? '0deg' : v; return v; };
+        const moves = (x) => { const ps = new Set(); for (const f of x.k) for (const q of Object.keys(f)) if (q !== 'offset' && q !== 'easing' && q !== 'composite' && q !== 'computedOffset') ps.add(q);
+          return [...ps].some((q) => new Set(x.k.map((f) => (f[q] == null ? '' : norm(q, f[q])))).size > 1); };
+        l.a = l.a.filter(moves); if (!l.a.length) continue;
+      }
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
     }
     // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
@@ -2631,7 +2651,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
