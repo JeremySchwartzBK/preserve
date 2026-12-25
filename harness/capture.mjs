@@ -544,6 +544,15 @@ export function snapshotDom() {
     if (!el.swiper && !w.params.loop) { const wr = [...el.children].find((c) => c.matches('.swiper-wrapper, [data-pv-sw-w]')), sl = wr ? [...wr.children].filter((c) => c.matches('.swiper-slide, [data-pv-sw-s]')) : [];
       if (sl.length > 1 && !sl[0].classList.contains('swiper-slide-active')) { if (/translate3d\(/.test(wr.style.transform)) wr.style.transform = 'translate3d(0px, 0px, 0px)';
         sl.forEach((e, i) => { e.classList.toggle('swiper-slide-active', i === 0); e.classList.toggle('swiper-slide-next', i === 1); e.classList.remove('swiper-slide-prev'); }); } }
+    // A row that does not play by itself is saved on the slide the site opens on. Our recorders step it (and press its
+    // dots), and Gensler's hero, a looping row with no timer, was left on its third slide: every copy opened there
+    // while the live page stays on its first (custom-built sites, round 9, 2026-12-25). Other platforms only.
+    // PRESERVE_OFF=swiperFirstSlide
+    try { const p0 = w.params || {}, a0 = p0.autoplay, on0 = a0 && (a0 === true || a0.enabled !== false), first = Number.isFinite(+p0.initialSlide) ? +p0.initialSlide : 0;
+      if (window.__pvSwiperFirst && el.swiper === w && !on0 && Number.isFinite(w.realIndex) && w.realIndex !== first) {
+        if (p0.loop && typeof w.slideToLoop === 'function') w.slideToLoop(first, 0, false); else if (typeof w.slideTo === 'function') w.slideTo(first, 0, false);
+        if (typeof w.update === 'function') w.update();
+      } } catch {}
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
     // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
     const sid = swiperNo++, nav = w.navigation || {};
@@ -6752,6 +6761,7 @@ export async function capture(url, outDir) {
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, ruleOff('introJsMove')).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('swiperFirstSlide')) await page.evaluate(() => { window.__pvSwiperFirst = 1; }).catch(() => {});   // PRESERVE_OFF=swiperFirstSlide (snapshotDom)
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
