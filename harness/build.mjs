@@ -467,8 +467,12 @@ function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getEleme
 function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
 function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
-if(nb)nb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur+1);restart()},true);
-if(pb)pb.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(cur-1);restart()},true);
+// Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
+// capture.mjs snapshotDom) moves each of them: such an arrow's press is kept from the page beyond it but not from
+// the other rows listening on it. window.__pvNoSharedArrows: the first arrow named for the row alone, as before.
+function arrows(a,first){var l=first?[first]:[];if(window.__pvNoSharedArrows||cfg.id==null)return l;[].forEach.call(document.querySelectorAll('['+a+'="'+cfg.id+'"],['+a+'-too~="'+cfg.id+'"]'),function(b){if(l.indexOf(b)<0)l.push(b)});return l}
+function bind(a,first,d){arrows(a,first).forEach(function(b){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();if(b.hasAttribute(a+'-too')&&!window.__pvNoSharedArrows)e.stopPropagation();else e.stopImmediatePropagation();go(cur+d);restart()},true)})}
+bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);

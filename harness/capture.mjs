@@ -642,7 +642,17 @@ export function snapshotDom() {
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
     // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
     const sid = swiperNo++, nav = w.navigation || {};
-    const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
+    // An arrow the site handed to more than one row keeps them all. Two rows set up with the same pair of arrows
+    // ("#left-button" and "#right-button", an id used three times on the page: Uptut's testimonials and trainings,
+    // Webflow held-back set 2026-12-25): on the live page every one of those arrows moves both rows; the copy named
+    // each arrow for the last row alone, so the first row had no arrows and never moved (control-does-nothing).
+    // The earlier rows are listed beside the name (data-pv-swiper-next-too="0"). window.__pvSharedArrows turns it on.
+    const NAV = (window.__pvNavArrows ||= new WeakSet());
+    const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) {
+      const was = b.getAttribute(name);
+      if (window.__pvSharedArrows && was != null && was !== String(sid) && NAV.has(b)) b.setAttribute(name + '-too', ((b.getAttribute(name + '-too') || '') + ' ' + was).trim());
+      b.setAttribute(name, sid); NAV.add(b);
+    } };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
     // Arrows of the site's own that were seen asking this row for its next or previous slide while the page ran
     // (swiper-arrows.mjs), where Swiper itself was handed none that shows.
@@ -6967,7 +6977,7 @@ export async function capture(url, outDir) {
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
