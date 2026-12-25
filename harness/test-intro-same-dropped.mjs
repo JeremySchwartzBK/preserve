@@ -1,0 +1,40 @@
+// An opening that draws the same at every frame: fondationrilke.ch's header had one from "none" to the matrix that
+// moves nothing, in one frame. A visitor sees nothing of it, but the copy wrote its end over the header when it
+// finished, and that outranked the header's own player, so the header that hides as the page is scrolled down stayed
+// at the top (Webflow thread, 2026-12-25). Such an opening is not kept; a real one beside it still is. With
+// PRESERVE_OFF=introSameDropped it is kept again. Usage: node test-intro-same-dropped.mjs
+import http from 'node:http';
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'any';
+const { launch } = await import('./lib.mjs');
+const { INTRO_INIT, markIntros } = await import('./capture.mjs');
+
+const live = `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:30px sans-serif}</style>
+<div id="h" style="width:600px;height:60px;background:#222">Header</div>
+<div id="b" style="width:200px;height:50px;background:#036">Button</div>
+<script>
+document.getElementById('h').animate([{transform:'none'},{transform:'matrix(1, 0, 0, 1, 0, 0)'}],{duration:16,delay:200,fill:'forwards'});
+document.getElementById('b').animate([{opacity:0},{opacity:1}],{duration:500,delay:200,easing:'ease',fill:'forwards'});
+</script>`;
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
+await new Promise((o) => srv.once('listening', o));
+const browser = await launch();
+const run = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  await ctx.addInitScript(INTRO_INIT);
+  const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
+  await page.waitForTimeout(2000);
+  await markIntros(page);
+  const r = await page.evaluate(() => ({ h: document.getElementById('h').getAttribute('data-pv-reveal'), b: document.getElementById('b').getAttribute('data-pv-reveal') }));
+  await ctx.close(); return r;
+};
+try {
+  const on = await run();
+  assert.ok(on.b, 'the real fade is kept: ' + JSON.stringify(on));
+  assert.equal(on.h, null, 'the opening that draws the same throughout is not kept: ' + on.h);
+  process.env.PRESERVE_OFF = 'introSameDropped';
+  const off = await run();
+  assert.ok(off.h, 'with the switch off it is kept again (the test sees what it means to): ' + JSON.stringify(off));
+  console.log('intro same dropped: ok');
+} finally { await browser.close(); srv.close(); }
