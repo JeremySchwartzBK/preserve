@@ -133,6 +133,27 @@ export const PROFILES = {
 
 PROFILES['mobile-4g'].context = PROFILES.mobile.context;
 
+// The switches our browser starts with.
+export function launchArgs() {
+  const off = (process.env.PRESERVE_OFF || '').split(',');
+  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
+  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
+  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
+  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
+  // copy as those visitors do. PRESERVE_OFF=noJxl
+  const noJxl = off.includes('noJxl') ? '' : ',JXLImageFormat';
+  const args = [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  // Drawing waits for pictures. A browser draws a large picture a moment after the rest of the page (it fills the
+  // place in once the picture is decoded), and a photo taken in between has a bare place where the page shows the
+  // picture. On a busy machine the check's whole-page photo of Penny Skateboards' phone copy lost one or two promo
+  // pictures time after time: the copy was held three times for 14% of the page differing, and once for differing
+  // from itself at 1024 wide. The same step by hand, switch off and on in turn under load: blank three runs of
+  // three without it, whole seven of seven with it (Shopify round 5, 2026-12-25). Nothing about the page changes,
+  // only when its pictures are drawn. Not on Squarespace until a site check there. PRESERVE_OFF=photoWaitsPictures
+  if (otherPlatform() && !off.includes('photoWaitsPictures')) args.push('--disable-checker-imaging');
+  return args;
+}
+
 export async function launch() {
   // PRESERVE_BROWSER_ENV_PROXY=1 leaves the proxy to the browser's own reading of the environment: on a test machine
   // whose proxy, given explicitly, kept Elfsight's reviews widget from loading (Claude's cloud container, 2026-12-11;
@@ -143,13 +164,7 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
-  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
-  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
-  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
-  // copy as those visitors do. PRESERVE_OFF=noJxl
-  const noJxl = (process.env.PRESERVE_OFF || '').split(',').includes('noJxl') ? '' : ',JXLImageFormat';
-  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: launchArgs() });
   // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
   // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
@@ -1038,9 +1053,6 @@ export function passwordPage(html, finalUrl, seen = []) {
   return /(?<![\w-])(?:sqs-slide-container|squarespace-locked|lock-screen|password-page)(?![\w-])/i.test(html) && !/<main|<article/i.test(html);
 }
 
-// In the page: pictures are decoded as they are drawn until window.__pvDecBack() puts their own marking back (see
-// fullPageShot below; resize.mjs stitchedShot uses it too).
-export const DECODE_AS_DRAWN = `(() => { if (window.__pvDecBack) return; const back = []; for (const i of document.images) { if (i.decoding === 'sync') continue; back.push([i, i.getAttribute('decoding')]); i.decoding = 'sync'; } window.__pvDecBack = () => { for (const [i, v] of back) { if (v == null) i.removeAttribute('decoding'); else i.setAttribute('decoding', v); } delete window.__pvDecBack; }; })()`;
 // A whole-page picture as wide as the window, never wider. Something that sticks out past the right edge for a
 // moment (State of Sage's spaced-out header title, 2026-11-27) made the picture of the live phone page four times
 // as wide as the window; shrunk to the comparison width, the live page then looked a quarter as long as the copy
@@ -1067,12 +1079,10 @@ export async function fullPageShot(page, opts = {}) {
   // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
   // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
   // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
-  const dec = otherPlatform() && !ruleOff('photoDecodeSync');
-  if (dec) await page.evaluate(DECODE_AS_DRAWN).catch(() => {});
   try {
     if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
     return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
-  } finally { if (guard || dec) await page.evaluate(() => { window.__pvPhotoOff && window.__pvPhotoOff(); window.__pvDecBack && window.__pvDecBack(); }).catch(() => {}); }
+  } finally { if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {}); }
 }
 
 // Galleries, carousels and slideshows, and their "next" / "previous" arrows (check.mjs probeGalleries, capture.mjs

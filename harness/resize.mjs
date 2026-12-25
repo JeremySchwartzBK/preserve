@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { DECODE_AS_DRAWN, PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip, gotoSteady } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip, gotoSteady } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
@@ -77,12 +77,11 @@ export async function stitchedShot(page, file) {
     // as different down the page (Little Big Bikes, 12.5% at 1024 wide; Shopify working set, 2026-12-23). The copy
     // is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=stitchWaitsEntrances
     if (otherPlatform() && !ruleOff('stitchWaitsEntrances')) await page.evaluate(() => { const run = document.getAnimations().filter((a) => { try { const t = a.effect && a.effect.getComputedTiming(), e = a.effect && a.effect.target, r = e && e.getBoundingClientRect(); return a.playState === 'running' && t && isFinite(t.endTime) && t.endTime - (t.localTime || 0) < 4000 && r && r.bottom > 0 && r.top < innerHeight; } catch { return false; } }); return run.length ? Promise.race([Promise.all(run.map((a) => a.finished.catch(() => 0))), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => requestAnimationFrame(() => r(run.length)))) : 0; }).catch(() => 0);
-    // A picture that has only just come into the window is given up to two seconds to arrive and be ready to draw,
-    // and pictures are decoded as they are drawn while the screens are taken: Penny Skateboards' copy opened at 1024
-    // wide was photographed with one promo picture blank, which the same copy resized to 1024 showed, and was held
-    // for 9.3% differing from itself (Shopify round 5, 2026-12-25; lib.mjs fullPageShot has the other half). The
-    // live page is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=photoDecodeSync
-    if (otherPlatform() && !ruleOff('photoDecodeSync')) { await page.evaluate(DECODE_AS_DRAWN).catch(() => 0); await page.evaluate(() => { const ims = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && (i.currentSrc || i.getAttribute('src')); }); return Promise.race([Promise.all(ims.map((i) => (i.complete ? Promise.resolve() : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })).then(() => i.decode().catch(() => 0)))), new Promise((r) => setTimeout(r, 2000))]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); }).catch(() => 0); }
+    // A picture that has only just come into the window is given up to two seconds to arrive: at 350 ms a lazy picture
+    // can still be on its way, and the screen is photographed with a bare place where a visitor sees the picture a
+    // moment later. The live page is photographed the same way. Not Squarespace until a site check there.
+    // PRESERVE_OFF=stitchWaitsPictures
+    if (otherPlatform() && !ruleOff('stitchWaitsPictures')) await page.evaluate(() => { const ims = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && (i.currentSrc || i.getAttribute('src')); }); return Promise.race([Promise.all(ims.map((i) => (i.complete ? Promise.resolve() : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })).then(() => i.decode().catch(() => 0)))), new Promise((r) => setTimeout(r, 2000))]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); }).catch(() => 0);
     const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
@@ -92,7 +91,7 @@ export async function stitchedShot(page, file) {
     // Other pinned layers stay: Squarespace's moving backgrounds are pinned to the window too.
     if (tiles.length === 1) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (e.closest('header,#header,.header') && getComputedStyle(e).position === 'fixed' && getComputedStyle(e).visibility !== 'hidden') { e.setAttribute('data-pv-stitch-hid', ''); e.style.setProperty('visibility', 'hidden', 'important'); } })).catch(() => 0);
   }
-  await page.evaluate(() => { document.querySelectorAll('[data-pv-stitch-hid]').forEach((e) => { e.removeAttribute('data-pv-stitch-hid'); e.style.removeProperty('visibility'); }); window.__pvDecBack && window.__pvDecBack(); scrollTo(0, 0); }).catch(() => 0);
+  await page.evaluate(() => { document.querySelectorAll('[data-pv-stitch-hid]').forEach((e) => { e.removeAttribute('data-pv-stitch-hid'); e.style.removeProperty('visibility'); }); scrollTo(0, 0); }).catch(() => 0);
   const first = await sharp(tiles[0].buf).metadata(), k = first.width / w;
   await sharp({ create: { width: first.width, height: Math.round(Math.max(h, vh) * k), channels: 4, background: '#ffffff' }, limitInputPixels: false })
     .composite(tiles.map((t) => ({ input: t.buf, top: Math.round(t.at * k), left: 0 })))

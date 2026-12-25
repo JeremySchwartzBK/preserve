@@ -429,7 +429,7 @@
   {"name": "More parts of a kind of which one was kept are tried, past the usual time", "file": "test-acts-kept-kind-more.mjs", "secs": 90},
   {"name": "A page of hover cards does not crowd out the one press after them", "file": "test-acts-kinds-first.mjs", "secs": 60},
   {"name": "A button that says what it opens is tried even on a page with many kinds of hover part", "file": "test-acts-openers-first.mjs", "secs": 180},
-  {"name": "A whole-page photo decodes pictures as they are drawn and puts their marking back", "file": "test-photo-decode-sync.mjs", "secs": 90},
+  {"name": "Our browser is started so that drawing waits for pictures (not on Squarespace)", "file": "test-launch-waits-pictures.mjs", "secs": 90},
   {"name": "The stitched whole-page photo waits for a picture that has just come into the window", "file": "test-resize-stitch-pictures.mjs", "secs": 120},
   {"name": "Parts inside a section that is hidden as a whole keep their entrances", "file": "test-reveal-inside-holder.mjs", "secs": 25},
   {"name": "A header that sticks on scroll stays stuck in the copy", "file": "test-scroll-spy-stuck-header.mjs", "secs": 20},
