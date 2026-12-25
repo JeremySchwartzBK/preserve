@@ -48,6 +48,28 @@ assert.deepEqual(libs(page(`document.getElementById('card').style.transform='sca
   assert.deepEqual(libs(wf(`document.addEventListener('DOMContentLoaded',()=>{gsap.registerPlugin(ScrollTrigger);Webflow.push(()=>{})});`)), ['https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js'], 'the add-on is kept, the platform\'s own script is not');
   assert.deepEqual(libs(wf(`document.getElementById('card').addEventListener('click',(Event)=>{});`)), [], 'a name the code declares or never hands over keeps nothing');
 }
+// A library is kept for code that can run whole. Code that hands a tween to an add-on which came from a host we keep
+// no libraries from would stop at the add-on's name with the tween already made, and the tween would play by itself
+// each time the copy opened (a row of photos that slid to its end in three seconds, 2026-12-24). The library stays out
+// for that code; other code on the page that needs only the library keeps it; and the old way is behind a switch.
+{
+  fs.writeFileSync(path.join(dir, 'raw', 'gs'), '!function(t,e){e(t.window=t.window||{})}(this,function(e){e.gsap={to(){},registerPlugin(){}};});var gsap=this.window&&this.window.gsap||{to(){}};');
+  fs.writeFileSync(path.join(dir, 'raw', 'stpen'), '/*! ScrollTrigger 3.11 */var ScrollTrigger=function(){};ScrollTrigger.create=function(){};');
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  m['https://cdnjs.cloudflare.com/ajax/libs/gsap/3.11.3/gsap.min.js'] = { status: 200, ct: 'application/javascript', file: 'gs', type: 'script' };
+  m['https://files.example-pens.io/16327/ScrollTrigger.min.js'] = { status: 200, ct: 'text/javascript', file: 'stpen', type: 'script' };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  const G = 'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.11.3/gsap.min.js';
+  const pg = (owners, st = 'https://files.example-pens.io/16327/ScrollTrigger.min.js') => `<html><head><script src="${G}"></script><script src="${st}"></script><script src="https://cdn.prod.website-files.com/64aa/js/webflow.abc.js"></script></head><body><div id="card">Card</div>${owners.map((o) => `<script>${o}</script>`).join('')}</body></html>`;
+  const ROW = `const row=document.querySelector("#card");const tween=gsap.to(row,{x:-300,duration:3,ease:"none"});ScrollTrigger.create({trigger:"#card",pin:true,animation:tween,scrub:2});gsap.registerPlugin(ScrollTrigger);`;
+  assert.deepEqual(libs(pg([ROW])), [], 'the library is left out for code that also needs an add-on we do not keep');
+  assert.deepEqual(libs(pg([ROW, `gsap.to("#card",{opacity:1});`])), [G], 'other code that needs only the library keeps it');
+  assert.deepEqual(libs(pg([`gsap.to("#card",{opacity:1});Webflow.push(()=>{});`])), [G], 'a platform\'s own script named in passing is no reason to leave the library out');
+  assert.deepEqual(libs(pg([ROW], 'https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js')).sort(), [G, 'https://cdn.prod.website-files.com/gsap/3.15.0/ScrollTrigger.min.js'].sort(), 'with the add-on on a library host both are kept, as before');
+  process.env.PRESERVE_OFF = 'ownerLibsWhole';
+  assert.deepEqual(libs(pg([ROW])), [G], 'switched off: the library is kept as before');
+  delete process.env.PRESERVE_OFF;
+}
 // An add-on asked for by a setting alone (scrollTrigger: {...}), and a library that reads the page's own classes while
 // it loads (SplitType's Element.prototype.append), are both kept (Innovators Uncensored, Webflow round 1).
 {
