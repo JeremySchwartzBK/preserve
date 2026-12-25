@@ -2173,7 +2173,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2197,7 +2197,12 @@ export async function scrollReveals(page) {
       // unseen; Webflow thread, 2026-12-24). The look is read frame by frame until it holds still instead, which
       // gives a plain transition's course just as well. (Short ones only, a second at most: a long one is kept as the
       // browser lists it, since the reading stops after four seconds.) PRESERVE_OFF=revealTransitionsTracked
-      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
+      // (Unless the reading shows nothing at all while they run: a transition of a size the part's look doesn't show as
+      // its own, such as the width of an underline drawn by a part inside it. Half way through with nothing seen, the
+      // browser's own list is taken, as before; betterpetpro.com's "Get Started" underline came in on the live page and
+      // was simply there in the copy, Webflow thread, 2026-12-25. PRESERVE_OFF=revealTrackSeen)
+      const unseen = !e.__pvTr && seenTrack && lookOf(e).join('|') === e.__pvL0k && as.every((x) => +x.currentTime >= +x.effect.getTiming().duration / 2);
+      if (trTrack && !unseen && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
@@ -2324,7 +2329,7 @@ export async function scrollReveals(page) {
     }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen') });
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.

@@ -340,6 +340,7 @@
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
   {"name": "Entrances a script sets up only as the page nears them are kept", "file": "test-reveal-late-hidden.mjs", "secs": 60},
   {"name": "A part a script fades in step by step under its own short transition ends fully shown", "file": "test-reveal-transition-steps.mjs", "secs": 25},
+  {"name": "A transition the frame-by-frame reading cannot see is kept as the browser lists it", "file": "test-reveal-track-unseen.mjs", "secs": 20},
   {"name": "A pixel-taller window before entrances are recorded keeps per-width animations playing", "file": "test-reveal-nudge-height.mjs", "secs": 40},
   {"name": "A picture not fetched yet still has its slide-in recorded", "file": "test-reveal-lazy-picture.mjs", "secs": 20},
   {"name": "The first screen's opening animations play as the copy opens", "file": "test-intros.mjs", "secs": 5},
