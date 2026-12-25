@@ -144,6 +144,7 @@ const FIND = (start) => {
   // itself only, never inside a widget's frame. (Spot check 2, 2026-12-16: four side tabs opened panels on the live
   // site and did nothing in the copy, and the check passed it: gap row 218.)
   if (!window.__pvNoPress && window === window.top) {
+    const A11Y = /\b(enable|open|show|turn on)\s+(the\s+)?accessibility\b|\baccessibility\s+(menu|tools?|options|widget|settings|mode|adjustments)\b|^\s*accessibility\s*$/i;
     const RISKY = /\b(submit|send|subscribe|sign ?(up|in)|log ?(in|out)|order|pay|delete|remove|download|share|print|call|email|accept|agree)\b/i;
     const vw = innerWidth, vh = innerHeight;
     for (const e of document.querySelectorAll('body *')) {
@@ -166,6 +167,11 @@ const FIND = (start) => {
       if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
       const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
       if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
+      // An accessibility tool's own switch ("Enable Accessibility" at the top of Sweetgreen's page, outside its header,
+      // custom-built held-back site, 2026-12-25) opens the tool's panel on the live page; the tool can't work in a copy
+      // and is left out by design (floating app buttons, 2026-12-24), so its button doing nothing there is no miss.
+      // PRESERVE_OFF=a11yToolControls
+      if (!window.__pvA11yCtl && A11Y.test(text + ' ' + (e.getAttribute('aria-label') || ''))) continue;
       if (/pause/i.test(w + ' ' + text) && /slide-?show|slider|carousel|autoplay|rotat/i.test(w + ' ' + text)) continue;   // a slideshow's pause button: see above
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
@@ -215,6 +221,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
+      if (ruleOff('a11yToolControls')) await f.evaluate(() => { window.__pvA11yCtl = 1; }).catch(() => {});   // PRESERVE_OFF=a11yToolControls
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
