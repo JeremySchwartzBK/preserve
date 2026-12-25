@@ -3207,7 +3207,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, alikeMore]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3221,7 +3221,7 @@ export async function scrollLinked(page) {
       let c = 0;
       for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
     }
-    let k = 0, kin = 0;
+    let k = 0, kin = 0, alike = 0; const kinds = new Map();
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
     const named = [...window.__pvSL].filter((e) => e.isConnected && hasNamed(e));
@@ -3232,7 +3232,11 @@ export async function scrollLinked(page) {
     const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
     for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
+      // (Past the sixty, more of a kind already taken: a headline split into letters that each brighten as the page
+      // scrolls (Tarakshlaw's 133 letters, a Webflow site) had sixty brighten in the copy and the rest stay dim. Up to
+      // 240 more parts of the same tag and class as two taken. Other platforms only. PRESERVE_OFF=scrollAlikeMore)
+      const kind = e.tagName + '.' + (typeof e.className === 'string' ? e.className : '');
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < 240)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3249,10 +3253,12 @@ export async function scrollLinked(page) {
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
+      else if (k - kin >= 60) alike++;
+      kinds.set(kind, (kinds.get(kind) || 0) + 1);
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, otherPlatform() && !ruleOff('scrollAlikeMore')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
