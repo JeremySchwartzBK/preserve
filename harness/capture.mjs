@@ -6929,9 +6929,11 @@ export async function capture(url, outDir) {
     // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
+    // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
+    // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
