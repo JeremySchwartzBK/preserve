@@ -590,16 +590,23 @@ var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[],OF='opacity '+E;steps.some(fu
 // and stands after already tells the whole move. Flickity's row and its slides are both parts: going back from the
 // first slide the row was slid one slide the wrong side of nothing and Primitive Skate's hero stood blank for most of
 // a second, then jumped. window.__pvNoKidsCarry switches it off.)
+// (A slide whose look at the step it goes to carries the site's own glide, though its look now does not, is the
+// site's to move too. Webflow's slider leaves its slides without a glide until the first move and writes "transform
+// 500ms" on them from then on: the first press from the page as saved was played our way, and "previous" on the
+// first slide brought the last one in the short way round where the live slider runs back through every slide.
+// Volatus was held for it one day and ready the next, as the check's pictures fell. What stands inside such a slide
+// is carried by it and gets no slide of its own. window.__pvNoOwnTo switches it off.)
+function ownTo(i,j){if(window.__pvNoOwnTo)return false;var t=decl((steps[i][j]||[])[1]).transition;if(!t)return false;return t.split(',').some(function(x){var m=/^\\s*(transform|translate|left|all)\\s+([\\d.]+)(m?s)/.exec(x);return !!m&&+m[2]>0})}
 function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
 var gl=g.getBoundingClientRect(),W=gl.width||1,x=function(e){return e?e.getBoundingClientRect().left-gl.left:0};
-var own=els.map(function(e){if(!e)return false;e.style.transition='';var s=getComputedStyle(e);return /transform|translate|left|all/.test(s.transitionProperty)&&parseFloat(s.transitionDuration)>0});
+var own=els.map(function(e,j){if(!e)return false;e.style.transition='';var s=getComputedStyle(e);return (/transform|translate|left|all/.test(s.transitionProperty)&&parseFloat(s.transitionDuration)>0)||ownTo(i,j)});
 var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OF;e.style.translate=''}return x(e)});
 tr=function(e,j){if(!own[j])e.style.transition=OF};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
 var ds=[];els.forEach(function(e,j){var d=af[j]-b4[j];if(e&&near(b4[j],j)&&near(af[j],j)&&Math.abs(d)>1&&Math.abs(d)<1.5*W)ds.push(d)});
 var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1:-1):1);ds=ds.filter(function(d){return (d<0)===(sg>0)});
 ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;var kc=cfg.sf&&!window.__pvNoKidsCarry;
-els.forEach(function(e,j){if(!e||own[j])return;if(kc&&els.some(function(o,k){return o&&k!==j&&e.contains(o)}))return;var a=af[j],b=b4[j],d=a-b,from=0,to=0,park=false;if(Math.abs(d)<1)return;
+els.forEach(function(e,j){if(!e||own[j])return;if(kc&&els.some(function(o,k){return o&&k!==j&&e.contains(o)}))return;if(!window.__pvNoOwnTo&&els.some(function(o,k){return o&&k!==j&&own[k]&&ownTo(i,k)&&o.contains(e)}))return;var a=af[j],b=b4[j],d=a-b,from=0,to=0,park=false;if(Math.abs(d)<1)return;
 if(near(a,j)&&near(b,j)&&(d<0)===(D<0)&&Math.abs(d)<1.5*W){from=-d}
 else if(near(a,j)){from=-D}
 else if(near(b,j)){from=-d;to=-d+D;park=true}
