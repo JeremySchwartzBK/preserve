@@ -1077,7 +1077,7 @@ async function swipeTests(page, out) {
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1623,7 +1623,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
           // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
           // round 5, 2026-12-23.)
-          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
+          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle())); } return o; };
+          const good = (o) => new Set(o.filter((k) => k >= 0)).size - (o.filter((k) => k >= 0).length - new Set(o.filter((k) => k >= 0)).size);
+          at.push(...await pressAll(400));
+          // (Where some matched nothing or two landed on one slide, all are pressed once more with three times the rest,
+          // and the better reading is kept: on a machine that is busy the slide a press brings is not there yet at 400 ms.)
+          if (pickOrder && picks.length <= 20 && good(at) < picks.length) { const again = await pressAll(1200); if (good(again) >= good(at)) { at.length = 0; at.push(...again); res.pickSlow = 1; } }
+          // A picker read too soon on a slow machine matches no recorded slide. One row of pickers, one per slide, stands
+          // in the slides' order, so where three or more of them landed on slides that keep that order (each the next
+          // one round the ring from the one before; seven in ten of them at least), the others are given their place in it.
+          // SoccerMaxx's fourteen hero dots: thirteen matched when the recorder ran alone and none was kept in a full
+          // capture beside two others (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=pickerOrder
+          if (pickOrder) { const N = picks.length === round ? round : picks.length === states.length ? states.length : 0, base = N === round && round ? res.join : 0;
+            if (N >= 3) { const off = at.map((k, i) => (k >= base ? ((k - base - i) % N + N) % N : -1)), tally = new Map(); for (const v of off) if (v >= 0) tally.set(v, (tally.get(v) || 0) + 1);
+              const [o, cnt] = [...tally.entries()].sort((x, y) => y[1] - x[1])[0] || [0, 0];
+              if (cnt < N && cnt >= Math.max(3, Math.ceil(N * 0.7))) { for (let i = 0; i < N; i++) at[i] = base + (i + o) % N; res.pickFilled = N - cnt; } } }
+          if (window.__pvDbgPick) res.dbgPick = at.slice();
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
           // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
@@ -1842,7 +1857,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
