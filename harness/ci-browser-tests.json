@@ -59,6 +59,8 @@
   {"name": "A heading block written as a header element keeps its scroll entrance", "file": "test-reveal-content-header.mjs", "secs": 25},
   {"name": "Tiles a photo wall moves into place each come in as they reach the window", "file": "test-reveal-shifted-holder.mjs", "secs": 30},
   {"name": "A carousel its add-on shuts down before the page is saved keeps its setup", "file": "test-capture-swiper-shut.mjs", "secs": 5},
+  {"name": "A carousel's copies of its cards made after it was recorded do not take the cards' numbers", "file": "test-capture-gallery-mark-copies.mjs", "secs": 10},
+  {"name": "A drop-down keeps in the copy what it showed as the page opened", "file": "test-capture-select-shown.mjs", "secs": 10},
   {"name": "Arrows a site drives itself beside a row of slides work both ways in the copy", "file": "test-capture-swiper-own-arrows.mjs", "secs": 5},
   {"name": "A Swiper arrow with no box hands its mark to the shown one", "file": "test-capture-swiper-seen-arrow.mjs", "secs": 10},
   {"name": "A Swiper row the browser scrolls is moved one way only in the copy", "file": "test-capture-swiper-native-row.mjs", "secs": 30},
