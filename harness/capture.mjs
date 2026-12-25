@@ -401,6 +401,46 @@ export function restoreMarks(keepNew = true) {
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
 }
+// A recorded gallery whose inside the site built anew, in another shape, while the window went through other widths.
+// An Instagram feed add-on rests on a phone as one view of twelve tiles; its first "next" turns it into a looped
+// slider of two-tile views, which is what the gallery recorder marks; at each width of the tour it throws all of
+// that away and lays the one view out again. The marks then sat on elements that were gone, restoreMarks wrote the
+// thrown-away row's width and place (as they stood at the narrowest width) onto the new row, and the tiles that came
+// back were hidden as "born during the tour": the copy showed an empty band (antonisdakonderhoud.nl phone, Webflow
+// working set, 2026-12-24). Where fewer than half of a gallery's marked slides are still there, or stand again as
+// the same kind of element in the same place, the recording no longer describes what is on the page: the part is
+// saved as the site now shows it, without the gallery's marks, its thrown-away parts are left out of what
+// restoreMarks puts back, and what the tour hid inside it shows again. noteGalleries runs before the tour (after
+// noteMarks), dropRebuiltGalleries after it and before restoreMarks. PRESERVE_OFF=galleryRebuilt
+export function noteGalleries() {
+  const note = window.__pvNote; if (!note) return 0;
+  const G = window.__pvGalNote = [...document.querySelectorAll('[data-pv-gal]')].map((g) => ({ g, p: note(g).path, s: [...g.querySelectorAll('[data-pv-gi]')].map(note) }));
+  return G.length;
+}
+export function dropRebuiltGalleries() {
+  const G = window.__pvGalNote || []; delete window.__pvGalNote;
+  const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
+  const at = (path) => { let x = document.body; for (const i of path) { x = x && x.children[i]; if (!x) break; } return x; };
+  let n = 0;
+  for (const { g, p, s } of G) {
+    if (s.length < 2) continue;
+    // (The gallery's own box can be among what was thrown away: the part that stands in its place is the one treated.)
+    const gx = g.isConnected ? g : at(p); if (!gx || gx === document.body) continue;
+    const there = s.filter((m) => { if (m.e.isConnected) return true; const x = at(m.path); return !!x && x.tagName === m.tag && firstCls(x.getAttribute('class') || '') === firstCls(m.cls); }).length;
+    if (there * 2 >= s.length) continue;
+    n++;
+    let id = null; try { id = JSON.parse(g.getAttribute('data-pv-gal')).id; } catch {}
+    const own = (v) => id != null && (String(v) === String(id) || String(v).startsWith(id + ':'));
+    if (window.__pvMarks) window.__pvMarks = window.__pvMarks.filter((m) => m.e.isConnected || !((m.path.length >= p.length && p.every((v, i) => m.path[i] === v)) || m.at.some(([k, v]) => /^data-pv-gal-/.test(k) && own(v))));
+    for (const x of document.body.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-gal-track],[data-pv-gal-lab],[data-pv-gal-mark]'))
+      for (const a of [...x.attributes]) if (/^data-pv-gal-/.test(a.name) && (gx.contains(x) || own(a.value))) x.removeAttribute(a.name);
+    for (const x of [gx, ...gx.querySelectorAll('*')]) {
+      for (const a of ['data-pv-gal', 'data-pv-gi', 'data-pv-cur']) x.removeAttribute(a);
+      if (x.hasAttribute('data-pv-ws-born')) { x.removeAttribute('data-pv-ws-born'); x.style.removeProperty('display'); if (!x.getAttribute('style')) x.removeAttribute('style'); }
+    }
+  }
+  return n;
+}
 // A play button that stands beside one film (a card with a silent film and a small round "Play media" button: the
 // site's script starts and stops the film on a press). Our presses leave such buttons alone, the script is gone, and
 // in the copy the press did nothing: eight of them on Mini Mad Things' phone page (Shopify working set, 2026-12-23).
@@ -6717,7 +6757,9 @@ export async function capture(url, outDir) {
     // the width it is shown at, so back at this width they are new elements without our marks (billow.so's clouds
     // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
+    const galNoted = !ruleOff('keepMarks') && !ruleOff('galleryRebuilt') && await page.evaluate(noteGalleries).catch(() => 0);
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Last, as the tour of widths above redraws such a site's parts again: what it put in would be gone. Our marks are
     // put back before the other widths' parts go in, as these change where the page's parts sit among their siblings.
