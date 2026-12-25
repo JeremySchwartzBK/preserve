@@ -3136,8 +3136,14 @@ export async function scrollLinked(page) {
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
   // (How each piece looks at each place is noted too: see the order of the pieces below.)
   const lookFirst = otherPlatform() && !ruleOff('scrollLookFirst');
+  // And on every platform the looks are noted for the count below: past the sixtieth piece, one whose look was seen
+  // to change on the walk down is still taken, up to two hundred. A page with three sections of words that drift in
+  // as it scrolls had the first two take all sixty places, and the third section's eighteen words, saved see-through
+  // and never looked at, stayed so: a whole screen of the copy stood blank where live brings its text in (Jeremy's
+  // review of spot check 4, 2026-12-24, gap row 286). The first sixty are chosen as before. PRESERVE_OFF=scrollMoversPast
+  const moversPast = !ruleOff('scrollMoversPast');
   const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst) await noteLook(); }
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
   // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
   // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
   // Sully's 135 lines of text went first and filled every place, and the customer-story film that grows to full width
@@ -3145,7 +3151,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3175,7 +3181,7 @@ export async function scrollLinked(page) {
     const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
     for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1)) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3195,7 +3201,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
