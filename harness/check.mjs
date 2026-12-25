@@ -337,6 +337,14 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
           // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
           r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
+          // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
+          // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
+          // reads as "drags". De Bildung Academie's hero takes no swipe at all on the live page and read "drags" there,
+          // twice, so the copy, which rightly stays put, was held (gallery-drag-broken; Webflow working set,
+          // 2026-12-25). On the live page a drag that seemed to work on a gallery not seen playing is timed three
+          // times more with no drag: a change then is the gallery's own, and the drag can't be judged.
+          // PRESERVE_OFF=dragStillWatch
+          if (!isCopy && r.drag === 'pass' && !r.autoplay && !ruleOff('dragStillWatch')) for (let k = 0; k < 3; k++) if ((await drag(true)) === 'pass') { r.drag = 'unknown'; r.selfTurns = true; break; }
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
