@@ -126,9 +126,21 @@ function covers(a, b) {
   const m = /^border-(width|style|color)$/.exec(a); if (m) return new RegExp(`^border-(top|right|bottom|left|block|inline)(-start|-end)?-${m[1]}$`).test(b);
   if (a === 'border-radius') return /^border-.+-radius$/.test(b);
   if (a === 'inset') return SIDES.test(b);
+  if (LOGICAL[a] && !ruleOff('logicalCovers') && LOGICAL[a].some((x) => b === x || b.startsWith(x + '-'))) return true;
   return (ALSO_SETS[a] || []).includes(b);
 }
 // Shorthands whose longhands don't start with their name.
+// (The block and inline shorthands also set the sides: "padding-block" resets padding-top and padding-bottom. A hero
+// with padding-block at every width, padding-top and padding-bottom written after it, and another padding-block under
+// 1150 px wide: our width rule wrote the changed shorthand alone, the two sides the site keeps at every width were
+// lost under it, and the section stood 41 px taller than live at 1024 (datagoat.io, Webflow held-back set,
+// 2026-12-25: own-stylesheet-mismatch 15%). Pages written top to bottom, as nearly all are. PRESERVE_OFF=logicalCovers)
+const LOGICAL = {
+  'padding-block': ['padding-top', 'padding-bottom'], 'padding-inline': ['padding-left', 'padding-right'],
+  'margin-block': ['margin-top', 'margin-bottom'], 'margin-inline': ['margin-left', 'margin-right'],
+  'inset-block': ['top', 'bottom'], 'inset-inline': ['left', 'right'],
+  'border-block': ['border-top', 'border-bottom'], 'border-inline': ['border-left', 'border-right'],
+};
 const ALSO_SETS = {
   gap: ['row-gap', 'column-gap'], 'grid-gap': ['row-gap', 'column-gap', 'grid-row-gap', 'grid-column-gap'], 'flex-flow': ['flex-direction', 'flex-wrap'],
   'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
