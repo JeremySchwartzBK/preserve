@@ -1757,6 +1757,22 @@ export function quietStateLocks($) {
 // carousel's to answer: the real Swiper where the site's code is kept, our slider script otherwise. Made as a recorded
 // state as well, it wrote the row back to where the capture's one press had left it: after a finger swipe the first
 // tap on the arrow did nothing (Art Explora's news row on phones, Webflow round 2, 2026-12-11). -> how many dropped.
+// A part placed by its own height (capture.mjs markSelfHeight, data-pv-selfh): the offsets saved there are kept in step
+// with the part's height as it is now. Our stylesheet's value for the offset is read with ours taken off, and what
+// the height has gained or lost since the capture is added at the rate saved. At the capture's height nothing is
+// written. Runs when the part or the window changes size.
+export const SELF_HEIGHT_SCRIPT = `<script id="preserve-self-height">(function(){
+var L=[];[].forEach.call(document.querySelectorAll('[data-pv-selfh]'),function(e){try{L.push([e,JSON.parse(e.getAttribute('data-pv-selfh')),-1,-1])}catch(x){}});if(!L.length)return;
+function one(o){var e=o[0],c=o[1],h=e.offsetHeight,w=innerWidth+'x'+innerHeight;if(!h||(h===o[2]&&w===o[3]))return;o[2]=h;o[3]=w;
+for(var p in c.d)e.style.removeProperty(p);
+if(Math.abs(h-c.h)<0.6)return;var cs=getComputedStyle(e),set={};
+for(var p in c.d){var b=parseFloat(cs.getPropertyValue(p));if(isFinite(b))set[p]=+(b+c.d[p]*(h-c.h)).toFixed(2)}
+for(var p in set)e.style.setProperty(p,set[p]+'px','important')}
+function all(){L.forEach(one)}
+all();addEventListener('resize',all);
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){all()});L.forEach(function(o){ro.observe(o[0])})}
+})();</script>`;
+
 // Sizes the site's own script worked out from the window (capture.mjs widthSizes, data-pv-ws): each such part carries,
 // per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
 // read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
@@ -2877,32 +2893,53 @@ export function ownerLibs($, siteDir) {
   let manifest; try { manifest = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')); } catch { return keep; }
   // Names in strings and comments ('scale(1.1)' in a style) are not calls. Each script's own names count only for it
   // (Strong Sites' "var gsap=window.gsap" in one script, bare gsap calls in the next).
-  const used = new Set();
+  const used = new Set(), perScript = [], addOns = new Set(GSAP_KEYS.map(([, lib]) => lib));
   for (const el of $('script').toArray()) {
     if (/json|x-preserve-acts/.test($(el).attr('type') || '') || !ownerScriptKind($, el)) continue;
+    const mine = new Set(); perScript.push(mine);
+    for (const m of ($(el).html() || '').matchAll(/\.registerPlugin\s*\(([^)]*)\)/g)) for (const n of m[1].split(',')) addOns.add(n.trim());
     const code = ($(el).html() || '').replace(/\/\*[\s\S]*?\*\/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\/[^\n]*/g, (m) => (m[0] === '/' ? ' ' : '""'));
     const declared = new Set([...code.matchAll(/\b(?:var|let|const|function|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
-    for (const m of code.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_][\w$]{2,})\s*[.(]/g)) if (!declared.has(m[1])) used.add(m[1]);
-    for (const m of code.matchAll(/(?<![\w$.])window\.([A-Za-z_][\w$]{2,})(?!\s*=[^=])/g)) used.add(m[1]);
+    for (const m of code.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_][\w$]{2,})\s*[.(]/g)) if (!declared.has(m[1])) (used.add(m[1]), mine.add(m[1]));
+    for (const m of code.matchAll(/(?<![\w$.])window\.([A-Za-z_][\w$]{2,})(?!\s*=[^=])/g)) (used.add(m[1]), mine.add(m[1]));
     // A name handed over as it is: gsap.registerPlugin(ScrollTrigger, SplitText). Katapult Ocean's code did only that
     // with ScrollTrigger before its first call, the add-on was dropped, and the code stopped at "ScrollTrigger is not
     // defined" (Webflow round 0, 2026-12-10).
-    for (const m of code.matchAll(/[(,]\s*([A-Z][\w$]{2,})\s*(?=[,)])/g)) if (!declared.has(m[1])) used.add(m[1]);
+    for (const m of code.matchAll(/[(,]\s*([A-Z][\w$]{2,})\s*(?=[,)])/g)) if (!declared.has(m[1])) (used.add(m[1]), mine.add(m[1]));
     // GSAP add-ons asked for by a setting alone: gsap.from(x, { scrollTrigger: {...} }) never says "ScrollTrigger", the
     // add-on signs itself up when its file loads (Innovators Uncensored: its words light up as the page scrolls).
-    for (const [key, lib] of GSAP_KEYS) if (new RegExp('(?<![\\w$.])' + key + '\\s*:').test(code)) used.add(lib);
+    for (const [key, lib] of GSAP_KEYS) if (new RegExp('(?<![\\w$.])' + key + '\\s*:').test(code)) (used.add(lib), mine.add(lib));
   }
   for (const n of [...used]) if (NOT_LIB.has(n) || n in globalThis) used.delete(n);
   if (!used.size) return keep;
+  const cand = [], away = new Set();
   for (const el of $('script[src]').toArray()) {
     let abs; try { abs = new URL($(el).attr('src'), 'https://x/').href; } catch { continue; }
     const u = new URL(abs);
-    if (!LIB_HOSTS.test(u.host) || LIB_SKIP.test(abs) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/')) || (u.host === 'cdn.prod.website-files.com' && !u.pathname.startsWith('/gsap/'))) continue;
+    if (LIB_SKIP.test(abs)) continue;
+    const elsewhere = !LIB_HOSTS.test(u.host) || (u.host === 'cdn.jsdelivr.net' && !u.pathname.startsWith('/npm/')) || (u.host === 'cdn.prod.website-files.com' && !u.pathname.startsWith('/gsap/'));
+    if (elsewhere && ruleOff('ownerLibsWhole')) continue;
     const e = manifest[abs];
     if (!e || e.status !== 200 || !e.file) continue;
-    let text; try { text = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); } catch { continue; }
-    if (libNames(text).some((n) => used.has(n))) keep.add(el);
+    let text; try { if (elsewhere && fs.statSync(path.join(siteDir, 'raw', e.file)).size > 200000) continue; text = fs.readFileSync(path.join(siteDir, 'raw', e.file), 'utf8'); } catch { continue; }
+    const names = libNames(text);
+    // A small library file kept somewhere other than the library hosts (a GSAP add-on on a pen's own file store) is
+    // not kept, and the code that needs it stops where it first asks for it. Its names are noted when the name is an
+    // add-on to a library (handed to registerPlugin, or one of GSAP's): a platform's own script, which much owner code
+    // names in passing ("Webflow.push"), is never a reason to leave a library out. See below.
+    if (elsewhere) { if (names.length && names.length <= 3) for (const n of names) if (used.has(n) && addOns.has(n)) away.add(n); continue; }
+    cand.push([el, names]);
   }
+  for (const [, names] of cand) for (const n of names) away.delete(n);
+  // A library is kept for owner code that can run whole. Code that also needs a library we do not keep stops part way,
+  // and what it had started runs on with nothing to steer it: a row of photos the site moves sideways as the page
+  // scrolls (a GSAP tween handed to ScrollTrigger, which came from another host) slid to its end by itself in three
+  // seconds each time the copy opened, over the movement the capture had recorded (Jeremy's review of spot check 4,
+  // 2026-12-24, gap row 289). With no library such code stops at its first line that asks for one, and the recorded
+  // movement is what the copy shows. PRESERVE_OFF=ownerLibsWhole
+  let whole = used;
+  if (away.size) { whole = new Set(); for (const mine of perScript) if (![...mine].some((n) => away.has(n))) for (const n of mine) if (used.has(n)) whole.add(n); }
+  for (const [el, names] of cand) if (names.some((n) => whole.has(n))) keep.add(el);
   return keep;
 }
 
@@ -3112,6 +3149,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
       $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
       if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
+      if ($('[data-pv-selfh]').length) $('body').append(SELF_HEIGHT_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
       if ($('.wm-mega-menu .mega-menu-item').length) $('body').append(MEGAMENU_SCRIPT.replace('var CW=1440;', `var CW=${PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width};`));

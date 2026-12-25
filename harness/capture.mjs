@@ -5800,6 +5800,35 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
   if (bands.length) await addStyle(page, wbandCss(bands)).catch(() => {});
   return k;
 }
+// A part placed by its own height: the site's script writes the part's height on it as a custom property
+// ("--block-height: 104px") and a rule of the site's reads it (a block pinned to the middle of the screen sits at
+// "50% less half its height"). Our stylesheet step works the number into its rule at the capture width, so at every
+// other width, where the part is shorter or taller, it sat off by half the difference (three pinned labels 10 px too
+// high at 1024 wide; cause list "sticky block vertical centering", 2026-12-25). Platform-neutral: any part carrying
+// a custom property that reads as its own height in px is tried: the property is nudged by 40 px for one reading,
+// and an offset of the part's that moves with it is saved with how far it moves per px (data-pv-selfh). The copy
+// then keeps that offset in step with the part's height (build.mjs SELF_HEIGHT_SCRIPT). Nothing is left changed on
+// the page. PRESERVE_OFF=selfHeightOffsets
+export const markSelfHeight = () => {
+  const P = ['top', 'bottom', 'left', 'right', 'margin-top', 'margin-bottom'];
+  let n = 0;
+  for (const e of document.body.querySelectorAll('[style*="--"]')) {
+    const h = e.offsetHeight; if (h < 12 || n >= 60) continue;
+    const cs = getComputedStyle(e); if (cs.display === 'none') continue;
+    for (let i = 0; i < e.style.length; i++) {
+      const v = e.style[i]; if (v.indexOf('--') !== 0) continue;
+      const val = e.style.getPropertyValue(v).trim(), m = /^(-?[\d.]+)px$/.exec(val); if (!m || Math.abs(+m[1] - h) > 0.6) continue;
+      const pr = e.style.getPropertyPriority(v), before = P.map((p) => parseFloat(cs.getPropertyValue(p)));
+      e.style.setProperty(v, (+m[1] + 40) + 'px', pr);
+      const after = P.map((p) => parseFloat(getComputedStyle(e).getPropertyValue(p)));
+      e.style.setProperty(v, val, pr);
+      const d = {}; P.forEach((p, j) => { const k = (after[j] - before[j]) / 40; if (isFinite(k) && Math.abs(k) >= 0.05 && Math.abs(k) <= 4) d[p] = +k.toFixed(4); });
+      if (Object.keys(d).length) { e.setAttribute('data-pv-selfh', JSON.stringify({ v, h: +m[1], d })); n++; break; }
+    }
+  }
+  return n;
+};
+
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
@@ -7011,6 +7040,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
+    if (!ruleOff('selfHeightOffsets')) { const sh = await page.evaluate(markSelfHeight).catch(() => 0); if (sh) (info.selfHeight ||= {})[prof] = sh; }
     if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
