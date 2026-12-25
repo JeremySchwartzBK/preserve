@@ -209,6 +209,19 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const dx = Math.round(vw * 0.3), dy = Math.round(vh * 0.3);
       await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
       const fol = (await small()).filter(([i, x, y]) => p1.has(i) && Math.abs(x - p1.get(i)[0] - dx) < 40 && Math.abs(y - p1.get(i)[1] - dy) < 40).map(([i]) => i);
+      // The two looks are matched by the part itself, not by its place in the page's list of parts: a page that adds or
+      // drops a part between the looks (a slideshow moving on, a late add-on) shifts every later place, and among a few
+      // thousand small parts one always sits about as far from another as the mouse moved. SoccerMaxx's live page was
+      // read as having something that follows the mouse, its copy was not, and nothing on either follows it (Shopify
+      // working set, 2026-12-25). PRESERVE_OFF=followersBySelf
+      if (!ruleOff('followersBySelf')) {
+        await page.mouse.move(Math.round(vw * 0.3), Math.round(vh * 0.3), { steps: 6 }); await sleep(700);
+        await page.evaluate(() => { const M = window.__pvFol = new Map(); for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200) M.set(e, [r.left + r.width / 2, r.top + r.height / 2]); } });
+        await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
+        out.followers = await page.evaluate(([dx, dy]) => { const M = window.__pvFol || new Map(); delete window.__pvFol; const F = [];
+          for (const [e, [x0, y0]] of M) { if (!e.isConnected) continue; const r = e.getBoundingClientRect(); if (!(r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200)) continue; if (Math.abs(r.left + r.width / 2 - x0 - dx) < 40 && Math.abs(r.top + r.height / 2 - y0 - dy) < 40) F.push(e); }
+          let n = 0; for (const e of F) { if (F.some((o) => o !== e && o.contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, [dx, dy]).catch(() => 0);
+      } else
       out.followers = await page.evaluate((ids) => { const all = document.querySelectorAll('body *'); let n = 0; for (const i of ids) { const e = all[i]; if (!e || ids.some((j) => j !== i && all[j] && all[j].contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, fol);
       await page.mouse.move(0, 0);
       // Videos hidden while the mouse sweeps, as for the scroll pictures below: a video that held still while the probe
