@@ -15,7 +15,7 @@ const html = `<!doctype html><style>body{margin:0}.tall{height:5000px;background
 const browser = await launch();
 try {
   for (const off of [0, 1]) {
-    if (off) process.env.PRESERVE_OFF = 'dirFineSteps';
+    if (off) process.env.PRESERVE_OFF = 'dirFineSteps,dirLongerUp';
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     await page.setContent(html); await sleep(300);
     const r = await scrollDirection(page);
