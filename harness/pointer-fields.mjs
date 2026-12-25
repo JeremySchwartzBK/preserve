@@ -149,6 +149,19 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
       rings.push(r); V.push(row);
       if (row.every((v) => !v || same(v))) { if (++calm >= 1 && rings.length >= 3) break; } else calm = 0;
     }
+    // Where the part lets go all at once (still most of the way out at its last ring that moved, at rest at the next):
+    // the copy's part faded back across the gap between those two rings, 65 px on a big part, where the live one keeps
+    // its full swing up to the edge. The edge is found by halving that gap along the angle that moved most, and a
+    // ring is read just inside it and just outside it. PRESERVE_OFF=pointerWideParts
+    if (wide && !broke && rings.length >= 3 && calm) {
+      const li = rings.length - 2, dev = (v) => (v ? Math.max(...v.map((x, j) => (M[j] ? Math.abs(x - R0[j]) / M[j] : 0))) : 0);
+      const a0 = V[li].reduce((b, v, a) => (dev(v) > dev(V[li][b]) ? a : b), 0);
+      if (dev(V[li][a0]) > 0.5 && rings[li + 1] - rings[li] > 12) {
+        const th = a0 / ANG * 2 * Math.PI; let lo = rings[li], hi = rings[li + 1];
+        while (hi - lo > 6) { const m = Math.round((lo + hi) / 2), o = await spot(Math.round(m * Math.cos(th)), Math.round(m * Math.sin(th))); if (!o) break; if (same(flat(o))) hi = m; else lo = m; }
+        if (hi - lo <= 6) for (const r of [hi, lo]) { if (r === rings[li] || r === rings[li + 1]) continue; const row = []; for (let a = 0; a < ANG; a++) { const t = a / ANG * 2 * Math.PI, o = await spot(Math.round(r * Math.cos(t)), Math.round(r * Math.sin(t))); row.push(o ? flat(o) : null); } rings.splice(li + 1, 0, r); V.splice(li + 1, 0, row); }
+      }
+    }
     await far();
     const all = V.flat().filter(Boolean), distinct = new Set(all.map((v) => v.map((x) => x.toFixed(1)).join())).size;
     const last = V[V.length - 1] || [];
@@ -180,7 +193,8 @@ export async function pointerFields(page, { maxScreens = 12, maxParts = 16, budg
     if (data.length) { let el = document.getElementById('preserve-pf-data'); if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-pf-data'; document.body.appendChild(el); } el.textContent = JSON.stringify(data); }
     delete window.__pvPf; scrollTo(0, 0);
   }, data).catch(() => {});
-  await sleep(300);
+  // (a part the site eases slowly is given the time to glide back to rest before the page is saved)
+  await sleep(Math.max(300, Math.min(1800, 6 * Math.max(0, ...data.map((d) => d.tau || 0)))));
   return out;
 }
 
