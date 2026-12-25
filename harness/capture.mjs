@@ -3533,7 +3533,21 @@ export async function headerScroll(page) {
   // data-sticky-state="inactive", "active" once the page has scrolled, and its solid background hangs off that: the copy's
   // header stayed see-through all the way down, measuring K14). It is noted as "@name=value" beside the class names.
   const attrs = otherPlatform();
-  const read = () => page.evaluate((attrs) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; return [h, ...h.querySelectorAll('*')].map((e) => [...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]); }, attrs);
+  // Each part is followed as itself, not as the part at that place in the header: a Framer header swaps its whole
+  // inside for its scrolled look, and the part at a given place then is another part. Sully's links were noted as
+  // taking a drawing's class names and losing their own, and the copy's links fell into a heap over the films once the
+  // page scrolled (custom-built sites, round 8, 2026-12-24). A part that is not there at every place is not followed.
+  // Other platforms only. PRESERVE_OFF=headerSameParts
+  const same = attrs && !ruleOff('headerSameParts');
+  // (And, followed so, the look the site's script writes on a part itself, a few properties of it: Framer turns its
+  // header by writing a pale glass background and a blur on it, not by a class, and Sully's copy kept a clear header
+  // with light links over the pale page. Noted "~property=value", on from its depth down. PRESERVE_OFF=headerScrollStyle)
+  const sty = same && !ruleOff('headerScrollStyle');
+  const read = () => page.evaluate(([attrs, same, sty]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
+    if (!same) return all.map(look);
+    if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty]);
+  await page.evaluate(() => { delete window.__pvHsId; }).catch(() => {});
   const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -3543,13 +3557,14 @@ export async function headerScroll(page) {
   const back = await at(0);
   const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
   const found = [];
-  const cls = (l) => l.filter((c) => c[0] !== '@').join(' ');
+  const cls = (l) => l.filter((c) => c[0] !== '@' && c[0] !== '~').join(' ');
   // An attribute counts when its value at the top is back once the page is back at the top (one that says which way the
   // page last moved is not a depth).
   const topVal = (l, c) => { const n = c.slice(0, c.indexOf('=') + 1), t = l.find((x) => x.startsWith(n)); return t === undefined ? null : t.slice(n.length); };
-  const backOk = (i, c) => c[0] !== '@' || (!back[i].includes(c) && topVal(back[i], c) === topVal(top[i], c));
+  const backOk = (i, c) => (c[0] !== '@' && c[0] !== '~') || (!back[i].includes(c) && topVal(back[i], c) === topVal(top[i], c));
   top.forEach((c0, i) => {
-    if (!back[i] || cls(back[i]) !== cls(c0)) return;
+    if (!c0 || !back[i] || cls(back[i]) !== cls(c0)) return;
+    if (same && steps.some(([, s]) => !s[i])) return;
     const added = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !own(c) && backOk(i, c)) added.add(c);
     for (const c of added) {
       const k = steps.findIndex(([, s]) => (s[i] || []).includes(c));
@@ -3560,7 +3575,7 @@ export async function headerScroll(page) {
     // header (a React site) swaps "theme--dark" for "theme--light" past 41 px, and with only the new class put on, the
     // copy kept both and its header stayed dark over the white page (custom-built sites, round 1, 2026-12-22).
     if (!ruleOff('headerScrollOff')) for (const c of c0) {
-      if (c[0] === '@' || own(c)) continue;
+      if (c[0] === '@' || c[0] === '~' || own(c)) continue;
       const k = steps.findIndex(([, s]) => !(s[i] || []).includes(c));
       if (k < 0 || !steps.slice(k).every(([, s]) => !(s[i] || []).includes(c))) continue;
       found.push([i, '!' + c, k ? steps[k - 1][0] : 0, steps[k][0]]);
@@ -3571,18 +3586,27 @@ export async function headerScroll(page) {
   // saved with the header as it looks at the top (Takamo's phone copy was saved with "shrink scrollNav", a half-size
   // logo, gap row 132).
   const tok = [];
-  top.forEach((c0, i) => { if (!back[i] || cls(back[i]) !== cls(c0)) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c) && backOk(i, c)) { seen.add(c); tok.push([i, c, c[0] === '@' ? topVal(c0, c) : null]); } });
+  top.forEach((c0, i) => { if (!c0 || !back[i] || cls(back[i]) !== cls(c0)) return; const seen = new Set(); for (const [, s] of steps) for (const c of s[i] || []) if (!c0.includes(c) && !/^(preserve|pv-)/.test(c) && !seen.has(c) && backOk(i, c)) { seen.add(c); tok.push([i, c, c[0] === '@' ? topVal(c0, c) : null]); } });
   await page.evaluate((tok) => { window.__pvHdrScrollTok = tok; }, tok);
   const marks = [];
-  for (const [i, c, lo0, hi0] of found.slice(0, 12)) {
+  // (Up to forty, where each part is followed as itself: Sully's six links each swap a class and a setting when the
+  // header turns, which with the header's own made more than twelve, and half the links kept their light text over the
+  // pale scrolled header. Those that turn between the same two places are tried first at the place found for the
+  // last one there, the page read once on each side of it.)
+  const cache = new Map();
+  for (const [i, c, lo0, hi0] of found.slice(0, same ? 40 : 12)) {
     let lo = lo0, hi = hi0;
     const on = (s) => (c[0] === '!' ? !(s[i] || []).includes(c.slice(1)) : (s[i] || []).includes(c));
+    const hit = same && cache.get(lo0 + '|' + hi0);
+    if (hit && on(hit.at) && !on(hit.before)) { marks.push([i, c, hit.y]); continue; }
     while (hi - lo > 1) { const m = (lo + hi) >> 1; const s = await at(m); if (on(s)) hi = m; else lo = m; }
     marks.push([i, c, hi]);
+    if (same && !cache.has(lo0 + '|' + hi0)) cache.set(lo0 + '|' + hi0, { y: hi, at: await at(hi), before: await at(hi - 1) });
   }
   await at(0);
   await page.evaluate((marks) => {
     const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
@@ -5565,6 +5589,12 @@ export async function widthSizes(page, prof) {
       rows[0][1] = back; const r = rows.slice().sort((a, b) => a[0] - b[0]), i = r.findIndex((x) => x[0] === W);
       if ((i > 0 && wsJump(r, i - 1)) || (i < r.length - 1 && wsJump(r, i))) { notBack++; if (process.env.PV_DEBUG_WS) console.log('notBack', id, p, JSON.stringify(r).slice(0, 300)); continue; }
     }
+    // (One that, put back as the page now writes it, reads the same at every width follows no width at all: the saved
+    // page holds it already. Framer resets its appear effects when the window changes, so Amby's cards and headings,
+    // shown at the start, were written at every other width and on the way back as not yet shown. A table of "hidden
+    // at every width" held them hidden in the copy, over the entrance that shows them; most of the desktop copy stood
+    // empty (custom-built sites, every round, 2026-12-24). Other platforms only. PRESERVE_OFF=wsAllSame)
+    if (otherPlatform() && !ruleOff('wsAllSame') && rows.every((r) => wsSame(r[1], rows[0][1]))) continue;
     const T = wsTable(rows);
     if (T.filter((r) => r[2]).length > 2) {
       // A value the page writes now one way, now another, for the same size ("100%" at some widths, the same width

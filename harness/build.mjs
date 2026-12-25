@@ -67,10 +67,18 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 // set, 2026-12-22). The part's own finite animations are taken to their end before "unseen" is judged: one that
 // its styles really hold unseen still is, and is left alone as before. Opening records (f of -3) are untouched.
 // PRESERVE_OFF=revealOwnEntrance
+// And off Squarespace, a part whose entrance has played stays at the entrance's end, though it was saved at its start:
+// Amby's cards and headings (a Framer site, whose appear effects had not run on them when the page was saved) rose
+// into view as you scrolled and vanished again the moment their entrance ended, and most of the desktop copy stood
+// empty (custom-built sites, every round, 2026-12-24). The end look is written on the part where the saved look
+// differs; a move a scroll effect of ours drives is left to it. PRESERVE_OFF=revealEndKept
 function revealScript() {
-  if (!otherPlatform() || ruleOff('revealOwnEntrance')) return REVEAL_SCRIPT;
+  let s = REVEAL_SCRIPT;
+  if (otherPlatform() && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
+    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
+  if (!otherPlatform() || ruleOff('revealOwnEntrance')) return s;
   const a = 'if(c.f<0&&unseen(el))return;';
-  return REVEAL_SCRIPT.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
+  return s.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
 }
 const CARD_REVEAL_SCRIPT = `<script id="preserve-card-reveal">(function(){
 var figs=[].slice.call(document.querySelectorAll('figure.individual-text-animation-slide-up'));if(!figs.length)return;
@@ -1960,12 +1968,13 @@ if(c.top){el.style.cursor='pointer';el.addEventListener('click',function(e){e.pr
 // Keen's header turns navy and shows its links past 100 px): each marked class is on from its depth down, off above.
 // A mark written "@name=value" is a data attribute that takes that value from its depth down and the value the page was
 // saved with above it (Horizon's data-sticky-state). A mark written "!name" is a class that goes off from its depth down.
+// One written "~property=value" is a look the site's script writes on the part, on from its depth down (Sully's glass header).
 // Parts the site draws only for a range of window widths (capture.mjs widthVariants): each shows inside its range and
 // nowhere else. data-pv-wband="from,to", "to" empty for no end.
 const HEADER_SCROLL_SCRIPT = `<script id="preserve-header-scroll">(function(){
 var E=[];[].forEach.call(document.querySelectorAll('[data-pv-hscroll]'),function(e){try{E.push([e,JSON.parse(e.getAttribute('data-pv-hscroll'))])}catch(x){}});
 if(!E.length)return;
-function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)==='!'){p[0].classList.toggle(t.slice(1),y<c[1]);return}if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
+function f(){var y=scrollY;E.forEach(function(p){p[1].forEach(function(c){var t=c[0];if(t.charAt(0)==='~'){var j=t.indexOf('='),q=t.slice(1,j),v=t.slice(j+1),st=p[0].style;if(c[2]===undefined)c[2]=st.getPropertyValue(q)===v?null:st.getPropertyValue(q);if(y>=c[1])st.setProperty(q,v);else if(st.getPropertyValue(q)===v){if(c[2])st.setProperty(q,c[2]);else st.removeProperty(q)}return}if(t.charAt(0)==='!'){p[0].classList.toggle(t.slice(1),y<c[1]);return}if(t.charAt(0)!=='@'){p[0].classList.toggle(t,y>=c[1]);return}
 var k=t.indexOf('='),a=t.slice(1,k),on=t.slice(k+1);if(c[2]===undefined)c[2]=p[0].getAttribute(a)===on?null:p[0].getAttribute(a);
 if(y>=c[1])p[0].setAttribute(a,on);else if(p[0].getAttribute(a)===on){if(c[2]===null)p[0].removeAttribute(a);else p[0].setAttribute(a,c[2])}})})}
 addEventListener('scroll',f,{passive:true});f()})();</script>`;

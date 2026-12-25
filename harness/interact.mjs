@@ -212,7 +212,13 @@ export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
   // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
-  if (otherPlatform() && !ruleOff('leftOpenNew')) await page.evaluate(() => { window.__pvBase = new WeakSet(document.body.querySelectorAll('*')); }).catch(() => {});
+  // (With the pointer off the page first: a menu that opens on hover, opened by where the steps before left the
+  // pointer, was already in the page here and so counted as the page's own; Amby's Resources menu, a Framer site,
+  // was saved open over the top of every desktop screen. Other platforms only. PRESERVE_OFF=basePointerOff)
+  if (otherPlatform() && !ruleOff('leftOpenNew')) {
+    if (!ruleOff('basePointerOff')) { await page.mouse.move(-2, Math.round((page.viewportSize() || { height: 800 }).height / 2)).catch(() => {}); await sleep(700); }
+    await page.evaluate(() => { const all = document.body.querySelectorAll('*'); window.__pvBase = new WeakSet(all); window.__pvBaseSig = new Set([...all].map((e) => e.tagName + '.' + (e.getAttribute('class') || ''))); }).catch(() => {});
+  }
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-acts-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   // Every platform but Squarespace: a marketing pop-up that takes itself out of the page at the first tap anywhere
   // (Klaviyo's sign-up form closes on a tap outside it) is not "part of the page" the press replaced. The first
@@ -1574,14 +1580,21 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // from a header that its other menus' presses change; the pointer passing on its way to them opened it, and it was
     // saved open over the top of every screen of the desktop copy (custom-built sites, round 8, 2026-12-24). A part
     // we keep is out of the page here, so only what the site drew around it is looked at. PRESERVE_OFF=leftPinnedDrop)
-    const n = await page.evaluate(([faintOk, pinOk]) => {
+    const n = await page.evaluate(([faintOk, pinOk, ruleOff_leftNewKind]) => {
       const base = window.__pvBase; if (!base) return 0;
       const owned = (n) => { try { for (const k of Object.keys(n)) if ((k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) return true; } catch {} return false; };
       const fresh = (e) => !base.has(e) && !(e.parentElement && !base.has(e.parentElement) && e.parentElement !== document.body);
       let k = 0;
       for (const e of document.body.querySelectorAll('*')) try {
-        if (base.has(e) || !fresh(e) || !owned(e) || e.closest(pinOk ? '[data-pv-hide],[data-preserve-promo],[data-preserve-busy]' : '[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
-        if (pinOk && (e.hasAttribute('data-pv-at') || e.querySelector('[data-pv-at]'))) continue;
+        // (Or a part of a kind the page did not hold before any press, though what it hangs from is new too: a framework
+        // that draws its header anew for a hover draws the menu inside the new one, and Amby's Resources menu, its
+        // parent new as well, was passed over and saved open with a card lit. A part redrawn as it was, a logo in a
+        // header drawn again, is of a kind the page held. With the menu rule below. PRESERVE_OFF=leftNewKind)
+        const newKind = pinOk && !ruleOff_leftNewKind && window.__pvBaseSig && !window.__pvBaseSig.has(e.tagName + '.' + (e.getAttribute('class') || ''));
+        if (base.has(e) || !(fresh(e) || newKind) || !owned(e) || e.closest(pinOk ? '[data-pv-hide],[data-preserve-promo],[data-preserve-busy]' : '[data-pv-at],[data-pv-hide],[data-preserve-promo],[data-preserve-busy]') || (e.getAttribute('id') || '').startsWith('preserve')) continue;
+        // (Parts of ours inside it do not keep it: the cards in Amby's open menu had hovers of their own recorded, which
+        // play only while the menu shows, and the copy opened with the menu out and one card lit.)
+        if (pinOk && e.hasAttribute('data-pv-at')) continue;
         const s = getComputedStyle(e); if (!/^(absolute|fixed)$/.test(s.position)) continue;
         const pinZ = () => { let z = -1; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) { const q = getComputedStyle(x); if (/^(fixed|sticky)$/.test(q.position)) z = Math.max(z, parseInt(q.zIndex, 10) || 0); } return z; };
         // (Also, at any stacking, a layer faded all the way out that still takes taps: the header Pluto Aerospace's
@@ -1597,7 +1610,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
         e.style.setProperty('display', 'none', 'important'); e.setAttribute('data-pv-leftopen', ''); k++;
       } catch {}
       return k;
-    }, [!ruleOff('leftFaintNew'), !ruleOff('leftPinnedDrop')]).catch(() => 0);
+    }, [!ruleOff('leftFaintNew'), !ruleOff('leftPinnedDrop'), ruleOff('leftNewKind')]).catch(() => 0);
     if (n) out.leftOpenNew = n;
   }
   return out;
