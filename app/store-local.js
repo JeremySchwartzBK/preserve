@@ -155,6 +155,8 @@ export const store = {
   checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
   brandFontsReady() { return true; },
   brandIconReady() { return true; },
+  acceptPromptDue() { return !db.studio.acceptSkipped; },
+  skipAcceptPrompt() { db.studio.acceptSkipped = true; save(db); return Promise.resolve(null); },
   embedDefaultReady() { return true; },
   embedDefault() { return db.studio.embed || null; },
   setEmbedDefault(f) { db.studio.embed = { kind: f.kind, color: f.color, corners: f.corners }; save(db); return Promise.resolve(null); },

@@ -322,6 +322,16 @@ select t.is((select kind || ' ' || color || ' ' || corners from studio_embed), '
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
 select t.is((select count(*) from studio_embed), 0::bigint, 'embed frame: another studio can''t read it');
 reset role;
+-- The prompt before Accept (schema-accept-prompt.sql): a skip is remembered once per studio, members read their own.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.is((select count(*) from studio_prompt), 0::bigint, 'accept prompt: nothing until a skip');
+select skip_accept_prompt();
+select skip_accept_prompt();
+select t.is((select count(*) from studio_prompt where accept_skipped_at is not null), 1::bigint, 'accept prompt: skip saved, one row');
+select t.fails($$insert into studio_prompt (studio_id) values (my_studio())$$, 'permission denied');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from studio_prompt), 0::bigint, 'accept prompt: another studio can''t read it');
+reset role;
 -- The brand icon on the Tour pill (schema-brand-icon.sql): web addresses only, carried by Apply, cleared with ''.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails($$select set_studio_brand_icon('javascript:alert(1)')$$, 'bad-url');

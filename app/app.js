@@ -155,13 +155,14 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger }) {
+// raw: resolve with the button pressed ('ok' or 'cancel'), or '' when the card is closed with Esc.
+function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger, raw }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
     dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${warn ? `<p class="note">${esc(warn)}</p>` : ''}${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
     dlg.returnValue = '';
-    dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+    dlg.onclose = () => { done(raw ? dlg.returnValue : dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
     dlg.showModal();
   });
 }
@@ -1296,6 +1297,22 @@ async function accept(id) {
     const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
   }
+  // Branding and a Tour CTA, once (Jeremy, 2026-12-25): a studio that has applied neither, or one of them, hears that it
+  // can, just before the card that says the Preserve can't be changed. Both are studio settings, so the card says they
+  // can still be added after accepting. Once the studio picks "Skip for now" it never shows again ("Stop after skip").
+  if (store.acceptPromptDue?.()) {
+    const noBrand = !!store.brandReady?.() && !store.brand?.()?.applied, noCta = !!store.studioCtaReady?.() && !store.studioCta?.();
+    if (noBrand || noCta) {
+      const what = noBrand && noCta ? 'your brand and a Tour CTA' : noBrand ? 'your brand' : 'a Tour CTA';
+      const pick = await confirmCard({ raw: true, title: `Add ${what}?`,
+        body: `You haven’t set ${what} yet. You can add ${noBrand && noCta ? 'both' : 'it'} before or after you accept, and ${noBrand && noCta ? 'they apply' : 'it applies'} to all your Preserves.`,
+        points: [noBrand && 'Your brand: your colors, fonts and icon on the Tour, in place of the standard look.', noCta && 'A Tour CTA: a button on the last stop of every Tour, such as “Book a call”.'].filter(Boolean),
+        ok: 'Set it up', cancel: 'Skip for now' });
+      if (pick === 'ok') { location.hash = `#/settings/${noBrand ? 'brand' : 'cta'}/${id}`; return; }
+      if (pick !== 'cancel') return;   // closed with Esc: nothing chosen, nothing accepted
+      await store.skipAcceptPrompt?.();
+    }
+  }
   const fix = toFix(store.copy(id));
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
   const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
@@ -1921,11 +1938,11 @@ function boxKey(el) {
   const a = [...el.attributes].find((x) => x.name.startsWith('data-'));
   return a ? `${el.tagName.toLowerCase()}[${a.name}="${a.value.replace(/["\\]/g, '\\$&')}"]` : null;
 }
-// Opened from a Preserve's "Style the Tour with your brand" (#/settings/brand/<id>): it goes straight to Branding,
-// and Back returns to that Preserve.
+// Opened from a Preserve's "Style the Tour with your brand" (#/settings/brand/<id>), or from the prompt before Accept
+// (#/settings/brand/<id> or #/settings/cta/<id>): it goes straight to that section, and Back returns to that Preserve.
 let brandJumped = null;
 function drawSettings() {
-  const cur = store.plan(), from = (/^#\/settings\/brand\/([a-z0-9]+)$/.exec(location.hash) || [])[1];
+  const jump = /^#\/settings\/(brand|cta)\/([a-z0-9]+)$/.exec(location.hash) || [], cur = store.plan(), from = jump[2];
   shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
     ${brandSection()}
@@ -1938,7 +1955,7 @@ function drawSettings() {
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
     <input type="file" id="tdfile" style="display:none">`, { back: from && store.copy(from) ? `#/copy/${from}` : '#/' });
-  if (from && brandJumped !== location.hash) { brandJumped = location.hash; setTimeout(() => $('#brand')?.scrollIntoView({ block: 'start' })); }
+  if (from && brandJumped !== location.hash) { brandJumped = location.hash; setTimeout(() => $('#' + jump[1])?.scrollIntoView({ block: 'start' })); }
   if (!from) brandJumped = null;
   if ($('#out2')) $('#out2').onclick = signOut;
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
@@ -2233,7 +2250,7 @@ function route() {
   }
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/settings' || h.startsWith('/settings/brand/')) return settingsPage();
+  if (h === '/settings' || /^\/settings\/(brand|cta)\//.test(h)) return settingsPage();
   if (h === '/plan') { location.hash = '#/settings'; return; }
   // A refresh redraws the Preserve's page too: the box being typed in keeps its words (Armin lost letters in the Tour
   // CTA, 2026-12-21). A redraw after a save goes straight to copyPage, so a saved box isn't filled again.
