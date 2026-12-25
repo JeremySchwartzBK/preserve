@@ -2003,18 +2003,23 @@ export async function markShownInView(page) {
 // build writes them in. Parts whose arrival we replay (data-pv-reveal) are left alone. Not Squarespace for now.
 export async function markInViewStates(page) {
   try {
-    await page.evaluate(() => {
+    // A film's own play marks (autoplay, muted, loop...) are the film code's to keep, not this: Framer drops autoplay
+    // from Amby's phone hero film while it is in the window and puts it back far below, so it was noted to be taken
+    // off and the hero stood still in every copy (custom-built sites round 9, 2026-12-25). PRESERVE_OFF=inViewFilmsKept
+    await page.evaluate((filmsKept) => {
+      const FILM = /^(autoplay|muted|loop|playsinline|controls|preload|poster)$/;
       const T = window.__pvIv = new Map();
       const note = (e, key) => { if (T.size >= 600 && !T.has(e)) return; let o = T.get(e); if (!o) T.set(e, o = {}); o[key] ||= { inOn: 0, inOff: 0, farOn: 0, farOff: 0, v: '' }; };
       window.__pvIvMo = new MutationObserver((ms) => {
         for (const m of ms) {
           const e = m.target, a = m.attributeName; if (!a || a === 'style' || /^data-pv-/.test(a) || /^(src|srcset|sizes|loading|href)$/.test(a)) continue;
+          if (filmsKept && /^(VIDEO|AUDIO)$/.test(e.tagName) && FILM.test(a)) continue;
           if (a === 'class') { const o = new Set((m.oldValue || '').split(/\s+/).filter(Boolean)), n = new Set(e.classList); for (const x of n) if (!o.has(x)) note(e, 'c:' + x); for (const x of o) if (!n.has(x)) note(e, 'c:' + x); }
           else if ((m.oldValue === null) !== !e.hasAttribute(a)) note(e, 'a:' + a);
         }
       });
       window.__pvIvMo.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true });
-    });
+    }, !ruleOff('inViewFilmsKept'));
     const sample = () => page.evaluate(() => {
       const vh = innerHeight;
       for (const [e, o] of window.__pvIv) {
