@@ -31,8 +31,8 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds') } = {}) {
-  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs]) => {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds') } = {}) {
+  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
     // Nothing changed twice since the page opened: no round to find.
@@ -90,7 +90,10 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const when = (b, G) => { if (!G) return bursts[b][0]; let t = Infinity; for (const e of G) { const p = P.get(e); if (p) for (const x of p.ev) if (x[0] === b && x[5] < t) t = x[5]; } return t === Infinity ? bursts[b][0] : t; };
     // Once round and two stops more, each the same as a round before (as classCycles reads the root).
     const round = (G) => { const Q = stops(G), S = Q.map((x) => x[0]); if (S.length < 4) return null;
-      for (let n = 2; n <= 8; n++) { const a = S.length - n - 2; if (a < 0) return null; if (new Set(S.slice(a, a + n)).size !== n) continue;
+      // (Up to sixteen stops: a line of six phrases that each leave in two steps, "is-out" and then off, is a round of
+      // twelve, and Nivoda's hero words stood still in every copy: "no round in 34 changes"; custom-built sites, round 9,
+      // 2026-12-25. PRESERVE_OFF=timedLongRounds keeps eight.)
+      for (let n = 2; n <= (long ? 16 : 8); n++) { const a = S.length - n - 2; if (a < 0) return null; if (new Set(S.slice(a, a + n)).size !== n) continue;
         if (S[a + n] === S[a] && S[a + n + 1] === S[a + 1]) return [n, a, Q.map((x) => x[1])]; }
       return null; };
     // Two rounds on one page, each on its own clock (My Ubiquity, Webflow round f5, 2026-12-23: the first screen
@@ -171,7 +174,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
     return { found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
-  }, [quietMs, maxMs, TP_SKIP, several, moreMs]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has
