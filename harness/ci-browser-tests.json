@@ -359,6 +359,7 @@
   {"name": "A scroll-tied part opening with a fade and a rise keeps its opening when a hair from its end", "file": "test-intro-tied-split.mjs", "secs": 15},
   {"name": "An opening whose rise the site's script writes frame by frame keeps the rise with the fade", "file": "test-intro-js-move.mjs", "secs": 8},
   {"name": "An opening that draws the same at every frame is not kept", "file": "test-intro-same-dropped.mjs", "secs": 15},
+  {"name": "The holders of an opening keep the variant it left them in", "file": "test-openings-layout-kept.mjs", "secs": 15},
   {"name": "A part that answers the scroll keeps only its opening", "file": "test-intro-scroll-answer.mjs", "secs": 8},
   {"name": "Openings stand at their end when the page is saved", "file": "test-openings-at-end.mjs", "secs": 3},
   {"name": "A silent self-starting film has muted written when saved", "file": "test-muted-written.mjs", "secs": 2},
