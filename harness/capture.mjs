@@ -4009,7 +4009,12 @@ export async function headerScroll(page) {
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
-  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`) };
+  // When nothing is kept, what was looked at is noted with the result, so a top bar lost in a copy can be traced from
+  // the capture's record alone (Kidznbaby's phone bar, twice running, kept by this recorder when run by itself).
+  let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
+    return { root: (h.tagName + '#' + h.id + '.' + String(h.className)).slice(0, 90), box: [Math.round(r.top), Math.round(r.width), Math.round(r.height)], parts: h.querySelectorAll('*').length, backDiffers: nb, gone: ng, found: nf, seen: nt, y: Math.round(scrollY), lock: getComputedStyle(document.documentElement).overflowY + '/' + getComputedStyle(document.body).overflowY }; },
+    [top.filter((c0, i) => c0 && back[i] && cls(back[i]) !== cls(c0)).length, top.filter((c0, i) => c0 && steps.some(([, st]) => !st[i])).length, found.length, tok.length]).catch(() => undefined);
+  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`), ...(why ? { why } : {}) };
 }
 
 // Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
