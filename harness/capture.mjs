@@ -1838,6 +1838,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
+      // Whether each arrow shows now, the gallery back where it is saved (putArrowsRest).
+      for (const b of [...nexts, ...prevs]) b.__pvArrowShown = getComputedStyle(b).display !== 'none';
       res.moving = moving.length; res.id = id++;
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
@@ -2832,6 +2834,22 @@ export function unlockRoot() {
   if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
   let n = 0;
   for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
+  return n;
+}
+// A gallery's arrow that showed when the gallery was recorded and is hidden at the end by a "display: none" written
+// on it since. A site's slider hides its "previous" arrow on the first slide and the site's own code shows it again,
+// dimmed, after every tap (kintsugihealth.com's testimonials: Webflow's slider with a click handler on the window);
+// something later in capture made the slider draw itself again with no tap, and the phone copy was saved without
+// the arrow (held: "control-missing", working set 2026-12-25). The arrow is shown again as it was. -> how many.
+// PRESERVE_OFF=galleryArrowsRest
+export function putArrowsRest() {
+  let n = 0;
+  for (const b of document.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev]')) {
+    if (b.__pvArrowShown !== true || b.style.getPropertyValue('display') !== 'none') continue;
+    b.style.removeProperty('display');
+    if (getComputedStyle(b).display === 'none') { b.style.setProperty('display', 'none'); continue; }
+    n++;
+  }
   return n;
 }
 export function putRest() {
@@ -6873,6 +6891,7 @@ export async function capture(url, outDir) {
     // after the window has settled (see dropMarkCopies).
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
+    if (!ruleOff('galleryArrowsRest')) { const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // (After any lock is off: a locked page has its own settings on the root. Phone copies. PRESERVE_OFF=bodyFlow.
     // Every platform since 2026-12-23: a Squarespace page with body{overflow-x:hidden;overflow-y:auto} in its custom
