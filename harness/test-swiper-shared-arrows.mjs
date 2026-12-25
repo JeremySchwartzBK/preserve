@@ -34,8 +34,11 @@ const run = async (on) => {
   assert.equal(x0[0] - x1[0], x0[1] - x1[1], 'by one step each');
   await press('.b-right'); const x2 = await at();
   assert.ok(x2[0] < x1[0] - 100 && x2[1] < x1[1] - 100, 'and so does the second row\'s: ' + JSON.stringify([x1, x2]));
+  // (The site's own code, where the copy keeps it running on one of the rows, hears the press too.)
+  await page.evaluate(() => { window.__heard = 0; document.querySelector('.a-left').addEventListener('click', () => window.__heard++); });
   await press('.a-left img'); const x3 = await at();
   assert.deepEqual(x3, x1, 'a press on the picture inside "previous" steps both back once: ' + JSON.stringify([x2, x3]));
+  assert.equal(await page.evaluate(() => window.__heard), 1, 'and reaches a listener of the site\'s on the arrow');
   await page.close();
 }
 {
