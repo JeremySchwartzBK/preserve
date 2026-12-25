@@ -1053,10 +1053,18 @@ export async function fullPageShot(page, opts = {}) {
     const on = () => { end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); }); };
     addEventListener('resize', on); window.__pvPhotoOff = () => { removeEventListener('resize', on); delete window.__pvPhotoOff; };
   }).catch(() => {});
+  // A picture marked to be decoded off the drawing path (decoding="async", which themes write on every picture) can be
+  // left out of a photo this tall: the browser drops what it had decoded as the drawing area grows and the photo is
+  // taken before the picture is ready again. One promo picture of Penny Skateboards' phone copy was blank in two
+  // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
+  // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
+  // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
+  const dec = otherPlatform() && !ruleOff('photoDecodeSync');
+  if (dec) await page.evaluate(() => { const back = []; for (const i of document.images) { if (i.decoding === 'sync') continue; back.push([i, i.getAttribute('decoding')]); i.decoding = 'sync'; } window.__pvDecBack = () => { for (const [i, v] of back) { if (v == null) i.removeAttribute('decoding'); else i.setAttribute('decoding', v); } delete window.__pvDecBack; }; }).catch(() => {});
   try {
     if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
     return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
-  } finally { if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {}); }
+  } finally { if (guard || dec) await page.evaluate(() => { window.__pvPhotoOff && window.__pvPhotoOff(); window.__pvDecBack && window.__pvDecBack(); }).catch(() => {}); }
 }
 
 // Galleries, carousels and slideshows, and their "next" / "previous" arrows (check.mjs probeGalleries, capture.mjs
