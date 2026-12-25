@@ -240,41 +240,69 @@ const LINE_CLASS = /(^|[\s_-])line(s|\d+)?([\s_-]|$)/i;
 const INLINE_IN_LINE = new Set(['span', 'div', 'a', 'em', 'strong', 'b', 'i', 'u', 'mark', 'small', 'sup', 'sub', 'br', 'wbr', 'code', 'abbr']);
 export const RELINE_SCRIPT = `<script id="preserve-reline">(function(){
 if(window.__pvNoReline)return;
+// A mark that touches the word before it (\"Asia\" in a link, then a comma) stays touching: window.__pvRelineGaps = as before.
+var NG=!!window.__pvRelineGaps;
 var LN=/(^|[\\s_-])line(s|\\d+)?([\\s_-]|$)/i;
 function cn(e){var c=e.className;return String(c&&c.baseVal!=null?c.baseVal:c||'')}
 function ownText(e){for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&n.nodeValue.trim())return true;return false}
 function leaf(b){while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0])))b=b.children[0];return b}
-function boxes(p){return [].slice.call(p.children)}
+function boxes(p){return [].filter.call(p.children,function(b){return !b.hasAttribute('data-pv-lines-x')})}
 function chain(b){var l=[b];while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0]))){b=b.children[0];l.push(b)}return l}
-function units(p){var per=[],u=[],at=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);k++}});per.push(k)});return{u:u,per:per,at:at}}
+function units(p){var per=[],u=[],at=[],gl=[];boxes(p).forEach(function(b){var k=0,pv=null;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);gl.push(!NG&&k>0&&m.index===0&&!!pv&&pv.nodeType===1);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);gl.push(!NG&&k>0&&!!pv&&pv.nodeType===3&&/\\S$/.test(pv.nodeValue));k++}pv=n.nodeType===1&&n.tagName==='BR'?null:n});per.push(k)});return{u:u,per:per,at:at,gl:gl}}
 // Where the words break when nothing holds them in lines: the line boxes are laid out as plain running text for a
 // moment, in the text's own place (so its width is whatever the page gives it there), and each word's line is read.
 function breaks(p,x){var B=boxes(p),was=[],sp=[];
 B.forEach(function(b,i){chain(b).forEach(function(e){was.push([e,e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);e.style.setProperty('display','inline','important')});if(i){var t=document.createTextNode(' ');p.insertBefore(t,b);sp.push(t)}});
 var g=[],last=null,r=document.createRange();
-try{x.at.forEach(function(a){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
-var m=(q.top+q.bottom)/2;if(last===null||Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2)){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
+try{x.at.forEach(function(a,i){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
+var m=(q.top+q.bottom)/2;if(last===null||(!x.gl[i]&&Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2))){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
 sp.forEach(function(t){t.remove()});was.forEach(function(w){if(w[1])w[0].style.setProperty('display',w[1],w[2]);else w[0].style.removeProperty('display')});return g}
-function lay(p){if(!p.offsetWidth)return;var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
+function lay(p){if(!p.offsetWidth)return;[].forEach.call(p.children,function(b){if(b.hasAttribute('data-pv-lines-x'))b.style.setProperty('display','none','important')});var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
 if(g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]}))return;
 var B=boxes(p);while(B.length<g.length){var c=B[B.length-1].cloneNode(true);c.removeAttribute('id');c.removeAttribute('data-pv-at');[].forEach.call(c.querySelectorAll('[id],[data-pv-at]'),function(e){e.removeAttribute('id');e.removeAttribute('data-pv-at')});p.appendChild(c);B.push(c)}
 while(B.length>g.length)B.pop().remove();
 var k=0;B.forEach(function(b,i){var l=leaf(b);while(l.firstChild)l.removeChild(l.firstChild);var t='';
-for(var j=0;j<g[i];j++,k++){var y=u[k];if(typeof y==='string')t+=(t?' ':'')+y;else{if(t){l.appendChild(document.createTextNode(t+' '));t=''}else if(l.firstChild)l.appendChild(document.createTextNode(' '));l.appendChild(y)}}
-if(t)l.appendChild(document.createTextNode((l.firstChild?' ':'')+t))});p.__pvRelined=1}
+for(var j=0;j<g[i];j++,k++){var y=u[k],s=j&&!x.gl[k]?' ':'';if(typeof y==='string')t+=s+y;else{if(t||s){l.appendChild(document.createTextNode(t+s));t=''}l.appendChild(y)}}
+if(t)l.appendChild(document.createTextNode(t))});p.__pvRelined=1}
 var P=[].slice.call(document.querySelectorAll('[data-pv-lines]'));if(!P.length)return;
-function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
+// For the build (own-css.mjs relineVerify), at the width the copy was made at: does laying a text out again give back its saved lines?
+window.__pvRelineCheck=function(){return P.map(function(p){try{if(!p.offsetWidth)return true;var x=units(p);if(!x.u.length)return true;var g=breaks(p,x);return !!g&&g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]})}catch(e){return true}})};
+function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){if(!p.hasAttribute('data-pv-lines'))return;var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
 run();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(run);
 var tm,lw=innerWidth;addEventListener('resize',function(){if(innerWidth===lw)return;lw=innerWidth;clearTimeout(tm);tm=setTimeout(run,120)});
 })();</script>`;
 // -> how many texts were marked; the script is put in once, ahead of the copy's entrance player where there is one.
+// A text whose lines the owner broke by hand is left as saved: a list written one item a line ("3 product categories /
+// 300+ ingredients available / FSSC 22000 ...", hubcycle.com, held-back set 2026-12-25: laid out again it ran
+// together as one paragraph, 12 to 14% different at other widths). The splitting code leaves the whole text on the
+// part as its spoken name, and there a line the owner ended has no space after it ("categories300+"), where a
+// line the window ended has one. PRESERVE_OFF=relineForced
+export function forcedBreak(label, lines) {
+  if (!label || lines.length < 2) return false;
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = (lines[i].trim().split(/\s+/).pop() || ''), b = (lines[i + 1].trim().split(/\s+/)[0] || '');
+    if (!a || !b) continue;
+    if (label.includes(a + b) && !new RegExp(esc(a) + '\\s+' + esc(b)).test(label)) return true;
+  }
+  return false;
+}
 export function relineMark($, width) {
   if (ruleOff('reline')) return 0;
   let n = 0;
   const isLine = (el) => el.type === 'tag' && /^(span|div)$/.test(el.name) && LINE_CLASS.test($(el).attr('class') || '') && $(el).text().trim();
+  // A line box that does not show at the width the copy was made at is not one of the text's lines: a line the site
+  // made when the window was narrower, kept for those widths ("... processing and trading. / trading.", Gylden
+  // Resources' heading under 1072 wide), or another state's text kept hidden beside the lines ("been missing.The
+  // certified s", hubcycle.com's phone heading, its words laid into the lines that show). It is named
+  // (data-pv-lines-x) and the script keeps it hidden and out of the count. PRESERVE_OFF=relineExtras
+  const band = (k) => { const b = $(k).attr('data-pv-wband'); if (b == null) return 0; const [lo, hi] = b.split(',').map(Number); return width < (lo || 0) || (hi && width > hi) ? 1 : 2; };
+  const extra = (k) => !ruleOff('relineExtras') && (band(k) === 1 || $(k).attr('data-pv-hide') != null || /display:\s*none/i.test($(k).attr('style') || ''));
   $('body *').each((_, el) => {
     const e = $(el); if (e.attr('data-pv-lines') != null) return;
-    const kids = e.children().toArray(); if (!kids.length || !kids.every(isLine)) return;
+    const all = e.children().toArray(); if (!all.length || !all.every(isLine)) return;
+    const kids = all.filter((k) => !extra(k)); if (!kids.length) return;
+    if (!ruleOff('relineExtras') && kids.some((k) => band(k) === 2)) return;   // a line that shows only around this width: the site's own lines differ by width in ways we have part of
     // One line alone only where its name also says it is split text ("gsap_split_line", "split-line"): a single box
     // with "line" in its name is too often something else (a reviews add-on's "line-shortener", an icon).
     if (kids.length === 1 && !/split/i.test($(kids[0]).attr('class') || '')) return;
@@ -283,7 +311,9 @@ export function relineMark($, width) {
     // Words only: nothing in a line that is laid out as its own block, no pictures, no controls.
     if (kids.some((k) => $(k).find('*').toArray().some((d) => !INLINE_IN_LINE.has(d.name)))) return;
     if (e.closest('[data-pv-lines],[data-pv-split],[data-pv-swiper],[data-pv-gal]').length) return;
+    if (!ruleOff('relineForced') && forcedBreak(e.attr('aria-label'), kids.map((k) => $(k).text()))) return;
     e.attr('data-pv-lines', String(width)); n++;
+    for (const k of all) if (extra(k)) $(k).attr('data-pv-lines-x', '');
   });
   if (n && !$('#preserve-reline').length) { const rv = $('#preserve-reveal'); if (rv.length) rv.first().before(RELINE_SCRIPT); else $('body').append(RELINE_SCRIPT); }
   return n;
@@ -296,12 +326,44 @@ export function relineFile(file, layout, report) {
   return n;
 }
 
+// Only a text that comes out as saved when laid out again at the width the copy was made at is laid out again at
+// other widths. Lines the owner ended by hand with a space before the break ("More competitive. More resilient. /
+// More sustainable.", hubcycle.com) look like lines the window ended; laid out again they ran on ("... More
+// resilient. More / sustainable."), which the live page never shows. The marked page is opened at that width and
+// each marked text is asked; a text that would change loses its mark and stands as saved. PRESERVE_OFF=relineVerify
+export async function relineVerify(url, file, layout) {
+  if (ruleOff('reline') || ruleOff('relineVerify') || !fs.existsSync(file)) return 0;
+  if (!/data-pv-lines=/.test(fs.readFileSync(file, 'utf8'))) return 0;
+  const browser = await launch();
+  let ok = null;
+  try {
+    const ctx = await browser.newContext({ ...PROFILES[layout].context, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    // As in the photos (shots): the owner's own code off, where the page comes from our server.
+    if (/^http/.test(url)) await ctx.route(/\.html(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '') });
+    });
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready);
+    await sleep(400);
+    ok = await page.evaluate(() => (window.__pvRelineCheck ? window.__pvRelineCheck() : null));
+    if (process.env.PV_DEBUG_RELINE) console.error('relineVerify', layout, JSON.stringify(await page.evaluate((ok) => [...document.querySelectorAll('[data-pv-lines]')].map((p, i) => [ok && ok[i], p.tagName, Math.round(p.getBoundingClientRect().width), getComputedStyle(p).fontFamily.slice(0, 24), [...p.children].map((c) => c.textContent.trim().slice(0, 40) + '|' + Math.round(c.getBoundingClientRect().width) + 'x' + Math.round(c.getBoundingClientRect().height))]), ok)).slice(0, 3000));
+  } catch { ok = null; } finally { await browser.close(); }
+  if (!ok || ok.every(Boolean)) return 0;
+  const $ = cheerio.load(fs.readFileSync(file, 'utf8')); const P = $('[data-pv-lines]').toArray();
+  if (P.length !== ok.length) return 0;
+  let n = 0; P.forEach((el, i) => { if (!ok[i]) { $(el).removeAttr('data-pv-lines'); $(el).children('[data-pv-lines-x]').removeAttr('data-pv-lines-x'); n++; } });
+  if (n) fs.writeFileSync(file, $.html());
+  return n;
+}
+
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
-  relineFile(file, layout, report);
+  if (relineFile(file, layout, report)) { const un = await relineVerify(`${base}/${layout}.html`, file, layout); if (un) { report.relined -= un; report.relineLeft = un; } }
   const src = fs.readFileSync(file, 'utf8');
   const $m = cheerio.load(src);
   const els = elements($m);
@@ -1323,6 +1385,10 @@ export async function ownCss(stage) {
       const r = report.layouts[layout] = {};
       const orig = path.join(stage, `.orig-${layout}.html`);
       fs.copyFileSync(path.join(stage, `${layout}.html`), orig);
+      // Text that is already in lines in the first photo is laid out again there as it will be in the copy: the two
+      // photos then differ by the stylesheet alone (hubcycle.com's phone page read 9% different at 360 for a
+      // paragraph the copy lays out as the live page does and the first photo showed as saved).
+      if (!ruleOff('relineVerify') && relineFile(orig, layout, null)) await relineVerify(`${base}/.orig-${layout}.html`, orig, layout);
       try {
         let before = await shots(base, layout, `.orig-${layout}.html`);
         await layoutCss(base, stage, layout, r);
