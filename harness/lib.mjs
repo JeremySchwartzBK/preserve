@@ -903,6 +903,53 @@ export function markPromos() {
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // An add-on's floating button drawn in the page itself: a chat bubble, an accessibility tool's button, a loyalty
+  // launcher, a "Reviews" tab on the window's side (Re:amaze on Yellowbox, iubenda on Premiata, Avada Joy on SoccerMaxx,
+  // Judge.me on Glacier; Shopify working set). Each opens a panel the add-on fetches when pressed, so it can never work
+  // in a copy, and a dead button pinned over every screen reads as broken; Jeremy decided 2026-12-24 that they are left
+  // out like marketing pop-ups. Known by where it comes from, not by a list of services: a small pinned box at a side
+  // or the bottom of the window, below the top of it, that is no part of the page's own layout (its place under <body>
+  // takes no room, or the platform marks it as an add-on's block), is not a link to a page, holds none of the site's
+  // ways around, and carries the name of a script the page loads from somewhere else (or says what such a tool says).
+  // Not on Squarespace until a site check there. PRESERVE_OFF=appButtons (the capture sets window.__pvNoAppBtn)
+  if (!SQS && !window.__pvNoAppBtn) {
+    const PLAIN = new Set(['button', 'widget', 'float', 'floating', 'fixed', 'wrapper', 'container', 'icon', 'left', 'right', 'bottom', 'launcher', 'trigger', 'only', 'default', 'base', 'root', 'main', 'open', 'close', 'closed', 'show', 'hide', 'hidden', 'visible', 'active', 'theme', 'shop', 'store', 'static', 'assets', 'asset', 'cdn', 'www', 'app', 'apps', 'api', 'web', 'site', 'page', 'pages', 'files', 'file', 'image', 'images', 'media', 'video', 'script', 'scripts', 'style', 'styles', 'font', 'fonts', 'shopify', 'webflow', 'google', 'googleapis', 'gstatic', 'googletagmanager', 'facebook', 'cloudfront', 'cloudflare', 'amazonaws', 'jsdelivr', 'unpkg', 'akamai', 'fastly', 'azureedge', 'website', 'global', 'modal', 'alert', 'content', 'section', 'block', 'item', 'link', 'text', 'label', 'header', 'footer', 'body', 'html', 'true', 'false', 'none', 'auto', 'custom', 'click', 'data', 'anchored', 'position', 'desktop', 'mobile']);
+    const words = (t) => String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !PLAIN.has(w));
+    const own = location.hostname.replace(/^www\./, '').split('.').slice(-2).join('.');
+    let outside = null;
+    const outsideNames = () => { if (outside) return outside; outside = new Set();
+      const urls = [...document.querySelectorAll('script[src],iframe[src],link[rel~="stylesheet"][href]')].map((x) => x.src || x.href);
+      try { for (const en of performance.getEntriesByType('resource')) if (/script|link|iframe|css/.test(en.initiatorType) || /\.(js|css)(\?|$)/.test(en.name)) urls.push(en.name); } catch { /* none */ }
+      for (const raw of urls) { let u; try { u = new URL(raw, location.href); } catch { continue; } if (!/^https?:$/.test(u.protocol)) continue;
+        const away = !(u.hostname === own || u.hostname.endsWith('.' + own));
+        if (away) for (const w of u.hostname.split('.').slice(0, -1)) for (const x of words(w)) outside.add(x);
+        // The platform's own delivery network serves add-ons from a folder named for each (…/extensions/<id>/<name>/…).
+        const m = u.pathname.match(/\/extensions\/[^/]+\/([^/]+)\//); if (m) for (const x of words(m[1])) outside.add(x);
+      }
+      return outside; };
+    const SAYS = /\b(chat|live ?chat|messenger|accessibility|a11y|rewards?|loyalty)\b/i;
+    for (const e of document.querySelectorAll('body *')) {
+      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.1) continue;
+      const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
+      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
+      if (!(r.left < 48 || innerWidth - r.right < 48 || innerHeight - r.bottom < 48) || r.top + r.height / 2 < innerHeight * 0.3) continue;
+      if ([...(e.matches('a[href]') ? [e] : []), ...e.querySelectorAll('a[href]')].some((a) => !/^(#|javascript:|$)/i.test(a.getAttribute('href').trim()))) continue;
+      if (e.querySelector('input,textarea,select,video,nav,form') || holdsSiteWays(e)) continue;
+      if (!(e.matches('button,[role="button"]') || e.querySelector('button,[role="button"],svg,img,a') || s.cursor === 'pointer')) continue;
+      let top = e; while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+      const ts = getComputedStyle(top);
+      if (!addOn && !(top === e || ts.position === 'fixed' || ts.position === 'absolute' || top.getBoundingClientRect().height < 4)) continue;
+      const names = new Set(); for (let a = e; a && a !== document.body; a = a.parentElement) for (const w of words((a.id || '') + ' ' + (a.getAttribute('class') || ''))) names.add(w);
+      for (const c of [...e.querySelectorAll('[id],[class]')].slice(0, 12)) for (const w of words((c.id || '') + ' ' + (c.getAttribute('class') || ''))) names.add(w);
+      const said = [e, ...e.querySelectorAll('[aria-label],[title]')].map((x) => (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).join(' ') + ' ' + (e.innerText || '').slice(0, 80);
+      const out = outsideNames();
+      if (!(addOn || [...names].some((w) => out.has(w)) || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
+      e.setAttribute('data-preserve-promo', ''); e.setAttribute('data-pv-appbtn', ''); n++;
+    }
+  }
   // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
   // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
   // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned

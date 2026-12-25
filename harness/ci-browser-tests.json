@@ -469,6 +469,7 @@
   {"name": "A pop-up over a separate backdrop is dropped with its backdrop", "file": "test-promos-backdrop.mjs", "secs": 30},
   {"name": "A site's own closeable notice bar at the top is closed and left out", "file": "test-notice-bar.mjs", "secs": 3},
   {"name": "A chat service's bubble pinned in a lower corner is left out", "file": "test-chat-bubble.mjs", "secs": 20},
+  {"name": "An add-on's floating button (chat, accessibility, loyalty, reviews tab) is left out; the site's own stay", "file": "test-promos-app-buttons.mjs", "secs": 20},
   {"name": "A closable sheet with a form is a pop-up at five spots", "file": "test-promos-form-sheet.mjs", "secs": 6},
   {"name": "A notice that opens after the live page was prepared is left out too", "file": "test-hide-overlays-late.mjs", "secs": 40},
   {"name": "A slideshow the copy turns by itself counts as moving over all its cells", "file": "test-motion-self-play-cells.mjs", "secs": 150},
