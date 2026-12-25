@@ -113,6 +113,9 @@ jobs:
       - name: The runtime AI not answering is told apart from a quiet day
         working-directory: harness
         run: node test-ai-health.mjs
+      - name: AI-written Tours walk across inner pages in order
+        working-directory: harness
+        run: node test-tour-draft-pages.mjs
       - name: Contact details a fix wrote into a copy go back to placeholders
         working-directory: harness
         run: node test-fix-rescrub.mjs

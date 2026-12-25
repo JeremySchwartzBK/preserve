@@ -787,7 +787,8 @@ function refinedItem(c, p) {
 // each. A kept intro is a 'tour' row with no spot, shown to visitors as the Tour's first card.
 const introOf = (c) => c.pins.find((p) => p.kind === 'tour' && p.meta?.intro);
 const suggestedOf = (c) => c.pins.filter((p) => p.kind === 'tour-draft').sort((a, b) => !a.meta?.intro - !b.meta?.intro);
-const sLabel = (c, p) => 'S' + (suggestedOf(c).filter((x) => !x.meta?.intro).indexOf(p) + 1);
+// Suggestions are numbered across every page (harness/tour-draft.mjs drafts one Tour across them), in the draft's order.
+const sLabel = (c, p) => 'S' + (suggestedOf(c.whole || c).filter((x) => !x.meta?.intro).indexOf(p) + 1);
 // With inner pages the Tour is one list across every page, in the owner's order (copy_pin.sort), numbered that way
 // (Jeremy, 2026-12-08); each page's preview shows its own stops with their Tour numbers.
 const tourWide = (c) => !!pagesOf(c.whole || c);
@@ -1358,15 +1359,17 @@ const LINK_NOTE = 'We’ll read this as notes and won’t open the link. To use 
 // part: 'status' (how the draft is going) or 'suggestions' (what came back); left out, the box for asking.
 function draftBox(c, part) {
   if (!store.draftsOn?.()) return '';
-  const d = c.tourDraft, sug = suggestedOf(c);
+  // With inner pages the suggestions come from every page: listed together, each tagged with its page, and "Show"
+  // opens that page (Jeremy, 2026-12-25).
+  const d = c.tourDraft, sug = suggestedOf(c.whole || c);
   if (!d) return `<div class="draftbox on"><h3>${SPARK} Generate with AI</h3>
     <textarea id="tdsrc" rows="4" maxlength="20000" placeholder="Paste a link to a case study or project brief, or type what you’d want a viewer of this Preserve to know." aria-label="Project context">${esc(view.draftSrc || '')}</textarea>
     <p class="fine warn" id="tdlink" aria-live="polite"${linkPlusText(view.draftSrc) ? '' : ' hidden'}>${LINK_NOTE}</p>
     ${view.draftFiles || view.draftBrief ? uploadSlots() : '<p><button class="link" id="tdfiles">+ Add your writing voice or a project brief</button></p>'}
     <button class="btn small" id="tdgo">Generate Tour</button>
-    <p class="fine">Takes about two minutes. AI can draft this Tour once.</p></div>`;
+    <p class="fine">${tourWide(c) ? 'Takes a few minutes, since we read every page.' : 'Takes about two minutes.'} AI can draft this Tour once.</p></div>`;
   if (part === 'status') {
-    if (d.state === 'queued' || d.state === 'working') return '<p class="note">Generating your Tour. This takes about two minutes, and the suggestions will show up below. You can keep adding your own stops meanwhile.</p>';
+    if (d.state === 'queued' || d.state === 'working') return `<p class="note">Generating your Tour. This takes ${tourWide(c) ? 'a few minutes' : 'about two minutes'}, and the suggestions will show up below. You can keep adding your own stops meanwhile.</p>`;
     if (d.state === 'failed') return `<p class="note">We couldn’t generate this Tour. We’ve logged it and will look into it.</p>`;
     return '';
   }
@@ -1374,12 +1377,13 @@ function draftBox(c, part) {
   const intro = sug.find((p) => p.meta?.intro), stops = sug.filter((p) => !p.meta?.intro);
   return `<div class="draftbox"><h3>Suggested for your Tour</h3>
     <p class="fine">Keep the ones you like. Visitors only see what you keep.</p>
-    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true, introOf(c)) : ''}${stops.map((p) => sugItem(p, sLabel(c, p))).join('')}</ol>
+    <ol class="pins tour suggested">${intro ? sugItem(intro, 'Intro card', true, introOf(c)) : ''}${stops.map((p) => sugItem(p, sLabel(c, p), false, null, c)).join('')}</ol>
     ${sug.length > 1 ? '<p><button class="btn small secondary" id="tdall">Keep all</button></p>' : ''}</div>`;
 }
 // A Tour has one intro card: with one written by hand, the suggested intro replaces it instead of being kept beside it.
-const sugItem = (p, mark, intro, mine) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
-  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}">Show</button>`}${intro && mine ? `<button class="link" data-keep="${p.id}" data-swap="${mine.id}">Use instead of mine</button>` : `<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button>`}<button class="link" data-rm="${p.id}">Discard</button></span></li>`;
+const sugItem = (p, mark, intro, mine, c) => `<li class="nopin${intro ? ' intro' : ''}">${intro ? '<small class="kicker">Intro card</small>' : `<b class="ltr sug">${esc(mark)}</b>`}${p.meta?.title ? `<b>${esc(p.meta.title)}</b>` : ''}<span class="pbody">${esc(p.body)}</span>
+  ${c && tourWide(c) ? `<small>${esc(pageName((c.whole || c).pages.find((g) => g.id === pinPage(c.whole || c, p)) || { path: '' }))} page</small>` : ''}
+  <span class="row">${intro ? '' : `<button class="link" data-goto="${esc(stopAt(p).blockId || '')}" data-n="${esc(mark)}"${c && !onScreen(c, p) ? ` data-page="${esc(pinPage(c.whole || c, p))}"` : ''}>Show</button>`}${intro && mine ? `<button class="link" data-keep="${p.id}" data-swap="${mine.id}">Use instead of mine</button>` : `<button class="link" data-keep="${p.id}">Keep</button><button class="link" data-skeep="${p.id}">Edit and keep</button>`}<button class="link" data-rm="${p.id}">Discard</button></span></li>`;
 // The kept intro card: first card of the Tour for visitors.
 function introBox(c) {
   const p = introOf(c);
@@ -1443,7 +1447,7 @@ function wireDraft(c) {
   if (all) all.onclick = () => store.keepAllPins(c.id, { stopsOnly: !!introOf(c) }).then(() => toast('Suggestions kept'));
   P.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = async () => { if (b.dataset.swap) await store.removePin(c.id, b.dataset.swap); markSaved({ id: b.dataset.keep }); store.keepPin(c.id, b.dataset.keep).then(() => toast('Kept')); }));
   P.querySelectorAll('[data-skeep]').forEach((b) => (b.onclick = () => {
-    const p = c.pins.find((x) => String(x.id) === b.dataset.skeep);
+    const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.skeep);
     noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.keepPin(c.id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast('Kept'); });
   }));
 }
