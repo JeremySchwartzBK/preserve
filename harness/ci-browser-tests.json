@@ -593,6 +593,7 @@
   {"name": "A real Swiper that turns by itself is held while the looks of its dots are read", "file": "test-own-css-real-swiper-held.mjs", "secs": 25},
   {"name": "A real Swiper that jumps to another slide when the window is resized is put back before looks are read", "file": "test-own-css-real-swiper-back.mjs", "secs": 25},
   {"name": "Copies the owner's code makes of parts of the page do not lend their look to the parts they were copied from", "file": "test-own-css-owner-copies.mjs", "secs": 105},
+  {"name": "Copies a Squarespace site's own code makes of parts do not lend their look to the parts either", "file": "test-own-css-owner-copies-all.mjs", "secs": 105},
   {"name": "A background video box is left out of picture comparisons", "file": "test-mask-background-video.mjs", "secs": 4},
   {"name": "A sideways row moved at its own pace by its written position keeps that pace at any window size", "file": "test-htrack-pace.mjs", "secs": 15},
   {"name": "A long row of cards keeps sliding after many presses, not only the first few", "file": "test-gallery-long-track.mjs", "secs": 30},

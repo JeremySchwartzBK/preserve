@@ -396,9 +396,12 @@ async function layoutCss(base, stage, layout, report) {
     // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
     // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
     // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
-    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // Copies now come without the number, like any part the code builds.
+    // On every platform since 2026-12-25: a Squarespace site's own carousel (Swiper in a code block) builds its loop
+    // copies the same way, and the cards beside the middle one lost their own layer and shadow rules to their copies'
+    // (gap row 294). PRESERVE_OFF=pzNotCopiedAll puts Squarespace back as it was.
     // PRESERVE_OFF=pzNotCopied
-    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+    if ((otherPlatform() || !ruleOff('pzNotCopiedAll')) && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
       const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
       const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
       const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
