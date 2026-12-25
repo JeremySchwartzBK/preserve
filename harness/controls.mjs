@@ -253,6 +253,14 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
           const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
           await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+          // A button that cannot be reached where it stands, on a slide of a row that has not come round or outside the
+          // window after all, is not pressed: the press would land on whatever lies there, and "no note" would be said
+          // of a button no visitor can press yet. Primitive Skate's product rows hold twelve "Add To Cart" buttons,
+          // four on show; the other slides' buttons read "does nothing" seven times over, while each shows the note
+          // when pressed by hand (2026-12-24). PRESERVE_OFF=buyReachable
+          if (!ruleOff('buyReachable') && !(await h.evaluate((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            if (!(r.width && r.height) || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+            const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); }).catch(() => true))) { await rowsBack(); continue; }
           // (A press that did not land, on a machine busy with other copies, is not a button without a note: one more
           // try before saying so. Besame Cosmetics' eight buttons all read "no note" in one run and all showed it in
           // the next, 2026-12-22.)

@@ -2069,12 +2069,17 @@ v.forEach(function(x){x.muted=true;io.observe(x)});
 
 
 // A play button beside one film (capture.mjs markPlayButtons, data-pv-vplay on the button, data-pv-vbtn on the film):
-// a press starts the film, the next stops it. Not on Squarespace copies (capture marks none there).
+// a press starts the film, the next stops it. A button the site hid once its film loaded (data-pv-vplay="h") hides
+// again while the film plays, and a press on the playing film stops it and brings the button back. Not on Squarespace
+// copies (capture marks none there).
 export const PLAYBTN_SCRIPT = `<script id="preserve-play-buttons">(function(){
 [].forEach.call(document.querySelectorAll('[data-pv-vplay]'),function(b){
 var h=b,v=null;for(var i=0;i<3&&h.parentElement&&!v;i++){h=h.parentElement;v=h.querySelector('video[data-pv-vbtn]')}
 if(!v)return;
-b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();try{if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){})}else v.pause()}catch(_){}},true);
+var hid=b.getAttribute('data-pv-vplay')==='h';
+function tog(){try{if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});if(hid)b.style.setProperty('display','none')}else{v.pause();if(hid)b.style.removeProperty('display')}}catch(_){}}
+b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();tog()},true);
+if(hid)v.addEventListener('click',function(){if(!v.paused)tog()});
 });
 })();</script>`;
 
