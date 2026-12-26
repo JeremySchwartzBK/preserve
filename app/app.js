@@ -60,6 +60,7 @@ const pay = () => store.pay?.() || { on: false };
 function acceptLabel(c) {
   if (!pay().on) return 'Accept Preserve';
   const q = store.acceptPrice(c), left = pay().left;
+  if (q.fromGift) return `Accept, using one of your ${num(pay().gifts)} free Preserves`;
   if (q.fromBalance) return q.total ? `Accept for ${usd(q.total)}, using one of your ${num(left)} Preserves` : `Accept, using one of your ${num(left)} Preserves`;
   return `Accept for ${usd(q.total)}`;
 }
@@ -315,7 +316,7 @@ const active = (c) => (c.status === 'review' || c.status === 'processing' ? 1 : 
 function drawList() {
   const plan = store.plan();
   // Once Accept is paid for there are no plans: the count of Live ones, and any Preserves left from a pack.
-  $('#cap').textContent = pay().on ? `${plural(store.liveCount(), 'Live Preserve')}${pay().left ? ` · ${cap(count(pay().left, 'Preserve'))} remaining` : ''}`
+  $('#cap').textContent = pay().on ? `${plural(store.liveCount(), 'Live Preserve')}${pay().gifts ? ` · ${cap(count(pay().gifts, 'free Preserve'))} remaining` : ''}${pay().left ? ` · ${cap(count(pay().left, 'Preserve'))} remaining` : ''}`
     : plan.copies >= 100000 ? `${plural(store.liveCount(), 'Live Preserve')} · ${plan.name} plan` : `${store.liveCount()} of ${plan.copies} Live on your ${plan.name} plan`;
   const q = dash.q.trim().toLowerCase();
   // Ready to review and in progress first, newest first: a Preserve just started used to sit below every one waiting for
@@ -1309,7 +1310,7 @@ async function accept(id) {
   const lines = q && q.total ? [
     q.fromBalance ? `Home page: one of your ${num(pay().left)} Preserves` : `Home page: ${usd(q.home)}`,
     ...(q.pages ? [`${cap(count(q.pages, 'extra page'))}: ${q.free ? 'free with the launch special' : usd(q.pagesCents)}`] : []),
-    `Total: ${usd(q.total)}. Sales tax, if any, is added on the next step.`] : q?.fromBalance ? [`This uses one of your ${num(pay().left)} Preserves.`] : null;
+    `Total: ${usd(q.total)}. Sales tax, if any, is added on the next step.`] : q?.fromGift ? [`This uses one of your ${num(pay().gifts)} free Preserves, extra pages included.`] : q?.fromBalance ? [`This uses one of your ${num(pay().left)} Preserves.`] : null;
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
   const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
     warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',

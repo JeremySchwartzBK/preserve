@@ -215,12 +215,13 @@ export const store = {
   pay() {
     const on = !!prices?.pay && studio?.plan !== 'unlimited';
     return { on, home: prices?.home_cents ?? 0, page: prices?.page_cents ?? 0, firstFree: !!prices?.first_pages_free, packs: prices?.packs || [],
-      hours: prices?.unaccept_hours ?? 24, left: studio?.preserves_left ?? 0 };
+      hours: prices?.unaccept_hours ?? 24, left: studio?.preserves_left ?? 0, gifts: studio?.gift_preserves_left ?? 0 };
   },
   // What Accept costs for this Preserve, in cents: the same sum as accept_quote in the database.
   acceptPrice(c) {
     const p = this.pay(), pages = (c.pages || []).filter((g) => g.path && !g.leftOut).length;
     const paidBefore = copies.some((x) => x.paidWith === 'card' || x.paidWith === 'balance');
+    if (p.gifts > 0) return { pages, free: pages, home: 0, pagesCents: 0, total: 0, fromBalance: false, fromGift: true };
     const free = p.firstFree && !paidBefore ? pages : 0, fromBalance = p.left > 0;
     return { pages, free, home: fromBalance ? 0 : p.home, pagesCents: (pages - free) * p.page, total: (fromBalance ? 0 : p.home) + (pages - free) * p.page, fromBalance };
   },

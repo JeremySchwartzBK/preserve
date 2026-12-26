@@ -92,9 +92,10 @@ export const store = {
   plan() { return PLANS.find((p) => p.id === db.studio.plan); },
   // Paying at Accept (store-supabase.js). The demo is free; ?demo&pay shows paying, with $25 + $5 a page and a pretend
   // checkout that pays at once (Stripe's own page isn't part of the demo).
-  pay() { return { on: PAY, home: 2500, page: 500, firstFree: false, packs: [], hours: 24, left: db.studio.left || 0 }; },
+  pay() { return { on: PAY, home: 2500, page: 500, firstFree: false, packs: [], hours: 24, left: db.studio.left || 0, gifts: db.studio.gifts || 0 }; },
   acceptPrice(c) {
     const p = this.pay(), pages = (c.pages || []).filter((g) => g.path && !g.leftOut).length, fromBalance = p.left > 0;
+    if (p.gifts > 0) return { pages, free: pages, home: 0, pagesCents: 0, total: 0, fromBalance: false, fromGift: true };
     return { pages, free: 0, home: fromBalance ? 0 : p.home, pagesCents: pages * p.page, total: (fromBalance ? 0 : p.home) + pages * p.page, fromBalance };
   },
   async checkout(id) { const c = this.copy(id); c.status = 'ready'; c.live = c.versions.at(-1).v; c.findings = []; c.paidWith = 'card'; c.acceptedAt = now(); c.paid = this.acceptPrice(c).total; emit(); return null; },

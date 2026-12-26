@@ -32,6 +32,10 @@ alter table payment_settings enable row level security;
 alter table studio add column if not exists preserves_left int not null default 0;
 alter table studio drop constraint if exists studio_preserves_left_ok;
 alter table studio add constraint studio_preserves_left_ok check (preserves_left >= 0);
+-- Free Preserves we give (private beta): unlike a pack's, these cover a Preserve's extra pages too (Jeremy, 2026-12-26).
+alter table studio add column if not exists gift_preserves_left int not null default 0;
+alter table studio drop constraint if exists studio_gift_preserves_left_ok;
+alter table studio add constraint studio_gift_preserves_left_ok check (gift_preserves_left >= 0);
 
 create table if not exists purchase (
   id              uuid primary key default gen_random_uuid(),
@@ -64,7 +68,7 @@ grant select on purchase to authenticated;
 alter table copy add column if not exists accepted_at timestamptz;
 alter table copy add column if not exists paid_with text;
 alter table copy drop constraint if exists copy_paid_with_ok;
-alter table copy add constraint copy_paid_with_ok check (paid_with in ('card', 'balance', 'unlimited', 'free'));
+alter table copy add constraint copy_paid_with_ok check (paid_with in ('card', 'balance', 'gift', 'unlimited', 'free'));
 alter table copy add column if not exists purchase_id uuid references purchase (id) on delete set null;
 alter table copy add column if not exists unaccepted_at timestamptz;
 
@@ -105,11 +109,12 @@ begin
   free := case when p.first_pages_free and not has_paid_before(s.id) then pages else 0 end;
   return jsonb_build_object(
     'pay', paying() and s.plan <> 'unlimited',
-    'left', s.preserves_left,
+    'left', s.preserves_left, 'gifts', s.gift_preserves_left,
     'home_cents', p.home_cents, 'page_cents', p.page_cents,
     'pages', pages, 'pages_free', free,
     'pages_cents', (pages - free) * p.page_cents,
-    'total_cents', case when s.preserves_left > 0 then 0 else p.home_cents end + (pages - free) * p.page_cents,
+    'total_cents', case when s.gift_preserves_left > 0 then 0
+      else case when s.preserves_left > 0 then 0 else p.home_cents end + (pages - free) * p.page_cents end,
     'packs', p.packs, 'currency', p.currency);
 end $$;
 grant execute on function accept_quote(text) to authenticated;
@@ -130,7 +135,7 @@ begin
   if c.status <> 'review' then raise exception 'not-ready'; end if;
   if not exists (select 1 from copy_version where copy_id = cid and version = ver) then raise exception 'no-such-version'; end if;
   -- A paid Preserve is hosted for good, so it always goes Live; before payments, the plan's live limit still decides.
-  room := how in ('card', 'balance') or live_copy_count(c.studio_id) < (select copy_limit from studio where id = c.studio_id);
+  room := how in ('card', 'balance', 'gift') or live_copy_count(c.studio_id) < (select copy_limit from studio where id = c.studio_id);
   update copy_version set approved_at = now() where copy_id = cid and version = ver;
   update copy_pin set resolved_at = now() where copy_id = cid and resolved_at is null
     and ((kind = 'issue' and coalesce(meta->>'report', '') = '') or kind = 'finding');
@@ -153,6 +158,11 @@ begin
   if c.manual_review_at is not null then raise exception 'with-our-team'; end if;
   if s.plan = 'unlimited' then perform accept_now(cid, ver, 'unlimited', null); return; end if;
   if not paying() then perform accept_now(cid, ver, 'free', null); return; end if;
+  if s.gift_preserves_left > 0 then
+    update studio set gift_preserves_left = gift_preserves_left - 1 where id = s.id;
+    perform accept_now(cid, ver, 'gift', null);
+    return;
+  end if;
   q := accept_quote(cid);
   if s.preserves_left > 0 and (q->>'pages_cents')::int = 0 then
     update studio set preserves_left = preserves_left - 1 where id = s.id;
@@ -182,6 +192,7 @@ begin
   if not paying() then raise exception 'not-paying'; end if;
   select * into s from studio where id = sid for update;
   if s.plan = 'unlimited' then raise exception 'unlimited'; end if;
+  if cid is not null and s.gift_preserves_left > 0 then raise exception 'nothing-to-pay'; end if;
   select * into p from payment_settings;
   if coalesce(pack, 0) > 0 then
     select x into pk from jsonb_array_elements(p.packs) x where (x->>'preserves')::int = pack;
@@ -357,7 +368,7 @@ do $$ begin
   end if;
 end $$;
 
--- Gifts of free Preserves (private beta, make-goods). Run by the team in the SQL editor:
+-- Gifts of free Preserves (private beta, make-goods), extra pages included. Run by the team in the SQL editor:
 --   select grant_preserves('<studio id>', 2, 'private beta');
 create table if not exists preserve_grant (
   id bigint generated always as identity primary key,
@@ -373,7 +384,7 @@ language plpgsql security definer set search_path = public as $$
 declare left_now int;
 begin
   if n = 0 or coalesce(trim(why), '') = '' then raise exception 'bad-grant'; end if;
-  update studio set preserves_left = preserves_left + n where id = sid returning preserves_left into left_now;
+  update studio set gift_preserves_left = gift_preserves_left + n where id = sid returning gift_preserves_left into left_now;
   if left_now is null then raise exception 'not-found'; end if;
   insert into preserve_grant (studio_id, preserves, why) values (sid, n, why);
   return left_now;

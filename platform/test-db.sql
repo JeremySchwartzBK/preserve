@@ -544,7 +544,14 @@ select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f2', nu
 update purchase set paid_at = now() - interval '25 hours';
 select t.is(payments_sweep(), 3, 'pay: sweep settles three');
 select t.is((select count(*)::int from studio where acquired_at is not null), 2, 'pay: both studios Acquired');
-select t.is(grant_preserves((select s from pay), 2, 'private beta'), (select preserves_left + 2 from studio where id = (select s from pay)), 'pay: grant two free Preserves');
+select t.is(grant_preserves((select s from pay), 2, 'private beta'), 2, 'pay: grant two free Preserves');
 select t.is((select count(*)::int from preserve_grant where why = 'private beta'), 1, 'pay: grant recorded');
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00006', 'ab12', 'about', 'x'), ('pay00006', 'cd34', 'work', 'x');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'gifts')::int from accept_quote('pay00006') q), '0 2', 'pay: free Preserve covers pages');
+select approve_copy('pay00006', 1);
+reset role;
+select t.is((select status || ' ' || paid_with || ' ' || (select gift_preserves_left || '/' || preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00006'), 'ready gift 1/2', 'pay: accepted with a free Preserve, pack balance kept');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'nothing-to-pay');
 update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
 \echo database rules: all checks pass
