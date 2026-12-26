@@ -1,4 +1,5 @@
 [
+  {"name": "Brand and Tour CTA are review steps until the studio applies them, between Tour and Team", "file": "test-app-review-steps.mjs", "secs": 45},
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 90},
   {"name": "The press recorder gives up on a tab that stops answering, and the layout is taken again without presses", "file": "test-interact-frozen.mjs", "secs": 70},
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 5},
@@ -332,6 +333,7 @@
   {"name": "Accept asks to connect Adobe Fonts only when there is no connection, not while a pasted key is being checked", "file": "test-app-adobe-accept.mjs", "secs": 12},
   {"name": "A Tour uses the studio's end button unless it has its own, and can go back to it", "file": "test-app-studio-cta.mjs", "secs": 12},
   {"name": "Account settings reads colors from the studio's site and fills the brand form unsaved", "file": "test-app-brand-reader.mjs", "secs": 14},
+  {"name": "New embed codes start from the studio's default frame, with My brand color", "file": "test-app-embed-default.mjs", "secs": 12},
   {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
   {"name": "Account settings offers the site's fonts, their closest free fonts or any free font, and asks for the rights to the studio's own", "file": "test-app-brand-fonts.mjs", "secs": 30},
   {"name": "Dashboard link, View on accepted cards, typing kept through redraws, system fonts matched, the area bar can be dragged", "file": "test-app-small-changes.mjs", "secs": 25},

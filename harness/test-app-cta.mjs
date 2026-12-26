@@ -38,9 +38,8 @@ await page.goto(base + '/?demo', { waitUntil: 'load' }); await sleep(800);
 await page.getByText('Continue with Google').click(); await sleep(900);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
 if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
-await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
-// The Tour tab folds the CTA to a summary until Add or Edit is pressed (Jeremy, 2026-12-17).
-await page.click('#ctaedit'); await sleep(300);
+// Until a CTA is applied it has a review step of its own (Jeremy, 2026-12-26), with the fields open.
+await page.locator('#tabs button[data-t="cta"]').click(); await sleep(700);
 await page.click('#scl'); await page.keyboard.type('Free consultation');
 await page.click('#scu'); await page.keyboard.type('studio.example/contact');
 await redraw(); await sleep(300);
@@ -48,7 +47,7 @@ assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'],
 await sleep(1000);
 await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1000);
-await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+await page.locator('#tabs button[data-t="cta"]').click(); await sleep(700);
 assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'], 'it saved by itself and is still there on coming back');
 await page.evaluate(() => { location.hash = '#/settings'; }); await sleep(800);
 assert.deepEqual(await boxes(), ['Free consultation', 'studio.example/contact'], 'and Settings shows the same CTA');

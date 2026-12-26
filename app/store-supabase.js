@@ -12,7 +12,7 @@ const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
 const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'bad-color': 'Pick each color again: one of them isn’t a color we can use.', 'bad-shape': 'Pick a button shape.', 'busy': 'We’re still studying your site. Give it a few more seconds.', 'too-many': 'You’ve imported from sites 30 times today. Try again tomorrow, or pick your colors by hand.', 'no-link': 'Add the link the Tour CTA opens.', 'no-brand': 'Pick your brand colors first.', 'adobe-not-connected': 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.', 'font-rights': 'Confirm you have the rights to use your own font on the web, or pick another font.', 'bad-font': 'One of the fonts can’t be used. Pick it again, or pick another font.' };
 
-let fontsOn = false, drafts = new Map(), draftsOn = false, voice = null, brand = null, brandOn = false, iconOn = false, studioCta = null, studioCtaOn = false, audit = null, auditOn = false;
+let fontsOn = false, drafts = new Map(), draftsOn = false, voice = null, brand = null, brandOn = false, iconOn = false, embedDef = null, embedOn = false, studioCta = null, studioCtaOn = false, audit = null, auditOn = false;
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
 // 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
@@ -56,7 +56,7 @@ async function refresh() {
   if (!session) { signedInAs = null; me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
   signedInAs = uid;
-  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq, biq] = await Promise.all([
+  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq, biq, beq] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
     sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at,pages), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
@@ -80,6 +80,8 @@ async function refresh() {
     sb.from('studio_brand').select('fonts').maybeSingle(),
     // The brand's icon for the Tour pill (schema-brand-icon.sql), on its own for the same reason.
     sb.from('studio_brand').select('icon').maybeSingle(),
+    // The studio's default embed frame (schema-embed-default.sql), on its own for the same reason.
+    sb.from('studio_embed').select('kind,color,corners').maybeSingle(),
   ]);
   if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
@@ -94,6 +96,7 @@ async function refresh() {
   auditOn = !baq.error; audit = baq.data ? auditOf(baq.data) : null;
   brand = bq.data ? { panel: bq.data.panel, ink: bq.data.ink, accent: bq.data.accent, onAccent: bq.data.on_accent, shape: bq.data.shape, fonts: bfq.data?.fonts || {}, icon: biq.data?.icon || null, applied: bq.data.applied || null } : null;
   fontsOn = !bfq.error; iconOn = !biq.error;
+  embedOn = !beq.error; embedDef = beq.data ? { kind: beq.data.kind, color: beq.data.color, corners: beq.data.corners } : null;
   drafts = new Map((td.data || []).map((d) => [d.copy_id, { state: d.state, error: d.error, at: d.requested_at }]));
   const next = (cs || []).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
@@ -249,6 +252,10 @@ export const store = {
   async checkBrandAudit() { const { data } = await sb.from('brand_audit').select(AUDIT_COLS).maybeSingle(); audit = data ? auditOf(data) : null; return audit; },
   brandFontsReady: () => fontsOn,
   brandIconReady: () => iconOn,
+  // The studio's default embed frame: { kind, color ('brand' or a color), corners }, or null for ours.
+  embedDefaultReady: () => embedOn,
+  embedDefault: () => embedDef,
+  setEmbedDefault: (f) => quiet('set_studio_embed', { kind_t: f.kind, color_t: f.color, corners_t: f.corners }).then(() => { embedDef = { kind: f.kind, color: f.color, corners: f.corners }; return null; }, say),
   setBrandIcon: (url) => quiet('set_studio_brand_icon', { url_t: url || '' }).then(() => { brand = { ...(brand || {}), icon: url || null }; return null; }, say),
   setBrandFonts: (f) => quiet('set_studio_brand_fonts', { heading: f.heading || null, body: f.body || null }).then(() => { brand = { applied: null, ...(brand || {}), fonts: Object.fromEntries(Object.entries({ heading: f.heading, body: f.body }).filter(([, v]) => v)) }; return null; }, say),
   setBrand: (b) => quiet('set_studio_brand', { turn_on: false, panel_c: b.panel, ink_c: b.ink, accent_c: b.accent, on_accent_c: b.onAccent, shape_c: b.shape }).then(() => { brand = { applied: null, fonts: {}, ...(brand || {}), panel: b.panel.toLowerCase(), ink: b.ink.toLowerCase(), accent: b.accent.toLowerCase(), onAccent: b.onAccent.toLowerCase(), shape: b.shape }; return null; }, say),

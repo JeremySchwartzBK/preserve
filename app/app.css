@@ -252,7 +252,9 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .copy .fail{margin:0;padding:10px 14px 0;font-size:.88rem;color:var(--sub)}.copy .fail b{display:block;color:var(--bad);font-weight:600}
 .copy .note.small{font-size:.82rem;margin:10px 14px 0}
 .ctabox{margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.ctabox h3{margin:0 0 4px;font-size:.95rem}.ctabox .fine{margin:0 0 8px}.ctabox input{display:block;width:100%;box-sizing:border-box;margin:0 0 6px;font-size:.88rem;padding:7px 9px}
+.brandlink{margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.brandlink h3{margin:0 0 4px;font-size:.95rem}.brandlink .fine{margin:0}
 .framepick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.framecolors{display:flex;gap:10px;margin:0 0 10px}.framecolors button{width:26px;height:26px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px transparent;cursor:pointer;padding:0}.framecolors button.on{box-shadow:0 0 0 2px #1d1a24}
+.framecolors{align-items:center}.fbrandname{font-size:.8rem;color:var(--muted,#6b6b6b);margin-left:-4px}
 .frameprev{display:flex;gap:18px;align-items:flex-end;background:#ece9f2;border-radius:12px;padding:14px;margin:0 0 14px;justify-content:center}.fprev .preserve-embed{height:100%!important;max-height:none!important}.fsite{position:absolute;inset:0;background:linear-gradient(135deg,#c9b8a3,#8f7f6b);display:flex;align-items:flex-end;padding:8px;color:#fff;font-size:12px}
 /* AI-written Tour: the draft box, suggestions (grey S1, S2… like their markers on the page) and the kept intro card. */
 .draftbox,.introbox{margin:12px 0 14px;padding:12px 12px 4px;border:1px solid var(--line);border-radius:10px}.draftbox h3,.introbox h3{margin:0 0 4px;font-size:.95rem}
@@ -367,3 +369,14 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 /* Below 861 the panel already sits under the Preserve, so hiding it gave nothing (Jeremy, 2026-12-22): no button, and a
    panel hidden on a wider window shows again here. */
 @media (max-width:860px){#expand{display:none}.split.wide{grid-template-columns:1fr}.split.wide .side{display:block}}
+/* Brand and Tour CTA as review steps (Jeremy, 2026-12-26): the Settings forms, stacked for the narrow panel. */
+.brandstep .brandgrid { grid-template-columns: 1fr; gap: 16px; margin-top: 12px; }
+.brandstep .breader { margin: 10px 0 0; padding: 12px; } .brandstep .breader .row { flex-wrap: wrap; } .brandstep .breader input { max-width: none; min-width: 0; }
+.brandstep .bslot { grid-template-columns: minmax(0, 1fr) 40px 84px; gap: 8px; }
+.brandstep .bslot.bshape, .brandstep .bslot.bicon { grid-template-columns: 1fr; }
+.brandstep .bslot.bfont { grid-template-columns: 1fr; }
+.brandstep .brandpreview { padding: 14px; }
+.brandstep > .row, .ctastep > .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ctastep .ctaset { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; } .ctastep input { width: 100%; box-sizing: border-box; margin: 0; }
+.ctastep .fine { margin: 8px 0 0; }
+.brandstep .breader .row { flex-direction: column; align-items: stretch; } .brandstep .breader .row .btn { align-self: flex-start; }

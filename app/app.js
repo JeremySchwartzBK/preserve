@@ -5,6 +5,7 @@ import { store, PLANS } from './store.js';
 import { GOOGLE, HOME } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
 import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
+import { brandColorCss } from './brand-css.js';
 if (!store.real) window.__store = store;   // demo mode only: browser tests read the demo's Preserves
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -167,32 +168,45 @@ function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger 
 }
 // "Copy embed code": three codes. Desktop and Phone always show that layout (a case-study page can show both); Auto
 // picks by the frame's width.
-let embedFrame = { kind: 'none', color: LINE_COLORS[0][1], corners: 'subtle' };  // the last frame picked, kept while the app is open
+let embedFrame = null;  // the last frame picked, kept while the app is open; until then the studio's default (Settings)
+// "My brand color" (plan doc, Dec 14): the brand's Tour navigation color, as applied, else as being picked.
+const brandAccent = () => { const b = store.brand?.(); const a = b?.applied?.accent || brandDraft?.accent || b?.accent; return HEX6.test(a || '') ? a.toLowerCase() : null; };
+const lineColors = () => (brandAccent() ? [...LINE_COLORS, ['My brand color', 'brand']] : LINE_COLORS);
+const frameOf = (f) => ({ ...f, color: f.color === 'brand' ? brandAccent() || LINE_COLORS[0][1] : f.color });
+const studioFrame = () => { const d = store.embedDefault?.(); return d ? { ...d, color: d.color === 'brand' && !brandAccent() ? LINE_COLORS[0][1] : d.color } : { kind: 'none', color: LINE_COLORS[0][1], corners: 'subtle' }; };
+const swatch = (h) => (h === 'brand' ? brandAccent() : h);
+function framePicker(f) {
+  return `<div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === f.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
+    ${f.kind === 'line' ? `<div class="framecolors">${lineColors().map(([n, h]) => `<button type="button" aria-label="${n}" title="${n}" data-fc="${h}" style="background:${swatch(h)}" class="${h === f.color ? 'on' : ''}${h === 'brand' ? ' fbrand' : ''}"></button>${h === 'brand' ? '<span class="fbrandname">My brand color</span>' : ''}`).join('')}</div>` : ''}
+    <p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === f.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`;
+}
+function wireFramePicker(box, get, put) {
+  box.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => put({ ...get(), kind: b.dataset.fr })));
+  box.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => put({ ...get(), corners: b.dataset.co })));
+  box.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => put({ ...get(), color: b.dataset.fc })));
+}
 function embedCard(c) {
   const dlg = $('#cdlg');
+  if (!embedFrame) embedFrame = studioFrame();
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
   const draw = () => {
-    const mini = (l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(embedFrame, l).open}<div class="fsite"><b>Studio</b></div>${frameShell(embedFrame, l).close}</div>`;
+    const mini = (l, w, h) => framePreview(embedFrame, l, w, h);
     dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
     <p class="fgroup">Frame</p>
-    <div class="framepick">${FRAMES.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.kind ? '' : 'secondary'}" data-fr="${k}">${t}</button>`).join('')}</div>
-    ${embedFrame.kind === 'line' ? `<div class="framecolors">${LINE_COLORS.map(([n, h]) => `<button type="button" aria-label="${n}" data-fc="${h}" style="background:${h}" class="${h === embedFrame.color ? 'on' : ''}"></button>`).join('')}</div>` : ''}
-    ${`<p class="fgroup">Corners</p><div class="framepick">${CORNERS.map(([k, t]) => `<button type="button" class="btn small ${k === embedFrame.corners ? '' : 'secondary'}" data-co="${k}">${t}</button>`).join('')}</div>`}
+    ${framePicker(embedFrame)}
     <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
-    dlg.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, kind: b.dataset.fr }; draw(); }));
-    dlg.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, corners: b.dataset.co }; draw(); }));
-    dlg.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => { embedFrame = { ...embedFrame, color: b.dataset.fc }; draw(); }));
+    wireFramePicker(dlg, () => embedFrame, (f) => { embedFrame = f; draw(); });
     wire();
   };
   const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
   dlg.querySelectorAll('[data-emb]').forEach((b) => (b.onclick = async () => {
-    const l = b.dataset.emb, code = store.embed(c, l, embedFrame);
+    const l = b.dataset.emb, code = store.embed(c, l, frameOf(embedFrame));
     try { await navigator.clipboard.writeText(code); } catch { prompt(`Copy the ${LABEL[l].toLowerCase()} code:`, code); return; }
     dlg.querySelectorAll('[data-emb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LABEL[x.dataset.emb]}</span>`; });
     b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
@@ -549,7 +563,14 @@ function copyPage(id) {
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
   const review = c.status === 'review';
-  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Team']] : [];
+  // Brand and Tour CTA are studio settings, so they are steps only until the studio has applied them (Jeremy,
+  // 2026-12-26): after the Tour, so the picks are seen on the Tour just made, and before Team. On the Preserve where they
+  // are applied, they stay until it is left, so a step doesn't vanish while it is being used.
+  if (review && store.brandReady?.() && !store.brand?.()?.applied) view.brandStep = id;
+  if (review && store.studioCtaReady?.() && !store.studioCta?.()) view.ctaStep = id;
+  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'],
+    ...(view.brandStep === id ? [['brand', 'Brand']] : []), ...(view.ctaStep === id ? [['cta', 'Tour CTA']] : []), ['talent', 'Team']] : [];
+  view.steps = steps.map(([k]) => k);
   const tabs = review ? steps.map(([k, l], i) => [k, `${i + 1}. ${l}`])
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
     // only the Tour, Team, link name and Live/Archived stay editable.
@@ -558,7 +579,9 @@ function copyPage(id) {
   // Otherwise, after a refinement, it goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
   if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && fontsNeedAnswer(c) ? 'fonts' : review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
-  const key = `${id}|${pg?.id || ''}|${view.layout}`;
+  // The Brand step shows the page as visitors see it, Tour included, so the picks can be tried on it.
+  const asVisitor = review && view.tab === 'brand';
+  const key = `${id}|${pg?.id || ''}|${view.layout}|${asVisitor ? 'v' : ''}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
   if (review && store.reviewToken && !(view.reviewToken?.id === id && Date.now() - view.reviewToken.at < 6 * 3600e3)) {
     const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null };
@@ -567,7 +590,7 @@ function copyPage(id) {
   }
   if (view.frameKey !== key || !$('#fr')) {
     view.frameKey = key;
-    const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
+    const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}${asVisitor ? '&visitor' : ''}`;
     // The desktop frame shrinks a 1440-wide page to fit, which on rare designs makes a hairline appear or vanish
     // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "View full size"
     // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03),
@@ -590,6 +613,7 @@ function copyPage(id) {
     $('#expand').onclick = () => { view.wide = !view.wide; $('.split').classList.toggle('wide', view.wide); copyPage(id); fitFrame(); };
     fitFrame();
     window.onmessage = (m) => onFrameMessage(m, id);
+    if (asVisitor) $('#fr').addEventListener('load', () => previewBrandInFrame(brandDraft, true));
     $('#morebtn').onclick = () => { $('#more').hidden = !$('#more').hidden; };
     $('#del').onclick = async () => { $('#more').hidden = true; if (await confirmDelete()) { await store.remove(id); location.hash = '#/'; } };
   } else {
@@ -814,7 +838,7 @@ function onFrameMessage(m, id) {
   // listed and new pins all go with the page on screen.
   const shown = d.type === 'preserve-ready' ? pageAtPath(c, d.page) : null;
   if (shown && shown.id !== pageNow(c)?.id) {
-    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}`;
+    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}|${view.frameKey?.endsWith('|v') ? 'v' : ''}`;
     copyPage(id);
     return onFrameMessage(m, id);
   }
@@ -975,6 +999,12 @@ const WITH_TEAM = 'Our team is working on this Preserve, and will email you with
 const refinedGroups = (c, rf) => [['Appear fixed', rf.fixed], ['Do not appear fixed', rf.notFixed]].filter(([, l]) => l.length)
   .map(([t, l]) => `<p class="fgroup"><b>${t}</b></p><ol class="pins findings refined">${l.map((p) => refinedItem(c, p)).join('')}</ol>`).join('');
 
+// The button at the foot of a step leads to the step after it, whichever steps this Preserve has.
+function nextButton(tab) {
+  const k = view.steps?.[view.steps.indexOf(tab) + 1];
+  const label = { brand: 'Next: Brand', cta: 'Next: Tour CTA', talent: 'Next: Add Your Team' }[k];
+  return label ? `<button class="btn wide" data-t2="${k}">${label}</button>` : '';
+}
 function panel(c, review) {
   const id = c.id, P = $('#panel');
   const flash = view.flash ? `<p class="note ok">${view.flash}</p>` : '';
@@ -1047,12 +1077,19 @@ function panel(c, review) {
     P.innerHTML = `${flash}<h2>Guided Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       ${tourBody(c)}
-      ${ctaSection(true)}
-      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
+      ${review && view.brandStep === c.id ? '' : brandLink(c)}
+      ${review && view.ctaStep === c.id ? '' : ctaSection(true)}
+      ${review ? `<div class="stack">${nextButton('tour')}</div>` : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireStudioCta(() => keepTyping(() => copyPage(c.id)));
     wireDraft(c);
     wireTourPath(c);
+  } else if (view.tab === 'brand') {
+    P.innerHTML = `${flash}${brandSection(true)}<div class="stack">${nextButton('brand')}</div>`;
+    wireBrand(() => keepTyping(() => copyPage(c.id)));
+  } else if (view.tab === 'cta') {
+    P.innerHTML = `${flash}${ctaSection(true, true)}<div class="stack">${nextButton('cta')}</div>`;
+    wireStudioCta(() => keepTyping(() => copyPage(c.id)));
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
@@ -1630,13 +1667,21 @@ function iconSlot(b, ar) {
   return `<div class="bslot bicon"><span><b>Tour button icon</b><small>On the “Take the design tour” button</small></span>
     ${ch.length ? `<div class="bicons"><button type="button" class="bicn bicn-none${b.icon ? '' : ' on'}" data-bicon="" aria-pressed="${!b.icon}">None</button>${ch.map(img).join('')}</div>` : '<small class="bicnhint">Import your brand to use your site’s icon here.</small>'}</div>`;
 }
-function brandSection() {
+// The Brand step's picks, tried on the Tour in the review frame (the viewer's brand preview script takes them from
+// this page only). The Tour opens the first time, so its panel and button are there to see.
+function previewBrandInFrame(b, open) {
+  const w = view.tab === 'brand' && $('#fr')?.contentWindow;
+  if (w) w.postMessage({ type: 'preserve-brand-preview', css: brandColorCss(b || { ...BRAND_DEFAULT, ...(store.brand() || {}) }), open: !!open }, store.view);
+}
+function brandSection(inReview) {
   if (!store.brandReady?.()) return '';
   const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
   const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
-  return `<section class="card setbox" id="brand"><h2>Branding</h2>
-    <p class="sub">Customize visitor Tours with your brand elements.</p>
+  // In review it is a step of its own (Jeremy, 2026-12-26), shown until a brand is applied, and plainly optional.
+  const changed = !brandMatches(b, { ...BRAND_DEFAULT, fonts: {} });
+  return `<section class="${inReview ? 'brandstep' : 'card setbox'}" id="brand"><h2>${inReview ? 'Tour Brand <span class="opt">optional</span>' : 'Branding'}</h2>
+    <p class="${inReview ? 'fgroup' : 'sub'}">${inReview ? 'Match your Tour cards to your brand.' : 'Customize visitor Tours with your brand elements.'}</p>
     ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
@@ -1645,7 +1690,7 @@ function brandSection() {
       ${iconSlot(b, ar)}
       ${fontSection(b, ar)}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
-    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
+    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button>${inReview ? (changed ? '<button class="btn small secondary" id="breset">Reset defaults</button>' : '') : '<button class="btn small secondary" id="bdefault">Apply default styling</button>'}</div></section>`;
 }
 // A brand's fonts as they can be saved: a free font needs a name, the studio's own files its word on the rights.
 function brandFontProblem(f) {
@@ -1679,14 +1724,15 @@ async function saveBrandNow() {
 }
 const saveBrandSoon = () => { clearTimeout(brandTimer); brandTimer = setTimeout(() => { brandSaving = brandSaving.then(saveBrandNow, saveBrandNow); }, 500); };
 const saveBrandAll = () => { clearTimeout(brandTimer); return (brandSaving = brandSaving.then(saveBrandNow, saveBrandNow)); };
-function wireBrand() {
+function wireBrand(again = settingsPage) {
   const box = $('#brand'); if (!box) return;
   const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   // A box's change lands as it loses focus, before the click that took the focus elsewhere has put it in the next box:
   // redrawn at once, that next box was gone and the click with it. Drawn a moment later, the next box keeps the cursor.
-  const redraw = () => setTimeout(() => { const y = scrollY; settingsPage(); scrollTo(0, y); });
+  const redraw = () => setTimeout(() => { const y = scrollY, py = $('#panel')?.scrollTop; again(); scrollTo(0, y); if (py != null && $('#panel')) $('#panel').scrollTop = py; });
   const set = (k, v, again) => {
     brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
+    previewBrandInFrame(brandDraft);
     if (again) return redraw();
     $('#bpv').innerHTML = brandPreview(brandDraft);
   };
@@ -1759,6 +1805,7 @@ function wireBrand() {
     if (err) return toast(err);
     brandDraft = null; toast('Brand applied. Visitors see it on all your Preserves within a few minutes.'); redraw();
   };
+  if ($('#breset')) $('#breset').onclick = () => { brandDraft = { ...BRAND_DEFAULT, fonts: {}, icon: null }; saveBrandSoon(); previewBrandInFrame(brandDraft); redraw(); };
   if ($('#bdefault')) $('#bdefault').onclick = async () => {
     await saveBrandAll();
     const err = await store.applyBrand(false);
@@ -1776,23 +1823,30 @@ const webLink = (raw) => {
   return raw.replace(/^(?!https?:\/\/)(?=\S)/, 'https://');
 };
 let ctaSetDraft = null, ctaSetTimer = null, ctaSetSaving = Promise.resolve(null);
+// The Tour's look is the studio's brand, set in Settings (plan, piece 5): the Tour tab says which look visitors see and
+// links straight to Branding.
+function brandLink(c) {
+  if (!store.brandReady?.()) return '';
+  const on = !!store.brand()?.applied;
+  return `<div class="brandlink"><h3>Tour style</h3><p class="fine">${on ? 'This Tour uses your brand, the same on all your Preserves.' : 'This Tour uses the standard look.'} <a href="#/settings/brand/${esc(c.id)}">${on ? 'Change your brand' : 'Style the Tour with your brand'}</a></p></div>`;
+}
 // One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
 // too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
-function ctaSection(inTour) {
+function ctaSection(inTour, asStep) {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
   // On the Tour tab it starts folded to a preview of the button (Jeremy, 2026-12-17: less busy, but still noticeable).
   // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
-  if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
+  if (inTour && !asStep && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
     ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>${ap.url ? `<p class="fine ctalink">Links to <a href="${esc(ap.url)}" target="_blank" rel="noopener">${esc(ap.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a></p>` : ''}` : ''}</section>`;
-  const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
-  return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
+  const head = asStep ? '<h2>Tour CTA <span class="opt">optional</span></h2>' : inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
+  return `<section class="${asStep ? 'ctastep' : inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
     <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
       <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
     <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
-    ${inTour ? '<p class="fine">This CTA is the same on all your Preserves.</p>' : ''}</section>`;
+    ${inTour ? `<p class="fine">This CTA is the same on all your Preserves.${asStep ? ' Once it’s set, you can change it on the Tour tab or in Settings.' : ''}</p>` : ''}</section>`;
 }
 async function saveCtaSetNow() {
   const d = ctaSetDraft;
@@ -1834,6 +1888,25 @@ function wireStudioCta(again = settingsPage) {
     view.ctaOpen = false;
     toast('Tour CTA cleared.'); redraw();
   };
+}
+const framePreview = (f, l, w, h) => `<div class="fprev" style="width:${w}px;height:${h}px">${frameShell(frameOf(f), l).open}<div class="fsite"><b>Studio</b></div>${frameShell(frameOf(f), l).close}</div>`;
+// The studio's default embed frame (schema-embed-default.sql): where each "Copy embed code" starts. Saves as it's picked.
+function embedSection() {
+  if (!store.embedDefaultReady?.()) return '';
+  const f = studioFrame();
+  return `<section class="card setbox" id="embedset"><h2>Embed frame</h2>
+    <p class="sub">The frame new embed codes start with. You can still change it when you copy a code, and codes already on your site keep the frame they were copied with.</p>
+    ${framePicker(f)}
+    <div class="frameprev">${framePreview(f, 'desktop', 220, 140)}${framePreview(f, 'phone', 84, 150)}</div></section>`;
+}
+function wireEmbedSection() {
+  const box = $('#embedset'); if (!box) return;
+  wireFramePicker(box, studioFrame, async (f) => {
+    const err = await store.setEmbedDefault(f);
+    if (err) return toast(err);
+    embedFrame = null;  // the next code starts from the new default
+    const y = scrollY; settingsPage(); scrollTo(0, y);
+  });
 }
 function voiceSection() {
   if (!store.voice) return '';
@@ -1881,23 +1954,30 @@ function boxKey(el) {
   const a = [...el.attributes].find((x) => x.name.startsWith('data-'));
   return a ? `${el.tagName.toLowerCase()}[${a.name}="${a.value.replace(/["\\]/g, '\\$&')}"]` : null;
 }
+// Opened from a Preserve (#/settings/brand/<id>, #/settings/cta/<id>): it goes straight to that section, and Back
+// returns to that Preserve.
+let brandJumped = null;
 function drawSettings() {
-  const cur = store.plan();
+  const jump = /^#\/settings\/(brand|cta)\/([a-z0-9]+)$/.exec(location.hash) || [], cur = store.plan(), from = jump[2];
   shell(`<div class="head"><div><h1>Settings</h1></div></div>
     ${profileSection()}
     ${brandSection()}
     ${ctaSection()}
+    ${embedSection()}
     ${voiceSection()}
     ${adobeSection()}
     <div class="sethead" id="plan"><h2>Plan</h2><p class="sub">You have ${count(store.liveCount(), 'Live Preserve')}.</p></div>
     <section class="plans">${PLANS.map((p) => `<div class="plan ${p.id === cur.id ? 'cur' : ''}"><h2>${p.name}</h2><div class="price">${p.price ? `$${p.price}<small>/month</small>` : 'Free'}</div><p>${p.blurb}</p>
       ${p.id === cur.id ? '<span class="pill ok">Current plan</span>' : `<button class="btn ${p.price > cur.price ? '' : 'secondary'}" data-p="${p.id}">${p.price > cur.price ? 'Upgrade' : 'Downgrade'}</button>`}</div>`).join('')}</section>
     <p class="fine">Payment, receipts and card changes are handled by Stripe. <button class="link" id="portal">Manage billing</button> · Prices are placeholders.</p>
-    <input type="file" id="tdfile" style="display:none">`, { back: '#/' });
+    <input type="file" id="tdfile" style="display:none">`, { back: from && store.copy(from) ? `#/copy/${from}` : '#/' });
+  if (from && brandJumped !== location.hash) { brandJumped = location.hash; setTimeout(() => $('#' + jump[1])?.scrollIntoView({ block: 'start' })); }
+  if (!from) brandJumped = null;
   if ($('#out2')) $('#out2').onclick = signOut;
   app.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => pickFile(b.dataset.up, null)));
   wireBrand();
   wireStudioCta();
+  wireEmbedSection();
   if ($('#adconnect')) $('#adconnect').onclick = () => adobeCard(null);
   if ($('#addisc')) $('#addisc').onclick = async () => {
     if (await confirmCard({ title: 'Disconnect Adobe Fonts?', body: 'We’ll use substitutes for any Adobe fonts on your Preserves. Reconnect at any time to bring your Adobe fonts back.', ok: 'Disconnect', danger: true })) { store.disconnectAdobe(); toast('Disconnected. Your Preserves use substitute fonts.'); }
@@ -2186,7 +2266,7 @@ function route() {
   }
   const h = location.hash.slice(1) || '/';
   if (h === '/new') return newCopy();
-  if (h === '/settings') return settingsPage();
+  if (h === '/settings' || /^\/settings\/(brand|cta)\//.test(h)) return settingsPage();
   if (h === '/plan') { location.hash = '#/settings'; return; }
   // A refresh redraws the Preserve's page too: the box being typed in keeps its words (Armin lost letters in the Tour
   // CTA, 2026-12-21). A redraw after a save goes straight to copyPage, so a saved box isn't filled again.

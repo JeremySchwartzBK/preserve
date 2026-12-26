@@ -155,6 +155,9 @@ export const store = {
   checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
   brandFontsReady() { return true; },
   brandIconReady() { return true; },
+  embedDefaultReady() { return true; },
+  embedDefault() { return db.studio.embed || null; },
+  setEmbedDefault(f) { db.studio.embed = { kind: f.kind, color: f.color, corners: f.corners }; save(db); return Promise.resolve(null); },
   setBrandIcon(url) { if (!db.studio.brand) return Promise.resolve('Pick your brand colors first.'); db.studio.brand.icon = url || null; save(db); return Promise.resolve(null); },
   setBrandFonts(f) {
     for (const x of [f.heading, f.body]) {
