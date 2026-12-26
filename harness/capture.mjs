@@ -2340,7 +2340,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2370,7 +2370,12 @@ export async function scrollReveals(page) {
       // is not hidden in any way before it leaves. Not Squarespace until a site check. PRESERVE_OFF=revealGoneToo
       const gone = goneToo && e.style.display === 'none' && e.parentElement && e.parentElement !== document.body && ((e.style.transform && e.style.transform !== 'none') || (e.style.opacity !== '' && parseFloat(e.style.opacity) < 0.99));
       if (e.hasAttribute('data-preserve-rv')) continue;
-      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && (gone || !unloaded))) continue;
+      // (Nor too small to look at: a see-through part its own style holds at no width or height, to grow to its size as
+      // it shows. Think-e's small subtitle lines above each heading, Webflow interactions: opacity 0 and width 0 until
+      // the page reaches them, then faded in as they widened; simply there in the copy, an entrance held as lost on
+      // the phone, 2026-12-26. Not Squarespace until a site check. PRESERVE_OFF=revealShutToo)
+      const shut = shutToo && !gone && (e.style.width === '0px' || e.style.height === '0px') && parseFloat(e.style.opacity) < 0.05 && (e.textContent || '').trim() !== '';
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && (gone || !unloaded))) continue;
       if (gone) {
         if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
@@ -2402,7 +2407,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).

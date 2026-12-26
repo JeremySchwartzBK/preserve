@@ -398,6 +398,7 @@
   {"name": "A scroll-tied part opening with a fade and a rise keeps its opening when a hair from its end", "file": "test-intro-tied-split.mjs", "secs": 15},
   {"name": "An opening whose rise the site's script writes frame by frame keeps the rise with the fade", "file": "test-intro-js-move.mjs", "secs": 8},
   {"name": "A start pose set in one frame is where the tween after it starts", "file": "test-intro-pose-first.mjs", "secs": 9},
+  {"name": "A line held unseen at no width that grows in as the page reaches it is kept as an entrance", "file": "test-reveal-shut-grows.mjs", "secs": 8},
   {"name": "An opening that draws the same at every frame is not kept", "file": "test-intro-same-dropped.mjs", "secs": 15},
   {"name": "The holders of an opening keep the variant it left them in", "file": "test-openings-layout-kept.mjs", "secs": 15},
   {"name": "A holder with its class list over several lines keeps it when openings are set", "file": "test-openings-class-lines.mjs", "secs": 15},
