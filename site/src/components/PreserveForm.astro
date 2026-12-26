@@ -2,14 +2,18 @@
 // The main entry point: takes a page address and hands it to the app, which signs the person in (or up) and opens
 // New Preserve with the address filled in. The app keeps the address through sign-in (app.js, "?start=").
 import facts from '../facts.mjs';
+import WaitlistForm from './WaitlistForm.astro';
 const { id = 'pf', button = 'Start a Preserve' } = Astro.props;
+// During the private beta (facts.privateBeta) every start box is the waitlist instead.
 ---
+{facts.privateBeta ? <WaitlistForm id={id} /> : (<>
 <form class="field preserve-form" action={`${facts.appUrl}/`} method="get" novalidate data-app={facts.appUrl}>
   <label class="skip" for={id}>Address of a page you designed</label>
   <input id={id} name="start" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="Paste a page’s address" required>
   <button class="btn" type="submit">{button}</button>
 </form>
 <p class="err" hidden></p>
+</>)}
 <script>
   document.querySelectorAll<HTMLFormElement>('.preserve-form').forEach((f) => {
     f.addEventListener('submit', (e) => {

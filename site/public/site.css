@@ -98,3 +98,9 @@ footer{border-top:1px solid var(--line);padding:40px 0 56px;font-size:.9rem;colo
 footer .wrap{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:baseline}
 footer a{color:var(--sub);text-decoration:none}footer a:hover{color:var(--accent)}
 footer .brand{font-size:1rem;margin-right:auto}
+/* Waitlist (private beta) */
+.wl-more{display:flex;flex-wrap:wrap;gap:12px 20px;margin-top:14px;max-width:560px;font-size:.88rem;color:var(--sub)}
+.wl-more label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:200px}
+.wl-more select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.wl-done{margin:.6rem 0 0;font-weight:600}
+.hero .wl-more{margin-top:14px}
