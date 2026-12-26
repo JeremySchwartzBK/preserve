@@ -436,6 +436,11 @@ var cur=0;sl.forEach(function(e,i){if(!dup(i)&&e.classList.contains('swiper-slid
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
 function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].className)}
 function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
+    // The jump from a looped row's twin card back to the card itself must not show: while it happens the cards and what
+    // they hold take their new look at once (a photo that fades in on the card in front would fade in a second time;
+    // bxc-security.com, 2026-12-26). window.__pvNoSnapQuiet = the jump as before.
+    function quiet(){if(window.__pvNoSnapQuiet)return;if(!document.getElementById('pv-sw-snap')){var st=document.createElement('style');st.id='pv-sw-snap';st.textContent='[data-pv-sw-snap] *{transition:none!important}';(document.head||document.documentElement).appendChild(st)}
+      sw.setAttribute('data-pv-sw-snap','');var f=window.requestAnimationFrame||function(c){setTimeout(c,16)};f(function(){f(function(){sw.removeAttribute('data-pv-sw-snap')})})}
 if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));if(!dots.length&&cfg.id!=null)dots=[].slice.call(document.querySelectorAll('[data-pv-swiper-dot="'+cfg.id+'"]'));
@@ -492,7 +497,7 @@ sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;va
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
 var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
-clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));draw(false)},(reduce?0:speed)+30)}
+clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
