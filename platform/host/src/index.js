@@ -21,6 +21,7 @@ import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
 import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { requestAudit } from './portfolio-audit.js';
 
 // The address check and page picker also serve people starting with just an email, who aren't signed in yet
 // (email-start.js): a guest is let through at a set pace per network address (the ANON_CHECKS rate limit).
@@ -125,6 +126,8 @@ export default {
       } });
     }
     if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
+    // The free Portfolio Audit's form on preserve.studio (portfolio-audit.js).
+    if (url.pathname === '/audit' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => requestAudit(req, env, { sql }));
     if (url.pathname === '/ready-link' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => readyLink(req, env, { sql }));
     // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in or a guest.
     if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: signedInOrGuest(env, req) });

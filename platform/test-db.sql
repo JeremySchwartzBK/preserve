@@ -465,4 +465,41 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+
+-- The free Portfolio Audit (schema-portfolio-audit.sql): caps, reuse, the daily total, claim, review and the report.
+set role preserve_runner;
+create temp table pa1 as select request_portfolio_audit('Dee@Studio.co', 'www.dee-studio.com/work/', 'ipA', '{"from":"/audit"}') as r;
+select t.is((select r->>'state' from pa1), 'queued', 'audit: first request queued');
+select t.fails($$select request_portfolio_audit('dee@studio.co', 'https://other.com/', 'ipB')$$, 'email-limit');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'http://localhost/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://10.0.0.1/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://a.com:8080/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://user@a.com/', 'ipB')$$, 'bad-url');
+select request_portfolio_audit('p1@studio.co', 'https://p1.com/', 'ipC');
+select request_portfolio_audit('p2@studio.co', 'https://p2.com/', 'ipC');
+select request_portfolio_audit('p3@studio.co', 'https://p3.com/', 'ipC');
+select t.fails($$select request_portfolio_audit('p4@studio.co', 'https://p4.com/', 'ipC')$$, 'ip-limit');
+reset role;
+update audit_settings set per_day = 4;
+set role preserve_runner;
+select t.is((select request_portfolio_audit('w@studio.co', 'https://w.com/', 'ipD')->>'state'), 'waiting', 'audit: past the daily total, it waits');
+create temp table pc as select * from claim_portfolio_audit('w1', 900);
+select t.is((select portfolio from pc), 'https://www.dee-studio.com/work/', 'audit: oldest queued first');
+select t.is((select count(*) from claim_portfolio_audit('w1', 900) c where c.portfolio = 'https://w.com/'), 0::bigint, 'audit: a waiting one is not taken while the day is full');
+reset role;
+update portfolio_audit set state = 'review', finished_at = now(), result = '{"projects":[{"client":"A"}]}', counts = '{"intact":1}' where id = (select id from pc);
+set role preserve_runner;
+select t.is((select count(*) from portfolio_audit_outbox()), 0::bigint, 'audit: a report waiting for review is not sent');
+select t.is((select request_portfolio_audit('Eve@studio.co', 'https://dee-studio.com/work', 'ipE')->>'reused'), 'true', 'audit: same portfolio this week is reused');
+select approve_portfolio_audit((select id from pc));
+select t.is((select count(*) from portfolio_audit_outbox() where id = (select id from pc)), 1::bigint, 'audit: approved report is ready to send');
+select mark_portfolio_audit_sent((select id from pc));
+reset role;
+select secret as pa_secret from portfolio_audit where id = (select id from pc) \gset
+set role anon;
+select t.is(portfolio_audit_report(:'pa_secret')->'projects'->0->>'client', 'A', 'audit: report page by its secret');
+select t.is(portfolio_audit_report('nope'), null::jsonb, 'audit: unknown secret shows nothing');
+select t.fails($$select request_portfolio_audit('q@studio.co', 'https://q.com/', null)$$, 'permission denied');
+reset role;
+update audit_settings set per_day = 100;
 \echo database rules: all checks pass

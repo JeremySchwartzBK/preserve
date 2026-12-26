@@ -150,6 +150,10 @@ await store.put('platform/bi/0123456789ab.svg', '<svg xmlns="http://www.w3.org/2
 r = await get('/_p/bi/0123456789ab.svg');
 ok('brand icon served, kept for good, its scripts sandboxed', r.status === 200 && r.headers.get('content-type') === 'image/svg+xml' && /sandbox/.test(r.headers.get('content-security-policy')) && /immutable/.test(r.headers.get('cache-control')));
 ok('only brand icons by their name', (await get('/_p/bi/..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/bi/zzz.png')).status !== 200);
+await store.put('audits/0b0e3a52-6c1d-4b8e-9a51-2f1f0c6d7e88/live-3.jpg', Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg');
+r = await get('/_p/audit/0b0e3a52-6c1d-4b8e-9a51-2f1f0c6d7e88/live-3.jpg');
+ok('audit picture served for its report, never indexed', r.status === 200 && r.headers.get('content-type') === 'image/jpeg' && /noindex/.test(r.headers.get('x-robots-tag') || ''));
+ok('only audit pictures by their name', (await get('/_p/audit/0b0e3a52-6c1d-4b8e-9a51-2f1f0c6d7e88/..%2F..%2Fplatform%2Ftour.js')).status !== 200 && (await get('/_p/audit/x/live-3.jpg')).status !== 200);
 await store.kvPut('brand:acme', { panel: '#fff8f0', ink: '#2b2118', accent: '#e8622c', onAccent: '#ffffff', shape: 'pill', icon: 'x);}body{display:none' });
 page = await (await get(`/c/${id}/desktop`)).text(); ok('a malformed brand icon is left out', page.includes('preserve-brand') && !page.includes('/_p/bi/') && !page.includes('display:none'));
 await store.kvDel('brand:acme');
