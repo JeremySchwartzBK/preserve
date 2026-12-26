@@ -287,7 +287,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 
     // 4. Drag: strips and carousels, dragged from right to left across their middle. Clicks after the drag are
     // swallowed, so a drag that ends on a link doesn't leave the page.
-    const strips = await page.evaluate((max) => {
+    const strips = await page.evaluate(([max, filmBox]) => {
       const re = /carousel|slider|swiper|slick|flickity|splide|glide|user-items-list|reel|marquee|gallery-strip/i;
       const MAPS = '.gm-style,.sqs-block-map,.ps-block-map,.leaflet-container,.mapboxgl-map,iframe[src*="google.com/maps"]';
       const seen = new Set(), list = [];
@@ -296,6 +296,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         const s = getComputedStyle(e);
         const scrolls = e.scrollWidth > e.clientWidth + 40 && /hidden|auto|scroll|clip/.test(s.overflowX);
         if (!scrolls && !re.test(e.className?.toString() || '')) continue;
+        // Not a box that only holds a film or a picture cut to fit it: the copy's stand-in for a background film (a
+        // poster and a video where the live page has the player's frame) is a little wider than its box, so the box
+        // "scrolled" in the copy alone, came first in its block and was dragged there in place of the slideshow
+        // further down that the live page's drag had moved: onboard.nl held as drag-lost on both layouts with a
+        // slideshow that drags (third Webflow clean test, 2026-12-26). PRESERVE_OFF=dragFilmBox
+        if (filmBox && scrolls && !re.test(e.className?.toString() || '') && e.children.length && [...e.children].every((c) => /^(IMG|VIDEO|IFRAME|PICTURE|CANVAS)$/.test(c.tagName))) continue;
         // Not one that is hidden or lies off to the side of the window (a closed menu drawer's list of links): the
         // drag would land on whatever part of the page is there instead, and be counted for the drawer's block
         // (a Horizon store's header "moves when dragged", Shopify measuring K6).
@@ -308,7 +314,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         if (list.length >= max) break;
       }
       return list;
-    }, MAX_DRAG);
+    }, [MAX_DRAG, !ruleOff('dragFilmBox')]);
     for (let i = 0; i < strips.length; i++) {
       const box = await page.evaluate(async (i) => { const e = document.querySelector(`[data-pv-strip="${i}"]`); e.scrollIntoView({ block: 'center' }); await new Promise((s) => setTimeout(s, 900)); const r = e.getBoundingClientRect(); return { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), w: Math.round(Math.min(r.width, innerWidth - Math.max(0, r.left))), h: Math.round(Math.min(r.height, innerHeight - Math.max(0, r.top))) }; }, i).catch(() => null);
       if (!box || box.w < 100 || box.h < 50) continue;
