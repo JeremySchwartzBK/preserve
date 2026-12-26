@@ -2900,7 +2900,7 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 // PRESERVE_OFF=openingsAtEnd -> parts set
 export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   if (Array.isArray(firstOnly)) [firstOnly, inlineToo] = firstOnly;  // (as page.evaluate passes one argument)
-  let n = 0;
+  let n = 0; const sameDepth = !window.__pvNoOpenSameDepth;
   // (The holders' class names as the openings left them; see markIntros.)
   // (Only a holder of the same kind: its first class name the same.)
   for (let [e, up, rv, own] of window.__pvIntroCls || []) {
@@ -2913,7 +2913,14 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
       // (A class list written over several lines begins with white space, and its "first name" read as nothing:
       // the holder was then given an empty class list. DLG International's dark banner was saved as its pale
       // loading shimmer and Augustink's logo link lost its place in the header, Shopify round 5, 2026-12-26.)
-      const cls = k ? up.find((c) => c.trim().split(/\s+/)[0] === k) : null; if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
+      // (Nor one whose class list the opening left as it is now, nor before the holder noted at its own depth: two
+      // holders of one kind, one inside the other, each took the inner one's list, the first found. Wealthfront's
+      // hero box ("relative overflow-hidden" with its dark gradient) was given the list of the box inside it
+      // ("relative mx-auto ...") and the hero was saved pale under white words; held-back custom sites,
+      // 2026-12-26. Other platforms. PRESERVE_OFF=openingsSameDepth)
+      const firstOf = (c) => c.trim().split(/\s+/)[0];
+      const cls = !k ? null : (sameDepth && up.includes(now)) ? now : (sameDepth && up[i] != null && firstOf(up[i]) === k) ? up[i] : up.find((c) => firstOf(c) === k);
+      if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
@@ -7707,7 +7714,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate((off) => { window.__pvNoOpenSameDepth = off; }, ruleOff('openingsSameDepth')).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
