@@ -33,6 +33,7 @@
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 60},
   {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 55},
   {"name": "A press that starts the copy's stand-in film player counts as working", "file": "test-controls-embed-start.mjs", "secs": 30},
+  {"name": "A press that stops a running film counts as working", "file": "test-controls-film-stop.mjs", "secs": 30},
   {"name": "Our own stylesheet's cascade", "file": "test-own-css-cascade.mjs", "secs": 5},
   {"name": "A hover rule inside a container query holds only where the container is that size", "file": "test-own-css-hover-container.mjs", "secs": 5},
   {"name": "Clicks and hovers plugins drive, recorded and replayed", "file": "test-acts.mjs", "secs": 16},
