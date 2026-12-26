@@ -43,6 +43,33 @@ export async function useShownPictures($, saved) {
   return n;
 }
 
+// Sizes of a picture that lie on their side are left out of its list. A photo straight from a phone carries a note
+// that says which way up it goes; Webflow's smaller versions of such an upload lose the note and are not turned, so
+// they hold the same picture lying on its side. On the live page the full file, already fetched for a background
+// further up, was the one drawn (a browser prefers a larger size it already holds), and the photo stood upright; the
+// copy, read in one go from a nearer place, drew the small one, on its side (outdoorstoreborn.de, Webflow clean test,
+// 2026-12-26). The plain address (the upload itself) says which way is up: a size whose shape is the plain file's
+// turned a quarter, where either carries such a note, goes. `shape(address)` answers { w, h } as drawn (the note
+// applied) and `noted` (it carries a quarter-turn note), or null. Returns how many sizes were left out.
+export const lyingOnItsSide = (a, b) => {
+  if (!a || !b || !(a.noted || b.noted) || !(a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0)) return false;
+  const ra = a.w / a.h, rb = b.w / b.h;
+  return Math.abs(ra - 1) > 0.08 && Math.abs(ra * rb - 1) < 0.04;
+};
+export async function dropSidewaysSizes($, shape) {
+  let n = 0;
+  for (const el of $('img[srcset][src]').toArray()) {
+    const parts = srcsetParts($(el).attr('srcset')); if (!parts.length) continue;
+    const own = await shape($(el).attr('src')); if (!own) continue;
+    const keep = [];
+    for (const c of parts) { const u = c.trim().split(/\s+/)[0]; if (u && u !== $(el).attr('src') && lyingOnItsSide(own, await shape(u))) continue; keep.push(c.trim()); }
+    if (keep.length === parts.length) continue;
+    n += parts.length - keep.length;
+    if (keep.length) $(el).attr('srcset', keep.join(', ')); else $(el).removeAttr('srcset').removeAttr('sizes');
+  }
+  return n;
+}
+
 // How many different pages of the site the links inside a part lead to (noted on the picture that takes the place
 // of a photographed component: export-static.mjs).
 export function pageLinksIn($, el) { return new Set($(el).find('a[href]').toArray().map((a) => $(a).attr('href')).filter((h) => /^\/(?!\/)./.test(h || ''))).size; }

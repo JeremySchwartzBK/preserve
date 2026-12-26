@@ -549,6 +549,7 @@
   {"name": "A closable sheet with a form is a pop-up at five spots", "file": "test-promos-form-sheet.mjs", "secs": 6},
   {"name": "A notice that opens after the live page was prepared is left out too", "file": "test-hide-overlays-late.mjs", "secs": 40},
   {"name": "A slideshow the copy turns by itself counts as moving over all its cells", "file": "test-motion-self-play-cells.mjs", "secs": 150},
+  {"name": "Parts the copy changes on a slow timer are watched for a change of their own", "file": "test-motion-slow-round.mjs", "secs": 150},
   {"name": "A consent app's leftover cookie-settings buttons are left out", "file": "test-cookie-toggle.mjs", "secs": 4},
   {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 85},
   {"name": "A self-moving row moves the name of the slide it stands on", "file": "test-scrollers-here.mjs", "secs": 35},
