@@ -17,7 +17,7 @@ function frame(){if(stop)return;var x=(performance.now()-t0)/D;if(x>=1){F[k].sty
 F[k].style.width=(x*100).toFixed(2)+'%';document.getElementById('clock').style.width=(10+Math.random()*50)+'%';requestAnimationFrame(frame)}requestAnimationFrame(frame);</script></body>`;
 const run = async (opts) => {
   const p = await b.newPage({ viewport: { width: 700, height: 500 } });
-  await p.setContent(html); await p.evaluate(timedPartsArm, TP_SKIP); await p.waitForTimeout(3500);
+  await p.setContent((opts && opts.html) || html); await p.evaluate(timedPartsArm, TP_SKIP); await p.waitForTimeout(3500);
   const r = await timedParts(p, { quietMs: 2500, ...opts });
   const marks = await p.evaluate(() => [...document.querySelectorAll('.fill')].map((e) => JSON.parse(e.getAttribute('data-pv-tpf') || 'null')));
   return { p, r, marks, other: await p.evaluate(() => document.querySelectorAll('[data-pv-tpf]:not(.fill)').length) };
@@ -63,6 +63,24 @@ assert.ok(off.r.found === 1 && !off.r.fills && off.marks.every((m) => !m), 'off:
   await c.p.close();
   const o = await run({ rests: false }); const none = await o.p.evaluate(() => document.querySelectorAll('[data-pv-tpr]').length); await o.p.close();
   assert.ok(!o.r.rests && none === 0, 'off: ' + JSON.stringify(o.r));
+}
+// (2026-12-26, mwcivil.com) The same line drawn at full width and scaled along its length, running back to empty over
+// the start of the next stop: found, marked 'sx', and run by the player.
+{
+  const html2 = html.replace("F[k].style.width='0%';", "(function(e){var n=0,iv=setInterval(function(){n++;e.style.transform='translate3d(0px, 0px, 0px) scale('+Math.max(0,1-n/5).toFixed(3)+', 1)';if(n>=5)clearInterval(iv)},40)})(F[k]);")
+    .replace("F[k].style.width=(x*100).toFixed(2)+'%';", "F[k].style.transform='translate3d(0px, 0px, 0px) scale('+x.toFixed(4)+', 1)';")
+    .replace('requestAnimationFrame(frame);</script>', "F.forEach(function(e){e.style.width='100%';e.style.transformOrigin='0% 50%';e.style.transform='scale(0, 1)'});requestAnimationFrame(frame);</script>");
+  assert.notEqual(html2, html);
+  const d = await run({ html: html2 });
+  assert.ok(d.r.fills === 3 && d.marks.every((m, i) => m && m.pr === 'sx' && m.k === tabs[i] && m.a <= 5 && m.b >= 90), 'three scaled lines: ' + JSON.stringify([d.r, d.marks]));
+  await d.p.evaluate(() => { window.stop = true; }); await d.p.waitForTimeout(300);
+  await d.p.addScriptTag({ content: TPARTS_SCRIPT.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '') });
+  const S = []; for (let i = 0; i < 8; i++) { await d.p.waitForTimeout(400); S.push(await d.p.evaluate(() => [[...document.querySelectorAll('.tab')].findIndex((e) => e.classList.contains('cur')), ...[...document.querySelectorAll('.fill')].map((e) => Math.round(e.getBoundingClientRect().width))])); }
+  for (const c of new Set(S.map((x) => x[0]))) { const Q = S.filter((x) => x[0] === c); assert.ok(Q.every((x, i) => !i || x[1 + c] > Q[i - 1][1 + c]) && Q.every((x) => x.slice(1).every((w, j) => j === c || w <= 10)), 'the scaled line of the current tab grows, the others stand empty: ' + JSON.stringify(Q)); }
+  assert.ok(new Set(S.map((x) => x[0])).size >= 2 && S.some((x) => x[1 + x[0]] > 100), 'and the round goes on: ' + JSON.stringify(S));
+  await d.p.close();
+  const o = await run({ html: html2, fills: 1 }); await o.p.close();
+  assert.ok(!o.r.fills, 'scaled lines off: ' + JSON.stringify(o.r));
 }
 await b.close();
 console.log('timed parts, lines that fill: ok');

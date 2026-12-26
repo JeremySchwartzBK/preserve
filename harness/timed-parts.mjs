@@ -31,7 +31,7 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces'), fills = !ruleOff('timedFills'), rests = !ruleOff('timedRests') } = {}) {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces'), fills = ruleOff('timedFills') ? false : ruleOff('timedFillScale') ? 1 : true, rests = !ruleOff('timedRests') } = {}) {
   return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces, fills, rests]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
@@ -77,11 +77,14 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const F = new Map();   // part -> { width: [[t, share]], height: [...] }
     const fillNote = (e) => {
       if (!fills || !ok(e) || (!F.has(e) && F.size >= 40)) return; const par = e.parentElement; if (!par) return;
-      for (const pr of ['width', 'height']) {
-        const v = e.style[pr]; if (!v) continue; let x = null;
-        if (/^-?[\d.]+%$/.test(v)) x = parseFloat(v); else if (/^-?[\d.]+px$/.test(v)) { const w = pr === 'width' ? par.clientWidth : par.clientHeight; if (w > 0) x = parseFloat(v) / w * 100; }
+      // (A line drawn at full size and scaled along its length, the other way such a line is made: mwcivil.com's
+      // tabs, 2026-12-26. Read as a share the same way; 'sx'. PRESERVE_OFF=timedFillScale)
+      for (const pr of fills === 1 ? ['width', 'height'] : ['width', 'height', 'sx']) {
+        const v = pr === 'sx' ? e.style.transform : e.style[pr]; if (!v) continue; let x = null;
+        if (pr === 'sx') { const m = /scale(?:X|3d)?\(\s*(-?[\d.]+)(?:\s*,\s*(-?[\d.]+))?/.exec(v); if (!m || (m[2] != null && Math.abs(+m[2] - 1) > 0.01)) continue; x = +m[1] * 100; }
+        else if (/^-?[\d.]+%$/.test(v)) x = parseFloat(v); else if (/^-?[\d.]+px$/.test(v)) { const w = pr === 'width' ? par.clientWidth : par.clientHeight; if (w > 0) x = parseFloat(v) / w * 100; }
         if (x === null || !isFinite(x)) continue;
-        let f = F.get(e); if (!f) F.set(e, f = { width: [], height: [] });
+        let f = F.get(e); if (!f) F.set(e, f = { width: [], height: [], sx: [] });
         const L = f[pr], last = L[L.length - 1], now = performance.now();
         if (last && Math.abs(last[1] - x) < 0.05) continue;
         // (One reading in 80 ms while it grows; a step back is always kept.)
@@ -226,7 +229,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       const T = []; for (let i = 0; i <= n; i++) T.push(when(B[a + i], G));
       for (const [e, f] of F) {
         if (!e.isConnected || !lca || !lca.contains(e) || e.hasAttribute('data-pv-tpf')) continue;
-        for (const pr of ['width', 'height']) {
+        for (const pr of ['width', 'height', 'sx']) {
           const S = f[pr]; if (S.length < 6) continue;
           const grow = [], rest = [];
           for (let i = 0; i < n; i++) {
@@ -235,7 +238,8 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
             let j = 0; while (j < Q.length - 1 && Q[j + 1][1] < Q[j][1]) j++;
             const R = Q.slice(j), up = R.length >= 4 && R.every((x, m) => !m || x[1] >= R[m - 1][1] - 0.5);
             if (up && end(R[R.length - 1]) - R[0][1] >= 50 && R[R.length - 1][0] - R[0][0] >= 0.5 * (T[i + 1] - T[i])) grow.push([i, R[0][1], end(R[R.length - 1])]);
-            else if (Q.length > 2) { grow.length = 0; grow.push(null, null); break; }
+            // (A line that runs back to empty over the start of the next stop only fell there and then stood.)
+            else if (R.length > 2) { grow.length = 0; grow.push(null, null); break; }
             const before = S.filter((x) => x[0] < T[i + 1] - 30); rest.push(before.length ? +end(before[before.length - 1]).toFixed(1) : null);
           }
           if (grow.length !== 1 || !grow[0]) continue;
@@ -300,9 +304,9 @@ var root=document.documentElement,c0;try{c0=JSON.parse(root.getAttribute('data-p
 if(!c0)return;var A=[];[].forEach.call(document.querySelectorAll('[data-pv-tp]'),function(e){try{var p=JSON.parse(e.getAttribute('data-pv-tp'));if(p&&p.s)A.push([e,p])}catch(x){}});
 function run(c,g){if(!c||!(c.n>1)||!c.dt)return;var P=A.filter(function(q){return (q[1].g|0)===g&&q[1].s.length===c.n});
 if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null,got={},name='data-pv-tps'+(g||'');
-var F=[];if(!window.__pvNoTpFill)[].forEach.call(document.querySelectorAll('[data-pv-tpf]'),function(e){try{var f=JSON.parse(e.getAttribute('data-pv-tpf'));if(f&&f.r&&f.r.length===n&&(f.g|0)===g&&(f.pr==='width'||f.pr==='height'))F.push([e,f,null])}catch(x){}});
-function fill(){F.forEach(function(q){var e=q[0],f=q[1];if(q[2]){try{q[2].cancel()}catch(x){}q[2]=null}if(f.r[cur]!=null)e.style[f.pr]=f.r[cur]+'%';
-if(f.k===cur&&e.animate){var a={},b={};a[f.pr]=f.a+'%';b[f.pr]=f.b+'%';try{q[2]=e.animate([a,b],{duration:+c.dt[cur]||+c.dt[0]||5e3,easing:'linear',fill:'forwards'})}catch(x){}}})}
+var F=[];if(!window.__pvNoTpFill)[].forEach.call(document.querySelectorAll('[data-pv-tpf]'),function(e){try{var f=JSON.parse(e.getAttribute('data-pv-tpf'));if(f&&f.r&&f.r.length===n&&(f.g|0)===g&&(f.pr==='width'||f.pr==='height'||f.pr==='sx'))F.push([e,f,null])}catch(x){}});
+function fill(){F.forEach(function(q){var e=q[0],f=q[1];if(q[2]){try{q[2].cancel()}catch(x){}q[2]=null}if(f.pr==='sx'){e.style.transformOrigin='0% 50%';if(f.r[cur]!=null)e.style.transform='scaleX('+f.r[cur]/100+')'}else if(f.r[cur]!=null)e.style[f.pr]=f.r[cur]+'%';
+if(f.k===cur&&e.animate){var a={},b={};if(f.pr==='sx'){a.transform='scaleX('+f.a/100+')';b.transform='scaleX('+f.b/100+')'}else{a[f.pr]=f.a+'%';b[f.pr]=f.b+'%'}try{q[2]=e.animate([a,b],{duration:+c.dt[cur]||+c.dt[0]||5e3,easing:'linear',fill:'forwards'})}catch(x){}}})}
 var R=[];if(!window.__pvNoTpRest)[].forEach.call(document.querySelectorAll('[data-pv-tpr]'),function(e){try{var r=JSON.parse(e.getAttribute('data-pv-tpr'));if(r&&(r.g|0)===g&&((r.h&&r.h.length===n)||(r.o&&r.o.length===n)))R.push([e,r])}catch(x){}});
 function rest(){R.forEach(function(q){var e=q[0],r=q[1];if(r.h&&r.h.length===n)e.style.height=r.h[cur];if(r.o&&r.o.length===n)e.style.opacity=r.o[cur]})}
 function src(e,p,k){return p.p[k]==null?null:e.getAttribute('data-pv-tpsrc-'+p.p[k])}
