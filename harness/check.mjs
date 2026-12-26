@@ -337,6 +337,14 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
           // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
           r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
+          // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
+          // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
+          // reads as "drags". De Bildung Academie's hero takes no swipe at all on the live page and read "drags" there,
+          // twice, so the copy, which rightly stays put, was held (gallery-drag-broken; Webflow working set,
+          // 2026-12-25). On the live page a drag that seemed to work on a gallery not seen playing is timed three
+          // times more with no drag: a change then is the gallery's own, and the drag can't be judged.
+          // PRESERVE_OFF=dragStillWatch
+          if (!isCopy && r.drag === 'pass' && !r.autoplay && !ruleOff('dragStillWatch')) for (let k = 0; k < 3; k++) if ((await drag(true)) === 'pass') { r.drag = 'unknown'; r.selfTurns = true; break; }
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
@@ -659,9 +667,20 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // and the copy was held as frozen there (2026-12-23). Slideshow by slideshow: where one is seen turning in any
       // cell it covers, all the cells it covers count. PRESERVE_OFF=selfPlayCells
       if (isCopy && !ruleOff('selfPlayCells')) {
-        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].filter((e) => { try { const c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); return !!(c && (c.autoplay || c.auto)); } catch { return false; } }).map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
+        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].map((e, n) => { let c = null; try { c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); } catch {} return [e, n, c]; }).filter(([, , c]) => !!(c && (c.autoplay || c.auto))).map(([e, n, c]) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom, n, ms: +(c.autoplay || c.auto) || 0 }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
         for (const m of shows) {
           const over = cells.filter((bl) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h);
+          // One that turns less often than the looks can show (three pictures 2 s apart, a change needed between each
+          // pair): a slideshow that moves on every 4 s can only be seen moving in them by chance, or, on the live page,
+          // by its opening as the page loads; the copy's opens still and turns once in the window, and Snøhetta's hero
+          // row was held as frozen though it stepped like the live one (custom-built held-back set, 2026-12-25). Such
+          // a one is watched for a turn of its own, up to its rhythm and a second and a half more: if our player moves
+          // it on, its cells count as moving. PRESERVE_OFF=slowSelfPlayWatch
+          const slow = m.ms > MOTION_GAP_MS * 1.5 && !ruleOff('slowSelfPlayWatch') && over.length && !over.some((bl) => out[bl.key]?.moving);
+          if (slow && await page.evaluate(async ([n, ms]) => { const e = document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')[n]; if (!e) return false; let k = 0; const mo = new MutationObserver((r) => { k += r.length; }); const its = e.querySelectorAll('[data-pv-gi],.swiper-slide,.swiper-wrapper'); if (!its.length) return false; for (const x of its) mo.observe(x, { attributes: true, attributeFilter: ['class', 'style'] }); const t = performance.now(); while (!k && performance.now() - t < Math.min(ms, 9000) + 1500) await new Promise((r) => setTimeout(r, 100)); mo.disconnect(); return k > 0; }, [m.n, m.ms]).catch(() => false)) {
+            for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true, slowTurn: true };
+            continue;
+          }
           if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
         }
       }

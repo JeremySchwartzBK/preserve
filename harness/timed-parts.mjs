@@ -31,8 +31,8 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces') } = {}) {
-  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces]) => {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces'), fills = !ruleOff('timedFills') } = {}) {
+  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces, fills]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
     // Nothing changed twice since the page opened: no round to find.
@@ -69,7 +69,28 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       const b = bursts.length - 1, last = p.ev[p.ev.length - 1], v = [b, kind === 'c' ? cls(e) : null, kind === 't' ? e.textContent : null, kind === 'p' ? pic(e) : null, kind === 'd' ? e.style.display : null, now];
       if (last && last[0] === b) { for (const k of [1, 2, 3, 4]) if (v[k] !== null) last[k] = v[k]; } else p.ev.push(v);
     };
+    // A line that fills while a stop lasts: the code writes its width (or height) frame by frame from empty to full,
+    // on the tab that is current, for as long as that tab stays (Uptut's five tabs, each with a thin line that takes
+    // the stop's six seconds to cross; the copy went from tab to tab with every line standing as it was saved, and
+    // was held as standing still there; redo round, 2026-12-25). Each such size written is noted with its time, as a
+    // share of the box the part sits in; read once the round is known (fillsOf below). PRESERVE_OFF=timedFills
+    const F = new Map();   // part -> { width: [[t, share]], height: [...] }
+    const fillNote = (e) => {
+      if (!fills || !ok(e) || (!F.has(e) && F.size >= 40)) return; const par = e.parentElement; if (!par) return;
+      for (const pr of ['width', 'height']) {
+        const v = e.style[pr]; if (!v) continue; let x = null;
+        if (/^-?[\d.]+%$/.test(v)) x = parseFloat(v); else if (/^-?[\d.]+px$/.test(v)) { const w = pr === 'width' ? par.clientWidth : par.clientHeight; if (w > 0) x = parseFloat(v) / w * 100; }
+        if (x === null || !isFinite(x)) continue;
+        let f = F.get(e); if (!f) F.set(e, f = { width: [], height: [] });
+        const L = f[pr], last = L[L.length - 1], now = performance.now();
+        if (last && Math.abs(last[1] - x) < 0.05) continue;
+        // (One reading in 80 ms while it grows; a step back is always kept.)
+        if (last && x > last[1] && now - last[0] < 80) { last[2] = x; continue; }
+        if (L.length < 3000) L.push([now, x]);
+      }
+    };
     const mo = new MutationObserver((ms) => { for (const m of ms) {
+      if (m.type === 'attributes' && m.attributeName === 'style') fillNote(m.target);
       if (m.type === 'attributes') note(m.target, m.attributeName === 'class' ? 'c' : m.attributeName === 'style' ? 'd' : 'p', m.oldValue, m.attributeName);
       else if (m.type === 'characterData') note(m.target.parentElement, 't', m.oldValue);
       else if (m.target.nodeType === 1) note(m.target, 't', [...m.removedNodes].length ? [...m.removedNodes].map((n) => n.textContent || '').join('') : null);
@@ -139,7 +160,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const y0 = scrollY;
     if (!bursts.length && !over) for (const e of tabLists()) {
       const r = e.getBoundingClientRect(); scrollTo({ top: Math.max(0, r.top + scrollY - Math.max(0, innerHeight - r.height) / 2), behavior: 'instant' });
-      await sleep(1200); P.clear(); bursts.length = 0; over = false; hit = multi = null; more = 0; place = 1; t0 = performance.now();
+      await sleep(1200); P.clear(); F.clear(); bursts.length = 0; over = false; hit = multi = null; more = 0; place = 1; t0 = performance.now();
       await watch();
       if (hit || multi || round()) break;
       P.clear(); bursts.length = 0; over = false;
@@ -187,15 +208,44 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       e.setAttribute('data-pv-tp', JSON.stringify({ v, s: C.map((s) => s.filter((c) => v.includes(c))), ...(t ? { t } : {}), ...(ph || {}), ...(d ? { d } : {}), ...(gi ? { g: gi } : {}) })); k++; if (t) words++; if (ph) pictures++;
     }
     if (!k) return { why: 'nothing left to mark' };
-    return { n, dt, cur, parts: k, words, pictures };
+    // The lines that fill during one stop of this round (see fillNote): inside the smallest part that holds the
+    // round's parts, growing through one stop for at least half of it and by half the box or more, and standing at
+    // every other stop. Each carries its stop, the share it runs from and to, and the share it stands at on each stop.
+    let filled = 0;
+    if (B[a + n] !== undefined) {
+      const L = partsOf(G).map((x) => x[0]).filter((e) => e.hasAttribute('data-pv-tp')); let lca = L[0] && L[0].parentElement; while (lca && !L.every((e) => lca.contains(e))) lca = lca.parentElement;
+      const T = []; for (let i = 0; i <= n; i++) T.push(when(B[a + i], G));
+      for (const [e, f] of F) {
+        if (!e.isConnected || !lca || !lca.contains(e) || e.hasAttribute('data-pv-tpf')) continue;
+        for (const pr of ['width', 'height']) {
+          const S = f[pr]; if (S.length < 6) continue;
+          const grow = [], rest = [];
+          for (let i = 0; i < n; i++) {
+            const Q = S.filter((x) => x[0] >= T[i] - 30 && x[0] < T[i + 1] - 30), end = (x) => (x[2] != null ? x[2] : x[1]);
+            // (The first reading of a stop may be the line put back to empty.)
+            let j = 0; while (j < Q.length - 1 && Q[j + 1][1] < Q[j][1]) j++;
+            const R = Q.slice(j), up = R.length >= 4 && R.every((x, m) => !m || x[1] >= R[m - 1][1] - 0.5);
+            if (up && end(R[R.length - 1]) - R[0][1] >= 50 && R[R.length - 1][0] - R[0][0] >= 0.5 * (T[i + 1] - T[i])) grow.push([i, R[0][1], end(R[R.length - 1])]);
+            else if (Q.length > 2) { grow.length = 0; grow.push(null, null); break; }
+            const before = S.filter((x) => x[0] < T[i + 1] - 30); rest.push(before.length ? +end(before[before.length - 1]).toFixed(1) : null);
+          }
+          if (grow.length !== 1 || !grow[0]) continue;
+          const [k2, a2, b2] = grow[0]; rest[k2] = a2 < 2 ? 0 : +a2.toFixed(1);
+          // (A stop from before the line was first written: as it stood a round later.)
+          for (let m = 0; m < 2 * n; m++) { const i = (k2 + 1 + m) % n; if (rest[i] === null) rest[i] = rest[(i - 1 + n) % n]; }
+          e.setAttribute('data-pv-tpf', JSON.stringify({ k: k2, pr, a: a2 < 2 ? 0 : +a2.toFixed(1), b: b2 > 98 ? 100 : +b2.toFixed(1), r: rest, ...(gi ? { g: gi } : {}) })); filled++; break;
+        }
+      }
+    }
+    return { n, dt, cur, parts: k, words, pictures, ...(filled ? { fills: filled } : {}) };
     };
     const done = []; let why = null;
     for (const [G, h] of hit ? [[null, hit]] : multi) { const r = mark(h, G, done.length); if (r.n) done.push(r); else why = why || r.why; }
     if (!done.length) return { found: 0, why };
     const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
-    return { ...(place ? { place: 'tabs' } : {}), found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
-  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    return { ...(place ? { place: 'tabs' } : {}), found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), ...(done.some((r) => r.fills) ? { fills: done.reduce((t, r) => t + (r.fills || 0), 0) } : {}), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
+  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces, fills]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has
@@ -216,14 +266,17 @@ var root=document.documentElement,c0;try{c0=JSON.parse(root.getAttribute('data-p
 if(!c0)return;var A=[];[].forEach.call(document.querySelectorAll('[data-pv-tp]'),function(e){try{var p=JSON.parse(e.getAttribute('data-pv-tp'));if(p&&p.s)A.push([e,p])}catch(x){}});
 function run(c,g){if(!c||!(c.n>1)||!c.dt)return;var P=A.filter(function(q){return (q[1].g|0)===g&&q[1].s.length===c.n});
 if(!P.length)return;var n=c.n,cur0=((c.cur|0)%n+n)%n,cur=cur0,t=null,got={},name='data-pv-tps'+(g||'');
+var F=[];if(!window.__pvNoTpFill)[].forEach.call(document.querySelectorAll('[data-pv-tpf]'),function(e){try{var f=JSON.parse(e.getAttribute('data-pv-tpf'));if(f&&f.r&&f.r.length===n&&(f.g|0)===g&&(f.pr==='width'||f.pr==='height'))F.push([e,f,null])}catch(x){}});
+function fill(){F.forEach(function(q){var e=q[0],f=q[1];if(q[2]){try{q[2].cancel()}catch(x){}q[2]=null}if(f.r[cur]!=null)e.style[f.pr]=f.r[cur]+'%';
+if(f.k===cur&&e.animate){var a={},b={};a[f.pr]=f.a+'%';b[f.pr]=f.b+'%';try{q[2]=e.animate([a,b],{duration:+c.dt[cur]||+c.dt[0]||5e3,easing:'linear',fill:'forwards'})}catch(x){}}})}
 function src(e,p,k){return p.p[k]==null?null:e.getAttribute('data-pv-tpsrc-'+p.p[k])}
 function ahead(){var k=(cur+1)%n;P.forEach(function(q){if(q[1].p){var u=src(q[0],q[1],k);if(u&&!got[u]){got[u]=1;(new Image).src=u}}})}
 function set(k){cur=((k%n)+n)%n;P.forEach(function(q){var e=q[0],p=q[1];(p.v||[]).forEach(function(x){e.classList.toggle(x,p.s[cur].indexOf(x)>=0)});
 if(p.t&&p.t[cur]!=null&&e.textContent!==p.t[cur])e.textContent=p.t[cur];
 if(p.d&&p.d[cur]!=null)e.style.display=p.d[cur];
 if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
-if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur))}
+if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur));fill()}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
 (window.__pvTpR=window.__pvTpR||[]).push({n:n,parts:P.map(function(q){return q[0]}),step:function(d){set(cur+d);arm()}});
-arm()}
+if(!still&&!window.__pvStill)fill();arm()}
 run(c0,0);(c0.more||[]).forEach(function(c,i){run(c,i+1)})})();</script>`;

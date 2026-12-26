@@ -990,6 +990,30 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     let eshot = null;
     if (c.k === 'h') { await page.mouse.move(p.x, p.y, { steps: 4 }); if (!ruleOff('hoverPassing')) { await sleep(150); eshot = await shot().catch(() => null); await sleep(300); } else await sleep(450); } else { await press(p); await sleep(450); }
     await settle();
+    // The pointer has to end on the part it was sent to. On its way there it can cross another part that opens on
+    // hover and pushes this one away from under it: Merchantxporter's four rows open as the mouse comes over them and
+    // push the rows below down, the pointer came from above, the row above opened, and that was saved as this row's
+    // doing, so in the copy the third row opened the second and the fourth the third (control-does-nothing; Webflow
+    // working set, 2026-12-25). Where the part is no longer under the pointer because it has moved, the pointer follows
+    // it, as a hand would (three times at most). Not on Squarespace until a site check. PRESERVE_OFF=hoverLands
+    if (c.k === 'h' && otherPlatform() && !ruleOff('hoverLands')) for (let k = 0; k < 3; k++) {
+      const q = await page.evaluate(([i, x, y]) => {
+        const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null;
+        const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return null;
+        // (Still within the part's box: whatever is drawn over it there is the hover's own doing.)
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return null;
+        for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
+          const X = r.left + r.width * fx, Y = r.top + r.height * fy; if (X < 0 || Y < 0 || X >= innerWidth || Y >= innerHeight) continue;
+          const top = document.elementFromPoint(X, Y); if (top && (top === e || e.contains(top))) return { x: X, y: Y };
+        }
+        return null; }, [c.i, p.x, p.y]).catch(() => null);
+      if (!q) break;
+      p.x = q.x; p.y = q.y; out.hoverFollowed = (out.hoverFollowed || 0) + 1;
+      await page.mouse.move(p.x, p.y, { steps: 4 }); await sleep(450); await settle();
+      // (What the pointer opened in passing is given time to close again: until the part and the page's length have
+      // stood still for two looks, three seconds at most.)
+      let last = null; for (let w = 0; w < 10; w++) { const at = await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return Math.round(r.top) + ':' + Math.round(r.height) + ':' + document.documentElement.scrollHeight; }, c.i).catch(() => null); if (at === null || at === last) break; last = at; await sleep(300); }
+    }
     // A script-only link's window may be filled from another address: measured once that has arrived and been drawn
     // (Capstones' third window was measured empty, read as "does not close", and its content landed in the next one).
     if (c.why === 'script-link') { for (let k = 0; k < 12 && (await page.evaluate((n) => !!window.__pvNet && [...window.__pvNet.open].some((id) => id > n), net0).catch(() => false)); k++) await sleep(400); await sleep(600); await settle(); }
