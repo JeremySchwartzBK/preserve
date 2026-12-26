@@ -1401,3 +1401,13 @@ export function wbandCss(bands) {
     return out.join('');
   }).join('');
 }
+
+// Stylesheets the copy loads after its first screen (export-static.mjs): the ones our first-screen step set to load
+// late (atf.mjs, they carry its onload) become stylesheets that switch on once fetched. With `ours`, a fetch-ahead
+// hint the site wrote itself, still not applied to the page when it was saved, is taken out instead of switched on.
+export function lateStyles($, ours) {
+  $('link[rel=preload][as=style]').each((_, el) => {
+    if (ours && !/this\.rel\s*=\s*['"]stylesheet/.test($(el).attr('onload') || '')) { $(el).remove(); return; }
+    $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'");
+  });
+}

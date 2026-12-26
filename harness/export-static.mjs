@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -452,7 +452,13 @@ for (const layout of ['desktop', 'mobile']) {
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);
   // Full stylesheets load after the first screen at low priority (the first screen's rules are already inlined),
   // so they don't compete with the hero image for bandwidth.
-  $('link[rel=preload][as=style]').each((_, el) => { $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'"); });
+  // Only the ones our first-screen step set to load late (atf.mjs: they carry its onload). A stylesheet the site itself
+  // only fetched ahead, and that was still not applied to the page when it was saved, is one the live page never wore:
+  // a chat add-on fetched its own stylesheet that way for use inside its own box, and applied to the whole page here
+  // its width steps for ".container" made every column of a restaurant chain's home page 160px narrower than live at
+  // the width it was saved at (custom-built sites, 2026-12-25). Those are taken out. PRESERVE_OFF=preloadNotApplied
+  // applies them all, as before.
+  lateStyles($, !ruleOff('preloadNotApplied'));
   $('iframe').each((i, el) => {
     const s = shots[i]; if (!s) return;
     stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
