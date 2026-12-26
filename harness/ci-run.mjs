@@ -2,9 +2,12 @@
 // can read, the test's file, and about how many seconds it takes. Tests are shared out longest first to whichever part
 // has the least so far, so the parts take about as long as each other and the same list always splits the same way.
 // Every test in the part runs even after one fails, and the failures are listed together at the end.
-// Usage: node ci-run.mjs <part> <of>     run that part
-//        node ci-run.mjs --plan <of>     print which tests land in which part
+// Usage: node ci-run.mjs <part> <of> [--quick]   run that part
+//        node ci-run.mjs --plan <of> [--quick]   print which tests land in which part
 //        node ci-run.mjs --listed        fail if a test-*.mjs file here is run by nothing
+// --quick is what a pull request runs (Jeremy 2026-12-26, to cut test time): every test except the slow ones, listed at
+// SLOW_SECS or more, which run in the nightly full run on main and in every deploy. A slow test still runs on a pull
+// request that changes its own file. If the changed files can't be read, everything runs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -15,16 +18,32 @@ const tests = JSON.parse(fs.readFileSync(path.join(HERE, 'ci-browser-tests.json'
 // Test files no automatic run starts, each with why. Anything else unlisted is a mistake.
 const NOT_RUN = { 'test-vet.mjs': 'needs a served copy and a live page given to it' };
 
-export function plan(of) {
+export const SLOW_SECS = 115;
+
+// The files this pull request changes, from the merge commit GitHub tests (checkout with fetch-depth 2); null if unknown.
+function changedFiles() {
+  const r = spawnSync('git', ['diff', '--name-only', 'HEAD^1', 'HEAD'], { cwd: HERE, encoding: 'utf8' });
+  return r.status === 0 ? new Set(r.stdout.split('\n').filter(Boolean).map((f) => path.basename(f))) : null;
+}
+
+export function quickList(list, changed) {
+  if (!changed) return list;
+  return list.filter((t) => (t.secs || 20) < SLOW_SECS || changed.has(t.file));
+}
+
+export function plan(of, list = tests) {
   const parts = Array.from({ length: of }, () => ({ secs: 0, tests: [] }));
-  for (const t of [...tests].sort((a, b) => (b.secs || 20) - (a.secs || 20) || a.file.localeCompare(b.file))) {
+  for (const t of [...list].sort((a, b) => (b.secs || 20) - (a.secs || 20) || a.file.localeCompare(b.file))) {
     const p = parts.reduce((m, x) => (x.secs < m.secs ? x : m));
     p.tests.push(t); p.secs += t.secs || 20;
   }
   return parts;
 }
 
-const [a, b] = process.argv.slice(2);
+const quick = process.argv.includes('--quick');
+const [a, b] = process.argv.slice(2).filter((x) => x !== '--quick');
+const list = quick ? quickList(tests, changedFiles()) : tests;
+if (quick && a !== '--listed') console.log(`Quick run: ${list.length} of ${tests.length} tests (tests listed at ${SLOW_SECS} s or more run nightly)`);
 if (a === '--listed') {
   const yml = fs.readFileSync(path.join(HERE, '..', '.github', 'workflows', 'test.yml'), 'utf8');
   const listed = new Set(tests.map((t) => t.file));
@@ -36,9 +55,9 @@ if (a === '--listed') {
   if (lost.length) console.error('Run by nothing (add to ci-browser-tests.json, or to test.yml if it needs no browser): ' + lost.join(', '));
   process.exit(twice.length || gone.length || lost.length ? 1 : 0);
 } else if (a === '--plan') {
-  plan(+b || 5).forEach((p, i) => console.log(`part ${i + 1}: about ${Math.round(p.secs / 60)} min, ${p.tests.length} tests\n` + p.tests.map((t) => `  ${String(t.secs).padStart(4)}s  ${t.file}`).join('\n')));
+  plan(+b || 5, list).forEach((p, i) => console.log(`part ${i + 1}: about ${Math.round(p.secs / 60)} min, ${p.tests.length} tests\n` + p.tests.map((t) => `  ${String(t.secs).padStart(4)}s  ${t.file}`).join('\n')));
 } else if (a) {
-  const of = +b || 1, mine = plan(of)[+a - 1];
+  const of = +b || 1, mine = plan(of, list)[+a - 1];
   if (!mine) { console.error(`no part ${a} of ${of}`); process.exit(2); }
   const failed = [];
   for (const t of mine.tests) {
