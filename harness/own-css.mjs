@@ -669,9 +669,15 @@ async function layoutCss(base, stage, layout, report) {
     }
     // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
     // marked class on.
-    if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
+    // (A mark that starts with "~" is a style the copy's own script writes on the part as the page scrolls (build.mjs),
+    // nothing a stylesheet has to carry: it is not put on here, and a header with only such marks has no scrolled
+    // look to test. Put on as if it were a class name, it changed nothing, and whatever else moved on the page
+    // meanwhile was read as a change our stylesheet failed to make: cybercrestcompliance.com's phone page, held for
+    // "1 header-scroll-class change not reproduced" (Webflow clean test, 2026-12-26). PRESERVE_OFF=hscrollStyleMarks)
+    const styleMarks = !ruleOff('hscrollStyleMarks');
+    if (await page.evaluate((sm) => [...document.querySelectorAll('[data-pv-hscroll]')].some((e) => { try { return JSON.parse(e.getAttribute('data-pv-hscroll')).some(([c]) => !sm || c[0] !== '~'); } catch { return false; } }), styleMarks)) {
       await startObs();
-      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1)); else e.classList.add(c); } } catch {} }));
+      await page.evaluate((sm) => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (sm && c[0] === '~') continue; if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1)); else e.classList.add(c); } } catch {} }), styleMarks);
       const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
     }
 

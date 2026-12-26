@@ -632,6 +632,7 @@
   {"name": "Scroll-state rules cover only what the switch changes", "file": "test-own-css-spy-drift.mjs", "secs": 20},
   {"name": "Films are left out of the photos that judge our own stylesheet", "file": "test-own-css-films-out.mjs", "secs": 165},
   {"name": "A film our script starts in a frame is left out of the photos that judge our own stylesheet", "file": "test-own-css-players-out.mjs", "secs": 165},
+  {"name": "A header whose scrolled look is written by script is not tested as a class change by our own stylesheet", "file": "test-own-css-hscroll-style-marks.mjs", "secs": 240},
   {"name": "The stylesheet photos show an entrance that starts over at its end", "file": "test-own-css-photo-resize.mjs", "secs": 90},
   {"name": "own-css photos read a picture address held in a custom property whole", "file": "test-own-css-var-url.mjs", "secs": 110},
   {"name": "A picture named in a stylesheet file's custom property and used from the page is found", "file": "test-own-css-var-url-file.mjs", "secs": 120},
