@@ -2751,8 +2751,11 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
       if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
     if (!e) continue;
     // (At any depth: the start variant may hold the part at another depth than its own.)
-    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.split(/\s+/)[0];
-      const cls = k && up.find((c) => c.split(/\s+/)[0] === k); if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.trim().split(/\s+/)[0];
+      // (A class list written over several lines begins with white space, and its "first name" read as nothing:
+      // the holder was then given an empty class list. DLG International's dark banner was saved as its pale
+      // loading shimmer and Augustink's logo link lost its place in the header, Shopify round 5, 2026-12-26.)
+      const cls = k ? up.find((c) => c.trim().split(/\s+/)[0] === k) : null; if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
