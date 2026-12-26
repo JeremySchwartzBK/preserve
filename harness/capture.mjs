@@ -1329,7 +1329,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // itself and the row could no longer be swiped (Hikeep's product rows, "slider-element" boxes with overflow
       // auto and snap points, Shopify round 5, 2026-12-26). Left to the browser, it scrolls in the copy as on the
       // live page (rule nativeRowStays).
-      if (nativeRows) { const nat = (e) => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 40 && e.clientWidth >= r.width * 0.6; };
+      if (nativeRows) { const nat = (e) => { const s = getComputedStyle(e); if (!(/auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 40 && e.clientWidth >= r.width * 0.6)) return false;
+          // (Only where something in it lies off to a side for the scrolling to reach. A slideshow set to fade keeps
+          // its slides one over the other in such a box and never scrolls it: Yellowbox's hero, three slides that
+          // fade every six seconds with arrows, was passed over by this rule, nothing recorded it, and the copy's
+          // hero stood still with dead arrows (Shopify round 5, 2026-12-26). PRESERVE_OFF=nativeRowStacked)
+          if (nativeRows !== 2) return true;
+          const b = e.getBoundingClientRect(); return [...e.children].some((k) => { const q = k.getBoundingClientRect(); return q.width > 0 && (q.right > b.right + 40 || q.left < b.left - 40); }); };
         let n = 0, hit = nat(c); if (!hit) for (const e of c.querySelectorAll('*')) { if (++n > 300) break; if (nat(e)) { hit = true; break; } }
         if (hit) continue; }
       const b = blockOf(c), prev = byBlock.get(b);
@@ -2110,7 +2116,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
