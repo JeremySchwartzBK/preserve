@@ -9,6 +9,8 @@ import { launch } from './lib.mjs';
 import { TICKER_SCRIPT } from './build.mjs';
 // Six photos, each a quarter of the window wide; three such lists side by side; saved 1200 wide, 85% through a round.
 const list = (id) => `<div ${id ? `id="${id}"` : ''} class="l" data-pv-tick='{"k":"x","v":-100,"p":1800,"hp":0,"l":1800}' style="flex:none;display:flex;transform:translate3d(-85%,0,0)">${'<i style="flex:none;width:25vw;height:50px;display:block"></i>'.repeat(6)}</div>`;
+// The same row with its place saved in px, as a script writes it (85% of the saved round).
+const pxPage = (old) => `<body style="margin:0">${old ? '<script>window.__pvTickPhaseOld=1</script>' : ''}<div style="overflow:hidden;display:flex">${[list('a'), list(''), list('')].join('').replace(/translate3d\(-85%,0,0\)/g, 'translate3d(-1530px,0,0)')}</div>${TICKER_SCRIPT}</body>`;
 const page = (old) => `<body style="margin:0">${old ? '<script>window.__pvNoTickFit=1</script>' : ''}<div style="overflow:hidden;display:flex">${list('a')}${list('')}${list('')}</div>${TICKER_SCRIPT}</body>`;
 const read = (p) => p.evaluate(() => { const e = document.getElementById('a'), a = e.getAnimations()[0], ks = a.effect.getKeyframes().map((k) => +k.transform.match(/-?[\d.]+/)[0]);
   return { len: e.offsetWidth, round: Math.abs(ks[1] - ks[0]), x: Math.round(new DOMMatrix(getComputedStyle(e).transform).m41), state: a.playState }; });
@@ -33,6 +35,14 @@ try {
   // that width and held stands.
   await hold(run); const r2 = await read(run);
   assert.ok(Math.abs(r2.x - n.x) < 3, 'held at its start after a resize while running: ' + JSON.stringify([r2, n]));
+  // A place saved in px: opened narrow it starts at the same share of the round as a page resized to that width.
+  const openPx = async (w, old) => { const p = await b.newPage({ viewport: { width: w, height: 600 } }); await p.setContent(pxPage(old)); return p; };
+  const pn = await openPx(800); await hold(pn); const q = await read(pn);
+  assert.ok(Math.abs(q.round - 1200) < 1 && Math.abs(q.x + 1020) < 3, 'a place saved in px is 85% of the round at this width too: ' + JSON.stringify(q));
+  const pw = await openPx(1200); await hold(pw); await pw.setViewportSize({ width: 800, height: 600 }); await pw.waitForTimeout(200); const q1 = await read(pw);
+  assert.ok(Math.abs(q1.x - q.x) < 3, 'and equals the same page resized to that width: ' + JSON.stringify([q1, q]));
+  const po = await openPx(800, true); await hold(po); const q0 = await read(po);
+  assert.ok(Math.abs(q0.x - q.x) > 100, 'the old reading started it elsewhere (the test sees the difference): ' + JSON.stringify(q0));
   // The old way: the saved distance at any width.
   const old = await open(800, true); await hold(old); const o = await read(old);
   assert.ok(Math.abs(o.round - 1800) < 1, 'with the switch the round is the saved distance: ' + JSON.stringify(o));
