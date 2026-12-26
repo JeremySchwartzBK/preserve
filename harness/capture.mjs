@@ -1188,7 +1188,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1253,7 +1253,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      // A slim bar of messages that slides between them (Primitive Skate's 32 px announcement slideshow, a Flickity
+      // carousel with arrows: left out for its height, its arrows were then recorded as presses that set one fixed
+      // slide and the bar stood still mid-glide, Shopify round 5, 2026-12-26): a carousel library's own slides, two
+      // or more, in a box at least 200 wide and 20 tall, count whatever the height (rule slimGalleries).
+      const slim = slimOk && r.width >= 200 && r.height >= 20 && r.height < 60 && c.querySelectorAll('.flickity-slider > *, .swiper-slide, .slick-slide, .splide__slide, .glide__slide, .keen-slider__slide, .embla__slide').length >= 2;
+      if (r.width < 100 || (r.height < 60 && !slim) || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
       const b = blockOf(c), prev = byBlock.get(b);
@@ -2002,7 +2007,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
