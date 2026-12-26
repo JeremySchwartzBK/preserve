@@ -1,7 +1,11 @@
--- Private beta waitlist (website: site/functions/api/waitlist.js). One row per email. Not applied until the waitlist
+-- Private beta list (website: site/functions/api/waitlist.js and api/audit.js): free portfolio audit requests that
+-- also join the waitlist. One row per email. Not applied until the waitlist
 -- goes live; until then sign-ups sit in the site's FORMS KV store as kind "waitlist".
 create table if not exists waitlist (
   email text primary key,
+  portfolio_url text,
+  audit_status text not null default 'requested' check (audit_status in ('requested', 'running', 'sent', 'failed')),
+  audit_sent_at timestamptz,
   platform text,
   sites_per_year text,
   utm_source text, utm_medium text, utm_campaign text, ref text, referrer text, landing text, page text,

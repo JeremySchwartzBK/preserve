@@ -104,3 +104,9 @@ footer .brand{font-size:1rem;margin-right:auto}
 .wl-more select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px}
 .wl-done{margin:.6rem 0 0;font-weight:600}
 .hero .wl-more{margin-top:14px}
+.wl-ask{margin:0 0 10px;font-weight:600}
+.hero .wl-ask{margin-top:28px}.hero .waitlist .field{margin-top:0}
+.wl-two input+label+input{border-left:1px solid var(--line)}
+.wl-fine{margin:12px 0 0;max-width:560px}
+@media (max-width:520px){.wl-two input+label+input{border-left:0;border-top:1px solid var(--line)}}
+.field.wl-two{max-width:720px}.wl-more,.wl-fine{max-width:720px}

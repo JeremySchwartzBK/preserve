@@ -16,7 +16,7 @@ const demo: { id: string; name: string } | null = null;
       <h1>Keep the sites you design, exactly as they launched.</h1>
       <p class="lede">Create an interactive replica of any site you’ve worked on, and then embed it in your portfolio or share directly with prospective clients or employers.</p>
       <PreserveForm id="hero" />
-      <p class="alt">{facts.privateBeta ? 'Preserve is in private beta. Join the waitlist and we’ll invite you as room opens.' : 'Preserves are free to capture. Pay only when you’re ready to make your Preserve live.'}</p>
+      {!facts.privateBeta && <p class="alt">Preserves are free to capture. Pay only when you’re ready to make your Preserve live.</p>}
     </div>
   </section>
 
@@ -42,6 +42,7 @@ const demo: { id: string; name: string } | null = null;
     </div>
   </section>
 
+  {!facts.privateBeta && (
   <section class="band" id="audit">
     <div class="wrap split">
       <div>
@@ -52,6 +53,7 @@ const demo: { id: string; name: string } | null = null;
       <AuditForm id="home" />
     </div>
   </section>
+  )}
 
   <section>
     <div class="wrap text">

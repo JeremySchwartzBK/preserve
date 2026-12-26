@@ -1,14 +1,18 @@
 ---
-// The private beta's entry point, in place of PreserveForm while facts.privateBeta is on: an email for the waitlist,
-// then two optional questions that help decide who to invite first. Saved by functions/api/waitlist.js with where the
+// The private beta's entry point, in place of PreserveForm while facts.privateBeta is on: the free portfolio audit
+// (Jeremy, Dec 26), which also puts the person on the waitlist. Portfolio address and email, then two optional
+// questions that help decide who to invite first. Saved by functions/api/waitlist.js with where the
 // visitor came from (the first landing of the visit: utm_*, ref, referring site, page).
 const { id = 'wl' } = Astro.props;
 ---
 <form class="waitlist" novalidate>
-  <div class="field">
+  <p class="wl-ask">Give us your portfolio’s address and we’ll audit it for free.</p>
+  <div class="field wl-two">
+    <label class="skip" for={`${id}-p`}>Your portfolio’s address</label>
+    <input id={`${id}-p`} name="portfolio" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="www.yourstudio.com" required>
     <label class="skip" for={id}>Your email</label>
-    <input id={id} name="email" type="email" autocomplete="email" spellcheck="false" placeholder="Your email" required>
-    <button class="btn" type="submit">Join the waitlist</button>
+    <input id={id} name="email" type="email" autocomplete="email" spellcheck="false" placeholder="you@yourstudio.com" required>
+    <button class="btn" type="submit">Get my free audit</button>
   </div>
   <div class="wl-more">
     <label>Which platform do you build on?
@@ -19,8 +23,9 @@ const { id = 'wl' } = Astro.props;
     </label>
   </div>
   <input class="skip" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <p class="fine wl-fine">By giving us your email address, you consent to receiving marketing messages. You’ll also be on the waitlist for the private beta.</p>
   <p class="err" hidden></p>
-  <p class="wl-done" hidden>You’re on the list. We’ll email you when there’s room for you.</p>
+  <p class="wl-done" hidden>Thanks. We’ll email your audit, and let you know when there’s room for you in the beta.</p>
 </form>
 <script>
   const KEY = 'pv_first';
@@ -39,7 +44,13 @@ const { id = 'wl' } = Astro.props;
       e.preventDefault();
       const err = f.querySelector('.err') as HTMLElement, done = f.querySelector('.wl-done') as HTMLElement;
       const data = Object.fromEntries(new FormData(f)) as Record<string, string>;
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((data.email || '').trim())) { err.textContent = 'Enter your email address, like you@studio.com.'; err.hidden = false; (f.querySelector('input') as HTMLInputElement).focus(); return; }
+      let p = (data.portfolio || '').trim();
+      if (p && !/^https?:\/\//i.test(p)) p = 'https://' + p;
+      let okP = false; try { okP = /\./.test(new URL(p).hostname); } catch {}
+      const say = (m: string, name: string) => { err.textContent = m; err.hidden = false; (f.querySelector(`input[name=${name}]`) as HTMLInputElement).focus(); };
+      if (!okP) return say('Enter your portfolio’s address, like www.yourstudio.com.', 'portfolio');
+      data.portfolio = p;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((data.email || '').trim())) return say('Enter your email address, like you@yourstudio.com.', 'email');
       err.hidden = true;
       let first = {};
       try { first = JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch {}
@@ -51,7 +62,7 @@ const { id = 'wl' } = Astro.props;
       try {
         const r = await fetch('/api/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...data, ...first, src, page: location.pathname }) });
         if (!r.ok) throw new Error();
-        f.querySelector('.field')!.remove(); f.querySelector('.wl-more')!.remove(); done.hidden = false;
+        f.querySelectorAll('.wl-ask,.field,.wl-more,.wl-fine').forEach((n) => n.remove()); done.hidden = false;
       } catch { err.textContent = 'That didn’t go through. Please try again.'; err.hidden = false; btn.disabled = false; }
     });
   });
