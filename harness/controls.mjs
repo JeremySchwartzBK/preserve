@@ -350,7 +350,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const box = { x: Math.max(0, Math.round(bb.x)), y: Math.max(0, Math.round(bb.y)), w: Math.round(Math.min(bb.width, vp.width - Math.max(0, bb.x))), h: Math.round(Math.min(bb.height, vp.height - Math.max(0, bb.y))) };
       if (box.w < 60 || box.h < 30) continue;
       await hold(c.frame);
-      const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
+      const a = await shot(page); await sleep(TIMES.at(-1)); let b = await shot(page);
       const idle = changed(a, b, box);
       const fr0 = await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => 0);
       // A press that starts a film in its part has worked, however little of the picture has changed a second and
@@ -361,10 +361,24 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const running = () => ruleOff('filmStartCounts') ? 0 : c.frame.evaluate((n) => { const q = document.querySelector(`[data-pv-cpart="${n}"]`); return q ? [...q.querySelectorAll('video')].filter((v) => !v.paused && !v.ended && v.readyState >= 2 && v.currentTime > 0 && v.getBoundingClientRect().width >= 40).length : 0; }, c.part).catch(() => 0);
       const pl0 = await running();
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
-      const pics = []; let t = 0;
+      let pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
-      const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
+      let after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
+      // A control of a row that steps by itself (a tab of auto-advancing tabs, data-pv-tp) rightly does nothing when
+      // its own stop is the one showing, and which stop shows at the moment of the press is chance on both pages:
+      // mwcivil.com's third tab was held for "moves it on the live page (5%), not in the copy (0%)" in one check and
+      // passed the same check run again (fourth Webflow clean test, 2026-12-26). In the copy such a press that did
+      // nothing is made once more after the row has stepped on (a change on one of its parts, up to 9 s).
+      // PRESERVE_OFF=roundPressAgain
+      if (isCopy && c.round && Math.max(after, moved) < CONTROL_REACT && !ruleOff('roundPressAgain')) {
+        const stepped = await c.frame.evaluate((n) => new Promise((res) => { const q = document.querySelector(`[data-pv-cpart="${n}"]`), root = q && (q.closest('[data-pv-tp]')?.parentElement || q);
+          if (!root) return res(false); const mo = new MutationObserver((ms) => { if (ms.some((m) => m.target.closest?.('[data-pv-tp]'))) { mo.disconnect(); res(true); } });
+          mo.observe(root, { attributes: true, attributeFilter: ['class'], subtree: true }); setTimeout(() => { mo.disconnect(); res(false); }, 9000); }), c.part).catch(() => false);
+        if (stepped) { await sleep(900); b = await shot(page); await h.click({ timeout: 3000, force: true }).catch(() => {}); pics = []; t = 0;
+          for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
+          after = changed(b, pics.at(-1), box); moved = Math.max(...pics.map((q) => changed(b, q, box))); out.controls[c.key].again = 1; }
+      }
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
       // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in
       // the film's box) has worked, though the check, which lets the copy reach nothing outside it, sees only the
