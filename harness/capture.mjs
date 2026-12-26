@@ -586,11 +586,22 @@ export function markPlayButtons() {
 // Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
 // the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
 // others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
-export function fillEmptiedVideos(likeToo) {
-  const out = [];
+// (likeToo: whether likePlayedFilms is on, or [that, whether playedAddressFirst is on]: page.evaluate hands over one value.)
+// The address the browser played wins over data-src where it noted one, from data-src or another data-src-* beside it:
+// a loader that picks a lighter film on a phone (data-src-lite) played that one, and data-src named the full film, too
+// large to fetch whole, so the copy's phone story films stood empty and still (Boom Supersonic, custom-built sites,
+// round 11, 2026-12-26). Other platforms only. PRESERVE_OFF=playedAddressFirst
+export function fillEmptiedVideos(opt) {
+  const likeToo = Array.isArray(opt) ? opt[0] : opt, playedFirst = Array.isArray(opt) ? opt[1] : false;
+  const out = [], P = window.__pvPlayedSrc;
   for (const v of document.querySelectorAll('video[data-src]')) {
     if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
     let u; try { u = new URL(v.getAttribute('data-src'), location.href); } catch { continue; }
+    if (playedFirst && P) {
+      let k = null; for (const [h, l] of P) if (/^https?:/.test(h) && l.includes(v)) { k = h; break; }
+      if (!k) for (const at of v.attributes) if (/^data-src/.test(at.name)) { try { const h = new URL(at.value, location.href).href; if (P.has(h)) { k = h; break; } } catch {} }
+      if (k) u = new URL(k);
+    }
     if (!/^https?:$/.test(u.protocol)) continue;
     v.setAttribute('src', u.href); v.setAttribute('data-pv-vsrc', '');
     if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
@@ -7654,7 +7665,7 @@ export async function capture(url, outDir) {
     // Where the direction recorder found that a jump to the top leaves a part away (walkTop, above), the top is come
     // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
     if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
-    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, [!ruleOff('likePlayedFilms'), otherPlatform() && !ruleOff('playedAddressFirst')]).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
     if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill'), !ruleOff('lateFilmsPlay')]).catch(() => 0);
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
