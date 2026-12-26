@@ -34,7 +34,9 @@ export function page(r) {
   <p>${esc(p.reason)}</p>
   ${p.launch || p.live ? `<div class="pair"><figure>${pic(p.launch?.file, 'At launch')}<figcaption>${p.launch?.source === 'archive' ? `At launch (Internet Archive, ${esc(p.launch.at || '')})` : 'In your portfolio'}</figcaption></figure><figure>${pic(p.live, 'Today')}<figcaption>Live today</figcaption></figure></div>` : ''}
   ${ours ? '<p><strong>We’ve already made a Preserve of this one for you.</strong> The link is in your email.</p>' : ''}
-  ${canPreserve ? `<p><a class="btn" href="${APP}/?start=${encodeURIComponent(p.liveUrl)}">Preserve this one</a></p>` : ''}
+  ${canPreserve ? (r.preserveSite != null
+    ? '<p class="fine">Accept the Preserve we made for you and you can preserve this one too.</p>'
+    : '<p class="fine">Preserve is in private beta. We’ll email you when you can preserve this one.</p>') : ''}
   ${notYet ? `<p class="fine">Built on ${esc(p.platform)}. We’ll let you know when Preserve supports it.</p>` : ''}
 </article>`;
   };

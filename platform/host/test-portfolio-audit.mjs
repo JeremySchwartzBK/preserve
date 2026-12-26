@@ -34,7 +34,7 @@ assert.equal(m.subject, 'Your portfolio audit: four of five live sites still loo
 assert.match(m.text, /We compared the seven live client sites in your portfolio \(dee\.studio\) with the screenshots of your work\./);
 assert.match(m.text, /One has already been redesigned, so the version in your case study no longer exists anywhere live\./);
 assert.match(m.text, /The four that still match can become Preserves/);
-assert.match(m.text, /private beta/); assert.doesNotMatch(m.text, /\$/, 'no price');
+assert.match(m.text, /on the waitlist, and we’ll email you as soon as it opens/); assert.doesNotMatch(m.text, /\$/, 'no price');
 assert.match(m.text, /See your report: https:\/\/preserve\.studio\/report\/abc/);
 assert.match(m.html, /asked for a portfolio audit/);
 m = auditEmail({ secret: 'x', portfolio: 'a.co', counts: { redesigned: 2, gone: 1, intact: 1 }, other_platform: 1 }, { beta: false });
@@ -54,11 +54,12 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
 // With the audit's Preserve: it leads, the report link follows.
 m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 3 }, preserve_copy: 'k1', preserve_title: 'Bloom Bakery | Home', preserve_url: 'https://bloom.com/' }, { preserveLink: 'https://app/?ready=t' });
 assert.match(m.text, /already made a Preserve of Bloom Bakery for you/);
-assert.match(m.text, /The other two that still match can become Preserves/);
+assert.match(m.text, /The other two that still match can become Preserves too/);
+assert.match(m.text, /Accept this one and you’re in/);
 assert.match(m.text, /Review your Preserve: https:\/\/app\/\?ready=t/);
 assert.match(m.text, /See your full report: https:\/\/preserve\.studio\/report\/abc/);
 m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 1 }, preserve_copy: 'k1', preserve_url: 'https://bloom.com/' }, { preserveLink: 'x' });
-assert.doesNotMatch(m.text, /other|can become/, 'the only match is the Preserve');
+assert.doesNotMatch(m.text, /can become/, 'the only match is the Preserve');
 
 // Jeremy's review: an email with a signed link; the page; a choice only by POST.
 const renv = { RESEND_API_KEY: 'k', EMAIL_LINK_SECRET: 'sec' };

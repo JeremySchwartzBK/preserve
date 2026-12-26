@@ -71,11 +71,14 @@ export function auditEmail(row, { beta = PRIVATE_BETA, preserveLink = null } = {
   }
   const made = row.preserve_copy && preserveLink;
   if (made) blocks.push(`We’ve already made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you: a lasting copy of the site as it looks today, ready for your portfolio. Take a look, and accept it within 14 days if you like it.`);
-  if (match > (made ? 1 : 0)) blocks.push(made ? `The ${match - 1 === 1 ? 'other one that still matches' : `other ${num(match - 1)} that still match`} can become Preserves before they change too.`
+  if (match > (made ? 1 : 0)) blocks.push(made ? `The ${match - 1 === 1 ? 'other one that still matches' : `other ${num(match - 1)} that still match`} can become Preserves too, before they change.`
     : match === 1 ? 'The one that still matches can become a Preserve before it changes too.' : `The ${num(match)} that still match can become Preserves before they change too.`);
   if (unclear) blocks.push(`We couldn’t compare ${num(unclear)}${unclear === 1 ? '' : ' of them'}; the report says why.`);
   if (row.other_platform) blocks.push('Preserve works with Squarespace today; Webflow and Shopify are next. We’ll tell you when yours is ready.');
-  if (beta) blocks.push('Preserve is in private beta. You’re on the list, and we’re inviting designers in small groups. We’ll email you when your spot opens.');
+  // Jeremy 2026-12-26: asking for an audit puts you on the waitlist (we email when the beta ends); accepting the
+  // Preserve we made puts you in the beta with full privileges.
+  if (beta) blocks.push(made ? 'Preserve is in private beta. Accept this one and you’re in: you can make Preserves of your other sites right away.'
+    : 'Preserve is in private beta. You’re on the waitlist, and we’ll email you as soon as it opens to everyone.');
   blocks.push('The report link works for 90 days.');
   const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each live site beside your screenshot.';
   if (made) blocks.push(`See your full report: ${REPORT + row.secret}`);
