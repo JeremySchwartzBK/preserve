@@ -2124,6 +2124,12 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
       // Whether each arrow shows now, the gallery back where it is saved (putArrowsRest).
       for (const b of [...nexts, ...prevs]) b.__pvArrowShown = getComputedStyle(b).display !== 'none';
+      // What is drawn inside a dot or number of its pager is not held for an entrance either (stagedFade above): its
+      // look comes with the step. The ring in Yellowbox's phone dots fades each time a slide comes round, was kept as
+      // an entrance, and its second dot stood at half strength until the page was scrolled (2026-12-26).
+      if (stagedFade) for (const d of new Set([...moving.map((i) => els[i]), ...document.querySelectorAll(`[data-pv-gal-pick^="${id}:"]`)])) {
+        const q = d.getBoundingClientRect(); if (!q.width || q.width > 60 || q.height > 60) continue;
+        for (const x of [d, ...d.querySelectorAll('[data-pv-reveal]')]) if (x.hasAttribute('data-pv-reveal')) { x.removeAttribute('data-pv-reveal'); res.entrancesLeft = (res.entrancesLeft || 0) + 1; } }
       res.moving = moving.length; res.id = id++;
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
