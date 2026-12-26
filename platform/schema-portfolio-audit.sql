@@ -237,6 +237,21 @@ create or replace view audit_review_stats as
   from portfolio_audit where reuse_of is null;
 revoke all on audit_review_stats from public, anon, authenticated;
 
+-- Beta access (Jeremy 2026-12-26): asking for an audit only puts you on the waitlist; accepting the Preserve the audit
+-- made puts your studio in the beta with full privileges. studio.beta_at is shared with the website's beta gate
+-- (null = not in the beta); accepting is review -> ready.
+alter table studio add column if not exists beta_at timestamptz;
+create or replace function audit_preserve_accepted() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from portfolio_audit where preserve_copy = new.id) then
+    update studio set beta_at = now() where id = new.studio_id and beta_at is null;
+  end if;
+  return null;
+end $$;
+drop trigger if exists beta_on_audit_accept on copy;
+create trigger beta_on_audit_accept after update of status on copy for each row
+  when (old.status = 'review' and new.status = 'ready') execute function audit_preserve_accepted();
+
 -- A report with a Preserve waits for it: until it reaches review, or fails, or an hour has passed. The Preserve is in
 -- the email only when it is ready to accept (in review, not held for our team).
 drop function if exists portfolio_audit_outbox();

@@ -538,5 +538,8 @@ reset role;
 select t.is((select reviewed || ' ' || predicted_ready || ' ' || predicted_and_approved from audit_review_stats), '2 1 0', 'review stats: as-is approvals counted against our prediction');
 select t.is((select review_portfolio_audit(id, 'held') from portfolio_audit where state = 'review' limit 1), 'failed', 'review: held, never sent');
 reset role;
+select t.is((select s.beta_at is null from copy c join studio s on s.id = c.studio_id where c.id = :'pp_copy'), true, 'beta: not in the beta before accepting');
+update copy set status = 'ready' where id = :'pp_copy';
+select t.is((select s.beta_at is not null from copy c join studio s on s.id = c.studio_id where c.id = :'pp_copy'), true, 'beta: accepting the audit Preserve puts the studio in the beta');
 update audit_settings set emails_from = null;
 \echo database rules: all checks pass
