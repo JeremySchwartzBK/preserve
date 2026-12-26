@@ -44,7 +44,13 @@ export const heldStill = (liveM, copyM) => {
   // between the look's pictures (Mackage, phone, Shopify working set, 2026-12-23). PRESERVE_OFF=filmReachesIn
   // (On the live page the film may itself only reach into the square: both are then partly under one playing film.)
   const film = (k, m) => !ruleOff('filmReachesIn') && !!(m.overVideo || m.byVideo) && !!(copyM[k].byVideo || copyM[k].overVideo);
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m));
+  // Nor a square that a third-party frame reaches into which the copy keeps as a still picture, as every copy does
+  // (a visible add-on is frozen as it looked): the name of an episode sliding along a Spotify player was "a part
+  // that moves by itself on the live page and stays still", the one such part on Branchspace's phone page, in four
+  // rounds running (Webflow held-back set, 2026-12-26). A film playing there on the live page is still held: that
+  // is a film the capture should have saved as one. PRESERVE_OFF=frozenFrameMoves
+  const still = (k, m) => !ruleOff('frozenFrameMoves') && !m.overVideo && !!copyM[k].byStill;
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).

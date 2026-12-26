@@ -658,6 +658,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           return out; }).catch(() => []);
         for (const bl of cells) if (!out.__shown[bl.key] && lines.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0)) out.__shown[bl.key] = true;
       }
+      // Where the copy shows a third-party frame as the still picture it was saved as (embed-still.mjs).
+      const stills = !isCopy ? [] : await page.evaluate(() => [...document.querySelectorAll('.preserve-embed-still, .preserve-embed-blank')].map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 8 && r.height > 8 && r.bottom > 0 && r.top < innerHeight).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }))).catch(() => []);
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
@@ -666,6 +669,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const prev = out[bl.key];
         if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}), ...(byVideo || prev?.byVideo ? { byVideo: true } : {}) };
         else if (byVideo && !prev.byVideo) out[bl.key] = { ...prev, byVideo: true };
+        // (And a cell that a third-party frame saved as a still picture reaches into, in the copy: see gate.mjs heldStill.)
+        if (isCopy && out[bl.key] && !out[bl.key].byStill && stills.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.2 * bl.w * bl.h)) out[bl.key] = { ...out[bl.key], byStill: true };
       }
       // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
       // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
