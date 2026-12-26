@@ -1345,6 +1345,12 @@ export async function shots(base, layout, name) {
     // all of it a hero film and the first film of a row, and the copy was held for a stylesheet that was right
     // (Shopify held-back stores, 2026-12-22). What our stylesheet does to a film's box still shows in what is around it.
     if (!ruleOff('ownCssFilmsOut')) await addStyle(page, 'video{visibility:hidden!important}');
+    // The same for a player our own script starts by itself in a frame (a muted Vimeo or YouTube film behind a first
+    // screen, data-pv-embed-auto): it is at another moment of its film in each photo, and its own buttons and hints
+    // come and go. The still under it stays in the photo. neit.io's two photos differed over 3 to 16% of the page,
+    // another amount at each look, all of it the first screen's film (Webflow clean test, 2026-12-26).
+    // PRESERVE_OFF=ownCssPlayersOut
+    if (!ruleOff('ownCssPlayersOut')) await addStyle(page, 'iframe[data-pv-runtime]{visibility:hidden!important}');
     await page.evaluate(() => document.fonts.ready); await sleep(1200);
     // Loaded (scrolling can start more) and decoded, not just downloaded: a big page photographed mid-decode shows empty boxes.
     // CSS background pictures too: they load when first drawn, so a page with ours (one stylesheet, drawn sooner or later
