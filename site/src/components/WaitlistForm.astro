@@ -10,10 +10,11 @@ const audit = facts.auditEndpoint || '';
 ---
 {audit && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
 <form class="waitlist" novalidate data-audit={audit}>
-  <p class="wl-ask">Give us your portfolio’s address and we’ll audit it for free.</p>
+  <p class="wl-ask">Enter the URL of your portfolio page to kick off an audit.</p>
+  <p class="wl-help">We’ll let you know which live sites still look like the screenshots of your work.</p>
   <div class="field wl-two">
-    <label class="skip" for={`${id}-p`}>Your portfolio’s address</label>
-    <input id={`${id}-p`} name="portfolio" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="www.yourstudio.com" required>
+    <label class="skip" for={`${id}-p`}>Your portfolio page’s URL</label>
+    <input id={`${id}-p`} name="portfolio" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="Your portfolio page’s URL" required>
     <label class="skip" for={id}>Your email</label>
     <input id={id} name="email" type="email" autocomplete="email" spellcheck="false" placeholder="you@yourstudio.com" required>
     <button class="btn" type="submit">Get my free audit</button>
@@ -53,7 +54,7 @@ const audit = facts.auditEndpoint || '';
       if (p && !/^https?:\/\//i.test(p)) p = 'https://' + p;
       let okP = false; try { okP = /\./.test(new URL(p).hostname); } catch {}
       const say = (m: string, name: string) => { err.textContent = m; err.hidden = false; (f.querySelector(`input[name=${name}]`) as HTMLInputElement).focus(); };
-      if (!okP) return say('Enter your portfolio’s address, like www.yourstudio.com.', 'portfolio');
+      if (!okP) return say('Enter your portfolio page’s URL, like www.yourstudio.com/work.', 'portfolio');
       data.portfolio = p;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((data.email || '').trim())) return say('Enter your email address, like you@yourstudio.com.', 'email');
       err.hidden = true;
@@ -81,7 +82,7 @@ const audit = facts.auditEndpoint || '';
         }
         const r = await fetch('/api/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...data, ...first, src, page: location.pathname }) });
         if (!r.ok) throw new Error();
-        f.querySelectorAll('.wl-ask,.field,.wl-more,.wl-fine').forEach((n) => n.remove()); done.hidden = false;
+        f.querySelectorAll('.wl-ask,.wl-help,.field,.wl-more,.wl-fine').forEach((n) => n.remove()); done.hidden = false;
       } catch { err.textContent = 'That didn’t go through. Please try again.'; err.hidden = false; btn.disabled = false; }
     });
   });
