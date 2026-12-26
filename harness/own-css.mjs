@@ -699,7 +699,11 @@ async function layoutCss(base, stage, layout, report) {
     // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
     // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
     // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
-    const holdVars = async (gi) => { if (!otherPlatform() || ruleOff('stepVarsHeld')) return;
+    const holdVars = async (gi) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
+      // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
+      // would stand in the reading.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+      if (ruleOff('stepVarsHeld')) return;
       const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
         const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
         for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
