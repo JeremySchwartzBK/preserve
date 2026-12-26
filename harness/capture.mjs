@@ -1188,7 +1188,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1253,9 +1253,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      // A slim bar of messages that slides between them (Primitive Skate's 32 px announcement slideshow, a Flickity
+      // carousel with arrows: left out for its height, its arrows were then recorded as presses that set one fixed
+      // slide and the bar stood still mid-glide, Shopify round 5, 2026-12-26): a carousel library's own slides, two
+      // or more, in a box at least 200 wide and 20 tall, count whatever the height (rule slimGalleries).
+      const slim = slimOk && r.width >= 200 && r.height >= 20 && r.height < 60 && c.querySelectorAll('.flickity-slider > *, .swiper-slide, .slick-slide, .splide__slide, .glide__slide, .keen-slider__slide, .embla__slide').length >= 2;
+      if (r.width < 100 || (r.height < 60 && !slim) || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
+      // A row the browser itself scrolls sideways, with nothing recorded for it by the row recorder (on a phone its
+      // arrows are hidden and a finger moves it): taken as a slideshow, the copy's player took the finger's drag for
+      // itself and the row could no longer be swiped (Hikeep's product rows, "slider-element" boxes with overflow
+      // auto and snap points, Shopify round 5, 2026-12-26). Left to the browser, it scrolls in the copy as on the
+      // live page (rule nativeRowStays).
+      if (nativeRows) { const nat = (e) => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 40 && e.clientWidth >= r.width * 0.6; };
+        let n = 0, hit = nat(c); if (!hit) for (const e of c.querySelectorAll('*')) { if (++n > 300) break; if (nat(e)) { hit = true; break; } }
+        if (hit) continue; }
       const b = blockOf(c), prev = byBlock.get(b);
       if (!prev || c.contains(prev)) byBlock.set(b, c);
     }
@@ -2002,7 +2015,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -7137,6 +7150,14 @@ export async function capture(url, outDir) {
         Element.prototype.removeAttribute = function (k) { if (k === 'open') say(this, 'remove', 0); return ra.apply(this, arguments); };
         Element.prototype.toggleAttribute = function (k, f) { if (k === 'open') say(this, 'toggle', f); return ta.apply(this, arguments); };
         const d = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, 'open'); Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get: d.get, set(v) { say(this, 'prop', v ? 1 : 0); return d.set.call(this, v); }, configurable: true }); });
+    }
+    // PV_DEBUG_SCR=<selector>: every move of that box's own scrolling (once it rests 120 ms), with the seconds since
+    // the capture began and whether the pointer is on it.
+    if (process.env.PV_DEBUG_SCR) {
+      const t0 = Date.now();
+      ctx.on('console', (m) => { if (m.text().startsWith('PVSCR ')) console.error(`[${((Date.now() - t0) / 1000).toFixed(1)}s ${prof}] ${m.text()}`); });
+      await ctx.addInitScript((sel) => { addEventListener('load', () => setTimeout(() => { const e = document.querySelector(sel); if (!e) { console.log('PVSCR no such part'); return; } let last = [Math.round(e.scrollLeft), Math.round(e.scrollTop)], tm = 0;
+        console.log('PVSCR at ' + last); e.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const n = [Math.round(e.scrollLeft), Math.round(e.scrollTop)]; if (n + '' !== last + '') { console.log('PVSCR ' + last + ' -> ' + n + ' hover=' + e.matches(':hover') + ' y' + Math.round(scrollY)); last = n; } }, 120); }); }, 3000)); }, process.env.PV_DEBUG_SCR);
     }
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });

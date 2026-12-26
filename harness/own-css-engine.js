@@ -126,11 +126,13 @@
         if (t === 'CSSContainerRule') { walk(r.cssRules, base, [...conds, ['container', r.containerName || '', r.containerQuery || '']], layer, parent); continue; }
         if (t !== 'CSSStyleRule' && t !== 'CSSNestedDeclarations') continue;
         const ds = decls(r.style).map(([n, v, i]) => [n, absUrls(v, base), i]);
+        // (Variables a rule sets, kept for parts drawn through <use> only: see spriteParts.)
+        const cs = window.__ocSpriteVars ? customs(r.style) : [];
         const pos = order++;
         // Declarations after nested rules (or inside a nested @media) belong to the enclosing rule's selector.
         const own = t === 'CSSNestedDeclarations' ? (parent ? [parent] : []) : splitTop(r.selectorText, ',').map((x) => nest(x, parent));
         if (t === 'CSSStyleRule' && r.cssRules && r.cssRules.length) walk(r.cssRules, base, conds, layer, own.join(', '));
-        if (!ds.length) continue;
+        if (!ds.length && !cs.length) continue;
         for (const sel of own) {
           const pm = sel.match(PSEUDO_EL);
           let pseudo = '', baseSel = sel;
@@ -140,7 +142,7 @@
           baseSel = baseSel.trim() || '*';
           if (/[>+~]\s*$/.test(baseSel)) baseSel += '*';
           const dynamic = DYNAMIC.test(baseSel);
-          RULES.push({ sel: dynamic ? atRest(baseSel) : baseSel, raw: baseSel, pseudo, spec: specNum(spec(sel)), order: pos, layer, ds, conds, dynamic, hover: /:hover(?![\w-])/.test(baseSel) });
+          RULES.push({ sel: dynamic ? atRest(baseSel) : baseSel, raw: baseSel, pseudo, spec: specNum(spec(sel)), order: pos, layer, ds, cs, conds, dynamic, hover: /:hover(?![\w-])/.test(baseSel) });
         }
       }
     };
@@ -306,6 +308,33 @@
   // come out as the same file.
   const steadyPx = (v) => v.replace(/(\d+\.\d{4,})px/g, (_, n) => +(+n).toFixed(3) + 'px');
 
+  // Variables as a rule sets them ("--x: value"), as written.
+  function customs(style) {
+    const out = [];
+    for (const d of splitTop(style.cssText, ';')) { const i = d.indexOf(':'); if (i < 0) continue; const name = d.slice(0, i).trim(); if (name.startsWith('--')) out.push([name, d.slice(i + 1).trim().replace(/\s*!\s*important\s*$/i, '')]); }
+    return out;
+  }
+  // Parts that are drawn only where a <use> points at them (an icon sheet: <symbol>s, or a <g id> that <use
+  // href="#id"> names). Such a part takes its variables from the place it is used, not from where it is written: Loox
+  // draws each review star from one sheet, and "[data-lx-fill=full]{--lx-rating-percent:100%}" on the star that uses
+  // it decides how much of the filled shape shows. Filled in where the sheet is written, the variable read as unset,
+  // and every star in The Essential's copy was an empty outline (Shopify round 5, 2026-12-26). For these parts the
+  // rules keep their var() and the variables they set themselves, and each place that uses the sheet is given the
+  // values of the variables the sheet reads from outside. Other platforms (window.__ocSpriteVars, set by
+  // own-css.mjs). -> Map(part -> the id'd part <use> names)
+  function spriteParts() {
+    const by = new Map(), uses = new Map();
+    if (!window.__ocSpriteVars) return { by, uses };
+    for (const u of document.querySelectorAll('use')) {
+      const h = u.getAttribute('href') || u.getAttribute('xlink:href') || ''; if (h[0] !== '#' || h.length < 2) continue;
+      const root = document.getElementById(h.slice(1)); if (!root || !root.namespaceURI || !/svg/.test(root.namespaceURI)) continue;
+      if (!uses.has(root)) { uses.set(root, []); for (const e of [root, ...root.querySelectorAll('*')]) if (!by.has(e)) by.set(e, root); }
+      uses.get(root).push(u);
+    }
+    return { by, uses };
+  }
+  const VAR_NAMES = /var\(\s*(--[\w-]+)/g;
+
   function capture() {
     if (!RULES) collect();
     const els = [...document.querySelectorAll('[data-pz]')];
@@ -318,13 +347,34 @@
       for (const e of hits) { const o = byEl.get(e); if (!o || (cq && !containerOk(e, r.conds))) continue; (o[r.pseudo] ||= []).push(r); }
     }
     const out = {};
+    const SP = spriteParts(), needs = new Map();
     for (const [e, o] of byEl) {
       const res = {};
+      const root = SP.by.get(e);
       for (const ps in o) {
-        const d = cascade(o[ps].sort(cmpNormal));
+        const list = o[ps].sort(cmpNormal), d = cascade(list);
+        // (A part of an icon sheet whose rules read variables: as written, with the variables it sets itself.)
+        const own = root && !ps ? new Map(list.flatMap((r) => r.cs || [])) : null;
+        if (own && (own.size || d.some(([, v]) => v.includes('var(')))) {
+          const set = needs.get(root) || needs.set(root, [new Set(), new Set()]).get(root);
+          for (const k of own.keys()) set[1].add(k);
+          for (const v of [...d.map((x) => x[1]), ...own.values()]) for (const m of v.matchAll(VAR_NAMES)) set[0].add(m[1]);
+          res[ps] = [...[...own].map(([k, v]) => [k, v, false]), ...filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v), i])];
+          continue;
+        }
         if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v, k) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
+    }
+    // Each place that uses such a sheet: the variables the sheet reads and does not set itself, at their values
+    // there. (A sheet used only from inside another sheet hands its needs on to that one.)
+    for (let g = 0, more = true; g < 4 && more; g++) { more = false;
+      for (const [root, [want]] of needs) for (const u of SP.uses.get(root) || []) { const up = SP.by.get(u); if (!up || up === root) continue;
+        const set = needs.get(up) || needs.set(up, [new Set(), new Set()]).get(up); for (const k of want) if (!set[0].has(k)) { set[0].add(k); more = true; } } }
+    for (const [root, [want, has]] of needs) for (const u of SP.uses.get(root) || []) {
+      if (SP.by.has(u) || !u.hasAttribute('data-pz')) continue;
+      const cs = getComputedStyle(u), res = out[u.getAttribute('data-pz')] ||= {}, mine = (res[''] ||= []);
+      for (const k of want) { if (has.has(k) || mine.some((x) => x[0] === k)) continue; const v = cs.getPropertyValue(k).trim(); if (v) mine.push([k, v, false]); }
     }
     return out;
   }

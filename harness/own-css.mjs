@@ -433,6 +433,8 @@ async function layoutCss(base, stage, layout, report) {
     if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
     // PRESERVE_OFF=deviceWidthSwitch
     if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
+    // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
+    if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });
     // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
     // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
