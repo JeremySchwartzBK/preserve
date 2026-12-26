@@ -1641,19 +1641,29 @@ function u(){for(var i=1;i<secs.length;i++){var a=L[i];if(!a)continue;var t=secs
 addEventListener('scroll',u,{passive:true});addEventListener('resize',u);u();
 })(${d});</script>`;
 
+// A strip whose length follows the window's width (photos sized by the window) repeats after a share of its own
+// length, not a fixed distance: Sapporo's row of photos, saved 14,976 px long on a desktop, is 12,374 px long in a
+// window 1024 wide, so run by the saved distance it jumped at the end of each round there, and after a resize it stood
+// 3,900 px from where the same copy opened at that width stands, which held the copy (Webflow held-back set,
+// 2026-12-26). Where the capture noted the strip's length (l), the distance is scaled by the strip's length now, and
+// again when the window is resized, keeping the place in the round and the round's own clock (so its start is the
+// same place whenever the window was resized). window.__pvNoTickFit = the old way.
 const TICKER_SCRIPT = `<script id="preserve-ticker">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-tick]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-tick'))}catch(x){return}
 if(!c||!(c.p>0)||!c.v||!e.animate)return;
 if(c.w&&c.k!=='r'){wrap(e,c);return}
-var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f;
+var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f,S=1,P=c.p,an;
+function fit(){var l=c.k!=='r'&&c.l>0&&!window.__pvNoTickFit?(c.k==='x'?e.offsetWidth:e.offsetHeight)/c.l:1;return l>0&&Math.abs(l-1)>=0.01?l:1}
 if(c.k==='r'){var a=m.length===6?Math.atan2(m[1],m[0])*180/Math.PI:0;f=function(t){return'rotate('+(a+t)+'deg)'}}
-else{var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%c.p;if(n>0)n-=c.p;var s0=d<0?0:-c.p;
-f=function(t){return(c.k==='x'?'translateX(':'translateY(')+(s0+t)+'px)'}}
-e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/c.p:(n+c.p)/c.p));
-var an=e.animate([{transform:f(0)},{transform:f(d*c.p)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:ph});
+else{S=fit();P=c.p*S;var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%P;if(n>0)n-=P;
+f=function(t){return(c.k==='x'?'translateX(':'translateY(')+((d<0?0:-P)+t)+'px)'}}
+e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/P:(n+P)/P));
+function go(h){an=e.animate([{transform:f(0)},{transform:f(d*P)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:h})}go(ph);
 if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEventListener('mouseleave',function(){an.play()})}
+if(c.k!=='r'&&c.l>0)window.addEventListener('resize',function(){var s=fit();if(Math.abs(s-S)<0.01*S)return;
+var t=an.currentTime,held=an.playState==='paused';an.cancel();S=s;P=c.p*S;go(ph);try{an.currentTime=t}catch(x){}if(held)an.pause()});
 });
 // A strip whose items each move on by its whole length once they have left (w): the strip slides one length, every item
 // that has gone past its start is queued behind the last, and the whole repeats, so it never jumps (ramp.com, 2026-12-12).

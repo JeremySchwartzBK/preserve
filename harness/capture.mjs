@@ -4637,7 +4637,9 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    // (With the strip's own length along its way, l: the copy's player scales the round where the strip's length follows
+    // the window's width. build.mjs TICKER_SCRIPT. PRESERVE_OFF=tickLength)
+    await page.evaluate(([s, c, len]) => { const e = document.querySelector(s), l = len && c.k !== 'r' ? Math.round(c.k === 'x' ? e.offsetWidth : e.offsetHeight) : 0; e.setAttribute('data-pv-tick', JSON.stringify(l > 0 ? { ...c, l } : c)); }, [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }, !ruleOff('tickLength')]);
     await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
@@ -4662,7 +4664,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
         let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
         if (!(c && c.k === me.k && c.p > 0 && Math.sign(c.v) === Math.sign(me.v) && Math.abs(c.v - me.v) <= Math.abs(me.v) * 0.05)) continue;
-        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}) })); n++; break;
+        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}), ...(c.l ? { l: c.l } : {}) })); n++; break;
       }
     }
     return n;
