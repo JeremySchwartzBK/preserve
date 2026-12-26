@@ -2420,7 +2420,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2449,6 +2449,15 @@ export async function scrollReveals(page) {
       // browser's own list is taken, as before; betterpetpro.com's "Get Started" underline came in on the live page and
       // was simply there in the copy, Webflow thread, 2026-12-25. PRESERVE_OFF=revealTrackSeen)
       const unseen = !e.__pvTr && seenTrack && lookOf(e).join('|') === e.__pvL0k && as.every((x) => +x.currentTime >= +x.effect.getTiming().duration / 2);
+      // A transition that waits before it shows anything (transition-delay: a reveal library's "delay" setting) is listed
+      // from the step that set it off, but its look only changes once the wait is over, and the frame-by-frame reading
+      // took where the part stood THEN as its start: with a quarter second's wait the page had gone on a fifth to half
+      // a window, so Kidznbaby's long closing text, set off with its top at mid-window, was recorded as starting at
+      // the window's top and stood unseen in the copy for half a screen of scrolling (missing-on-scroll on the phone,
+      // four copies running; Shopify working set, 2026-12-26). Where the part stands is held from the first step a
+      // transition is listed until it is recorded or the transition is gone, and the wait is kept as the entrance's
+      // own (st). Other platforms. PRESERVE_OFF=revealDelayTop
+      if (delayTop && !e.__pvTr) { if (as.length && e.__pvHoldT == null) e.__pvHoldT = tS; else if (!as.length && e.__pvHoldT != null) e.__pvHoldT = null; }
       if (trTrack && !unseen && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
@@ -2485,7 +2494,7 @@ export async function scrollReveals(page) {
       if (e.__pvGone) { if (getComputedStyle(e).display === 'none') return; e.__pvGone = false; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       if (e.__pvUnl) { if (!e.complete) return; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
-      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
+      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS: e.__pvHoldT != null ? e.__pvHoldT : tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
       const T = e.__pvTr;
       // (Ended, and watched a little longer: one that moves on again soon after is read on from there, an entrance in
       // parts; one still doing so four seconds on, as apear.nl's wheel does, word by word with a pause between, is a
@@ -2600,7 +2609,7 @@ export async function scrollReveals(page) {
       if (slowWide && !wide && ++nS === 10) { if ((performance.now() - wS) / 10 > 600) { wide = true; step = Math.round(step * 2.5); window.__pvRevealWide = step; } nS = 0; wS = performance.now(); }
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       if (lateToo && Math.round(y / step) % 6 === 0) lateHidden();
-      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
+      for (const e of els) if (!e.__pvRv && !e.__pvTr && e.__pvHoldT == null) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
       await frame(); all();
       // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
       // scroll on their own tick and draw the first frame on the next): past the three waits below, a step lasted two
@@ -2622,7 +2631,7 @@ export async function scrollReveals(page) {
     for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -7296,7 +7305,11 @@ export async function capture(url, outDir) {
     // per width, and Webflow's newer interactions, torn down at the change, never played again; Element451's footer
     // came in on the live page and was simply there in the copy, custom-built sites, 2026-12-23. lib.mjs nudgeSize)
     if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
+    // PV_DEBUG_RV=<selector>: for each matching part that got an entrance, where the recorder placed its start (f, from
+    // l to u, shares of the window up from its foot) and where the part stood when its class list first changed.
+    if (process.env.PV_DEBUG_RV) await page.evaluate(() => { const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; }; new MutationObserver((ms) => { for (const m of ms) { const e = m.target; (e.__pvDbgCls ||= []).length < 6 && e.__pvDbgCls.push(((innerHeight - lt(e)) / innerHeight).toFixed(3) + '@' + Math.round(scrollY) + '/' + innerHeight + ' ' + String(e.className).replace(m.oldValue || '', '+').slice(0, 40)); } }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true }); }).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (process.env.PV_DEBUG_RV) for (const l of await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.hasAttribute('data-pv-reveal')).map((e) => { const o = e.__pvRv || {}; return `${e.tagName}.${String(e.className).slice(0, 30)} f=${JSON.parse(e.getAttribute('data-pv-reveal')).f} l=${(+o.l).toFixed(3)} u=${(+o.u).toFixed(3)} st=${o.st} tt=${o.tt} cls=${JSON.stringify(e.__pvDbgCls || [])}`; }), process.env.PV_DEBUG_RV).catch(() => [])) console.log('RVDBG', prof, l);
     // Our marks so far are noted here and put back below, before the presses note them again: a site that splits its
     // headings again whenever the window changes size throws the words away with their entrance marks at the next of
     // our size nudges (Sapporo's .skew-up headings, Webflow: 39 entrances recorded, 16 saved; the words rose in on

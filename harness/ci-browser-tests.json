@@ -387,6 +387,7 @@
   {"name": "Lazy pictures waiting for their entrance off to the side are loaded", "file": "test-reveal-lazy-loaded.mjs", "secs": 10},
   {"name": "A start pose the site writes only as the entrance begins is taken from the next frames", "file": "test-reveal-pose-late.mjs", "secs": 15},
   {"name": "A change that leaves a part unseen is not kept as its entrance; the fade that follows is", "file": "test-reveal-still-unseen.mjs", "secs": 120},
+  {"name": "An entrance that waits before it shows starts where the page set it off", "file": "test-reveal-delay-top.mjs", "secs": 120},
   {"name": "A part already in a transition as the scroll step begins does not end it in an error", "file": "test-reveal-early-transition.mjs", "secs": 20},
   {"name": "A part still moving on its own after four seconds is not kept as an entrance", "file": "test-reveal-loop-left.mjs", "secs": 40},
   {"name": "Scroll steps are made longer on a page slow to draw", "file": "test-reveal-slow-steps.mjs", "secs": 90},
