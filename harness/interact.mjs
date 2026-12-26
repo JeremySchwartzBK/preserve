@@ -365,7 +365,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -545,7 +545,12 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // What sits at the top of the page goes first: the phone menu is the press a visitor needs most, and a page with
     // twenty review cards that each open a window used the whole time before its turn came (Tote Label, first Shopify
     // round, 2026-12-09). Every platform but Squarespace for now.
-    if (shop) { const top = (x) => (x.e.getBoundingClientRect().top + scrollY < 200 ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y));
+    // (A bar above the header, an offer or a notice, pushes the header down: Dune Security's phone menu button sat at
+    // 233 under a 197 px notice, was the seventeenth press in line, and the time was up before its turn; the menu did
+    // nothing in the copy (third Webflow clean test, 2026-12-26). A control in the page's header or navigation that
+    // lies in the upper half of the first window is at the top too. PRESERVE_OFF=pressHeadTop)
+    const atTop = (e) => { const y = e.getBoundingClientRect().top + scrollY; return y < 200 || (headTop && y < innerHeight * 0.5 && !!e.closest('header, nav, [role="banner"], [role="navigation"]')); };
+    if (shop) { const top = (x) => (atTop(x.e) ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y));
       // The limit takes the first three of each kind (same gesture, tag and class names) before any fourth: a page of
       // product cards that each listen for the pointer filled the list with 21 hovers of one kind, and a floating
       // "Reviews" tab that opens the store's reviews over the page, last in the markup, was never tried (Glacier PC
@@ -572,8 +577,8 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
       } else keep.splice(maxCand); }
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
-    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: x.e.getBoundingClientRect().top + scrollY < 200, pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets')]).catch(() => []);
+    return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
