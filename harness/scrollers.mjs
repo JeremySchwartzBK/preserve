@@ -14,7 +14,7 @@
 //              data-pv-scr-items on the element whose children are the items, when that is not the box itself
 //   build    SCROLLER_SCRIPT plays it back with the browser's own smooth scrolling.
 //   check    probeScrollArrows(page): the same finding on the live page and on the copy, for behavior.mjs.
-import { sleep, OVERLAY_SELECTORS, otherPlatform } from './lib.mjs';
+import { sleep, OVERLAY_SELECTORS, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // In the page: the boxes, and the buttons beside them that may be their arrows. Marks them data-pv-scq / data-pv-scb
@@ -303,7 +303,10 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       await page.evaluate(([i, x]) => { const e = document.querySelector(`[data-pv-scq="${i}"]`); const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; }, [i, at.x]).catch(() => {});
       if (x - at.x > 20 && ++hits >= (autos.has(i) ? 2 : 1)) { drags.add(i); break; }
     }
-    await page.mouse.move(0, 0);
+    // (Off the page where the pointer may rest there, lib.mjs parkPointer: the window's corner is over a site's top bar,
+    // and Kidznbaby's phone bar, pointed at from here on, stayed pinned at every depth: the recorder of what the bar does
+    // on scroll saw no change and the copy's bar scrolled away, three copies running, Shopify round 5, 2026-12-26.)
+    await parkPointer(page, 0, 0);
     if (backHome) await rowsHome(page, [...autos.keys()]);
     const arrows = Array.isArray(found) ? found : [];
     res.arrows = arrows.length; res.drag = drags.size; res.auto = autos.size;
@@ -354,7 +357,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       return out;
     }, [marks, [...drags], [...autos], curs]).catch(() => []);
   } finally {
-    if (backHome) { await page.mouse.move(0, 0).catch(() => {}); await rowsHome(page, autoIds); }
+    if (backHome) { await parkPointer(page, 0, 0); await rowsHome(page, autoIds); }
     await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } scrollTo(0, y); }, y0).catch(() => {});
   }
   return res;

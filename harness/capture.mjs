@@ -52,6 +52,27 @@ export function markPlayedVideos() {
 // that plays under the pointer and stops when it leaves is marked data-pv-vhov="1" with all its kind; the copy's
 // script (build.mjs VHOV_SCRIPT) does the same, and the film has no "autoplay" in the copy. At most four kinds are tried. The page is left scrolled where it was. Not on Squarespace until a site
 // check. Returns how many films were marked.
+// A box as wide as the window that cuts off what sticks out sideways can still be moved sideways by code, and bringing
+// a part to the middle of the window does just that when the part sits off to one side. The whole page then stands
+// some pixels to the left for the rest of the capture: on Kidznbaby's phone page a film in a row was brought to the
+// middle (hoverVideos), the page's clip box moved 39 px, the marker the store watches to pin its top bar left the
+// window for good, and the bar stayed pinned at every depth, so nothing was recorded for it and the copy's bar scrolled
+// away (three copies running, Shopify round 5, 2026-12-26). Such boxes, and the window, are put back.
+// Every platform but Squarespace. PRESERVE_OFF=sidewaysHome
+export async function sidewaysHome(page) {
+  if (!otherPlatform() || ruleOff('sidewaysHome')) return 0;
+  return page.evaluate(() => {
+    let n = 0;
+    if (scrollX) { scrollTo({ left: 0, top: scrollY, behavior: 'instant' }); n++; }
+    const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT); let c = 0;
+    for (let e = document.body; e && c < 4000; e = tw.nextNode(), c++) {
+      if (!e.scrollLeft || e.clientWidth < innerWidth * 0.9) continue;
+      if (!/hidden|clip/.test(getComputedStyle(e).overflowX)) continue;
+      const sb = e.style.scrollBehavior; e.style.scrollBehavior = 'auto'; e.scrollLeft = 0; e.style.scrollBehavior = sb; if (!e.getAttribute('style')) e.removeAttribute('style'); n++;
+    }
+    return n;
+  }).catch(() => 0);
+}
 export async function hoverVideos(page) {
   const kinds = await page.evaluate(() => {
     const kind = (v) => v.className + '|' + (v.parentElement ? v.parentElement.className : '');
@@ -92,6 +113,7 @@ export async function hoverVideos(page) {
     }, i).catch(() => 0);
   }
   await page.evaluate((y0) => { for (const v of document.querySelectorAll('video[data-pv-vhov-try]')) v.removeAttribute('data-pv-vhov-try'); scrollTo(0, y0); }, y0).catch(() => {});
+  await sidewaysHome(page);
   return marked;
 }
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
@@ -4022,6 +4044,10 @@ export async function scrollDirection(page) {
 // <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
 // inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
+  // What the bar does on scroll is read with the pointer on nothing (lib.mjs parkPointer): a bar pointed at can stay as
+  // it is at every depth (Kidznbaby's, with an earlier recorder's pointer left in the window's corner).
+  if (otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(300); }
+  if (await sidewaysHome(page)) await sleep(300);
   // Not on Squarespace, a state the site's code writes as a data attribute counts too (Horizon's header carries
   // data-sticky-state="inactive", "active" once the page has scrolled, and its solid background hangs off that: the copy's
   // header stayed see-through all the way down, measuring K14). It is noted as "@name=value" beside the class names.
@@ -4067,7 +4093,9 @@ export async function headerScroll(page) {
   }).catch(() => {});
   // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
   // a height read half way, "34.7px", is no state of the header.)
-  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); let r = await read(); if (!hgt) return r;
+  // (Where each step really came to is kept for the note below: a page that does not move when asked shows nothing.)
+  const trail = [];
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); if (trail.length < 8) trail.push([y, ...(await page.evaluate(() => [Math.round(scrollY), innerWidth, innerHeight, document.documentElement.scrollHeight, getComputedStyle(document.body).position + '/' + getComputedStyle(document.documentElement).position]).catch(() => []))]); let r = await read(); if (!hgt) return r;
     for (let k = 0; k < 5; k++) { await sleep(200); const r2 = await read(); const eq = JSON.stringify(r2) === JSON.stringify(r); r = r2; if (eq) break; } return r; };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
@@ -4135,6 +4163,7 @@ export async function headerScroll(page) {
   let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
     return { root: (h.tagName + '#' + h.id + '.' + String(h.className)).slice(0, 90), box: [Math.round(r.top), Math.round(r.width), Math.round(r.height)], parts: h.querySelectorAll('*').length, backDiffers: nb, gone: ng, found: nf, seen: nt, y: Math.round(scrollY), lock: getComputedStyle(document.documentElement).overflowY + '/' + getComputedStyle(document.body).overflowY }; },
     [top.filter((c0, i) => c0 && back[i] && cls(back[i]) !== cls(c0)).length, top.filter((c0, i) => c0 && steps.some(([, st]) => !st[i])).length, found.length, tok.length]).catch(() => undefined);
+  if (why) why.trail = trail;
   return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`), ...(why ? { why } : {}) };
 }
 
