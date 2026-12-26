@@ -6,6 +6,7 @@
   {"name": "A header whose inside changes on scroll: each part followed as itself, its written look too", "file": "test-header-scroll-same-parts.mjs", "secs": 15},
   {"name": "A header with no header tag that folds by heights its script writes is found by its place and its heights are kept", "file": "test-header-scroll-height.mjs", "secs": 150},
   {"name": "A marked part drawn again somewhere else keeps its marks, by kind, class names and label (Altos Labs phone menu)", "file": "test-capture-keep-marks-moved.mjs", "secs": 10},
+  {"name": "A formula of ours the browser refuses goes back to the site's own", "file": "test-own-css-refused.mjs", "secs": 10},
   {"name": "A var() inside a url() is left as written, and a style attribute is read as written (Framer logo and button)", "file": "test-own-css-var-in-url.mjs", "secs": 5},
   {"name": "Entrance animations that have ended stay ended in the own-styles photos (Labaton top bar)", "file": "test-own-css-entrance-ended.mjs", "secs": 10},
   {"name": "A lazy loader's spinner over a picture going away is not an entrance (New York Cares)", "file": "test-motion-loader-mark.mjs", "secs": 50},

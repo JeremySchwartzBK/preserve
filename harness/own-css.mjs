@@ -89,7 +89,22 @@ const IGNORE_ATTR = new Set(['style', 'startoffset', 'stroke-dashoffset', 'data-
 // formulas and @keyframes are carried over as written (renamed), as before 2026-10-20.
 const OWN_FORMS = process.env.PRESERVE_OWN_FORMS !== '0';
 const MATH = {};
-const val = (k, v) => (OWN_FORMS ? mathForm(k, v, MATH) : v);
+const PAIRS = new Map();   // every formula we rewrote: "property:ours" -> [property, ours, the site's]
+const val = (k, v) => { if (!OWN_FORMS) return v; const w = mathForm(k, v, MATH); if (w !== null && w !== v) PAIRS.set(`${k}:${w}`, [k, w, v]); return w; };
+// A formula in our form that the browser refuses, where it takes the site's own, goes back to the site's. A value the
+// browser refuses is dropped without a word: "Infinitypx" left every fully round corner of three stores square, and
+// the check, which looks for differences bigger than a dot or a pill, called two of them ready (Shopify working set,
+// 2026-12-26). PRESERVE_OFF=ownCssRefused
+export async function keepAccepted(page, css, pairs = PAIRS, report = {}) {
+  if (!pairs.size || ruleOff('ownCssRefused')) return css;
+  const bad = await page.evaluate((L) => L.filter(([k, w, v]) => !CSS.supports(k, w) && CSS.supports(k, v)), [...pairs.values()]).catch(() => []);
+  for (const [k, w, v] of bad) {
+    const parts = css.split(`${k}:${w}`);
+    css = parts.reduce((t, x, i) => t + (/^\s*([;}!]|$)/.test(x) && /(^|[;{\s])$/.test(parts[i - 1] || '') ? `${k}:${v}` : `${k}:${w}`) + x);
+  }
+  if (bad.length) report.refused = bad.slice(0, 20).map(([k, w, v]) => `${k}: ${w} (kept ${v})`);
+  return css;
+}
 const ser = (d) => d.map(([k, v, im]) => { const w = val(k, v); return w === null ? null : `${k}:${w}${im ? '!important' : ''}`; }).filter(Boolean).join(';');
 // A style attribute with its formulas in our own form.
 const serStyle = (t) => t.split(';').map((x) => { const i = x.indexOf(':'); if (i < 0) return x; const w = val(x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim()); return w === null ? null : `${x.slice(0, i).trim()}:${w}`; }).filter((x) => x !== null && x.trim()).join(';');
@@ -378,6 +393,7 @@ export async function relineVerify(url, file, layout) {
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
+  PAIRS.clear();
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
   if (relineFile(file, layout, report)) { const un = await relineVerify(`${base}/${layout}.html`, file, layout); if (un) { report.relined -= un; report.relineLeft = un; } }
@@ -1205,6 +1221,7 @@ async function layoutCss(base, stage, layout, report) {
     const loadable = (f) => [...f.matchAll(/url\(\s*["']?([^"')]+)/g)].some((m) => m[1].startsWith('data:') || (m[1].startsWith(base + '/') && fs.existsSync(path.join(stage, decodeURIComponent(m[1].slice(base.length + 1).split(/[?#]/)[0])))));
     report.fontFacesDropped = fontFaces.filter((f) => !loadable(f)).length;
     css = fontFaces.filter(loadable).join('\n') + '\n' + kfCss + css;
+    { const blank = await browser.newPage(); css = await keepAccepted(blank, css, PAIRS, report); await blank.close().catch(() => {}); }
     // Addresses: everything the stylesheet points at sits beside the page.
     css = css.split(base + '/').join('');
     css = iconFont(css, stage, report);
