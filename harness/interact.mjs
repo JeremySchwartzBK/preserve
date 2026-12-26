@@ -205,6 +205,30 @@ function changedIn(a, b, c, box) {
   return n / ((x1 - x0) * (y1 - y0));
 }
 
+// A control keeps no pointed-at look our presses left on it. SoccerMaxx's tabs slide a dark fill in as the pointer
+// comes and out as it goes; in a full capture two of its tab presses were noted as not undone and those two tabs were
+// saved solid black with their names unseen, while on a quiet machine the same presses left nothing behind
+// (Shopify working set, 2026-12-26). How each control and what is inside it was styled is noted before the first try;
+// at the end, with the pointer on nothing, one that is otherwise as it was (same classes, same state) has a leftover
+// style put back. One whose style moves by itself, before or after, is left alone. PRESERVE_OFF=controlsAtRest
+const noteRest = (page) => page.evaluate(async () => {
+  const inside = (c) => [c, ...c.querySelectorAll('*')].slice(0, 40).filter((e) => !e.closest('[data-pv-gi],[data-pv-scroll],[data-pv-gal-pick]'));
+  const state = (c) => ['class', 'disabled', 'aria-selected', 'aria-expanded', 'aria-pressed', 'aria-current'].map((a) => c.getAttribute(a)).join('|');
+  const at = () => new Map([...document.querySelectorAll('[data-preserve-ic]')].slice(0, 80).map((c) => [c, { s: state(c), in: inside(c).map((e) => [e, e.getAttribute('style')]) }]));
+  const one = at(); await new Promise((r) => setTimeout(r, 300));
+  for (const o of one.values()) o.in = o.in.filter(([e, v]) => e.getAttribute('style') === v);
+  window.__pvAtRest = { at: one, state };
+}).catch(() => {});
+const backToRest = (page) => page.evaluate(async () => {
+  const R = window.__pvAtRest; if (!R) return 0; window.__pvAtRest = null; const left = [];
+  for (const [c, o] of R.at) if (c.isConnected && R.state(c) === o.s) for (const [e, v] of o.in) if (e.isConnected && e.getAttribute('style') !== v) left.push([e, v, e.getAttribute('style')]);
+  if (!left.length) return 0; await new Promise((r) => setTimeout(r, 300));
+  let n = 0; for (const [e, v, now] of left) if (e.getAttribute('style') === now) { if (v == null) e.removeAttribute('style'); else e.setAttribute('style', v); n++; }
+  return n;
+}).catch(() => 0);
+
+const restRule = () => otherPlatform() && !ruleOff('controlsAtRest');
+
 // Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
@@ -257,7 +281,11 @@ export async function recordInteractions(page, prof, opts = {}) {
   // Ten times the time it is given to press (two minutes on a desktop, one on a phone), and never under five minutes.
   const capMs = opts.capMs ?? Math.max(300000, 10 * (opts.budgetMs ?? actsTime(prof)));
   const cap = (async () => { for (const t = Date.now(); !stop.done && Date.now() - t < capMs;) await sleep(Math.min(1000, capMs)); if (!stop.done) throw new Error(STALLED); })();
-  try { return await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]); }
+  try {
+    const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
+    if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
+    return out;
+  }
   finally { stop.done = true; await within(page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}), 5000); }
 }
 // Parts that answer the pointer through code that listens on the whole page (a site builder's "interactions": a card
@@ -622,6 +650,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
+  if (restRule()) await noteRest(page);
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   // Presses a capture before this one found to lead to another page for good (capture.mjs leftSkipPress), left out.

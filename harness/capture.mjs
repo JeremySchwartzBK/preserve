@@ -5908,7 +5908,7 @@ function afterCanvasStills() {
 // a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
-  const [n, kept] = await page.evaluate(async ([keep, marker]) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker, slots]) => {
     let i = 0; const kept = [];
     const tree = async (el) => {
       const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
@@ -5927,6 +5927,33 @@ export async function shadowStills(page, outDir, prof, info) {
       const html = (css ? '<style>' + css + '</style>' : '') + box.innerHTML;
       if (html.length > 40000 || /url\(|@import/i.test(html)) return null;
       return html;
+    };
+    // One whose tree cannot be kept, but which shows nothing of its own: only the page's content, put in a slot, with
+    // the rest unseen (Shopify's <shopify-account>, its account button on every newer store: the theme's own icon and
+    // "Account" in a plain button, and a sign-in window that stays shut). The slot is kept in a box laid out like the
+    // one it stands in. Photographed, it came out blank, and SoccerMaxx's phone bar had a gap where "Account" is
+    // (Shopify working set, 2026-12-26).
+    const slotted = (el) => {
+      const sr = el.shadowRoot; if (!sr) return null;
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+      const shown = [], own = (root) => {
+        for (const e of root.querySelectorAll('*')) {
+          if (e.tagName === 'SLOT' && root === sr && e.assignedElements().some(seen)) { shown.push(e); continue; }
+          if (e.tagName === 'SLOT' || /^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) continue;
+          if (e.parentElement && e.parentElement.closest('slot') && shown.includes(e.parentElement.closest('slot'))) continue;
+          const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+          if ((text || /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|OBJECT|EMBED)$/i.test(e.tagName)) && seen(e)) return true;
+          if (e.shadowRoot && seen(e) && own(e.shadowRoot)) return true;
+        }
+        return false;
+      };
+      if (own(sr) || !shown.length) return null;
+      const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
+      return shown.map((sl) => {
+        const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
+        const cs = getComputedStyle(box), r = box.getBoundingClientRect();
+        return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;
+      }).join('');
     };
     for (const el of document.querySelectorAll('*')) {
       // Custom elements whose drawing lives in a shadow root (open or closed): defined, sized, and no light-DOM content.
@@ -5951,12 +5978,13 @@ export async function shadowStills(page, outDir, prof, info) {
         const cs = getComputedStyle(el);
         if (cs.position === 'absolute' && (el.getAttribute('aria-hidden') === 'true' || cs.pointerEvents === 'none')) continue;
       }
-      const html = keep && !pinned ? await tree(el) : null;
+      let html = keep && !pinned ? await tree(el) : null;
+      if (html === null && keep && slots && !pinned) html = slotted(el);
       if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker')]);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
