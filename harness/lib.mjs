@@ -268,7 +268,12 @@ export const OVERLAY_SELECTORS = [
     // Any section named for announcements that is not one of the page template's own (the header group's or a fixed
     // one: Fjallraven Australia's #shopify-section-announcement, Spence's "...__announcement" in group-header).
     '.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])',
-    '[class*="omnisend-form"]', '[id*="omnisend"]', '.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
+    // (Klaviyo's forms were named here whole, which also took away the sign-up form a store places in its page, most
+    // often in the footer: Vino Disco's footer was saved with the heading "subscribe to our newsletter" and nothing
+    // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
+    // Its window-sized pop-up is named above for every platform, and a form pinned over the page is marked by
+    // markPromos; a form in the page's flow stays. PRESERVE_OFF=klaviyoInlineStays)
+    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
     '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
@@ -693,6 +698,13 @@ export function markPromos() {
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
   let n = 0;
+  // A Klaviyo form pinned over the page (a flyout in a corner, a bar along an edge, its teaser) is a pop-up; one in the
+  // page's flow is the store's own sign-up form and stays. Not on Squarespace, where they were never named.
+  if (!(window.Static && window.Static.SQUARESPACE_CONTEXT)) for (const e of document.querySelectorAll('.needsclick[class*="kl-private-reset-css"], [class*="klaviyo-form"]')) {
+    if (e.closest('[data-preserve-promo]')) continue;
+    let top = null; for (let a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') top = a; }
+    if (top && !holdsSiteWays(top)) { top.setAttribute('data-preserve-promo', ''); n++; }
+  }
   // A layer that opened by itself and takes every tap: whatever is under it can't be reached until it is dismissed (a
   // signup or prize pop-up an app adds, a consent wall). The dimmed-layer test below misses the ones whose outer box
   // is see-through with the backdrop inside it: Alia's "Try your luck" scratch card covered Besame Cosmetics' phone
