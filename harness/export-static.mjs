@@ -6,7 +6,7 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -626,6 +626,19 @@ for (const layout of ['desktop', 'mobile']) {
     }
   }
   for (const el of $('style').toArray()) $(el).text(await localizeCss($(el).text(), pageUrl));
+  // Sizes of a picture that hold it lying on its side are left out of its list (shown-picture.mjs dropSidewaysSizes).
+  // PRESERVE_OFF=sidewaysSizes
+  let sidewaysSizes = 0;
+  if (!ruleOff('sidewaysSizes')) {
+    const shapes = new Map();
+    const shape = async (u) => {
+      if (!/^a\/[\w.-]+\.(jpe?g|tiff?|webp|avif|heic)$/i.test(u || '')) return null;
+      if (!shapes.has(u)) shapes.set(u, await sharp(path.join(outRoot, site, u)).metadata().then((m) => { const noted = m.orientation >= 5 && m.orientation <= 8; return m.width && m.height ? { w: noted ? m.height : m.width, h: noted ? m.width : m.height, noted } : null; }).catch(() => null));
+      return shapes.get(u);
+    };
+    sidewaysSizes = await dropSidewaysSizes($, shape).catch(() => 0);
+    if (sidewaysSizes) console.log(`${layout}: ${sidewaysSizes} size(s) of pictures lying on their side left out`);
+  }
   // Frames saved as real content during capture (frames.mjs): the saved document in place of the widget's address.
   let framesSaved = 0;
   const frameAsset = (name, file) => {
