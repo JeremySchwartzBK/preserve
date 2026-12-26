@@ -114,6 +114,15 @@ const FIND = (start) => {
     }
     const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (back ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
+    // A dot drawn alone is an ornament, not a slide's dot: nothing a visitor would press (no button, link, role,
+    // label or pointer cursor) and no other dot beside it. Ravetree's labels are underlined with a line that ends in a
+    // 6 px dot (class "divider-element dot") which glides along as the label scrolls in; pressing it "moved 5% of
+    // the live page, nothing in the copy" and the copy was held for that alone (second Webflow clean test,
+    // 2026-12-26). PRESERVE_OFF=loneDot
+    if (kind === 'dot' && !window.__pvLoneDot && !says && !e.matches('button, a, [role], [aria-label], [tabindex], [onclick]') && s.cursor !== 'pointer') {
+      const cls = String(e.getAttribute('class') || ''), sibs = e.parentElement ? [...e.parentElement.children].filter((x) => x !== e && x.tagName === e.tagName && String(x.getAttribute('class') || '').split(/\s+/)[0] === cls.split(/\s+/)[0]) : [];
+      if (!sibs.length) continue;
+    }
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
     // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
@@ -219,6 +228,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('loneDot')) await f.evaluate(() => { window.__pvLoneDot = 1; }).catch(() => {});   // PRESERVE_OFF=loneDot
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       if (ruleOff('a11yToolControls')) await f.evaluate(() => { window.__pvA11yCtl = 1; }).catch(() => {});   // PRESERVE_OFF=a11yToolControls

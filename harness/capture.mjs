@@ -116,10 +116,19 @@ export async function hoverVideos(page) {
   await sidewaysHome(page);
   return marked;
 }
+// The films on the page, and the play buttons the site keeps hidden, as a visitor finds them on arriving: noted
+// before the capture's passes run (see settleHoverVideos and markPlayButtons). Other platforms.
+// PRESERVE_OFF=lateFilmsPlay
+export function noteFilmsAtRest() {
+  const at = window.__pvRestFilms = new Set();
+  for (const v of document.querySelectorAll('video')) for (const u of [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)]) if (u) at.add(u);
+  for (const b of document.querySelectorAll('button, [role="button"]')) if (b.style.display === 'none') b.__pvRestHid = 1;
+  return at.size;
+}
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
 export function settleHoverVideos(opt = true) {
   // (opt: whether playedSrcKept is on, or [that, whether playedSrcRefill is on]: page.evaluate hands over one value.)
-  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false;
+  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false, late = Array.isArray(opt) ? opt[2] : false;
   let n = 0;
   // A film the page built again after it was seen playing, and built without its file: a page drawn on the server
   // with an empty <source>, whose own script gives it its address once and not again when the framework builds the
@@ -153,6 +162,16 @@ export function settleHoverVideos(opt = true) {
     // 2026-12-24. The same name and class as the one taken out, too. PRESERVE_OFF=playedSrcKept)
     if (keepSrc && window.__pvPlayedSrc && (window.__pvPlayedSrc.get(v.currentSrc || v.src) || []).some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) continue;
     const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    // (Nor one the site put on the page after the visitor arrived, at an address no film had then: a site that loads
+    // each film as its card comes into view lets it start by its "autoplay" there and then, and the browser starts
+    // it only if it is still in view when it has loaded. Our passes brush every card of a row past the window
+    // faster than a film loads, so seven of Mini Mad Things' nine product films on a phone arrived out of view,
+    // never started, and were saved held, still under a play button, where a visitor moving along the row sees
+    // each one start; the check held the copy for "a video that plays on the live page doesn't", Shopify round 5,
+    // 2026-12-26. Such a film plays in the copy while it is in view: data-pv-vio="w", build.mjs VIO_SCRIPT.)
+    if (late && window.__pvRestFilms && (v.muted || v.hasAttribute('muted')) && ![v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)].some((u) => u && window.__pvRestFilms.has(u))) {
+      v.removeAttribute('autoplay'); v.setAttribute('data-pv-vio', 'w'); v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); n++; continue;
+    }
     v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
   return n;
@@ -537,7 +556,10 @@ export function markPlayButtons() {
     if (vs.length !== 1) continue;
     const v = vs[0];
     const kin = b.__pvKin; delete b.__pvKin;
-    if (v.controls || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    // (A film that plays while it is in view because it arrived late, settleHoverVideos, keeps its button: a press
+    // stops and starts it as on the live page. The button the site hid stays hidden there: the film plays by itself.)
+    const inView = v.getAttribute('data-pv-vio') === 'w';
+    if (v.controls || (v.hasAttribute('data-pv-vio') && !inView) || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
     if (!kin && (v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played'))) { if (b.className) later.push({ b }); continue; }
     const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
     let u; try { u = new URL(src, location.href); } catch { continue; }
@@ -549,6 +571,9 @@ export function markPlayButtons() {
     // button over the film's first picture, and without it the copy has nothing to press (all nine on Mini Mad Things'
     // phone page were saved with display none in their own style, 2026-12-25). It is shown again, and marked so the
     // stand-in hides it while the film plays. PRESERVE_OFF=playButtonShown (window.__pvNoPlayShown)
+    // (Nor is a button shown that the site already kept hidden when the visitor arrived, noteFilmsAtRest: the first
+    // two of the same nine films are on the page from the start, held still, with only their small button showing.)
+    if (b.style.display === 'none' && (inView || b.__pvRestHid)) { b.removeAttribute('data-pv-vplay'); continue; }
     if (!window.__pvNoPlayShown && b.style.display === 'none' && v.paused) { b.style.removeProperty('display'); if (!b.getAttribute('style')) b.removeAttribute('style'); b.setAttribute('data-pv-vplay', 'h'); }
     if (!out.includes(u.href)) out.push(u.href);
   }
@@ -1221,7 +1246,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1716,6 +1741,29 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
         if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      // A row that plays by itself, as the site plays it for a visitor: forwards, from its first card. The recorder
+      // comes to it after other passes have dragged it and pressed its arrows, and a slider that keeps going the way
+      // it was last sent then plays backwards while we watch, from wherever it stood: Little Big Bikes' row of cards
+      // on a phone was recorded as second card, first, sixth, fifth, and the copy opened one card along and played
+      // backwards (Shopify round 5, 2026-12-26). Where the slides are moved together sideways (the same parent, the
+      // first of them further left at every step but the one that wraps), the round is put in that order and turned
+      // to start where the first slide stands at the row's left. Other platforms. PRESERVE_OFF=timerOrder
+      if (timerOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const n = states.length, byPar = new Map();
+        els.forEach((e, i) => { if (e.parentElement && geos.some((q) => Math.abs(q[i][0] - geos[0][i][0]) > 1)) { const l = byPar.get(e.parentElement) || []; l.push(i); byPar.set(e.parentElement, l); } });
+        let kids = []; for (const l of byPar.values()) if (l.length > kids.length) kids = l;
+        if (kids.length >= 2) {
+          // Every slide by the same amount at every step: a strip moved whole, not slides that trade places.
+          const whole = geos.every((q) => kids.every((i) => Math.abs((q[i][0] - geos[0][i][0]) - (q[kids[0]][0] - geos[0][kids[0]][0])) <= 2));
+          const x = geos.map((q) => q[kids[0]][0]);
+          let up = 0, down = 0; for (let k = 0; k < n; k++) { const d = x[(k + 1) % n] - x[k]; if (d > 1) up++; else if (d < -1) down++; }
+          if (whole && up + down === n && (up === 1 || down === 1)) {
+            if (down === 1) { for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(1).reverse()); res.reversed = true; }
+            const xs = geos.map((q) => q[kids[0]][0]), k0 = xs.indexOf(Math.max(...xs));
+            if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; }
+          }
+        }
+      }
       const curOk = !!cObs && swapsOnly();
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
@@ -2057,7 +2105,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -7364,6 +7412,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
     if (otherPlatform() && !ruleOff('selfSteppingRows')) await page.evaluate(SELF_ROWS_ARM).catch(() => {});
+    if (otherPlatform() && !ruleOff('lateFilmsPlay')) await page.evaluate(noteFilmsAtRest).catch(() => {});
     // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
     // gives the live page (lib.mjs hideOverlays): a reveal library works out where each part comes in when it starts
     // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
@@ -7617,7 +7666,7 @@ export async function capture(url, outDir) {
     // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
     if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, [!ruleOff('likePlayedFilms'), otherPlatform() && !ruleOff('playedAddressFirst')]).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill'), !ruleOff('lateFilmsPlay')]).catch(() => 0);
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});

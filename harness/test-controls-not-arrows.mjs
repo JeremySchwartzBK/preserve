@@ -57,5 +57,15 @@ try {
   assert.deepEqual((await u.evaluate(FIND, 0)).map((c) => c.label), ['Show more'], 'the accessibility switch is not a control, "Show more" is');
   await u.setContent(ax); await u.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvA11yCtl = 1');
   assert.equal((await u.evaluate(FIND, 0)).length, 2, 'with the rule off the accessibility switch is a control again');
+  // A dot drawn alone under a label is an ornament; a row of dots, or one a visitor can press, is a control
+  // (Ravetree, 2026-12-26).
+  const dots = `<!doctype html><body><main><div class="tag" style="width:300px;height:120px"><div class="label-underline" style="position:relative;height:6px"><div class="divider-element dot" style="width:6px;height:6px;border-radius:3px;background:#000"></div></div></div>
+    <div class="slider" style="width:400px;height:200px"><div class="nav"><div class="slide-dot" style="width:10px;height:10px;display:inline-block"></div><div class="slide-dot" style="width:10px;height:10px;display:inline-block"></div></div></div>
+    <div class="hero" style="width:400px;height:200px"><div class="one dot" style="width:12px;height:12px;cursor:pointer"></div></div></main></body>`;
+  const v = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await v.setContent(dots); await v.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 3, 'the row of two dots and the dot with a pointer are controls, the ornament is not');
+  await v.setContent(dots); await v.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvLoneDot = 1');
+  assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 4, 'with the rule off the ornament is pressed as a dot again');
   console.log('ok');
 } finally { await b.close(); }
