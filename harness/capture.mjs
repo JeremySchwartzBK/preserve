@@ -3817,6 +3817,20 @@ export async function scrollLinked(page) {
   function travel(i) { const at = (m) => { const n = (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n.length === 16 ? [n[12], n[13]] : n.length === 6 ? [n[4], n[5]] : [0, 0]; }; const p = samples.map((s) => at(s[i][0])); return Math.max(...[0, 1].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k])))); }
   function fade(i, k = 1) { const o = samples.map((s) => s[i][k] || 0); return Math.max(...o) - Math.min(...o); }
   function close(v, w, tp, tm, to = 0.01, tb = 0.1) { return (v[0] === w[0] || (v[0] !== 'none' && w[0] !== 'none' && near(v[0], w[0], tp, tm))) && Math.abs(v[1] - w[1]) < to && Math.abs((v[2] || 0) - (w[2] || 0)) < tb && Math.abs((v[3] ?? -1) - (w[3] ?? -1)) < tp && Math.abs((v[4] ?? -1) - (w[4] ?? -1)) < tp && clipNear(v[6], w[6], Math.max(0.3, tp / 5)); }
+  // One whose readings swing back and forth along the page, down and up and down again, is on a timer, read at
+  // whatever point of its round each place happened to catch it: a breathing figure that grows and shrinks with
+  // holds between was seen settled at every place (each hold outlasted the wait), passed coming back up as "between
+  // its two ends", and was kept as tied to the scroll, so in the copy it moved only as the page scrolled and stood
+  // still at rest (soulsparitual.com's .ss-home-breath-inner, Webflow clean test, 2026-12-26). Four or more turns
+  // over the walk, each of some size, set it aside like any timer. Other platforms. PRESERVE_OFF=scrollBackForth
+  if (otherPlatform() && !ruleOff('scrollBackForth')) for (let i = 0; i < n; i++) {
+    if (timed.has(i)) continue;
+    const num = (v) => { if (!v) return null; const m = (v[0] || '').match(/-?[\d.e-]+/g); const t = m && m.length === 6 ? m.map(Number) : m && m.length === 16 ? [m[0], m[1], m[4], m[5], m[12], m[13]].map(Number) : [1, 0, 0, 1, 0, 0]; return [v[1], t[0], t[3], t[4] / 100, t[5] / 100]; };
+    const xs = samples.map((s) => num(s[i])).filter(Boolean); if (xs.length < 6) continue;
+    let turns = 0;
+    for (let q = 0; q < 5; q++) { let dir = 0; for (let k = 1; k < xs.length; k++) { const d = xs[k][q] - xs[k - 1][q]; if (Math.abs(d) < 0.03) continue; const sg = Math.sign(d); if (dir && sg !== dir) turns++; dir = sg; } }
+    if (turns >= 4) { timed.add(i); if (process.env.PV_DEBUG_SL) console.log('scrollLinked back and forth', i, turns); }
+  }
   const keep = [];
   if (process.env.PV_DEBUG_SL) console.log('scrollLinked', { n, timed: [...timed], once: [...once] });
   for (let i = 0; i < n; i++) {

@@ -111,6 +111,7 @@
   {"name": "A scroll-linked part hidden once its section is passed is still recorded", "file": "test-scroll-linked-hidden-after.mjs", "secs": 20},
   {"name": "A part that drifts as the page scrolls inside a gallery slide is recorded", "file": "test-scroll-linked-in-slide.mjs", "secs": 30},
   {"name": "Scroll effects: parts seen changing on the walk down are looked at first", "file": "test-scroll-linked-many.mjs", "secs": 60},
+  {"name": "A figure that breathes on a timer is not taken for a scroll effect", "file": "test-scroll-linked-back-forth.mjs", "secs": 150},
   {"name": "Letters of a kind past the sixty are recorded as the page scrolls", "file": "test-scroll-linked-alike-more.mjs", "secs": 30},
   {"name": "Scroll effects: named values that never change do not take the places first", "file": "test-scroll-linked-named-still.mjs", "secs": 60},
   {"name": "A part the site takes out while scrolling does not stop the scroll recorder", "file": "test-scroll-linked-part-removed.mjs", "secs": 60},
