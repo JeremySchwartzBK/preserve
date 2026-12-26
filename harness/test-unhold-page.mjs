@@ -40,6 +40,20 @@ try {
   assert.equal(await unholdPage(p), '', 'a pinned menu bar is not a held page');
   assert.equal(await p.evaluate(lockedPage), false, 'nor locked');
 
+  // Frozen late, four boxes down (Anduril: body > div > .Container > .ViewController > .PageView, pinned and shifted up
+  // by the site as a page change starts, 2026-12-26): found at six down; at three (the old depth) it is missed.
+  const deep = `<!doctype html><html><head><style>html,body{margin:0}section{height:1200px}</style></head>
+<body><div><div class="Container" style="position:relative;overflow:clip"><div class="ViewController"><div class="PageView"><section>${words}</section><section>${words}</section></div></div></div></div></body></html>`;
+  const freeze = () => p.evaluate(() => { const v = document.querySelector('.PageView'); v.style.position = 'fixed'; v.style.transform = 'translate3d(0px, -1500px, 0px)'; });
+  await p.setContent(deep); assert.equal(await scrollsTo(500), 500, 'deep: scrolls before the freeze'); await scrollsTo(0);
+  await freeze(); assert.equal(await scrollsTo(500), 0, 'frozen: the window does not scroll');
+  process.env.PRESERVE_OFF = 'heldDeeper';
+  assert.equal(await unholdPage(p), '', 'three boxes down: the frozen page box is missed');
+  delete process.env.PRESERVE_OFF;
+  assert.equal(await unholdPage(p), 'div.PageView', 'six down: the frozen page box is let go');
+  assert.equal(await scrollsTo(500), 500, 'and the window scrolls again');
+  assert.equal(await p.evaluate(() => document.querySelector('.PageView').getBoundingClientRect().top), -500, 'from the top of the page, not shifted');
+
   process.env.PRESERVE_OFF = 'unholdPage';
   await p.setContent(held);
   assert.equal(await unholdPage(p), '', 'switch off: left held');

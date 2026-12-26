@@ -463,7 +463,10 @@ export function findHeldPage() {
   if (!cannot) return '';
   const words = (b.innerText || '').length; if (words < 200) return '';
   let box = null;
-  for (const e of b.querySelectorAll('body > *, body > * > *, body > * > * > *')) {
+  // Looked for up to six boxes down: Anduril's PageView sits four down (body > div > .Container > .ViewController),
+  // past the three the first version looked through. (PRESERVE_OFF=heldDeeper for three.)
+  const deep = window.__pvHeldDepth || 6, sel = Array.from({ length: deep }, (_, i) => 'body' + ' > *'.repeat(i + 1)).join(', ');
+  for (const e of b.querySelectorAll(sel)) {
     if (e.closest('[data-preserve-promo]')) continue;
     const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
     const r = e.getBoundingClientRect(); if (r.width < vw * 0.8 || r.height < vh + 300) continue;
@@ -478,6 +481,7 @@ export const UNHOLD_CSS = 'html[data-pv-unheld],html[data-pv-unheld] body{overfl
 // PRESERVE_OFF=unholdPage. Other platforms only. -> what was let go, or ''.
 export async function unholdPage(page) {
   if (!otherPlatform() || ruleOff('unholdPage')) return '';
+  await page.evaluate((d) => { window.__pvHeldDepth = d; }, ruleOff('heldDeeper') ? 3 : 6).catch(() => {});
   const got = await page.evaluate(findHeldPage).catch(() => '');
   if (got) { await addStyle(page, UNHOLD_CSS); await sleep(300); }
   return got === 'already' ? '' : got;

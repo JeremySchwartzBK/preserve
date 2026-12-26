@@ -667,8 +667,14 @@ function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
 var gl=g.getBoundingClientRect(),W=gl.width||1,x=function(e){return e?e.getBoundingClientRect().left-gl.left:0};
 var own=els.map(function(e,j){if(!e)return false;e.style.transition='';var s=getComputedStyle(e);return (/transform|translate|left|all/.test(s.transitionProperty)&&parseFloat(s.transitionDuration)>0)||ownTo(i,j)});
-var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OF;e.style.translate=''}return x(e)});
-tr=function(e,j){if(!own[j])e.style.transition=OF};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
+// (A part the step hides goes on being drawn until the fade is over: our fade is written over the site's own, and a
+// slide whose step class sets "visibility: hidden" vanished at once, its fade unseen, while the next one was still
+// coming in. Betterment's hero showed bare background for most of each move, every round (the site's own rule holds
+// visibility back by the fade's length). Visibility given the same glide stays visible to the end of it, and comes
+// on at once for a part shown. window.__pvNoFadeVis switches it off.)
+var OV=window.__pvNoFadeVis?OF:OF+','+OF.replace(/^\s*opacity/,'visibility');
+var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OV;e.style.translate=''}return x(e)});
+tr=function(e,j){if(!own[j])e.style.transition=OV};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
 var ds=[];els.forEach(function(e,j){var d=af[j]-b4[j];if(e&&near(b4[j],j)&&near(af[j],j)&&Math.abs(d)>1&&Math.abs(d)<1.5*W)ds.push(d)});
 var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1:-1):1);ds=ds.filter(function(d){return (d<0)===(sg>0)});
 ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;var kc=cfg.sf&&!window.__pvNoKidsCarry;

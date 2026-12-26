@@ -7587,6 +7587,13 @@ export async function capture(url, outDir) {
       if (again.has(prof)) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
       info.errors.push(`${prof}: the site laid a refusal over its page during capture; captured again`); again.add(prof); profs.push(prof); await ctx.close(); continue;
     }
+    // A page held in place late is let go too, just before it is saved: a site that changes pages by script freezes
+    // its page as a change starts, pinning the whole page box to the window and shifting it up by how far the window
+    // was scrolled (Anduril's PageView: position fixed, translate3d(0, -4330px, 0), after one of our presses on a
+    // link), and nothing sets it back when the change is stopped. The desktop copy was saved so: it opened on its
+    // footer and could not be scrolled, and the check found eight parts empty (round 11, 2026-12-26). Other platforms
+    // only, as unholdPage. PRESERVE_OFF=heldLate.
+    if (!ruleOff('heldLate')) { const u = await unholdPage(page).catch(() => ''); if (u) (info.unheldLate ||= {})[prof] = u; }
     if (!ruleOff('fixedLayers')) (info.fixedLayers ||= {})[prof] = await page.evaluate((sels) => {
       const st = document.createElement('style'); st.textContent = sels.join(',') + '{display:none!important}'; document.head.appendChild(st);
       const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0; };
