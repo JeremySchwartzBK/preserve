@@ -497,6 +497,7 @@
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 90},
   {"name": "A passing server error is never saved as the copy: the page is asked for again, and a site that stays down stops the capture", "file": "test-capture-error-page.mjs", "secs": 120},
   {"name": "A film a loader emptied while off screen gets its address and file back", "file": "test-capture-emptied-video.mjs", "secs": 270},
+  {"name": "An emptied film gets back the address the browser played", "file": "test-capture-emptied-played.mjs", "secs": 3},
   {"name": "Films a loader plays only in the window play in the window in the copy", "file": "test-capture-films-in-window.mjs", "secs": 20},
   {"name": "A play button beside one film starts and stops it in the copy", "file": "test-capture-play-buttons.mjs", "secs": 30},
   {"name": "Films that play only under the pointer do so in the copy, and none starts by itself", "file": "test-capture-hover-videos.mjs", "secs": 25},
