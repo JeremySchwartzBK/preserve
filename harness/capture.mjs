@@ -2679,8 +2679,8 @@ export async function scrollReveals(page) {
 // browser's own animations as they start, and what the site's script restyles frame by frame, read every frame until it
 // holds still. Each one that ends where it settles becomes an animation our reveal script plays as the copy opens, with
 // its delay from when the page's content was ready. Only the first screen: what lies below is scrollReveals' to read.
-export const INTRO_INIT = () => {
-  if (window.top !== window) return;
+export const INTRO_INIT = (o) => {
+  if (window.top !== window) return; o = o || {};
   const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
   const R = window.__pvIntro = { done: false, by: new Map() };
   let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
@@ -2757,6 +2757,20 @@ export const INTRO_INIT = () => {
       if (now - T.last < 300 && now - T.t0 < 4000) continue;
       tracks.delete(e);
       if (now - T.t0 >= 4000) continue;  // still moving: looping motion, not an entrance
+      // The site setting its part's start pose at once and tweening it in from there a moment later (Webflow's
+      // interactions on Ravetree's phone hero: its two pictures put a width to the side in one frame, then turned and
+      // slid in over a second and a half). The set is not an opening: taken as one, the tween came after it had
+      // "settled" and read as a slideshow's next step, and the copy had the pictures simply there; or the opening
+      // started from the part in place and jumped to the side first. The set becomes the start, and a set alone, with
+      // nothing after it yet, only where the next move starts from. Other platforms only. PRESERVE_OFF=introPoseFirst
+      if (o.poseFirst) {
+        // (The first look is pushed twice, as the watch's first frame finds it new: same looks are passed over.)
+        const same = (x, y) => x.join('|') === y.join('|'); let j = 2; while (j < T.f.length && same(T.f[j][1], T.f[1][1])) j++;
+        if (T.f.length >= 2 && T.f[1][0] - T.f[0][0] <= 50 && !same(T.f[0][1], T.f[1][1])) {
+          if (j >= T.f.length) { e.__pvIn0 = L; continue; }
+          if (T.f[j][0] - T.f[j - 1][0] >= 100) { T.f.splice(0, j - 1); T.f[0][0] = T.f[1][0] - 16; T.t0 = T.f[0][0]; }
+        }
+      }
       const d = Math.max(16, T.last - T.t0), f = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
       const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
@@ -7173,7 +7187,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
