@@ -19,6 +19,16 @@ import { MORE_SCRIPT } from './load-more.mjs';
 export const VARIANTS = { 'frozen-opt': {} };
 
 // Server options per variant (see server.mjs).
+// Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
+// when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
+export function arrowsAtOpen($) {
+  let n = 0;
+  $('[data-pv-arrow0]').each((_, e) => { let was = null; try { was = JSON.parse($(e).attr('data-pv-arrow0')); } catch {} $(e).removeAttr('data-pv-arrow0'); if (!was || ruleOff('arrowsRestLook')) return;
+    for (const [a, v] of Object.entries(was)) { if (a === 'class' && v != null) { const keep = String($(e).attr('class') || '').split(/\s+/).filter((c) => /^(preserve-|pv-)/.test(c)); $(e).attr('class', [...String(v).split(/\s+/).filter(Boolean), ...keep].join(' ')); } else if (v == null) $(e).removeAttr(a); else $(e).attr(a, v); }
+    n++; });
+  return n;
+}
+
 export function serverVariants() {
   const fontSwap = (t, ct) => (/css/.test(ct) ? t.replace(/font-display:\s*(auto|block)/g, 'font-display:swap').replace(/@font-face\s*{(?![^}]*font-display)/g, '@font-face{font-display:swap;') : t);
   return Object.fromEntries(Object.entries(VARIANTS).map(([k]) => [k, { resizeImages: true, transformText: fontSwap }]));
@@ -3076,6 +3086,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
     // A page a smooth-scrolling library held in place, let go in the capture (lib.mjs unholdPage): let go here too.
     if ($('html[data-pv-unheld]').length && $('[data-pv-held]').length) $('head').append(`<style id="pv-unhold">${UNHOLD_CSS}</style>`);
+    arrowsAtOpen($);
     // A file's fingerprint (integrity="sha384-...", on every Webflow stylesheet) no longer matches once the addresses
     // inside the file point at the copy, and the browser then refuses the whole file: the copy came out with no
     // styles at all (Kelly Agency, Webflow round 0, 2026-12-09). The copy serves its own files; the fingerprint goes.

@@ -1210,7 +1210,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1479,6 +1479,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
       // Its arrows: all of them get the copy's player (a block can hold one pair per layout); the one on screen is used here.
       const nexts = [...new Set([...g.querySelectorAll(nSel), ...block.querySelectorAll(nSel)])], prevs = [...new Set([...g.querySelectorAll(pSel), ...block.querySelectorAll(pSel)])];
+      const ATTRS = ['disabled', 'aria-disabled', 'class'], arrow0 = new Map([...nexts, ...prevs].map((b) => [b, ATTRS.map((a) => b.getAttribute(a))]));
       // How each arrow stands before anything is pressed: whether it shows, and the display written on it (putArrowsRest).
       for (const b of [...nexts, ...prevs]) if (!b.__pvArrow0) b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
       // An arrow that both lists take (Flickity's "flickity-prev-next-button previous" and "... next": its shared class
@@ -2029,6 +2030,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         }
       }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
+      // Arrows the site switched off while we stepped (back at the first slide after our presses, Snøhetta's row
+      // marks its "previous" disabled and grey, and a disabled button takes no press in the copy) are noted with how
+      // they looked when the page opened (data-pv-arrow0; the site's code would switch them off again here, so the copy's
+      // build puts that look back), when the gallery is
+      // saved where it opened: a visitor there sees both arrows on (held-back custom sites, 2026-12-26). Arrows found
+      // later (above) and ones that are themselves stepped parts keep what they have. PRESERVE_OFF=arrowsRestLook
+      if (arrowLook && !res.turned) for (const [b, was] of arrow0) { if (moving.some((i) => els[i] === b || els[i].contains(b) || b.contains(els[i]))) continue;
+        if (ATTRS.some((a, k) => b.getAttribute(a) !== was[k])) { b.setAttribute('data-pv-arrow0', JSON.stringify(Object.fromEntries(ATTRS.map((a, k) => [a, was[k]])))); res.arrowRest = (res.arrowRest || 0) + 1; } }
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
       // Whether each arrow shows now, the gallery back where it is saved (putArrowsRest).
@@ -2037,7 +2046,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2353,7 +2362,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2383,7 +2392,12 @@ export async function scrollReveals(page) {
       // is not hidden in any way before it leaves. Not Squarespace until a site check. PRESERVE_OFF=revealGoneToo
       const gone = goneToo && e.style.display === 'none' && e.parentElement && e.parentElement !== document.body && ((e.style.transform && e.style.transform !== 'none') || (e.style.opacity !== '' && parseFloat(e.style.opacity) < 0.99));
       if (e.hasAttribute('data-preserve-rv')) continue;
-      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && (gone || !unloaded))) continue;
+      // (Nor too small to look at: a see-through part its own style holds at no width or height, to grow to its size as
+      // it shows. Think-e's small subtitle lines above each heading, Webflow interactions: opacity 0 and width 0 until
+      // the page reaches them, then faded in as they widened; simply there in the copy, an entrance held as lost on
+      // the phone, 2026-12-26. Not Squarespace until a site check. PRESERVE_OFF=revealShutToo)
+      const shut = shutToo && !gone && (e.style.width === '0px' || e.style.height === '0px') && parseFloat(e.style.opacity) < 0.05 && (e.textContent || '').trim() !== '';
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && (gone || !unloaded))) continue;
       if (gone) {
         if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
@@ -2415,7 +2429,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
@@ -2692,8 +2706,8 @@ export async function scrollReveals(page) {
 // browser's own animations as they start, and what the site's script restyles frame by frame, read every frame until it
 // holds still. Each one that ends where it settles becomes an animation our reveal script plays as the copy opens, with
 // its delay from when the page's content was ready. Only the first screen: what lies below is scrollReveals' to read.
-export const INTRO_INIT = () => {
-  if (window.top !== window) return;
+export const INTRO_INIT = (o) => {
+  if (window.top !== window) return; o = o || {};
   const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
   const R = window.__pvIntro = { done: false, by: new Map() };
   let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
@@ -2770,6 +2784,20 @@ export const INTRO_INIT = () => {
       if (now - T.last < 300 && now - T.t0 < 4000) continue;
       tracks.delete(e);
       if (now - T.t0 >= 4000) continue;  // still moving: looping motion, not an entrance
+      // The site setting its part's start pose at once and tweening it in from there a moment later (Webflow's
+      // interactions on Ravetree's phone hero: its two pictures put a width to the side in one frame, then turned and
+      // slid in over a second and a half). The set is not an opening: taken as one, the tween came after it had
+      // "settled" and read as a slideshow's next step, and the copy had the pictures simply there; or the opening
+      // started from the part in place and jumped to the side first. The set becomes the start, and a set alone, with
+      // nothing after it yet, only where the next move starts from. Other platforms only. PRESERVE_OFF=introPoseFirst
+      if (o.poseFirst) {
+        // (The first look is pushed twice, as the watch's first frame finds it new: same looks are passed over.)
+        const same = (x, y) => x.join('|') === y.join('|'); let j = 2; while (j < T.f.length && same(T.f[j][1], T.f[1][1])) j++;
+        if (T.f.length >= 2 && T.f[1][0] - T.f[0][0] <= 50 && !same(T.f[0][1], T.f[1][1])) {
+          if (j >= T.f.length) { e.__pvIn0 = L; continue; }
+          if (T.f[j][0] - T.f[j - 1][0] >= 100) { T.f.splice(0, j - 1); T.f[0][0] = T.f[1][0] - 16; T.t0 = T.f[0][0]; }
+        }
+      }
       const d = Math.max(16, T.last - T.t0), f = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
       const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
@@ -7222,7 +7250,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();

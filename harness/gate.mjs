@@ -54,6 +54,14 @@ export const heldStill = (liveM, copyM) => {
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
+// Lost entrances that sit in a cell next to one found moving by itself on the live page (keys in:<row>:<col>), taken
+// to be the same moving thing (see the call). -> the lost ones left.
+export const besideSelf = (lost, self) => {
+  const rc = (k) => { const m = /^in:(\d+):(\d+)$/.exec(k); return m ? [+m[1], +m[2]] : null; };
+  const near = (a, b) => !!(a && b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1);
+  return lost.filter((k) => ![...self].some((x) => near(rc(k), rc(x))));
+};
+
 export const LIMITS = {
   // Re-calibrated 2026-10-17 after the comparison started lining rows up (check.mjs diffPct): good copies of the six
   // test sites now differ by at most 3% (first screen) and 5% (whole page); kosa's misplaced stickers by 8-10% and 13-23%.
@@ -515,7 +523,15 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
             lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
             // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
             // something on a timer is not an entrance, however the looks fell.
-            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k)); }
+            // Only four are watched at a time (each look can take half a minute), and the rest used to stay as lost: a
+            // looping drawing spread over seven cells had four found moving by itself and the other three held as
+            // entrances (forghetti.com's phone, Webflow clean test, 2026-12-26). Now a lost part in a cell next to one
+            // found moving by itself goes with it, and up to eight more are watched. PRESERVE_OFF=entranceSelfAll
+            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k));
+              if (lost.length && self.size && !ruleOff('entranceSelfAll')) {
+                lost = besideSelf(lost, self);
+                if (lost.length) { const more = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 8))); lost = lost.filter((k) => !more.has(k)); }
+              } }
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
