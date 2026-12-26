@@ -605,6 +605,7 @@
   {"name": "An empty part the page takes out and makes anew while something opens is not the press replacing part of the page", "file": "test-acts-twin.mjs", "secs": 30},
   {"name": "A demo that plays itself in a loop (typed text, growing bar, counting figure, cards trading places) plays round in the copy", "file": "test-scenes.mjs", "secs": 50},
   {"name": "A slideshow the slider script plays is not also recorded as a self-playing scene", "file": "test-scenes-leave-carousel.mjs", "secs": 25},
+  {"name": "A headline that rolls every few seconds on the first screen is found as a scene", "file": "test-scenes-first-long.mjs", "secs": 60},
   {"name": "Going from one hover menu to the next closes the first", "file": "test-acts-hover-swap.mjs", "secs": 8},
   {"name": "Hover and press tests leave out parts that change by themselves (flora.ai header menus)", "file": "test-acts-app-page.mjs", "secs": 25},
   {"name": "Hover menus sharing one panel that the page hides after closing each open in the copy", "file": "test-acts-shared-panel-hidden.mjs", "secs": 25},

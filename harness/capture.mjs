@@ -5064,13 +5064,19 @@ export async function scenes(page, { surveyMs = 3400, quietMs = 1200, maxScreens
     W.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'], characterData: true, childList: true });
   });
   // First look: a screen at a time, what still changes by itself once arriving there has settled.
+  // (The first screen is watched for longer and never left early: a headline that rolls to its next word every five
+  // seconds or so was seen moving in that short look one time in four. Archtober's desktop word roller was found on
+  // the phone layout and missed on desktop, where the copy's headline stood still (Webflow thread, 2026-12-26). Other
+  // platforms only. PRESERVE_OFF=sceneFirstLong)
+  const firstLong = otherPlatform() && !ruleOff('sceneFirstLong');
   for (let i = 0, y = 0; i < maxScreens && y < H && Date.now() - t00 < budgetMs * 0.45; i++, y += vh) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(quietMs);
     // A screen where nothing at all changes by itself in the first 700 ms is left at once: most screens of most
     // pages, which then cost 1.9 s each and not 3.4 s.
     await page.evaluate(() => window.__pvSc.n.clear()); await sleep(700);
-    if (!await page.evaluate(() => { const W = window.__pvSc; return [...W.n.keys()].some((e) => e.isConnected && !W.skip(e)); }).catch(() => true)) continue;
-    await sleep(Math.max(0, surveyMs - quietMs - 700));
+    const long = firstLong && i === 0;
+    if (!long && !await page.evaluate(() => { const W = window.__pvSc; return [...W.n.keys()].some((e) => e.isConnected && !W.skip(e)); }).catch(() => true)) continue;
+    await sleep(Math.max(0, (long ? Math.max(surveyMs, 6500) : surveyMs) - quietMs - 700));
     await page.evaluate(() => {
       const W = window.__pvSc, vh = innerHeight;
       const act = [...W.n].filter(([e, n]) => n >= 3 && e.isConnected && !W.skip(e)).map(([e]) => e).filter((e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.bottom > 0 && r.top < vh; });
