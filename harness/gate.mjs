@@ -9,12 +9,12 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
-import { resizeCheck } from './resize.mjs';
+import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
-import { probeControls, compareControls } from './controls.mjs';
+import { probeControls, compareControls, liveGapsOver } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
@@ -44,10 +44,24 @@ export const heldStill = (liveM, copyM) => {
   // between the look's pictures (Mackage, phone, Shopify working set, 2026-12-23). PRESERVE_OFF=filmReachesIn
   // (On the live page the film may itself only reach into the square: both are then partly under one playing film.)
   const film = (k, m) => !ruleOff('filmReachesIn') && !!(m.overVideo || m.byVideo) && !!(copyM[k].byVideo || copyM[k].overVideo);
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m));
+  // Nor a square that a third-party frame reaches into which the copy keeps as a still picture, as every copy does
+  // (a visible add-on is frozen as it looked): the name of an episode sliding along a Spotify player was "a part
+  // that moves by itself on the live page and stays still", the one such part on Branchspace's phone page, in four
+  // rounds running (Webflow held-back set, 2026-12-26). A film playing there on the live page is still held: that
+  // is a film the capture should have saved as one. PRESERVE_OFF=frozenFrameMoves
+  const still = (k, m) => !ruleOff('frozenFrameMoves') && !m.overVideo && !!copyM[k].byStill;
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
+// Lost entrances that sit in a cell next to one found moving by itself on the live page (keys in:<row>:<col>), taken
+// to be the same moving thing (see the call). -> the lost ones left.
+export const besideSelf = (lost, self) => {
+  const rc = (k) => { const m = /^in:(\d+):(\d+)$/.exec(k); return m ? [+m[1], +m[2]] : null; };
+  const near = (a, b) => !!(a && b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1);
+  return lost.filter((k) => ![...self].some((x) => near(rc(k), rc(x))));
+};
+
 export const LIMITS = {
   // Re-calibrated 2026-10-17 after the comparison started lining rows up (check.mjs diffPct): good copies of the six
   // test sites now differ by at most 3% (first screen) and 5% (whole page); kosa's misplaced stickers by 8-10% and 13-23%.
@@ -112,7 +126,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
   const browsers = [await launch()]; if (together) browsers.push(await launch());
   // The page as the first-screen and whole-page pictures show it: scrolled through once, back at the top, promotions off.
   const settle = async (page) => {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     // The copy is never held to a bot check: this layout's live look is reported as missing instead.
     if (!(await pastBotWall(page, url, { waits: [8000, 20000] }))) throw new Error('the live page showed a bot check instead of the site');
@@ -509,7 +523,15 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
             lost = lost.filter((k) => entranceNear(live2.__entrances || {}, k) && [...again].some((x) => entranceNear({ [x]: 1 }, k)));
             // What is left is asked once more whether it moves by itself on the live page (check.mjs movesByItself):
             // something on a timer is not an entrance, however the looks fell.
-            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k)); }
+            // Only four are watched at a time (each look can take half a minute), and the rest used to stay as lost: a
+            // looping drawing spread over seven cells had four found moving by itself and the other three held as
+            // entrances (forghetti.com's phone, Webflow clean test, 2026-12-26). Now a lost part in a cell next to one
+            // found moving by itself goes with it, and up to eight more are watched. PRESERVE_OFF=entranceSelfAll
+            if (lost.length) { const self = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 4))); lost = lost.filter((k) => !self.has(k));
+              if (lost.length && self.size && !ruleOff('entranceSelfAll')) {
+                lost = besideSelf(lost, self);
+                if (lost.length) { const more = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 8))); lost = lost.filter((k) => !more.has(k)); }
+              } }
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
@@ -570,7 +592,10 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         info.controls = { ...(info.controls || {}), [prof]: { live: first.live, copy: first.copy } };
         let found = first.found;
         if (Object.values(found).some((l) => l.length)) {
-          const again = (await look()).found, key = (x) => x.detail;
+          // (Gaps mid-move are judged against the larger live reading of the two looks: controls.mjs liveGapsOver.)
+          const second = await look(), key = (x) => x.detail;
+          const again = { ...second.found, 'control-moves-differently': compareControls(liveGapsOver(first.live, second.live), second.copy, prof)['control-moves-differently'] };
+          found = { ...found, 'control-moves-differently': compareControls(liveGapsOver(second.live, first.live), first.copy, prof)['control-moves-differently'] };
           // The same finding on the second look; a press is judged by the same control, so its words match.
           found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
         }
@@ -637,7 +662,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       const off = [], resized = [];
       for (const [prof, rs] of Object.entries(info.resize)) for (const r of rs) {
         if (r.error) { warnings.push(`size check ${prof} ${r.width}px: ${r.error}`); continue; }
-        const n1 = r.liveNoise?.firstScreen?.pct || 0, n2 = r.liveNoise?.fullPage?.pct || 0;
+        const nz = widthNoise(r, info.liveSelfDiff?.[prof]), n1 = nz.firstScreen, n2 = nz.fullPage;
         if (r.firstScreen && r.firstScreen.pct > LIMITS.firstScreenDiffPct + n1) off.push(`${prof} at ${r.width}px: ${r.firstScreen.pct}% of the first screen differs from the live page (allowed ${+(LIMITS.firstScreenDiffPct + n1).toFixed(1)}%)`);
         if (r.fullPage && r.fullPage.pct > LIMITS.fullPageDiffPct + n2) off.push(`${prof} at ${r.width}px: ${r.fullPage.pct}% of the page differs from the live page (allowed ${+(LIMITS.fullPageDiffPct + n2).toFixed(1)}%)`);
         const n3 = r.liveNoise?.resized?.pct || 0;

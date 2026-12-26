@@ -103,6 +103,26 @@ assert.equal(recC.arrows, 2, `arrows pressed under a marked pop-up (${JSON.strin
 assert.equal(recC.drag, 1, 'the row is pulled under a marked pop-up');
 assert.deepEqual(await covered.evaluate(() => [getComputedStyle(document.getElementById('pop')).visibility, !!document.getElementById('pv-scroll-pass')]), ['visible', false], 'the pop-up is as it was afterwards');
 
+// The same where the pop-up's own styles say its parts are to be seen whatever holds them (an email app's reset writes
+// "visibility: visible" on each): with only the pinned holder marked, the form inside still filled the window and took
+// the mouse, and Vino Disco's product pictures, which follow a mouse pull on the live store, were saved as not
+// draggable (drag-lost, Shopify working set, 2026-12-26). Other platforms; PRESERVE_OFF=passHidesInside.
+{
+  const was = [process.env.PRESERVE_PLATFORM, process.env.PRESERVE_OFF];
+  const tryIt = async (off) => {
+    process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await pg.setContent(PAGE + '<div id="pop" data-preserve-promo role="dialog" style="position:fixed;inset:0;z-index:90000"><style>#pop form{visibility:visible;pointer-events:auto}</style><form style="position:absolute;inset:0;background:rgba(80,10,20,.9)"><input type="email"><button>Sign up</button></form></div>');
+    const r = await recordScrollers(pg); await pg.close(); return r;
+  };
+  try {
+    const on = await tryIt();
+    assert.equal(on.drag, 1, `the row is pulled under a marked pop-up whose parts insist on being seen (${JSON.stringify(on).slice(0, 200)})`);
+    const off = await tryIt('passHidesInside');
+    assert.equal(off.drag, 0, 'the rule off: the pull lands on the pop-up, as before');
+  } finally { for (const [k, v] of [['PRESERVE_PLATFORM', was[0]], ['PRESERVE_OFF', was[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+
 // A back arrow the theme takes out of the layout while the row rests at its start (Horizon's product rows: display
 // none until the row has moved) is found beside its forward arrow. Cranks & Coffee's rows went forward in the copy
 // and never back (2026-12-10).

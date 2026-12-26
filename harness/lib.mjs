@@ -133,6 +133,27 @@ export const PROFILES = {
 
 PROFILES['mobile-4g'].context = PROFILES.mobile.context;
 
+// The switches our browser starts with.
+export function launchArgs() {
+  const off = (process.env.PRESERVE_OFF || '').split(',');
+  // No JPEG XL: a recent Chromium asks picture hosts for it first (Accept: image/jxl, ...), hosts that have it send
+  // it (Shopify's did: 97 of Yellowbox's pictures, 16 of Glacier's), and the copy then holds pictures that Firefox,
+  // Edge and Chrome before 155 cannot draw (2026-12-25). With the format switched off the browser neither asks for it
+  // nor draws it, so what we save is what every visitor's browser shows, and the check sees a JPEG XL file left in a
+  // copy as those visitors do. PRESERVE_OFF=noJxl
+  const noJxl = off.includes('noJxl') ? '' : ',JXLImageFormat';
+  const args = [`--disable-features=HttpsUpgrades${noJxl}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  // Drawing waits for pictures. A browser draws a large picture a moment after the rest of the page (it fills the
+  // place in once the picture is decoded), and a photo taken in between has a bare place where the page shows the
+  // picture. On a busy machine the check's whole-page photo of Penny Skateboards' phone copy lost one or two promo
+  // pictures time after time: the copy was held three times for 14% of the page differing, and once for differing
+  // from itself at 1024 wide. The same step by hand, switch off and on in turn under load: blank three runs of
+  // three without it, whole seven of seven with it (Shopify round 5, 2026-12-25). Nothing about the page changes,
+  // only when its pictures are drawn. Not on Squarespace until a site check there. PRESERVE_OFF=photoWaitsPictures
+  if (otherPlatform() && !off.includes('photoWaitsPictures')) args.push('--disable-checker-imaging');
+  return args;
+}
+
 export async function launch() {
   // PRESERVE_BROWSER_ENV_PROXY=1 leaves the proxy to the browser's own reading of the environment: on a test machine
   // whose proxy, given explicitly, kept Elfsight's reviews widget from loading (Claude's cloud container, 2026-12-11;
@@ -143,7 +164,7 @@ export async function launch() {
   // Software WebGL: the runner has no GPU, and Chromium no longer falls back to software on its own, so canvas effects
   // (Squarespace's section backgrounds) never drew there and capture had nothing to keep (backbipoc, 2026-11-10).
   // PRESERVE_CHROMIUM: a browser other than Playwright's own (a dev machine whose Playwright browsers differ).
-  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: ['--disable-features=HttpsUpgrades', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ proxy, ...(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {}), args: launchArgs() });
   // Every platform but Squarespace for now: the page is told the kind of machine an ordinary visitor has (a phone for
   // our phone profile, a desktop computer otherwise), not the Linux server we run on. "Speed booster" apps switch off
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
@@ -247,7 +268,12 @@ export const OVERLAY_SELECTORS = [
     // Any section named for announcements that is not one of the page template's own (the header group's or a fixed
     // one: Fjallraven Australia's #shopify-section-announcement, Spence's "...__announcement" in group-header).
     '.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])',
-    '[class*="omnisend-form"]', '[id*="omnisend"]', '.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
+    // (Klaviyo's forms were named here whole, which also took away the sign-up form a store places in its page, most
+    // often in the footer: Vino Disco's footer was saved with the heading "subscribe to our newsletter" and nothing
+    // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
+    // Its window-sized pop-up is named above for every platform, and a form pinned over the page is marked by
+    // markPromos; a form in the page's flow stays. PRESERVE_OFF=klaviyoInlineStays)
+    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
     '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
@@ -672,6 +698,13 @@ export function markPromos() {
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
   let n = 0;
+  // A Klaviyo form pinned over the page (a flyout in a corner, a bar along an edge, its teaser) is a pop-up; one in the
+  // page's flow is the store's own sign-up form and stays. Not on Squarespace, where they were never named.
+  if (!(window.Static && window.Static.SQUARESPACE_CONTEXT)) for (const e of document.querySelectorAll('.needsclick[class*="kl-private-reset-css"], [class*="klaviyo-form"]')) {
+    if (e.closest('[data-preserve-promo]')) continue;
+    let top = null; for (let a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') top = a; }
+    if (top && !holdsSiteWays(top)) { top.setAttribute('data-preserve-promo', ''); n++; }
+  }
   // A layer that opened by itself and takes every tap: whatever is under it can't be reached until it is dismissed (a
   // signup or prize pop-up an app adds, a consent wall). The dimmed-layer test below misses the ones whose outer box
   // is see-through with the backdrop inside it: Alia's "Try your luck" scratch card covered Besame Cosmetics' phone
@@ -903,6 +936,60 @@ export function markPromos() {
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
   }
+  // An add-on's floating button drawn in the page itself: a chat bubble, an accessibility tool's button, a loyalty
+  // launcher, a "Reviews" tab on the window's side (Re:amaze on Yellowbox, iubenda on Premiata, Avada Joy on SoccerMaxx,
+  // Judge.me on Glacier; Shopify working set). Each opens a panel the add-on fetches when pressed, so it can never work
+  // in a copy, and a dead button pinned over every screen reads as broken; Jeremy decided 2026-12-24 that they are left
+  // out like marketing pop-ups. Known by where it comes from, not by a list of services: a small pinned box at a side
+  // or the bottom of the window, below the top of it, that is no part of the page's own layout (its place under <body>
+  // takes no room, or the platform marks it as an add-on's block), is not a link to a page, holds none of the site's
+  // ways around, and carries the name of a script the page loads from somewhere else (or says what such a tool says).
+  // Not on Squarespace until a site check there. PRESERVE_OFF=appButtons (the capture sets window.__pvNoAppBtn)
+  if (!SQS && !window.__pvNoAppBtn) {
+    const PLAIN = new Set(['button', 'widget', 'float', 'floating', 'fixed', 'wrapper', 'container', 'icon', 'left', 'right', 'bottom', 'launcher', 'trigger', 'only', 'default', 'base', 'root', 'main', 'open', 'close', 'closed', 'show', 'hide', 'hidden', 'visible', 'active', 'theme', 'shop', 'store', 'static', 'assets', 'asset', 'cdn', 'www', 'app', 'apps', 'api', 'web', 'site', 'page', 'pages', 'files', 'file', 'image', 'images', 'media', 'video', 'script', 'scripts', 'style', 'styles', 'font', 'fonts', 'shopify', 'webflow', 'google', 'googleapis', 'gstatic', 'googletagmanager', 'facebook', 'cloudfront', 'cloudflare', 'amazonaws', 'jsdelivr', 'unpkg', 'akamai', 'fastly', 'azureedge', 'website', 'global', 'modal', 'alert', 'content', 'section', 'block', 'item', 'link', 'text', 'label', 'header', 'footer', 'body', 'html', 'true', 'false', 'none', 'auto', 'custom', 'click', 'data', 'anchored', 'position', 'desktop', 'mobile', 'bundle', 'index', 'loader', 'embed', 'core', 'vendor', 'vendors', 'runtime', 'chunk', 'polyfill', 'polyfills', 'jquery', 'slider', 'swiper', 'player', 'popup', 'analytics', 'pixel', 'tracking', 'init', 'config', 'common', 'module', 'modules', 'lazy', 'load', 'icons', 'cart', 'menu', 'search', 'scroll', 'toggle', 'sound', 'cookie', 'cookies', 'point', 'points', 'inline', 'calculator']);
+    const words = (t) => String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !PLAIN.has(w));
+    const own = location.hostname.replace(/^www\./, '').split('.').slice(-2).join('.');
+    let outside = null;
+    const outsideNames = () => { if (outside) return outside; outside = new Set();
+      const urls = [...document.querySelectorAll('script[src],iframe[src],link[rel~="stylesheet"][href]')].map((x) => x.src || x.href);
+      try { for (const en of performance.getEntriesByType('resource')) if (/script|link|iframe|css/.test(en.initiatorType) || /\.(js|css)(\?|$)/.test(en.name)) urls.push(en.name); } catch { /* none */ }
+      for (const raw of urls) { let u; try { u = new URL(raw, location.href); } catch { continue; } if (!/^https?:$/.test(u.protocol)) continue;
+        const away = !(u.hostname === own || u.hostname.endsWith('.' + own));
+        if (away) for (const w of u.hostname.split('.').slice(0, -1)) for (const x of words(w)) outside.add(x);
+        // …and the file's own name, where the host's is too short to tell (static.joy.so/avada-joy.min.js, SoccerMaxx).
+        if (away && /\.js$/i.test(u.pathname)) for (const x of words(u.pathname.split('/').pop().replace(/\.[a-f0-9]{8,}\./i, '.'))) outside.add(x);
+        // The platform's own delivery network serves add-ons from a folder named for each (…/extensions/<id>/<name>/…).
+        const m = u.pathname.match(/\/extensions\/[^/]+\/([^/]+)\//); if (m) for (const x of words(m[1])) outside.add(x);
+      }
+      return outside; };
+    const SAYS = /\b(chat|live ?chat|messenger|accessibility|a11y|rewards?|loyalty)\b/i;
+    for (const e of document.querySelectorAll('body *')) {
+      const s = getComputedStyle(e); if (s.position !== 'fixed' || s.display === 'none') continue;
+      // One still waiting to be shown (BotPenguin's chat launcher on a Webflow site stays visibility:hidden for its
+      // first quarter minute, came in after the pop-ups were looked for and was saved as an entrance; Webflow working
+      // set, 2026-12-25) counts only by the name of an outside script, below. window.__pvNoAppBtnUnseen
+      const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
+      const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
+      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
+      if (!(r.left < 48 || innerWidth - r.right < 48 || innerHeight - r.bottom < 48) || r.top + r.height / 2 < innerHeight * 0.3) continue;
+      if ([...(e.matches('a[href]') ? [e] : []), ...e.querySelectorAll('a[href]')].some((a) => !/^(#|javascript:|$)/i.test(a.getAttribute('href').trim()))) continue;
+      if (e.querySelector('input,textarea,select,video,nav,form') || holdsSiteWays(e)) continue;
+      if (!(e.matches('button,[role="button"]') || e.querySelector('button,[role="button"],svg,img,a') || s.cursor === 'pointer')) continue;
+      let top = e; while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+      const ts = getComputedStyle(top);
+      if (!addOn && !(top === e || ts.position === 'fixed' || ts.position === 'absolute' || top.getBoundingClientRect().height < 4)) continue;
+      const names = new Set(); for (let a = e; a && a !== document.body; a = a.parentElement) for (const w of words((a.id || '') + ' ' + (a.getAttribute('class') || ''))) names.add(w);
+      for (const c of [...e.querySelectorAll('[id],[class]')].slice(0, 12)) for (const w of words((c.id || '') + ' ' + (c.getAttribute('class') || ''))) names.add(w);
+      const said = [e, ...e.querySelectorAll('[aria-label],[title]')].map((x) => (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).join(' ') + ' ' + (e.innerText || '').slice(0, 80);
+      const out = outsideNames();
+      const named = [...names].some((w) => out.has(w));
+      if (unseen ? !named : !(addOn || named || (SAYS.test(said) && (e.querySelector('iframe') || [...names].some((w) => SAYS.test(w)))))) continue;
+      e.setAttribute('data-preserve-promo', ''); e.setAttribute('data-pv-appbtn', ''); n++;
+    }
+  }
   // A chat service's launcher drawn in the page itself, with no frame (Glia's "Let's talk!" tab on B1 Bank's phone page:
   // pinned in the lower right, in the highest layer; pressing it opens the service's chat on the live page, and the
   // check held the copy because the press did nothing there; custom-built sites, round 5, 2026-12-23). A small pinned
@@ -958,9 +1045,15 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function canvasStillFill(style, cboxAttr, ptr) {
   if (ptr || !/position\s*:\s*absolute/.test(style || '')) return '';
   const cbox = (cboxAttr || '').split(',').map(Number);
-  if (!(cbox.length === 4 && cbox.every(Number.isFinite))) return ';left:0;top:0;width:100%;height:100%';
+  // (The picture is an <img> where the page had a <canvas>, so the site's rules for pictures now reach it. The usual
+  // "img { max-width: 100% }" squeezed Mobility Lab's phone hero, a canvas nearly four times as wide as its section,
+  // back to the section's width: the picture stood wholly off the left edge, and being loaded only when near the
+  // window, never loaded at all, so the copy's first screen was white (Webflow held-back sites, 2026-12-25). The box
+  // the canvas had is not held to those limits. PRESERVE_OFF=canvasStillLimits)
+  const free = ruleOff('canvasStillLimits') ? '' : ';max-width:none;max-height:none';
+  if (!(cbox.length === 4 && cbox.every(Number.isFinite))) return ';left:0;top:0;width:100%;height:100%' + free;
   const shift = /(^|;)\s*transform\s*:\s*(translate(3d|X|Y)?\([^()]*\)\s*)+(;|$)/i.test(style);
-  return `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%${shift ? ';transform:none' : ''}`;
+  return `;left:${cbox[0]}%;top:${cbox[1]}%;width:${cbox[2]}%;height:${cbox[3]}%${shift ? ';transform:none' : ''}${free}`;
 }
 
 // Is the page fetched before copying a lock screen asking for a password? Told by the lock screen's own marks, as
@@ -992,6 +1085,12 @@ export async function fullPageShot(page, opts = {}) {
     const on = () => { end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); }); };
     addEventListener('resize', on); window.__pvPhotoOff = () => { removeEventListener('resize', on); delete window.__pvPhotoOff; };
   }).catch(() => {});
+  // A picture marked to be decoded off the drawing path (decoding="async", which themes write on every picture) can be
+  // left out of a photo this tall: the browser drops what it had decoded as the drawing area grows and the photo is
+  // taken before the picture is ready again. One promo picture of Penny Skateboards' phone copy was blank in two
+  // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
+  // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
+  // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
   try {
     if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
     return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
@@ -1030,6 +1129,25 @@ export function isBotWall() {
     if (solid && t.length < 400 && AWAY.test(t)) return true;
   }
   return false;
+}
+// Opens an address for the quality check, and asks again when the site answers "busy, try later". A site that limits
+// how often it answers gave one of the check's looks at the live page its "429 Too Many Requests" page; the check
+// compared the copy with that page and held a copy that was right (the prover's ship check, 2026-12-25, gap row 293).
+// Capture has asked again on these answers since 2026-12-18; the check's looks never did. An answer of 429 or 5xx is
+// waited out and asked for again, three times at most (PRESERVE_ERROR_WAITS, as in capture); what the last try gave
+// is returned either way. PRESERVE_OFF=liveErrorReload
+export async function gotoSteady(page, url, opts = {}) {
+  let resp = await page.goto(url, opts);
+  if (ruleOff('liveErrorReload')) return resp;
+  const bad = (r) => !!r && (r.status() === 429 || r.status() >= 500);
+  const waits = process.env.PRESERVE_ERROR_WAITS ? process.env.PRESERVE_ERROR_WAITS.split(',').map(Number) : [5000, 15000, 30000];
+  for (const w of waits) {
+    if (!bad(resp)) break;
+    await sleep(w);
+    const r2 = await page.goto(url, opts).catch(() => null);
+    if (r2) resp = r2;
+  }
+  return resp;
 }
 // Waits out a bot check that lets a real browser through by itself, then tries the address again, spaced out. False
 // when the wall is still there: the caller must not save or compare what is on the page.
@@ -1294,4 +1412,14 @@ export function wbandCss(bands) {
     if (to !== '' && to !== undefined) out.push(`@media (min-width:${+to}px){${sel}{display:none!important}}`);
     return out.join('');
   }).join('');
+}
+
+// Stylesheets the copy loads after its first screen (export-static.mjs): the ones our first-screen step set to load
+// late (atf.mjs, they carry its onload) become stylesheets that switch on once fetched. With `ours`, a fetch-ahead
+// hint the site wrote itself, still not applied to the page when it was saved, is taken out instead of switched on.
+export function lateStyles($, ours) {
+  $('link[rel=preload][as=style]').each((_, el) => {
+    if (ours && !/this\.rel\s*=\s*['"]stylesheet/.test($(el).attr('onload') || '')) { $(el).remove(); return; }
+    $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'");
+  });
 }

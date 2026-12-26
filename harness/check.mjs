@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
@@ -167,7 +167,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
   const page = await ctx.newPage();
   const out = [];
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) await hideOverlays(page).catch(() => {});
     const h = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
@@ -337,6 +337,14 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
           // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
           r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
+          // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
+          // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
+          // reads as "drags". De Bildung Academie's hero takes no swipe at all on the live page and read "drags" there,
+          // twice, so the copy, which rightly stays put, was held (gallery-drag-broken; Webflow working set,
+          // 2026-12-25). On the live page a drag that seemed to work on a gallery not seen playing is timed three
+          // times more with no drag: a change then is the gallery's own, and the drag can't be judged.
+          // PRESERVE_OFF=dragStillWatch
+          if (!isCopy && r.drag === 'pass' && !r.autoplay && !ruleOff('dragStillWatch')) for (let k = 0; k < 3; k++) if ((await drag(true)) === 'pass') { r.drag = 'unknown'; r.selfTurns = true; break; }
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
@@ -397,18 +405,25 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   try {
     const page = await ctx.newPage();
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
-    const look = (r, c) => page.evaluate(([r, c, rows, cols]) => {
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
+    // Other platforms only, PRESERVE_OFF=selfCarried.
+    const carried = otherPlatform() && !ruleOff('selfCarried');
+    const look = (r, c) => page.evaluate(([r, c, rows, cols, carried]) => {
       const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, top = r * ch - scrollY, left = c * cw, m = {};
       for (const e of document.body.getElementsByTagName('*')) {
         const b = e.getBoundingClientRect(); if (b.bottom < top || b.top > top + ch || b.right < left || b.left > left + cw || b.width * b.height < 150 || b.width * b.height > innerWidth * innerHeight * 0.6) continue;
         const s = getComputedStyle(e); if (s.visibility === 'hidden') continue;
         e.__pvMk = e.__pvMk || ('m' + Math.random().toString(36).slice(2));
-        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate];
+        // (And what moves the boxes that hold it, a few up: a card carried along by an endless row keeps its own look
+        // while the row's transform changes. Such a card's sticker read as an entrance lost wherever the copy's row was
+        // elsewhere in its round, and was never found moving here; homeup.nl, Webflow clean test, 2026-12-26.)
+        let up = '';
+        if (carried) for (let a = e.parentElement, n = 0; a && a !== document.body && n < 8; a = a.parentElement, n++) { const t = getComputedStyle(a).transform; if (t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)') up += t; }
+        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate, up];
       }
       return m;
-    }, [r, c, MOTION_ROWS, MOTION_COLS]).catch(() => ({}));
-    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[3] !== b[3]) || Math.abs(a[2] - b[2]) > 0.3);
+    }, [r, c, MOTION_ROWS, MOTION_COLS, carried]).catch(() => ({}));
+    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && (a[3] !== b[3] || a[4] !== b[4])) || Math.abs(a[2] - b[2]) > 0.3);
     for (const key of keys) {
       const m = /^in:(\d+):(\d+)$/.exec(key); if (!m) continue;
       const r = +m[1], c = +m[2];
@@ -437,7 +452,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
     const LOOK = (arg) => {
-      const [below, replaced] = Array.isArray(arg) ? arg : [arg, true];
+      const [below, replaced, zeroAuto] = Array.isArray(arg) ? arg : [arg, true, false];
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       // The one picture that fills this part, if that is what it holds.
       const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
@@ -494,13 +509,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
         const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath, paStill,
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + (zeroAuto && c.top === '0px' ? 'auto' : c.top) + (zeroAuto && c.left === '0px' ? 'auto' : c.left) + c.clipPath, paStill,
           // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
           !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
-    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge')]).then((a) => new Map(a)).catch(() => new Map());
+    // (A part given position relative with no offsets where it had none, top and left going from auto to 0px, has not
+    // moved: Sendwave's Trustpilot widget, set so by its script as it loads and widened from its placeholder, read as
+    // sliding in on the phone in every round, 2026-12-26. Other platforms only. PRESERVE_OFF=placeAutoZero)
+    const zeroAuto = otherPlatform() && !ruleOff('placeAutoZero');
+    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge'), zeroAuto]).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
@@ -512,8 +531,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')},${zeroAuto}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await gotoSteady(page, url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
     // How long after the first look the second was taken (the page's own timer, late on a busy machine).
@@ -633,6 +652,26 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // Skydiving Club, 2026-12-13).
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
       for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      // A line of the copy that holds a stand-in for a contact detail (scrub.py: an address becomes "123 Main Street",
+      // a phone number "(555) 555-0100", an email "name@yourcompany.com") is as long as the stand-in, not as the
+      // owner's words: DGDM's footer address reached the right edge on the live phone page and stopped at two thirds
+      // in the copy, and the cell past its end read as "shows on the live page, empty in the copy" in two rounds
+      // running (Webflow held-back set, 2026-12-25). The cells such a line covers, taken as far as the part it sits
+      // in goes, count as shown in the copy. PRESERVE_OFF=shownByStandIn
+      if (isCopy && !ruleOff('shownByStandIn')) {
+        const lines = await page.evaluate(() => { const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+          while ((n = w.nextNode()) && out.length < 40) { if (!/123 Main Street|Anytown|@yourcompany\.com|555\D{0,3}555\D{0,3}01\d\d/.test(n.nodeValue)) continue;
+            let e = n.parentElement; while (e && e !== document.body && /^inline/.test(getComputedStyle(e).display)) e = e.parentElement; if (!e || e === document.body) continue;
+            const r = e.getBoundingClientRect(); if (!(r.width > 2 && r.height > 2 && r.height < 400 && r.bottom > 0 && r.top < innerHeight)) continue;
+            // (A line that is only as wide as its words: as far as the part it sits in goes, where the owner's words could reach.)
+            let a = e.parentElement, k = 0, x1 = r.right; while (a && a !== document.documentElement && k++ < 5) { const q = a.getBoundingClientRect(); if (q.width > r.width + 2) { x1 = Math.max(x1, q.right); break; } a = a.parentElement; }
+            out.push({ x0: r.left, y0: r.top, x1, y1: r.bottom }); }
+          return out; }).catch(() => []);
+        for (const bl of cells) if (!out.__shown[bl.key] && lines.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0)) out.__shown[bl.key] = true;
+      }
+      // Where the copy shows a third-party frame as the still picture it was saved as (embed-still.mjs).
+      const stills = !isCopy ? [] : await page.evaluate(() => [...document.querySelectorAll('.preserve-embed-still, .preserve-embed-blank')].map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 8 && r.height > 8 && r.bottom > 0 && r.top < innerHeight).map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }))).catch(() => []);
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
@@ -641,6 +680,8 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const prev = out[bl.key];
         if (!prev || frac > prev.frac) out[bl.key] = { moving: frac >= MOTION_MIN || onVideo, frac: +frac.toFixed(3), at: bl.at, ...(onVideo ? { overVideo: true } : {}), ...(byVideo || prev?.byVideo ? { byVideo: true } : {}) };
         else if (byVideo && !prev.byVideo) out[bl.key] = { ...prev, byVideo: true };
+        // (And a cell that a third-party frame saved as a still picture reaches into, in the copy: see gate.mjs heldStill.)
+        if (isCopy && out[bl.key] && !out[bl.key].byStill && stills.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.2 * bl.w * bl.h)) out[bl.key] = { ...out[bl.key], byStill: true };
       }
       // Parts the copy takes round on a timer as the site did (timed-parts.mjs): between the two pictures of a look the
       // round passes one stop, and which cells that changes depends on the stop. The copy starts its round when it
@@ -659,9 +700,20 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // and the copy was held as frozen there (2026-12-23). Slideshow by slideshow: where one is seen turning in any
       // cell it covers, all the cells it covers count. PRESERVE_OFF=selfPlayCells
       if (isCopy && !ruleOff('selfPlayCells')) {
-        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].filter((e) => { try { const c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); return !!(c && (c.autoplay || c.auto)); } catch { return false; } }).map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
+        const shows = await page.evaluate(() => [...document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')].map((e, n) => { let c = null; try { c = JSON.parse(e.getAttribute('data-pv-swiper') || e.getAttribute('data-pv-gal')); } catch {} return [e, n, c]; }).filter(([, , c]) => !!(c && (c.autoplay || c.auto))).map(([e, n, c]) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom, n, ms: +(c.autoplay || c.auto) || 0 }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2)).catch(() => []);
         for (const m of shows) {
           const over = cells.filter((bl) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h);
+          // One that turns less often than the looks can show (three pictures 2 s apart, a change needed between each
+          // pair): a slideshow that moves on every 4 s can only be seen moving in them by chance, or, on the live page,
+          // by its opening as the page loads; the copy's opens still and turns once in the window, and Snøhetta's hero
+          // row was held as frozen though it stepped like the live one (custom-built held-back set, 2026-12-25). Such
+          // a one is watched for a turn of its own, up to its rhythm and a second and a half more: if our player moves
+          // it on, its cells count as moving. PRESERVE_OFF=slowSelfPlayWatch
+          const slow = m.ms > MOTION_GAP_MS * 1.5 && !ruleOff('slowSelfPlayWatch') && over.length && !over.some((bl) => out[bl.key]?.moving);
+          if (slow && await page.evaluate(async ([n, ms]) => { const e = document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')[n]; if (!e) return false; let k = 0; const mo = new MutationObserver((r) => { k += r.length; }); const its = e.querySelectorAll('[data-pv-gi],.swiper-slide,.swiper-wrapper'); if (!its.length) return false; for (const x of its) mo.observe(x, { attributes: true, attributeFilter: ['class', 'style'] }); const t = performance.now(); while (!k && performance.now() - t < Math.min(ms, 9000) + 1500) await new Promise((r) => setTimeout(r, 100)); mo.disconnect(); return k > 0; }, [m.n, m.ms]).catch(() => false)) {
+            for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true, slowTurn: true };
+            continue;
+          }
           if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
         }
       }
@@ -834,7 +886,7 @@ export async function probeStuck(browser, url, profileName) {
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await hideOverlays(page).catch(() => {});
     await page.mouse.move(0, 0);
@@ -988,7 +1040,7 @@ export async function probePhoneMenu(browser, url) {
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await hideOverlays(page).catch(() => {});
     return (await tapPhoneMenu(page)).state;
@@ -1010,13 +1062,19 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) consoleErrors.push(m.text().slice(0, 160)); });
   const out = { url, profile: profileName, spots: {} };
   await ctx.addInitScript(ANCHOR);
+  // Loads of a new document only: an address changed in place (history.replaceState) is no reload. Oscar Health's
+  // copy keeps a small owner script that writes a key into the address on opening, and the copy was failed as "keeps
+  // reloading itself" and never looked at (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=reloadsByLoad
   let navs = 0;
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) navs++; });
+  if (!ruleOff('reloadsByLoad')) { const cdp = await ctx.newCDPSession(page).catch(() => null);
+    if (cdp) { await cdp.send('Page.enable').catch(() => {}); const top = (await cdp.send('Page.getFrameTree').catch(() => null))?.frameTree?.frame?.id;
+      cdp.on('Page.navigatedWithinDocument', (e) => { if (!top || e.frameId === top) navs--; }); } }
   // Spots of one finding that land on the same place in a block are one spot, so no marker hides under another.
   const near = (a, b) => a.blockId === b.blockId && Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;
   const spot = (code, list) => { for (const p of list || []) { const cur = out.spots[code] || []; if (cur.length < 3 && !cur.some((q) => near(p, q))) out.spots[code] = [...cur, p]; } };
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 60000 });
   } catch (e) { out.loadError = String(e.message).split('\n')[0]; }
   await sleep(4000);
   // A page that keeps reloading itself (a copy flipping between its phone and computer layouts) can't be checked.
@@ -1146,6 +1204,8 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   // end, and a whole-page picture draws pinned and sticky parts where the window last was, so Margaret Rajic's sticky
   // green panel and pinned header showed at the bottom of the copy and the page read as 18% different.
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(600);
+  // Debug knob: how one part and the parts holding it stand as the whole-page picture is taken.
+  if (process.env.PV_DEBUG_FULL_SEL) console.log('check full', profileName, JSON.stringify(await page.evaluate((sel) => { const o = []; for (let e = document.querySelector(sel); e && e !== document.documentElement; e = e.parentElement) { const c = getComputedStyle(e), r = e.getBoundingClientRect(); o.push([e.tagName + '.' + String(e.className).slice(0, 30), c.opacity, c.visibility, c.display, Math.round(r.width) + 'x' + Math.round(r.height), e.getAnimations().map((a) => a.playState + ':' + Math.round(a.currentTime)).join(','), e.tagName === 'IMG' ? [e.complete, e.naturalWidth, (e.currentSrc || '').slice(-20)] : (e.getAttribute('style') || '').slice(0, 60)]); } return o; }, process.env.PV_DEBUG_FULL_SEL).catch((e) => String(e))));
   await fullPageShot(page, { path: `${shotPrefix}-full-${profileName}.png` }).catch(() => {});
 
   // Mobile menu or desktop dropdown.

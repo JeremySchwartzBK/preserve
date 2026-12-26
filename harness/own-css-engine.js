@@ -126,11 +126,13 @@
         if (t === 'CSSContainerRule') { walk(r.cssRules, base, [...conds, ['container', r.containerName || '', r.containerQuery || '']], layer, parent); continue; }
         if (t !== 'CSSStyleRule' && t !== 'CSSNestedDeclarations') continue;
         const ds = decls(r.style).map(([n, v, i]) => [n, absUrls(v, base), i]);
+        // (Variables a rule sets, kept for parts drawn through <use> only: see spriteParts.)
+        const cs = window.__ocSpriteVars ? customs(r.style) : [];
         const pos = order++;
         // Declarations after nested rules (or inside a nested @media) belong to the enclosing rule's selector.
         const own = t === 'CSSNestedDeclarations' ? (parent ? [parent] : []) : splitTop(r.selectorText, ',').map((x) => nest(x, parent));
         if (t === 'CSSStyleRule' && r.cssRules && r.cssRules.length) walk(r.cssRules, base, conds, layer, own.join(', '));
-        if (!ds.length) continue;
+        if (!ds.length && !cs.length) continue;
         for (const sel of own) {
           const pm = sel.match(PSEUDO_EL);
           let pseudo = '', baseSel = sel;
@@ -140,7 +142,7 @@
           baseSel = baseSel.trim() || '*';
           if (/[>+~]\s*$/.test(baseSel)) baseSel += '*';
           const dynamic = DYNAMIC.test(baseSel);
-          RULES.push({ sel: dynamic ? atRest(baseSel) : baseSel, raw: baseSel, pseudo, spec: specNum(spec(sel)), order: pos, layer, ds, conds, dynamic, hover: /:hover(?![\w-])/.test(baseSel) });
+          RULES.push({ sel: dynamic ? atRest(baseSel) : baseSel, raw: baseSel, pseudo, spec: specNum(spec(sel)), order: pos, layer, ds, cs, conds, dynamic, hover: /:hover(?![\w-])/.test(baseSel) });
         }
       }
     };
@@ -231,12 +233,26 @@
     }
     return LONGHANDS.get(name);
   }
+  // A "both sides" setting written by direction (padding-inline, margin-block, inset-inline and their -start and -end)
+  // is dead once a later declaration sets both of the sides it stands for: the browser does not list the sides among
+  // what "padding" sets by name, so "padding-inline: var(--page-padding)" stayed beside the more specific
+  // "padding: 0 12.5px" that overrules it. Harmless at the width captured, but where the variable changes at another
+  // width only the dead one was written again, after the live one: Hikeep's Deals banner stood 960 px wide in a
+  // 1920 px window where the live store's is 1375 (own-stylesheet-mismatch 1.9% at 1920 on four copies running,
+  // Shopify working set, 2026-12-26). Other platforms (window.__ocSidesOver, set by own-css.mjs).
+  const BY_DIR = /^(padding|margin|inset)-(inline|block)(-start|-end)?$/;
+  function sidesOf(k) {
+    const m = BY_DIR.exec(k); if (!m) return null;
+    const pair = m[2] === 'inline' ? ['left', 'right'] : ['top', 'bottom'];
+    return m[1] === 'inset' ? pair : pair.map((x) => `${m[1]}-${x}`);
+  }
   function cascade(list) {
     const m = new Map(), imp = new Map();
     for (const r of list) for (const [name, v, important] of r.ds) {
       const tgt = important ? imp : m;
       if (SH_ALSO[name]) for (const k of SH_ALSO[name]) tgt.delete(k);
       const ls = longhands(name);
+      if (window.__ocSidesOver && ls) for (const k of [...tgt.keys()]) { const sd = sidesOf(k); if (sd && sd.every((x) => ls.has(x))) tgt.delete(k); }
       for (const k of [...tgt.keys()]) if ((ls ? ls.has(k) : k.startsWith(name + '-')) && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
       tgt.delete(name); tgt.set(name, v);
     }
@@ -306,6 +322,33 @@
   // come out as the same file.
   const steadyPx = (v) => v.replace(/(\d+\.\d{4,})px/g, (_, n) => +(+n).toFixed(3) + 'px');
 
+  // Variables as a rule sets them ("--x: value"), as written.
+  function customs(style) {
+    const out = [];
+    for (const d of splitTop(style.cssText, ';')) { const i = d.indexOf(':'); if (i < 0) continue; const name = d.slice(0, i).trim(); if (name.startsWith('--')) out.push([name, d.slice(i + 1).trim().replace(/\s*!\s*important\s*$/i, '')]); }
+    return out;
+  }
+  // Parts that are drawn only where a <use> points at them (an icon sheet: <symbol>s, or a <g id> that <use
+  // href="#id"> names). Such a part takes its variables from the place it is used, not from where it is written: Loox
+  // draws each review star from one sheet, and "[data-lx-fill=full]{--lx-rating-percent:100%}" on the star that uses
+  // it decides how much of the filled shape shows. Filled in where the sheet is written, the variable read as unset,
+  // and every star in The Essential's copy was an empty outline (Shopify round 5, 2026-12-26). For these parts the
+  // rules keep their var() and the variables they set themselves, and each place that uses the sheet is given the
+  // values of the variables the sheet reads from outside. Other platforms (window.__ocSpriteVars, set by
+  // own-css.mjs). -> Map(part -> the id'd part <use> names)
+  function spriteParts() {
+    const by = new Map(), uses = new Map();
+    if (!window.__ocSpriteVars) return { by, uses };
+    for (const u of document.querySelectorAll('use')) {
+      const h = u.getAttribute('href') || u.getAttribute('xlink:href') || ''; if (h[0] !== '#' || h.length < 2) continue;
+      const root = document.getElementById(h.slice(1)); if (!root || !root.namespaceURI || !/svg/.test(root.namespaceURI)) continue;
+      if (!uses.has(root)) { uses.set(root, []); for (const e of [root, ...root.querySelectorAll('*')]) if (!by.has(e)) by.set(e, root); }
+      uses.get(root).push(u);
+    }
+    return { by, uses };
+  }
+  const VAR_NAMES = /var\(\s*(--[\w-]+)/g;
+
   function capture() {
     if (!RULES) collect();
     const els = [...document.querySelectorAll('[data-pz]')];
@@ -318,13 +361,34 @@
       for (const e of hits) { const o = byEl.get(e); if (!o || (cq && !containerOk(e, r.conds))) continue; (o[r.pseudo] ||= []).push(r); }
     }
     const out = {};
+    const SP = spriteParts(), needs = new Map();
     for (const [e, o] of byEl) {
       const res = {};
+      const root = SP.by.get(e);
       for (const ps in o) {
-        const d = cascade(o[ps].sort(cmpNormal));
+        const list = o[ps].sort(cmpNormal), d = cascade(list);
+        // (A part of an icon sheet whose rules read variables: as written, with the variables it sets itself.)
+        const own = root && !ps ? new Map(list.flatMap((r) => r.cs || [])) : null;
+        if (own && (own.size || d.some(([, v]) => v.includes('var(')))) {
+          const set = needs.get(root) || needs.set(root, [new Set(), new Set()]).get(root);
+          for (const k of own.keys()) set[1].add(k);
+          for (const v of [...d.map((x) => x[1]), ...own.values()]) for (const m of v.matchAll(VAR_NAMES)) set[0].add(m[1]);
+          res[ps] = [...[...own].map(([k, v]) => [k, v, false]), ...filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v), i])];
+          continue;
+        }
         if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, steadyPx(v.includes('var(') ? resolveVars(e, ps, v, k) : v), i]);
       }
       out[e.getAttribute('data-pz')] = res;
+    }
+    // Each place that uses such a sheet: the variables the sheet reads and does not set itself, at their values
+    // there. (A sheet used only from inside another sheet hands its needs on to that one.)
+    for (let g = 0, more = true; g < 4 && more; g++) { more = false;
+      for (const [root, [want]] of needs) for (const u of SP.uses.get(root) || []) { const up = SP.by.get(u); if (!up || up === root) continue;
+        const set = needs.get(up) || needs.set(up, [new Set(), new Set()]).get(up); for (const k of want) if (!set[0].has(k)) { set[0].add(k); more = true; } } }
+    for (const [root, [want, has]] of needs) for (const u of SP.uses.get(root) || []) {
+      if (SP.by.has(u) || !u.hasAttribute('data-pz')) continue;
+      const cs = getComputedStyle(u), res = out[u.getAttribute('data-pz')] ||= {}, mine = (res[''] ||= []);
+      for (const k of want) { if (has.has(k) || mine.some((x) => x[0] === k)) continue; const v = cs.getPropertyValue(k).trim(); if (v) mine.push([k, v, false]); }
     }
     return out;
   }
@@ -442,6 +506,12 @@
       // variables by "width < 50em"; neither was seen, so its hero at 1,024 wide took the wide layout (Webflow round 1, 2026-12-10).
       const add = (t) => {
         for (const m of t.matchAll(/(min|max)-width:\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === 'min' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
+        // The screen's width asked for by its old name (min-device-width: 370px): in the windows our looks are read in
+        // and in a phone's browser it is the window's width, so it switches a rule just as min-width does. It was not
+        // seen as a switch, 360 to 373 were read as one range from a window 373 wide, and Yellowbox's sale labels sat
+        // 3 px higher in the copy than on the live store below 370 (5.4% of the page at 360, copy held; Shopify working
+        // set, 2026-12-25). Other platforms (window.__ocDeviceWidth, set by own-css.mjs).
+        if (window.__ocDeviceWidth) for (const m of t.matchAll(/(min|max)-device-width:\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === 'min' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
         for (const m of t.matchAll(/(?<![\w-])width\s*(<=|>=|<|>)\s*([\d.]+)(px|em|rem)/g)) s.add(m[1] === '<' || m[1] === '>=' ? Math.ceil(px(m[2], m[3])) : Math.floor(px(m[2], m[3])) + 1);
         for (const m of t.matchAll(/([\d.]+)(px|em|rem)\s*(<=|>=|<|>)\s*width(?![\w-])/g)) s.add(m[3] === '>' || m[3] === '<=' ? Math.ceil(px(m[1], m[2])) : Math.floor(px(m[1], m[2])) + 1);
         for (const m of t.matchAll(/(min|max)-aspect-ratio:\s*([\d.]+)(?:\s*\/\s*([\d.]+))?/g)) { const w = +m[2] / (+m[3] || 1) * innerHeight; s.add(m[1] === 'min' ? Math.ceil(w) : Math.floor(w) + 1); }

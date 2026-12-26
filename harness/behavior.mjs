@@ -16,7 +16,7 @@
 //   scroll    { key: { idle, scrolled } }   sections and the header: change after scrolling, lined up on the section
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle } from './lib.mjs';
+import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, addStyle, gotoSteady } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
@@ -118,7 +118,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
   const out = { animated: {}, videos: [], hover: {}, drag: {}, arrows: {}, scroll: {}, back: {}, at: {} };
   const remember = (at) => { if (at?.blockId && !out.at[at.blockId]) out.at[at.blockId] = at; };
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
@@ -176,9 +176,21 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const s0 = await shot(page); await sleep(1200); const s1 = await shot(page);
       const v = await page.evaluate(videoState, [i, !ruleOff('filmTakesPointer')]).catch(() => null);
       if (!v) continue;
+      // A film the page starts only once it comes into view (a theme's own watcher, the file fetched then) can need
+      // longer than this look gives it, and how long differs from one visit to the next: Yellowbox's four phone films
+      // read playing/not playing differently on the live page and the copy while all of them play on both (Shopify
+      // working set, 2026-12-25). One that has not moved yet is given up to four more seconds, on both sides alike.
+      // PRESERVE_OFF=filmSlowStart
+      if (!v.playing && !v.dead && !ruleOff('filmSlowStart')) {
+        for (let k = 0; k < 8 && !v.playing; k++) {
+          await sleep(500);
+          v.playing = await page.evaluate((i) => { const el = document.querySelector(`video[data-pv-vid="${i}"]`); return !!el && !el.paused && !el.ended && el.currentTime > +el.dataset.pvT0 + 0.3; }, i).catch(() => false);
+        }
+        if (v.playing) v.slow = 1;
+      }
       // A video that plays while nothing in its place on screen changes is covered, whatever covers it (a still with
       // pointer-events:none doesn't show up under the pointer).
-      v.screenChanged = r3(changed(s0, s1, box));
+      v.screenChanged = r3(changed(s0, v.slow ? await shot(page) : s1, box));
       if (v.playing && !v.hiddenBy && v.screenChanged < 0.003) v.hiddenBy = 'something drawn over it';
       out.videos.push(v); remember(v.at);
     }
@@ -197,6 +209,19 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const dx = Math.round(vw * 0.3), dy = Math.round(vh * 0.3);
       await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
       const fol = (await small()).filter(([i, x, y]) => p1.has(i) && Math.abs(x - p1.get(i)[0] - dx) < 40 && Math.abs(y - p1.get(i)[1] - dy) < 40).map(([i]) => i);
+      // The two looks are matched by the part itself, not by its place in the page's list of parts: a page that adds or
+      // drops a part between the looks (a slideshow moving on, a late add-on) shifts every later place, and among a few
+      // thousand small parts one always sits about as far from another as the mouse moved. SoccerMaxx's live page was
+      // read as having something that follows the mouse, its copy was not, and nothing on either follows it (Shopify
+      // working set, 2026-12-25). PRESERVE_OFF=followersBySelf
+      if (!ruleOff('followersBySelf')) {
+        await page.mouse.move(Math.round(vw * 0.3), Math.round(vh * 0.3), { steps: 6 }); await sleep(700);
+        await page.evaluate(() => { const M = window.__pvFol = new Map(); for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200) M.set(e, [r.left + r.width / 2, r.top + r.height / 2]); } });
+        await page.mouse.move(Math.round(vw * 0.6), Math.round(vh * 0.6), { steps: 6 }); await sleep(700);
+        out.followers = await page.evaluate(([dx, dy]) => { const M = window.__pvFol || new Map(); delete window.__pvFol; const F = [];
+          for (const [e, [x0, y0]] of M) { if (!e.isConnected) continue; const r = e.getBoundingClientRect(); if (!(r.width > 2 && r.height > 2 && r.width < 200 && r.height < 200)) continue; if (Math.abs(r.left + r.width / 2 - x0 - dx) < 40 && Math.abs(r.top + r.height / 2 - y0 - dy) < 40) F.push(e); }
+          let n = 0; for (const e of F) { if (F.some((o) => o !== e && o.contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, [dx, dy]).catch(() => 0);
+      } else
       out.followers = await page.evaluate((ids) => { const all = document.querySelectorAll('body *'); let n = 0; for (const i of ids) { const e = all[i]; if (!e || ids.some((j) => j !== i && all[j] && all[j].contains(e))) continue; e.style.setProperty('visibility', 'hidden', 'important'); n++; } return n; }, fol);
       await page.mouse.move(0, 0);
       // Videos hidden while the mouse sweeps, as for the scroll pictures below: a video that held still while the probe
@@ -216,7 +241,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           blocks = await blocksOnScreen(page); t0 = await blockTops(page); base = await shot(page);
           const t1 = await blockTops(page); if (!t1.some((t, i) => Math.abs(t - t0[i]) > 0.5)) break; await sleep(700);
         }
-        await sleep(600); const idleShot = await shot(page);
+        // The waiting picture is read the same way as the pointer's: a block the page carried while we waited (the same
+        // slideshow above it changing height) is compared where it went, and a picture taken while the page was still
+        // moving is taken again. Compared in place, every block under such a slideshow read as "moves by itself" on a
+        // screen where the change fell inside the wait and was dropped from the hover results; where it fell so on
+        // every screen the pass came back empty (test-behavior-page-shift on the slow test machines, twice running,
+        // 2026-12-25). PRESERVE_OFF=idleFollowsShift
+        await sleep(600); let idleShot, ti = null;
+        if (ruleOff('idleFollowsShift')) idleShot = await shot(page);
+        else for (let k = 0; k < 3; k++) {
+          const ta = await blockTops(page); idleShot = await shot(page);
+          const tz = await blockTops(page); if (!tz.some((t, i) => Math.abs(t - ta[i]) > 0.5)) { ti = tz; break; } await sleep(500);
+        }
         const best = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -227,14 +263,20 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
           // shapes read as reacting to the mouse on the live page only, 2026-12-21) is compared where it went, not
           // where it was. A picture taken while the page was still moving tells nothing and is passed over.
-          const tb = await blockTops(page);
-          const sh = await shot(page);
-          const ta = await blockTops(page);
+          // Such a picture is taken again, twice at most, with the mouse where it is: on a page that shifts often one
+          // place of the grid may be the only one over a part that answers the mouse, and passing it over lost the
+          // hover altogether (the test for the waiting picture read 0 on the slow test machines, 2026-12-25).
+          // PRESERVE_OFF=idleFollowsShift
+          let tb = await blockTops(page);
+          let sh = await shot(page);
+          let ta = await blockTops(page);
+          for (let k = 0; k < 2 && !ruleOff('idleFollowsShift') && ta.some((t, i) => Math.abs(t - tb[i]) > 0.5); k++) { await sleep(450); tb = await blockTops(page); sh = await shot(page); ta = await blockTops(page); }
           if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
           blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
         }
-        for (const b of blocks) {
-          const idle = changed(base, idleShot, b);
+        for (const [bi, b] of blocks.entries()) {
+          const dyI = ti ? Math.round((ti[bi] ?? t0[bi]) - (t0[bi] ?? 0)) : 0;
+          const idle = changed(base, idleShot, b, 0, Math.abs(dyI) > 1 ? dyI : 0);
           if (idle > 0.01) continue; // moves by itself: probeMotion's job
           if (out.hover[b.id] == null || best[b.id] > out.hover[b.id]) { out.hover[b.id] = r3(best[b.id]); remember(b.at); }
         }
@@ -245,7 +287,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
 
     // 4. Drag: strips and carousels, dragged from right to left across their middle. Clicks after the drag are
     // swallowed, so a drag that ends on a link doesn't leave the page.
-    const strips = await page.evaluate((max) => {
+    const strips = await page.evaluate(([max, filmBox]) => {
       const re = /carousel|slider|swiper|slick|flickity|splide|glide|user-items-list|reel|marquee|gallery-strip/i;
       const MAPS = '.gm-style,.sqs-block-map,.ps-block-map,.leaflet-container,.mapboxgl-map,iframe[src*="google.com/maps"]';
       const seen = new Set(), list = [];
@@ -254,6 +296,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         const s = getComputedStyle(e);
         const scrolls = e.scrollWidth > e.clientWidth + 40 && /hidden|auto|scroll|clip/.test(s.overflowX);
         if (!scrolls && !re.test(e.className?.toString() || '')) continue;
+        // Not a box that only holds a film or a picture cut to fit it: the copy's stand-in for a background film (a
+        // poster and a video where the live page has the player's frame) is a little wider than its box, so the box
+        // "scrolled" in the copy alone, came first in its block and was dragged there in place of the slideshow
+        // further down that the live page's drag had moved: onboard.nl held as drag-lost on both layouts with a
+        // slideshow that drags (third Webflow clean test, 2026-12-26). PRESERVE_OFF=dragFilmBox
+        if (filmBox && scrolls && !re.test(e.className?.toString() || '') && e.children.length && [...e.children].every((c) => /^(IMG|VIDEO|IFRAME|PICTURE|CANVAS)$/.test(c.tagName))) continue;
         // Not one that is hidden or lies off to the side of the window (a closed menu drawer's list of links): the
         // drag would land on whatever part of the page is there instead, and be counted for the drawer's block
         // (a Horizon store's header "moves when dragged", Shopify measuring K6).
@@ -266,13 +314,20 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         if (list.length >= max) break;
       }
       return list;
-    }, MAX_DRAG);
+    }, [MAX_DRAG, !ruleOff('dragFilmBox')]);
     for (let i = 0; i < strips.length; i++) {
       const box = await page.evaluate(async (i) => { const e = document.querySelector(`[data-pv-strip="${i}"]`); e.scrollIntoView({ block: 'center' }); await new Promise((s) => setTimeout(s, 900)); const r = e.getBoundingClientRect(); return { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), w: Math.round(Math.min(r.width, innerWidth - Math.max(0, r.left))), h: Math.round(Math.min(r.height, innerHeight - Math.max(0, r.top))) }; }, i).catch(() => null);
       if (!box || box.w < 100 || box.h < 50) continue;
+      const cy = box.y + box.h / 2;
+      // With a mouse the pointer is still on the part when the drag ends, and what the part does under a resting
+      // pointer (a product card showing its second picture and a "quick view" button) is its hover, not a drag.
+      // SoccerMaxx's product grid, which takes no drag on the live page either, read as "moves when dragged" for that
+      // and its copy was held as drag-lost (Shopify working set, 2026-12-25). The pointer rests where the drag will
+      // end before the pictures it is compared with are taken, so only what the drag itself moves is left.
+      // PRESERVE_OFF=dragRestsFirst
+      if (profileName !== 'mobile' && !ruleOff('dragRestsFirst')) { await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 4 }); await sleep(900); }
       const a = await shot(page); await sleep(1300); const b = await shot(page);
       const idle = changed(a, b, box);
-      const cy = box.y + box.h / 2;
       // A page a little wider than the phone's screen (Detour Coffee's is 6 px too wide, Shopify round 1) slides
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
@@ -327,7 +382,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     await page.keyboard.press('Escape').catch(() => {}); await sleep(400);
     if (!covered0 && await covered()) {
       out.reloaded = true;
-      await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+      await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
       await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
       if (!isCopy) { await page.evaluate(markPromos).catch(() => 0); await hideOverlays(page).catch(() => {}); }
       await addStyle(page, 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}');
@@ -434,7 +489,9 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
       // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
       const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
-      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir };
+      // (And whether it holds any part recorded as turning with the scroll's direction, wherever it sits.)
+      const dirAny = await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir, dirAny };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -582,5 +639,13 @@ export function compareBehavior(live, copy, layout) {
   // down the page, so a header that turns with the direction is away at both depths. With topBarHeld's platforms.
   // PRESERVE_OFF=topBarStays
   if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
+  // A bar the live page shows near its top and takes away further down (the stock Shopify bar: gone going down, back
+  // going up) reads as "any" above, so a copy that keeps it showing all the way down passed: Tote Label's phone copy,
+  // whose recorder had dropped the bar's turn, showed its logo and menu over every screen and nothing was found
+  // (Shopify round 5, seen by eye 2026-12-25). Two screens down, after the same jump on both sides, the live page
+  // holds no bar and the copy does. Not where the copy holds a part recorded as turning with the scroll's direction:
+  // such a bar answers the way the page is scrolled, and after this one jump the copy's can still show where the live
+  // one has gone, though under a wheel both hide alike (Hikeep, round 5). PRESERVE_OFF=topBarStaysDown
+  else if (otherPlatform() && !ruleOff('topBarStays') && !ruleOff('topBarStaysDown') && live.top && live.top.tall && live.top.any && live.top.down === false && copy.top?.held && copy.top.down && copy.top.tall && !copy.top.dirAny) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window two screens down the copy, where the live page has taken its bar away` });
   return lost;
 }

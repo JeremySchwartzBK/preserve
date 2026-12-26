@@ -52,6 +52,27 @@ export function markPlayedVideos() {
 // that plays under the pointer and stops when it leaves is marked data-pv-vhov="1" with all its kind; the copy's
 // script (build.mjs VHOV_SCRIPT) does the same, and the film has no "autoplay" in the copy. At most four kinds are tried. The page is left scrolled where it was. Not on Squarespace until a site
 // check. Returns how many films were marked.
+// A box as wide as the window that cuts off what sticks out sideways can still be moved sideways by code, and bringing
+// a part to the middle of the window does just that when the part sits off to one side. The whole page then stands
+// some pixels to the left for the rest of the capture: on Kidznbaby's phone page a film in a row was brought to the
+// middle (hoverVideos), the page's clip box moved 39 px, the marker the store watches to pin its top bar left the
+// window for good, and the bar stayed pinned at every depth, so nothing was recorded for it and the copy's bar scrolled
+// away (three copies running, Shopify round 5, 2026-12-26). Such boxes, and the window, are put back.
+// Every platform but Squarespace. PRESERVE_OFF=sidewaysHome
+export async function sidewaysHome(page) {
+  if (!otherPlatform() || ruleOff('sidewaysHome')) return 0;
+  return page.evaluate(() => {
+    let n = 0;
+    if (scrollX) { scrollTo({ left: 0, top: scrollY, behavior: 'instant' }); n++; }
+    const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT); let c = 0;
+    for (let e = document.body; e && c < 4000; e = tw.nextNode(), c++) {
+      if (!e.scrollLeft || e.clientWidth < innerWidth * 0.9) continue;
+      if (!/hidden|clip/.test(getComputedStyle(e).overflowX)) continue;
+      const sb = e.style.scrollBehavior; e.style.scrollBehavior = 'auto'; e.scrollLeft = 0; e.style.scrollBehavior = sb; if (!e.getAttribute('style')) e.removeAttribute('style'); n++;
+    }
+    return n;
+  }).catch(() => 0);
+}
 export async function hoverVideos(page) {
   const kinds = await page.evaluate(() => {
     const kind = (v) => v.className + '|' + (v.parentElement ? v.parentElement.className : '');
@@ -92,12 +113,22 @@ export async function hoverVideos(page) {
     }, i).catch(() => 0);
   }
   await page.evaluate((y0) => { for (const v of document.querySelectorAll('video[data-pv-vhov-try]')) v.removeAttribute('data-pv-vhov-try'); scrollTo(0, y0); }, y0).catch(() => {});
+  await sidewaysHome(page);
   return marked;
+}
+// The films on the page, and the play buttons the site keeps hidden, as a visitor finds them on arriving: noted
+// before the capture's passes run (see settleHoverVideos and markPlayButtons). Other platforms.
+// PRESERVE_OFF=lateFilmsPlay
+export function noteFilmsAtRest() {
+  const at = window.__pvRestFilms = new Set();
+  for (const v of document.querySelectorAll('video')) for (const u of [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)]) if (u) at.add(u);
+  for (const b of document.querySelectorAll('button, [role="button"]')) if (b.style.display === 'none') b.__pvRestHid = 1;
+  return at.size;
 }
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
 export function settleHoverVideos(opt = true) {
   // (opt: whether playedSrcKept is on, or [that, whether playedSrcRefill is on]: page.evaluate hands over one value.)
-  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false;
+  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false, late = Array.isArray(opt) ? opt[2] : false;
   let n = 0;
   // A film the page built again after it was seen playing, and built without its file: a page drawn on the server
   // with an empty <source>, whose own script gives it its address once and not again when the framework builds the
@@ -131,6 +162,16 @@ export function settleHoverVideos(opt = true) {
     // 2026-12-24. The same name and class as the one taken out, too. PRESERVE_OFF=playedSrcKept)
     if (keepSrc && window.__pvPlayedSrc && (window.__pvPlayedSrc.get(v.currentSrc || v.src) || []).some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) continue;
     const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    // (Nor one the site put on the page after the visitor arrived, at an address no film had then: a site that loads
+    // each film as its card comes into view lets it start by its "autoplay" there and then, and the browser starts
+    // it only if it is still in view when it has loaded. Our passes brush every card of a row past the window
+    // faster than a film loads, so seven of Mini Mad Things' nine product films on a phone arrived out of view,
+    // never started, and were saved held, still under a play button, where a visitor moving along the row sees
+    // each one start; the check held the copy for "a video that plays on the live page doesn't", Shopify round 5,
+    // 2026-12-26. Such a film plays in the copy while it is in view: data-pv-vio="w", build.mjs VIO_SCRIPT.)
+    if (late && window.__pvRestFilms && (v.muted || v.hasAttribute('muted')) && ![v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)].some((u) => u && window.__pvRestFilms.has(u))) {
+      v.removeAttribute('autoplay'); v.setAttribute('data-pv-vio', 'w'); v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); n++; continue;
+    }
     v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
   return n;
@@ -208,7 +249,7 @@ export async function markRestartedVideos(page) {
 export function noteSwipers() {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, slidesPerGroup: p.slidesPerGroup, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, slidesPerGroup: w.originalParams.slidesPerGroup, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -258,24 +299,45 @@ export function noteCountedNumbers(html) {
 export const COUNT_INIT = () => {
   if (window.__pvCount) return;
   const isNum = (t) => t.length > 0 && t.length <= 16 && /^[+\-−~<>≈$€£]?\s*\d[\d.,\s '’]*\s*[%+kKmMxX]?\+?$/.test(t);
-  const C = window.__pvCount = { seen: new Map(), isNum };
-  const note = (n) => {
+  const C = window.__pvCount = { seen: new Map(), first: new Map(), isNum };
+  const note = (n, old) => {
     let e = n && n.nodeType === 3 ? n.parentElement : n;
     // The outermost element whose whole text is the number.
     for (let k = 0; e && k < 3; k++) { const t = (e.textContent || '').trim(); if (!isNum(t)) { e = null; break; } const p = e.parentElement; if (p && (p.textContent || '').trim() === t && p !== document.body) e = p; else break; }
     if (!e || !e.isConnected) return;
     const t = e.textContent.trim(); let l = C.seen.get(e); if (!l) { if (C.seen.size > 200) return; C.seen.set(e, l = []); }
+    // What it read before its first change, kept apart from the run of values (noteCountUps sets a page counter back to it).
+    if (old != null && !C.first.has(e) && isNum(String(old).trim())) C.first.set(e, String(old).trim());
     if ((!l.length || l[l.length - 1][1] !== t) && l.length < 400) l.push([performance.now(), t]);
   };
-  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  const start = () => new MutationObserver((ms) => { for (const m of ms) { try { note(m.target, m.type === 'characterData' ? m.oldValue : m.removedNodes.length === 1 && m.removedNodes[0].nodeType === 3 ? m.removedNodes[0].data : null); for (let k = 0; k < m.addedNodes.length && k < 8; k++) note(m.addedNodes[k]); } catch (e) {} } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
   if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
 };
-export function noteCountUps() {
+export function noteCountUps(pagers) {
   const C = window.__pvCount; if (!C) return 0;
   const val = (t) => { const m = t.replace(/[\s '’]/g, '').match(/\d[\d.,]*/); if (!m) return NaN; let d = m[0]; const last = Math.max(d.lastIndexOf('.'), d.lastIndexOf(',')); if (last >= 0 && d.length - last - 1 !== 3) d = d.slice(0, last).replace(/[.,]/g, '') + '.' + d.slice(last + 1); else d = d.replace(/[.,]/g, ''); return parseFloat(d); };
   let n = 0;
   for (const [e, l] of C.seen) {
-    if (!e.isConnected || l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
+    if (!e.isConnected) continue;
+    // "17 / 31" under a row of cards is where the row stands, not a figure counted up: the site's code rewrote it as our
+    // recorder moved the row, the moves read as a count from 18 to 31 over seven seconds, and Steeltown Garage's phone
+    // copy counted its page number up on arrival and then stood at "31 / 31" over a row on its first card; two more
+    // counters, moved too few times to read as counting, were saved at 17 and 9 (Shopify round 5, 2026-12-25). A
+    // number whose box reads "N / M" or "N of M" with it is never a count-up, and as the rows are back on their
+    // first card when the page is saved, it is set back to the first value it showed. Other platforms.
+    // PRESERVE_OFF=countNotPager
+    if (pagers) {
+      let box = null; for (let a = e.parentElement, k = 0; a && a !== document.body && k < 2; a = a.parentElement, k++) { if (/^\d+\s*(\/|of)\s*\d+$/i.test((a.textContent || '').replace(/\s+/g, ' ').trim())) { box = a; break; } }
+      if (box) {
+        const now = e.textContent.trim(), first = (C.first && C.first.get(e)) || l[0][1];
+        if (first !== now && C.isNum(first) && !e.children.length && (box.textContent || '').trim().startsWith(now)) {
+          e.textContent = first;
+          for (let a = e; a && a !== box.parentElement; a = a.parentElement) { const al = a.getAttribute('aria-label'); if (al && new RegExp('\\b' + now + '\\b').test(al)) a.setAttribute('aria-label', al.replace(new RegExp('\\b' + now + '\\b'), first)); }
+        }
+        continue;
+      }
+    }
+    if (l.length < 4 || e.closest('[data-pv-count]') || e.querySelector('[data-pv-count]')) continue;
     const end = e.textContent.trim(); if (!C.isNum(end) || end !== l[l.length - 1][1]) continue;
     // The run that ended at the value the page shows now: back from the last text while each step keeps going the same way
     // and no step waits longer than a second and a half.
@@ -424,6 +486,46 @@ export function restoreMarks(keepNew = true) {
   for (const v of document.querySelectorAll('video[data-pv-played]')) for (const a of ['autoplay', 'muted', 'playsinline']) if (!v.hasAttribute(a)) v.setAttribute(a, '');
   return { marks: L.length, gone, back };
 }
+// A recorded gallery whose inside the site built anew, in another shape, while the window went through other widths.
+// An Instagram feed add-on rests on a phone as one view of twelve tiles; its first "next" turns it into a looped
+// slider of two-tile views, which is what the gallery recorder marks; at each width of the tour it throws all of
+// that away and lays the one view out again. The marks then sat on elements that were gone, restoreMarks wrote the
+// thrown-away row's width and place (as they stood at the narrowest width) onto the new row, and the tiles that came
+// back were hidden as "born during the tour": the copy showed an empty band (antonisdakonderhoud.nl phone, Webflow
+// working set, 2026-12-24). Where fewer than half of a gallery's marked slides are still there, or stand again as
+// the same kind of element in the same place, the recording no longer describes what is on the page: the part is
+// saved as the site now shows it, without the gallery's marks, its thrown-away parts are left out of what
+// restoreMarks puts back, and what the tour hid inside it shows again. noteGalleries runs before the tour (after
+// noteMarks), dropRebuiltGalleries after it and before restoreMarks. PRESERVE_OFF=galleryRebuilt
+export function noteGalleries() {
+  const note = window.__pvNote; if (!note) return 0;
+  const G = window.__pvGalNote = [...document.querySelectorAll('[data-pv-gal]')].map((g) => ({ g, p: note(g).path, s: [...g.querySelectorAll('[data-pv-gi]')].map(note) }));
+  return G.length;
+}
+export function dropRebuiltGalleries() {
+  const G = window.__pvGalNote || []; delete window.__pvGalNote;
+  const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
+  const at = (path) => { let x = document.body; for (const i of path) { x = x && x.children[i]; if (!x) break; } return x; };
+  let n = 0;
+  for (const { g, p, s } of G) {
+    if (s.length < 2) continue;
+    // (The gallery's own box can be among what was thrown away: the part that stands in its place is the one treated.)
+    const gx = g.isConnected ? g : at(p); if (!gx || gx === document.body) continue;
+    const there = s.filter((m) => { if (m.e.isConnected) return true; const x = at(m.path); return !!x && x.tagName === m.tag && firstCls(x.getAttribute('class') || '') === firstCls(m.cls); }).length;
+    if (there * 2 >= s.length) continue;
+    n++;
+    let id = null; try { id = JSON.parse(g.getAttribute('data-pv-gal')).id; } catch {}
+    const own = (v) => id != null && (String(v) === String(id) || String(v).startsWith(id + ':'));
+    if (window.__pvMarks) window.__pvMarks = window.__pvMarks.filter((m) => m.e.isConnected || !((m.path.length >= p.length && p.every((v, i) => m.path[i] === v)) || m.at.some(([k, v]) => /^data-pv-gal-/.test(k) && own(v))));
+    for (const x of document.body.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-gal-track],[data-pv-gal-lab],[data-pv-gal-mark]'))
+      for (const a of [...x.attributes]) if (/^data-pv-gal-/.test(a.name) && (gx.contains(x) || own(a.value))) x.removeAttribute(a.name);
+    for (const x of [gx, ...gx.querySelectorAll('*')]) {
+      for (const a of ['data-pv-gal', 'data-pv-gi', 'data-pv-cur']) x.removeAttribute(a);
+      if (x.hasAttribute('data-pv-ws-born')) { x.removeAttribute('data-pv-ws-born'); x.style.removeProperty('display'); if (!x.getAttribute('style')) x.removeAttribute('style'); }
+    }
+  }
+  return n;
+}
 // A play button that stands beside one film (a card with a silent film and a small round "Play media" button: the
 // site's script starts and stops the film on a press). Our presses leave such buttons alone, the script is gone, and
 // in the copy the press did nothing: eight of them on Mini Mad Things' phone page (Shopify working set, 2026-12-23).
@@ -435,17 +537,44 @@ export function restoreMarks(keepNew = true) {
 export function markPlayButtons() {
   const out = [];
   const says = (b) => /^\s*play\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
-  for (const b of document.querySelectorAll('button, [role="button"]')) {
+  // A film of the same row that was already running when the page was saved (the capture's own passes had started it,
+  // and it is saved to start by itself) keeps its button too, where the button is one of a kind with buttons tied
+  // above: three of Mini Mad Things' nine cards were saved that way, their small "Play media" buttons stood there
+  // with nothing behind them, and the check held the copy for them (round 5, 2026-12-25). A lone button beside a
+  // film that starts by itself is still left alone: it may open something else. PRESERVE_OFF=playButtonKin
+  // (window.__pvNoPlayKin)
+  const kinds = new Set(), later = [];
+  const all = [...document.querySelectorAll('button, [role="button"]')];
+  all.push(null);
+  for (let bi = 0; bi < all.length; bi++) {
+    const b = all[bi];
+    if (b === null) { if (!window.__pvNoPlayKin) for (const k of later) if (kinds.has(k.b.className)) all.push(Object.assign(k.b, { __pvKin: 1 })); later.length = 0; continue; }
+    if (b.hasAttribute('data-pv-vplay')) continue;
     if (b.hasAttribute('data-pv-at') || b.hasAttribute('data-pv-film-b') || b.closest('[data-pv-film],[data-pv-film-on]') || !says(b)) continue;
     let h = b, vs = [];
     for (let i = 0; i < 3 && h.parentElement && !vs.length; i++) { h = h.parentElement; vs = [...h.querySelectorAll('video')]; }
     if (vs.length !== 1) continue;
     const v = vs[0];
-    if (v.controls || v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played') || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    const kin = b.__pvKin; delete b.__pvKin;
+    // (A film that plays while it is in view because it arrived late, settleHoverVideos, keeps its button: a press
+    // stops and starts it as on the live page. The button the site hid stays hidden there: the film plays by itself.)
+    const inView = v.getAttribute('data-pv-vio') === 'w';
+    if (v.controls || (v.hasAttribute('data-pv-vio') && !inView) || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    if (!kin && (v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played'))) { if (b.className) later.push({ b }); continue; }
     const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
     let u; try { u = new URL(src, location.href); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
     b.setAttribute('data-pv-vplay', ''); v.setAttribute('data-pv-vbtn', ''); v.setAttribute('playsinline', '');
+    kinds.add(b.className);
+    if (kin) { if (b.style.display === 'none') b.setAttribute('data-pv-vplay', 'h'); if (!out.includes(u.href)) out.push(u.href); continue; }
+    // A button the site's script hid once its film had loaded, while the film stands still: a visitor arriving sees the
+    // button over the film's first picture, and without it the copy has nothing to press (all nine on Mini Mad Things'
+    // phone page were saved with display none in their own style, 2026-12-25). It is shown again, and marked so the
+    // stand-in hides it while the film plays. PRESERVE_OFF=playButtonShown (window.__pvNoPlayShown)
+    // (Nor is a button shown that the site already kept hidden when the visitor arrived, noteFilmsAtRest: the first
+    // two of the same nine films are on the page from the start, held still, with only their small button showing.)
+    if (b.style.display === 'none' && (inView || b.__pvRestHid)) { b.removeAttribute('data-pv-vplay'); continue; }
+    if (!window.__pvNoPlayShown && b.style.display === 'none' && v.paused) { b.style.removeProperty('display'); if (!b.getAttribute('style')) b.removeAttribute('style'); b.setAttribute('data-pv-vplay', 'h'); }
     if (!out.includes(u.href)) out.push(u.href);
   }
   return out;
@@ -457,11 +586,22 @@ export function markPlayButtons() {
 // Shopify round 4, 2026-12-22). A film with no address of its own and one kept beside it gets that address back for
 // the copy. One the site played while it was in the window plays in the copy (markPlayedVideos has marked it); the
 // others show their first frame. Returns the addresses put back. Not on Squarespace until a site check.
-export function fillEmptiedVideos(likeToo) {
-  const out = [];
+// (likeToo: whether likePlayedFilms is on, or [that, whether playedAddressFirst is on]: page.evaluate hands over one value.)
+// The address the browser played wins over data-src where it noted one, from data-src or another data-src-* beside it:
+// a loader that picks a lighter film on a phone (data-src-lite) played that one, and data-src named the full film, too
+// large to fetch whole, so the copy's phone story films stood empty and still (Boom Supersonic, custom-built sites,
+// round 11, 2026-12-26). Other platforms only. PRESERVE_OFF=playedAddressFirst
+export function fillEmptiedVideos(opt) {
+  const likeToo = Array.isArray(opt) ? opt[0] : opt, playedFirst = Array.isArray(opt) ? opt[1] : false;
+  const out = [], P = window.__pvPlayedSrc;
   for (const v of document.querySelectorAll('video[data-src]')) {
     if (v.getAttribute('src') || v.querySelector('source[src]')) continue;
     let u; try { u = new URL(v.getAttribute('data-src'), location.href); } catch { continue; }
+    if (playedFirst && P) {
+      let k = null; for (const [h, l] of P) if (/^https?:/.test(h) && l.includes(v)) { k = h; break; }
+      if (!k) for (const at of v.attributes) if (/^data-src/.test(at.name)) { try { const h = new URL(at.value, location.href).href; if (P.has(h)) { k = h; break; } } catch {} }
+      if (k) u = new URL(k);
+    }
     if (!/^https?:$/.test(u.protocol)) continue;
     v.setAttribute('src', u.href); v.setAttribute('data-pv-vsrc', '');
     if (!v.hasAttribute('autoplay') && (v.getAttribute('preload') || 'none') === 'none') v.setAttribute('preload', 'metadata');
@@ -597,7 +737,17 @@ export function snapshotDom() {
     // Its arrows as the site handed them to Swiper, whatever they are called (a theme's own buttons beside the
     // slides: Half Baked Harvest's carousel__navigation-button, first Shopify round 2026-12-09), for our slider script.
     const sid = swiperNo++, nav = w.navigation || {};
-    const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) b.setAttribute(name, sid); };
+    // An arrow the site handed to more than one row keeps them all. Two rows set up with the same pair of arrows
+    // ("#left-button" and "#right-button", an id used three times on the page: Uptut's testimonials and trainings,
+    // Webflow held-back set 2026-12-25): on the live page every one of those arrows moves both rows; the copy named
+    // each arrow for the last row alone, so the first row had no arrows and never moved (control-does-nothing).
+    // The earlier rows are listed beside the name (data-pv-swiper-next-too="0"). window.__pvSharedArrows turns it on.
+    const NAV = (window.__pvNavArrows ||= new WeakSet());
+    const mark = (x, name) => { for (const b of x instanceof Element ? [x] : Array.from(x || [])) if (b instanceof Element) {
+      const was = b.getAttribute(name);
+      if (window.__pvSharedArrows && was != null && was !== String(sid) && NAV.has(b)) b.setAttribute(name + '-too', ((b.getAttribute(name + '-too') || '') + ' ' + was).trim());
+      b.setAttribute(name, sid); NAV.add(b);
+    } };
     try { mark(nav.nextEl || nav.$nextEl, 'data-pv-swiper-next'); mark(nav.prevEl || nav.$prevEl, 'data-pv-swiper-prev'); } catch {}
     // Arrows of the site's own that were seen asking this row for its next or previous slide while the page ran
     // (swiper-arrows.mjs), where Swiper itself was handed none that shows.
@@ -664,13 +814,25 @@ export function snapshotDom() {
       const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? +v : v === 'auto' ? null : '-');
       const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
       if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+      // And how many slides one press moves it by at each of those widths (Swiper's "slidesPerGroup"), where the site
+      // set more than one anywhere: a fourth number beside each width's two (third in the base).
+      const grp = (v) => (typeof v === 'number' && v >= 1 ? Math.round(v) : '-');
+      if (window.__pvSwGroup && b && typeof b === 'object' && (Object.values(b).some((x) => x && grp(x.slidesPerGroup) > 1) || grp(o.slidesPerGroup) > 1)) {
+        const ks = Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).sort((x, y) => +x - +y);
+        bp = bp || { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at: [], ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+        bp.base[2] = grp(o.slidesPerGroup) === '-' ? 1 : grp(o.slidesPerGroup);
+        for (const k of ks) { const g = grp(b[k].slidesPerGroup); if (g === '-') continue; const x = bp.at.find((y) => y[0] === +k); if (x) x[3] = g; else bp.at.push([+k, '-', '-', g]); }
+        bp.at.sort((x, y) => x[0] - y[0]);
+      }
     } catch {}
+    // (Its count as the page stands, for a row with no widths set up.)
+    const spg = window.__pvSwGroup && typeof p.slidesPerGroup === 'number' && p.slidesPerGroup > 1 ? Math.round(p.slidesPerGroup) : 0;
     // A slideshow that moves up and down, one slide at a time (the same site's reviews: three slides, dots at the
     // side, a new one every six seconds; our slider script left every vertical one alone, so it stood on one review
     // with dead dots), and dots the site keeps outside the slideshow's own box, as Swiper holds them.
     const vert = p.direction === 'vertical' && p.effect !== 'fade' && spvN === 1 && !flow;
     try { const pg = w.pagination || {}; for (const b of Array.from(pg.bullets || [])) if (b instanceof Element && !el.contains(b)) b.setAttribute('data-pv-swiper-dot', sid); } catch {}
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(vert ? { vert: 1 } : {}), ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(flow ? { flow } : {}) }));
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(vert ? { vert: 1 } : {}), ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(bp ? { bp } : {}), ...(spg && !flow ? { spg } : {}), ...(flow ? { flow } : {}) }));
     // One dot is on, the one for the slide on show. A page saved while its carousel was changing slides (or after one
     // of our own recorders put a dot's classes back as it had found them) carried two dots marked "on": the copy's
     // styles were then measured for the wrong one, and Eddie Rocket's hero showed four bright dots and a faint one for
@@ -873,6 +1035,26 @@ export async function loadPlaceholders(page) {
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
   const out = await recordGalleriesInPage(page, opts);
+  // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
+  // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
+  // moving part is given instead a glide of the length the site's moves took (the player lets a part's own glide move
+  // it), for its place, size and look.
+  await page.evaluate(() => document.querySelectorAll('[data-pv-gal]').forEach((g) => {
+    if (!g.__pvSelfRow) return; let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { return; }
+    delete c.tr; const ms = g.__pvSelfRow, glide = (t) => ['left', 'top', 'width', 'height', 'transform', 'opacity'].map((k) => k + ' ' + t + 'ms ease').join(', ');
+    // A part that comes round from one end of the row to the other jumps there, as on the live page, where it does so
+    // out of view: one that moves against the rest, or by more than half the row, takes a 1 ms glide (the player still
+    // leaves it to its own, so it doesn't sweep it across the others either).
+    const S = c.steps || [], W = g.getBoundingClientRect().width || 1;
+    const left = (st) => { const m = /(?:^|;)\s*left\s*:\s*(-?[\d.]+)(%|px)/.exec(st || ''); return m ? (m[2] === '%' ? +m[1] / 100 : +m[1] / W) : null; };
+    S.forEach((st, k) => {
+      const pv = S[(k - 1 + S.length) % S.length], ds = st.map((sl, j) => { const a = left(pv[j] && pv[j][1]), b = left(sl && sl[1]); return a === null || b === null ? null : b - a; });
+      const mv = ds.filter((d) => d !== null && Math.abs(d) > 0.002), sg = mv.filter((d) => d > 0).length >= mv.length / 2 ? 1 : -1;
+      st.forEach((sl, j) => { if (!Array.isArray(sl) || /(^|;)\s*transition\s*:/.test(sl[1] || '')) return; const d = ds[j], jump = d !== null && Math.abs(d) > 0.002 && (Math.sign(d) !== sg || Math.abs(d) > 0.5);
+        sl[1] = (sl[1] ? sl[1].replace(/;?\s*$/, '; ') : '') + 'transition: ' + glide(jump ? 1 : ms) + ';'; });
+    });
+    g.setAttribute('data-pv-gal', JSON.stringify(c));
+  })).catch(() => {});
   if (ruleOff('galleryTransit')) await page.evaluate(() => document.querySelectorAll('[data-pv-gal]').forEach((g) => { try { const c = JSON.parse(g.getAttribute('data-pv-gal')); if (c.tr) { delete c.tr; g.setAttribute('data-pv-gal', JSON.stringify(c)); } } catch {} })).catch(() => {});
   // Marketing pop-ups (the copy drops them) out of the way of the swipe tests below while they run: inKind's offer
   // drawer covered borrachito's full-screen phone reel, so the test never reached it ("not under the pointer"), the copy
@@ -882,7 +1064,7 @@ export async function recordGalleries(page, opts = {}) {
   // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
   // (One that came up after pop-ups were set aside, during the recording above, is set aside first: PRESERVE_OFF=promosLate.)
   if (otherPlatform() && !ruleOff('promosLate')) await page.evaluate(markPromos).catch(() => 0);
-  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [OVERLAY_SELECTORS.join(','), otherPlatform()]).catch(() => {});
+  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [(otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(','), otherPlatform()]).catch(() => {});   // (and what is inside one: scrollers.mjs recordScrollers)
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }
@@ -1031,8 +1213,40 @@ async function swipeTests(page, out) {
 
 // How long the slideshow recorder may go on (see where it is called).
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
+// A row whose own code moves it on by a timer, with no arrows and no name that says what it is: Snøhetta's hero
+// (custom-built, held-back set, 2026-12-25) is nine project cards in a plain box, and every 4 s the site's code gives
+// each card the place, width and look of the one before it, so the row steps along by one. Nothing named it a
+// gallery, so it was never watched, and the copy's row stood still. From early on, each change the page makes to an
+// element's inline style while the window is left alone (no scroll, pointer or key for 1.5 s) is noted against the
+// element's holder, in bursts (changes less than a second apart). A holder that had at least three like children
+// changed in each of three bursts, at an even beat of 1.5 s or more, is a gallery to watch like any other
+// (recordGalleries' timer path records its steps, or leaves it if it never moves again). Other platforms only.
+// PRESERVE_OFF=selfSteppingRows
+export const SELF_ROWS_ARM = () => {
+  if (window.__pvSR) return;
+  const S = window.__pvSR = { by: new Map(), quiet: 0 };
+  const touch = () => { S.quiet = performance.now(); };
+  addEventListener('scroll', touch, { capture: true, passive: true });
+  for (const k of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) addEventListener(k, touch, { capture: true, passive: true });
+  const key = (e) => e.tagName + '.' + ((e.getAttribute('class') || '').trim().split(/\s+/)[0] || '');
+  S.mo = new MutationObserver((ms) => {
+    const t = performance.now();
+    if (t - S.quiet < 1500) return;
+    for (const m of ms) {
+      const e = m.target, p = e.parentElement;
+      if (!p || p === document.body || p === document.documentElement || p.children.length < 3) continue;
+      let r = S.by.get(p);
+      if (!r) { if (S.by.size > 300) continue; r = { b: [] }; S.by.set(p, r); }
+      let c = r.b[r.b.length - 1];
+      if (!c || t - c.last > 1000) { c = { t0: t, last: t, k: new Map() }; r.b.push(c); if (r.b.length > 8) r.b.shift(); }
+      c.last = t; const kk = key(e); if (!c.k.has(kk)) c.k.set(kk, new Set()); c.k.get(kk).add(e);
+    }
+  });
+  S.mo.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style'] });
+};
+
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1071,12 +1285,48 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (rowIn(p)) { cand.add(p); byArrows.add(p); break; }
       }
     }
+    // Rows the site's code steps along by a timer, found by what they did (SELF_ROWS_ARM above).
+    if (selfRows && window.__pvSR) {
+      window.__pvSR.mo.disconnect(); const rows = [];
+      for (const [p, r] of window.__pvSR.by) {
+        if (!p.isConnected || cand.has(p) || p.closest('[data-pv-gal],[data-pv-scr],[data-pv-swiper],[data-pv-tick],[data-pv-cycle]') || [...cand].some((c) => c.contains(p))) continue;
+        // Each burst: at least three like children changed, and done within 2.5 s (not a part that never rests).
+        const B = r.b.filter((c) => c.last - c.t0 < 2500 && [...c.k.values()].some((v) => v.size >= 3));
+        if (B.length < 3) continue;
+        const iv = B.slice(1).map((c, i) => c.t0 - B[i].t0).sort((x, y) => x - y), m = iv[iv.length >> 1];
+        if (m < 1500 || iv.some((x) => Math.abs(x - m) > m * 0.25)) continue;
+        const q = p.getBoundingClientRect(); if (q.width < 200 || q.height < 60 || !shown(p)) continue;
+        const ls = B.map((c) => c.last - c.t0).sort((x, y) => x - y); p.__pvSRms = Math.max(150, Math.min(2000, Math.round(ls[ls.length >> 1] / 10) * 10));
+        rows.push(p);
+      }
+      // Rows side by side that keep step with each other (Snøhetta's cards and the row of their captions above them)
+      // are one gallery, their shared holder: recorded one after the other, each would have taken its own round, and
+      // in the copy the two would no longer have moved together.
+      for (const p of rows) {
+        const twin = rows.some((o) => o !== p && o.parentElement === p.parentElement);
+        const g = twin && p.parentElement !== document.body ? p.parentElement : p;
+        if (!cand.has(g) && ![...cand].some((c) => c !== g && c.contains(g))) { cand.add(g); byArrows.add(g); g.__pvSelfRow = Math.max(g.__pvSelfRow || 0, p.__pvSRms); }
+      }
+    }
     const byBlock = new Map();
     for (const c of cand) {
       const r = c.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60 || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
+      // A slim bar of messages that slides between them (Primitive Skate's 32 px announcement slideshow, a Flickity
+      // carousel with arrows: left out for its height, its arrows were then recorded as presses that set one fixed
+      // slide and the bar stood still mid-glide, Shopify round 5, 2026-12-26): a carousel library's own slides, two
+      // or more, in a box at least 200 wide and 20 tall, count whatever the height (rule slimGalleries).
+      const slim = slimOk && r.width >= 200 && r.height >= 20 && r.height < 60 && c.querySelectorAll('.flickity-slider > *, .swiper-slide, .slick-slide, .splide__slide, .glide__slide, .keen-slider__slide, .embla__slide').length >= 2;
+      if (r.width < 100 || (r.height < 60 && !slim) || !shown(c) || (pics(c) < 2 && !byArrows.has(c)) || c.closest('.swiper,.swiper-initialized') || c.querySelector('.swiper-initialized,.swiper-container-initialized')) continue;
       // A row the browser scrolls, already recorded with its arrows (scrollers.mjs), is not a gallery of ours.
       if (c.closest('[data-pv-scr]') || c.querySelector('[data-pv-scr]')) continue;
+      // A row the browser itself scrolls sideways, with nothing recorded for it by the row recorder (on a phone its
+      // arrows are hidden and a finger moves it): taken as a slideshow, the copy's player took the finger's drag for
+      // itself and the row could no longer be swiped (Hikeep's product rows, "slider-element" boxes with overflow
+      // auto and snap points, Shopify round 5, 2026-12-26). Left to the browser, it scrolls in the copy as on the
+      // live page (rule nativeRowStays).
+      if (nativeRows) { const nat = (e) => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 40 && e.clientWidth >= r.width * 0.6; };
+        let n = 0, hit = nat(c); if (!hit) for (const e of c.querySelectorAll('*')) { if (++n > 300) break; if (nat(e)) { hit = true; break; } }
+        if (hit) continue; }
       const b = blockOf(c), prev = byBlock.get(b);
       if (!prev || c.contains(prev)) byBlock.set(b, c);
     }
@@ -1265,6 +1515,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
       // Its arrows: all of them get the copy's player (a block can hold one pair per layout); the one on screen is used here.
       const nexts = [...new Set([...g.querySelectorAll(nSel), ...block.querySelectorAll(nSel)])], prevs = [...new Set([...g.querySelectorAll(pSel), ...block.querySelectorAll(pSel)])];
+      const ATTRS = ['disabled', 'aria-disabled', 'class'], arrow0 = new Map([...nexts, ...prevs].map((b) => [b, ATTRS.map((a) => b.getAttribute(a))]));
+      // How each arrow stands before anything is pressed: whether it shows, and the display written on it (putArrowsRest).
+      for (const b of [...nexts, ...prevs]) if (!b.__pvArrow0) b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
       // An arrow that both lists take (Flickity's "flickity-prev-next-button previous" and "... next": its shared class
       // holds both words) goes to the side its label, or else its own class word, says: Bridgewater's previous arrow
       // was saved as both, so in the copy it stepped forward and back at once and did nothing (2026-12-23).
@@ -1488,6 +1741,29 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
         if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      // A row that plays by itself, as the site plays it for a visitor: forwards, from its first card. The recorder
+      // comes to it after other passes have dragged it and pressed its arrows, and a slider that keeps going the way
+      // it was last sent then plays backwards while we watch, from wherever it stood: Little Big Bikes' row of cards
+      // on a phone was recorded as second card, first, sixth, fifth, and the copy opened one card along and played
+      // backwards (Shopify round 5, 2026-12-26). Where the slides are moved together sideways (the same parent, the
+      // first of them further left at every step but the one that wraps), the round is put in that order and turned
+      // to start where the first slide stands at the row's left. Other platforms. PRESERVE_OFF=timerOrder
+      if (timerOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const n = states.length, byPar = new Map();
+        els.forEach((e, i) => { if (e.parentElement && geos.some((q) => Math.abs(q[i][0] - geos[0][i][0]) > 1)) { const l = byPar.get(e.parentElement) || []; l.push(i); byPar.set(e.parentElement, l); } });
+        let kids = []; for (const l of byPar.values()) if (l.length > kids.length) kids = l;
+        if (kids.length >= 2) {
+          // Every slide by the same amount at every step: a strip moved whole, not slides that trade places.
+          const whole = geos.every((q) => kids.every((i) => Math.abs((q[i][0] - geos[0][i][0]) - (q[kids[0]][0] - geos[0][kids[0]][0])) <= 2));
+          const x = geos.map((q) => q[kids[0]][0]);
+          let up = 0, down = 0; for (let k = 0; k < n; k++) { const d = x[(k + 1) % n] - x[k]; if (d > 1) up++; else if (d < -1) down++; }
+          if (whole && up + down === n && (up === 1 || down === 1)) {
+            if (down === 1) { for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(1).reverse()); res.reversed = true; }
+            const xs = geos.map((q) => q[kids[0]][0]), k0 = xs.indexOf(Math.max(...xs));
+            if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; }
+          }
+        }
+      }
       const curOk = !!cObs && swapsOnly();
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
@@ -1516,16 +1792,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (mh > 20) for (let a = sp; a; a = a.parentElement) { if (/px$/.test(a.style.height) && Math.abs(parseFloat(a.style.height) - mh) < 1.5) { a.setAttribute('data-pv-fith', String(id)); sp.setAttribute('data-pv-fitp', String(id)); } if (a === g) break; } }
       // Back to the first slide, as the page was before (kept for the swipe test, which may need it again).
       const home = () => {
+        // Only what differs is written (homeDiff): a part that is one of the site's own components starts over when
+        // it is taken out of the page and put back, or when a setting on it is written, even with the value it had.
+        // Going home a second time, with every part already there, put each slide of SoccerMaxx's hero back in its
+        // place; each "animate-element" then set itself to its not-yet-shown look (scale 1.3) and waited for a cue
+        // that never came, and the page was saved that way: the copy opened on a picture a third too large, 27% of
+        // the first screen (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=homeOnlyDiffers
         for (const i of moving) {
           const [c, st, at] = states[0][i], e = els[i];
-          if (c) e.setAttribute('class', c); else e.removeAttribute('class');
-          if (st) e.setAttribute('style', st); else e.removeAttribute('style');
-          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40) e.removeAttribute(a.name);
-          for (const kv of at ? at.split('\u001f') : []) { const k = kv.indexOf('='); e.setAttribute(kv.slice(0, k), kv.slice(k + 1)); }
+          if (!homeDiff || (e.getAttribute('class') || '') !== (c || '')) { if (c) e.setAttribute('class', c); else e.removeAttribute('class'); }
+          if (!homeDiff || (e.getAttribute('style') || '') !== (st || '')) { if (st) e.setAttribute('style', st); else e.removeAttribute('style'); }
+          const want = new Map((at ? at.split('\u001f') : []).map((kv) => { const k = kv.indexOf('='); return [kv.slice(0, k), kv.slice(k + 1)]; }));
+          for (const a of [...e.attributes]) if (STATE.test(a.name) && a.value.length < 40 && !(homeDiff && want.get(a.name) === a.value)) e.removeAttribute(a.name);
+          for (const [k, v] of want) if (!homeDiff || e.getAttribute(k) !== v) e.setAttribute(k, v);
         }
         const pa = (i) => els[i].parentElement || par0[i];
         const parents = new Set(moving.map(pa).filter(Boolean));
-        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) p.insertBefore(els[i], p.children[states[0][i][3]] || null); }
+        for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) { const before = p.children[states[0][i][3]] || null; if (homeDiff && (before === els[i] || (els[i].parentElement === p && els[i].nextElementSibling === before && before !== null))) continue; if (homeDiff && before === null && els[i].parentElement === p && !els[i].nextElementSibling) continue; p.insertBefore(els[i], before); } }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
         for (const k of markCh) { if (marks[0][k]) markEls[k].setAttribute('style', marks[0][k]); else markEls[k].removeAttribute('style'); }
       };
@@ -1578,7 +1861,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
           // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
           // round 5, 2026-12-23.)
-          for (const b of picks) { b.click(); await sleep(400); if (inst) await idle(); at.push(which(whole ? await calm(1300) : await settle())); }
+          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle())); } return o; };
+          const good = (o) => new Set(o.filter((k) => k >= 0)).size - (o.filter((k) => k >= 0).length - new Set(o.filter((k) => k >= 0)).size);
+          at.push(...await pressAll(400));
+          // (Where some matched nothing or two landed on one slide, all are pressed once more with three times the rest,
+          // and the better reading is kept: on a machine that is busy the slide a press brings is not there yet at 400 ms.)
+          if (pickOrder && picks.length <= 20 && good(at) < picks.length) { const again = await pressAll(1200); if (good(again) >= good(at)) { at.length = 0; at.push(...again); res.pickSlow = 1; } }
+          // A picker read too soon on a slow machine matches no recorded slide. One row of pickers, one per slide, stands
+          // in the slides' order, so where three or more of them landed on slides that keep that order (each the next
+          // one round the ring from the one before; seven in ten of them at least), the others are given their place in it.
+          // SoccerMaxx's fourteen hero dots: thirteen matched when the recorder ran alone and none was kept in a full
+          // capture beside two others (Shopify working set, 2026-12-25). Other platforms. PRESERVE_OFF=pickerOrder
+          if (pickOrder) { const N = picks.length === round ? round : picks.length === states.length ? states.length : 0, base = N === round && round ? res.join : 0;
+            if (N >= 3) { const off = at.map((k, i) => (k >= base ? ((k - base - i) % N + N) % N : -1)), tally = new Map(); for (const v of off) if (v >= 0) tally.set(v, (tally.get(v) || 0) + 1);
+              const [o, cnt] = [...tally.entries()].sort((x, y) => y[1] - x[1])[0] || [0, 0];
+              if (cnt < N && cnt >= Math.max(3, Math.ceil(N * 0.7))) { for (let i = 0; i < N; i++) at[i] = base + (i + o) % N; res.pickFilled = N - cnt; } } }
+          if (window.__pvDbgPick) res.dbgPick = at.slice();
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
           // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
@@ -1791,13 +2089,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         }
       }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
+      // Arrows the site switched off while we stepped (back at the first slide after our presses, Snøhetta's row
+      // marks its "previous" disabled and grey, and a disabled button takes no press in the copy) are noted with how
+      // they looked when the page opened (data-pv-arrow0; the site's code would switch them off again here, so the copy's
+      // build puts that look back), when the gallery is
+      // saved where it opened: a visitor there sees both arrows on (held-back custom sites, 2026-12-26). Arrows found
+      // later (above) and ones that are themselves stepped parts keep what they have. PRESERVE_OFF=arrowsRestLook
+      if (arrowLook && !res.turned) for (const [b, was] of arrow0) { if (moving.some((i) => els[i] === b || els[i].contains(b) || b.contains(els[i]))) continue;
+        if (ATTRS.some((a, k) => b.getAttribute(a) !== was[k])) { b.setAttribute('data-pv-arrow0', JSON.stringify(Object.fromEntries(ATTRS.map((a, k) => [a, was[k]])))); res.arrowRest = (res.arrowRest || 0) + 1; } }
       for (const b of nexts) b.setAttribute('data-pv-gal-next', id);
       for (const b of prevs) b.setAttribute('data-pv-gal-prev', id);
+      // Whether each arrow shows now, the gallery back where it is saved (putArrowsRest).
+      for (const b of [...nexts, ...prevs]) b.__pvArrowShown = getComputedStyle(b).display !== 'none';
       res.moving = moving.length; res.id = id++;
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2079,13 +2387,20 @@ export async function markInViewStates(page) {
     // gliding words, taken off as it comes into view). Saved from the top of the page the strip kept "paused" for
     // good and stood still in the copy (the scrolling text of Hikeep's and SoccerMaxx's phone pages; Shopify working
     // set, 2026-12-23). Such a mark is noted to be taken off (x: class names, ax: attributes). PRESERVE_OFF=inViewOffMarks
-    return await page.evaluate((offToo) => {
+    return await page.evaluate(([offToo, holdsToo]) => {
       window.__pvIvMo.disconnect();
       let n = 0;
       for (const [e, o] of window.__pvIv) {
-        if (!e.isConnected || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
+        // A part that only HOLDS entrances we replay still loses a mark it wears out of the window alone: the entrances
+        // are its pictures' and play inside it either way, and no visitor ever sees it with that mark. Glacier's strip
+        // of gliding maker logos kept "paused" because five of its pictures fade in as they load, and stood still in
+        // the copy (Shopify working set, 2026-12-25). Marks put ON in the window stay as they were: left alone there.
+        // Other platforms already. PRESERVE_OFF=inViewOffHolds
+        const holds = !!e.isConnected && !e.closest('[data-pv-reveal]') && !!e.querySelector('[data-pv-reveal]');
+        if (!e.isConnected || e.closest('[data-pv-reveal]') || (holds && !(offToo && holdsToo))) continue;
         const a = {}, c = [], x = [], ax = [];
         for (const k in o) { const t = o[k];
+          if (holds && !(t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff)) continue;
           if (offToo && t.inOff >= 1 && !t.inOn && t.farOn >= 1 && !t.farOff) { if (k[0] === 'c') x.push(k.slice(2)); else ax.push(k.slice(2)); continue; }
           if (t.inOn < 1 || t.inOff || t.farOn || t.farOff < 1) continue; if (k[0] === 'c') c.push(k.slice(2)); else a[k.slice(2)] = t.v; }
         if (!c.length && !Object.keys(a).length && !x.length && !ax.length) continue;
@@ -2100,13 +2415,13 @@ export async function markInViewStates(page) {
       }
       delete window.__pvIv; delete window.__pvIvMo;
       return n;
-    }, !ruleOff('inViewOffMarks'));
+    }, [!ruleOff('inViewOffMarks'), !ruleOff('inViewOffHolds')]);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
 }
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2136,7 +2451,12 @@ export async function scrollReveals(page) {
       // is not hidden in any way before it leaves. Not Squarespace until a site check. PRESERVE_OFF=revealGoneToo
       const gone = goneToo && e.style.display === 'none' && e.parentElement && e.parentElement !== document.body && ((e.style.transform && e.style.transform !== 'none') || (e.style.opacity !== '' && parseFloat(e.style.opacity) < 0.99));
       if (e.hasAttribute('data-preserve-rv')) continue;
-      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && (gone || !unloaded))) continue;
+      // (Nor too small to look at: a see-through part its own style holds at no width or height, to grow to its size as
+      // it shows. Think-e's small subtitle lines above each heading, Webflow interactions: opacity 0 and width 0 until
+      // the page reaches them, then faded in as they widened; simply there in the copy, an entrance held as lost on
+      // the phone, 2026-12-26. Not Squarespace until a site check. PRESERVE_OFF=revealShutToo)
+      const shut = shutToo && !gone && (e.style.width === '0px' || e.style.height === '0px') && parseFloat(e.style.opacity) < 0.05 && (e.textContent || '').trim() !== '';
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && (gone || !unloaded))) continue;
       if (gone) {
         if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
@@ -2168,12 +2488,12 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2189,7 +2509,7 @@ export async function scrollReveals(page) {
     const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
     const take = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
       const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
       // Only transitions: a script may be setting the look a little at a time, each step easing in over the part's
       // own transition, so the first transition seen ends barely on its way (protected.eu's phone cards, a Webflow
@@ -2197,7 +2517,21 @@ export async function scrollReveals(page) {
       // unseen; Webflow thread, 2026-12-24). The look is read frame by frame until it holds still instead, which
       // gives a plain transition's course just as well. (Short ones only, a second at most: a long one is kept as the
       // browser lists it, since the reading stops after four seconds.) PRESERVE_OFF=revealTransitionsTracked
-      if (trTrack && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
+      // (Unless the reading shows nothing at all while they run: a transition of a size the part's look doesn't show as
+      // its own, such as the width of an underline drawn by a part inside it. Half way through with nothing seen, the
+      // browser's own list is taken, as before; betterpetpro.com's "Get Started" underline came in on the live page and
+      // was simply there in the copy, Webflow thread, 2026-12-25. PRESERVE_OFF=revealTrackSeen)
+      const unseen = !e.__pvTr && seenTrack && lookOf(e).join('|') === e.__pvL0k && as.every((x) => +x.currentTime >= +x.effect.getTiming().duration / 2);
+      // A transition that waits before it shows anything (transition-delay: a reveal library's "delay" setting) is listed
+      // from the step that set it off, but its look only changes once the wait is over, and the frame-by-frame reading
+      // took where the part stood THEN as its start: with a quarter second's wait the page had gone on a fifth to half
+      // a window, so Kidznbaby's long closing text, set off with its top at mid-window, was recorded as starting at
+      // the window's top and stood unseen in the copy for half a screen of scrolling (missing-on-scroll on the phone,
+      // four copies running; Shopify working set, 2026-12-26). Where the part stands is held from the first step a
+      // transition is listed until it is recorded or the transition is gone, and the wait is kept as the entrance's
+      // own (st). Other platforms. PRESERVE_OFF=revealDelayTop
+      if (delayTop && !e.__pvTr) { if (as.length && e.__pvHoldT == null) e.__pvHoldT = tS; else if (!as.length && e.__pvHoldT != null) e.__pvHoldT = null; }
+      if (trTrack && !unseen && as.length && as.every((x) => typeof CSSTransition !== 'undefined' && x instanceof CSSTransition && +x.effect.getTiming().duration <= 1000)) { if (e.__pvLate) return undefined; e.__pvTrT = 1; return track(e); }
       const a = [];
       for (const x of as) {
         const tm = x.effect.getTiming();
@@ -2221,7 +2555,11 @@ export async function scrollReveals(page) {
     // and that becomes the animation we play (Kaka Home's figures sliding up, Fondation Rilke's text; 2026-12-12).
     const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
     const track = (e) => {
-      if (e.__pvRv) return;
+      if (e.__pvRv || e.__pvLoopOut) return;
+      // (Not before its starting look is noted: what earlier steps leave behind can start a transition in the first
+      // frame, and the reading then failed on the missing look and lost every entrance; linker-agency.com's desktop,
+      // Webflow thread, 2026-12-25.)
+      if (!e.__pvL0) return;
       // A picture not fetched when we began has no size, and a shift written as a share of its size comes to nothing:
       // its arriving is not its entrance. How it looks once it has arrived is where it starts from.
       // Taken out of the page until now (see the candidates): how it looks in the first frame it is shown is where
@@ -2229,15 +2567,49 @@ export async function scrollReveals(page) {
       if (e.__pvGone) { if (getComputedStyle(e).display === 'none') return; e.__pvGone = false; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       if (e.__pvUnl) { if (!e.complete) return; e.__pvUnl = false; e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); e.__pvTop = lt(e); return; }
       const L = lookOf(e), now = document.timeline.currentTime, key = L.join('|');
-      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
+      if (!e.__pvTr) { if (key === e.__pvL0k) return; e.__pvTr = { t0: now - 16, tS: e.__pvHoldT != null ? e.__pvHoldT : tS, f: [[now - 16, e.__pvL0], [now, L]], last: now, k: key }; active++; return; }
       const T = e.__pvTr;
-      if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
-      if (now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      // (Ended, and watched a little longer: one that moves on again soon after is read on from there, an entrance in
+      // parts; one still doing so four seconds on, as apear.nl's wheel does, word by word with a pause between, is a
+      // motion that goes on too.)
+      // The page is held still meanwhile: a part that moves with the scroll (apear.nl's roadmap tiles) stands still
+      // then, and is an entrance as before; once the page has moved on, a change is the scroll's and the watch ends.
+      if (T.h && key !== T.k) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.t0 >= 4000) { delete e.__pvTr; e.__pvLoopOut = 1; return; } else delete T.h; }
+      if (T.h && !T.hd) { if (scrollY !== T.hy) T.hd = 1; else if (now - T.h < 2500) { active++; return; } }
+      else if (key !== T.k) { T.f.push([now, L]); T.k = key; T.last = now; }
+      if (!T.h && now - T.last < 250 && now - T.t0 < 4000) { active++; return; }
+      if (loopsLeft && !T.h && now - T.last >= 250) { T.h = now; T.hy = scrollY; active++; return; }
+      // Still moving after four seconds: a motion that goes on (a wheel of words a script turns at a steady pace,
+      // apear.nl, Webflow thread, 2026-12-25), not an entrance. Kept as one, it played once and stood still in the copy,
+      // and nothing else would take it. Left for the recorders of ongoing motion. PRESERVE_OFF=revealLoopsLeft
+      if (loopsLeft && now - T.last < 250) { delete e.__pvTr; e.__pvLoopOut = 1; return; }
       const d = Math.max(16, T.last - T.t0), pick = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(pick.map((f) => f[1][j])).size > 1);
       if (!vary.length) { delete e.__pvTr; return; }
+      // A change that leaves the part as unseen as it was is not its entrance: a row of product cards waiting at
+      // nothing is given its width by the row's script as the row nears the window, and only then fades in card by
+      // card. The width was kept as the "entrance" (234 px to 420 px in a frame) and the fade lost, so Aruwant's
+      // lower product row was simply there in the copy (Shopify working set, 2026-12-25). Where it stands now is
+      // where it starts from, and the watch goes on. Other platforms. PRESERVE_OFF=revealStillUnseen
+      if (unseenNot && !vary.includes('opacity') && parseFloat(L[0]) <= 0.02) { delete e.__pvTr; e.__pvL0 = L; e.__pvL0k = key; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
+      // A part waiting unseen whose start pose the site writes only as its entrance begins: the look noted before
+      // (opacity 0, no move) is the first frame, and the next is already well on its way, so the copy's card stood at
+      // its rest place and on live 100 px lower, and in its first frame dropped 81 px as it faded in (Adsecura's phone
+      // cards, Webflow: first frames none, y 81.5, y 60.9 ... 0, a straight line from y 100). The start move is taken
+      // from the line through the next two frames. Other platforms. PRESERVE_OFF=revealPoseLate
+      if (poseLate && k.length >= 3 && k[0].transform != null && parseFloat(k[0].opacity ?? '1') <= 0.02) {
+        const m = (v) => { try { return v === 'none' ? new DOMMatrix() : new DOMMatrix(v); } catch { return null; } };
+        const m0 = m(k[0].transform), m1 = m(k[1].transform), m2 = m(k[2].transform);
+        if (m0 && m1 && m2 && m0.isIdentity && !m1.isIdentity && k[2].offset > k[1].offset && k[1].offset > 0) {
+          const r = k[1].offset / (k[2].offset - k[1].offset), F = ['a', 'b', 'c', 'd', 'e', 'f'];
+          if (m1.is2D && m2.is2D && F.every((n) => Math.abs(m1[n] - m2[n]) < 1e3)) {
+            const v = F.map((n) => +(m1[n] + (m1[n] - m2[n]) * r).toFixed(3));
+            k[0].transform = 'matrix(' + v.join(', ') + ')'; e.__pvPoseLate = 1;
+          }
+        }
+      }
       e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
       fresh++;
     };
@@ -2301,10 +2673,16 @@ export async function scrollReveals(page) {
     // 650px on the way down, and was simply there in the copy; 2026-12-23). Up to three times the first height, for
     // a page that never ends.
     const bottom = () => (grow ? Math.min(Math.max(H, document.documentElement.scrollHeight - innerHeight), H * 3 + 3 * innerHeight) : H);
+    // A page slow to draw (Rebel Labs: some 225 steps down a tall page at about a second each, seven minutes a layout,
+    // and the copy ran out of time before it was made; held-back custom sites, 2026-12-25): once ten steps have taken
+    // over 600 ms each on average (any ten in a row), the steps are made two and a half times as long, once.
+    // PRESERVE_OFF=revealSlowSteps
+    let wS = performance.now(), nS = 0, wide = false;
     for (let y = step; y <= bottom() + step; y += step) {
+      if (slowWide && !wide && ++nS === 10) { if ((performance.now() - wS) / 10 > 600) { wide = true; step = Math.round(step * 2.5); window.__pvRevealWide = step; } nS = 0; wS = performance.now(); }
       scrollTo(0, y); vh = innerHeight; tS = document.timeline.currentTime; fresh = 0;
       if (lateToo && Math.round(y / step) % 6 === 0) lateHidden();
-      for (const e of els) if (!e.__pvRv && !e.__pvTr) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
+      for (const e of els) if (!e.__pvRv && !e.__pvTr && e.__pvHoldT == null) e.__pvTop = lt(e.__pvGone ? e.parentElement : e);
       await frame(); all();
       // A site's script answers a scroll a few frames on (Webflow's interactions and GSAP's ScrollTrigger look at the
       // scroll on their own tick and draw the first frame on the next): past the three waits below, a step lasted two
@@ -2322,9 +2700,11 @@ export async function scrollReveals(page) {
       let end = performance.now() + 250; const stop = performance.now() + 1500;
       while (performance.now() < Math.min(end, stop) || (active && performance.now() < stop + 3000)) { fresh = 0; await frame(); all(); if (fresh) end = performance.now() + 150; }
     }
+    // (Those still watched once the foot is reached are seen out.)
+    for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -2343,6 +2723,10 @@ export async function scrollReveals(page) {
   await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvEnd = e.__pvRvLook; scrollTo(0, 0); });
   await sleep(600);
   await look();
+  // (And once more a little later: a part a script moves on by steps, holding still between them, as apear.nl's wheel
+  // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
+  const again = otherPlatform() && !ruleOff('revealLoopsLeft');
+  if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
   const n = await page.evaluate(({ own, first }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
@@ -2390,8 +2774,8 @@ export async function scrollReveals(page) {
 // browser's own animations as they start, and what the site's script restyles frame by frame, read every frame until it
 // holds still. Each one that ends where it settles becomes an animation our reveal script plays as the copy opens, with
 // its delay from when the page's content was ready. Only the first screen: what lies below is scrollReveals' to read.
-export const INTRO_INIT = () => {
-  if (window.top !== window) return;
+export const INTRO_INIT = (o) => {
+  if (window.top !== window) return; o = o || {};
   const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset'];
   const R = window.__pvIntro = { done: false, by: new Map() };
   let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
@@ -2468,6 +2852,20 @@ export const INTRO_INIT = () => {
       if (now - T.last < 300 && now - T.t0 < 4000) continue;
       tracks.delete(e);
       if (now - T.t0 >= 4000) continue;  // still moving: looping motion, not an entrance
+      // The site setting its part's start pose at once and tweening it in from there a moment later (Webflow's
+      // interactions on Ravetree's phone hero: its two pictures put a width to the side in one frame, then turned and
+      // slid in over a second and a half). The set is not an opening: taken as one, the tween came after it had
+      // "settled" and read as a slideshow's next step, and the copy had the pictures simply there; or the opening
+      // started from the part in place and jumped to the side first. The set becomes the start, and a set alone, with
+      // nothing after it yet, only where the next move starts from. Other platforms only. PRESERVE_OFF=introPoseFirst
+      if (o.poseFirst) {
+        // (The first look is pushed twice, as the watch's first frame finds it new: same looks are passed over.)
+        const same = (x, y) => x.join('|') === y.join('|'); let j = 2; while (j < T.f.length && same(T.f[j][1], T.f[1][1])) j++;
+        if (T.f.length >= 2 && T.f[1][0] - T.f[0][0] <= 50 && !same(T.f[0][1], T.f[1][1])) {
+          if (j >= T.f.length) { e.__pvIn0 = L; continue; }
+          if (T.f[j][0] - T.f[j - 1][0] >= 100) { T.f.splice(0, j - 1); T.f[0][0] = T.f[1][0] - 16; T.t0 = T.f[0][0]; }
+        }
+      }
       const d = Math.max(16, T.last - T.t0), f = T.f.length <= 16 ? T.f : T.f.filter((_, i) => i % Math.ceil(T.f.length / 16) === 0 || i === T.f.length - 1);
       const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
       const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
@@ -2489,8 +2887,22 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 // and since the copy's reveal script passes over a part that is unseen, the hero had no buttons at all (custom-built
 // sites, round 4, 2026-12-23). Its end look is written on it. Not on Squarespace until a site check there.
 // PRESERVE_OFF=openingsAtEnd -> parts set
-export function openingsAtEnd(firstOnly = false) {
+export function openingsAtEnd(firstOnly = false, inlineToo = true) {
+  if (Array.isArray(firstOnly)) [firstOnly, inlineToo] = firstOnly;  // (as page.evaluate passes one argument)
   let n = 0;
+  // (The holders' class names as the openings left them; see markIntros.)
+  // (Only a holder of the same kind: its first class name the same.)
+  for (let [e, up, rv, own] of window.__pvIntroCls || []) {
+    // (A part drawn anew is found by its opening, or else as the one part with its class names.)
+    if (!e.isConnected) { e = [...document.querySelectorAll('[data-pv-reveal]')].find((x) => x.getAttribute('data-pv-reveal') === rv);
+      if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
+    if (!e) continue;
+    // (At any depth: the start variant may hold the part at another depth than its own.)
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.trim().split(/\s+/)[0];
+      // (A class list written over several lines begins with white space, and its "first name" read as nothing:
+      // the holder was then given an empty class list. DLG International's dark banner was saved as its pale
+      // loading shimmer and Augustink's logo link lost its place in the header, Shopify round 5, 2026-12-26.)
+      const cls = k ? up.find((c) => c.trim().split(/\s+/)[0] === k) : null; if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
@@ -2499,7 +2911,12 @@ export function openingsAtEnd(firstOnly = false) {
     // (Every animation of the opening: a fade and a move are two; see markIntros.)
     for (const x of c.a.slice(0, firstOnly ? 1 : c.a.length)) {
       const last = x.k[x.k.length - 1];
-      const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && norm(p, cs[p]) !== norm(p, last[p]));
+      // (Its own written look too: the page may hold the part at its end only by an animation of its own over a look
+      // written as hidden, as Framer's appear effects do, at 0.001. What is saved is the written look, without the
+      // animation, so the part was saved hidden and the copy left it out of sight: Petra Labs' headline and hero
+      // picture, held-back custom sites, 2026-12-25. PRESERVE_OFF=openingsInlineEnd)
+      const own = (p) => inlineToo && e.style[p] !== '' && e.style[p] != null && norm(p, e.style[p]) !== norm(p, last[p]);
+      const off = Object.keys(last).filter((p) => !/^(offset|easing|composite)$/.test(p) && (norm(p, cs[p]) !== norm(p, last[p]) || own(p)));
       for (const p of off) { e.style.setProperty(p.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), last[p]); any = 1; }
     }
     n += any;
@@ -2520,7 +2937,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -2570,7 +2987,27 @@ export async function markIntros(page) {
           l.a.push({ k: [{ offset: 0, easing: 'linear', [p]: a0 }, { offset: 1, easing: 'linear', [p]: a1 }], d, dl, e: 'cubic-bezier(0.25, 1, 0.5, 1)', n: 1, dir: 'normal', fin: 1, js: 1 });
         }
       }
+      // An opening whose frames all draw the same (none to the matrix that moves nothing, in one frame) changes nothing
+      // a visitor sees, but its end is written over the part when it finishes, and that outranked the part's own player:
+      // fondationrilke.ch's header, which hides as the page is scrolled down, stayed at the top in the copy (Webflow
+      // thread, 2026-12-25). PRESERVE_OFF=introSameDropped
+      if (sameOut) {
+        const norm = (p, v) => { v = String(v); if (p === 'transform') { if (v === 'none') return 'id'; try { const m = new DOMMatrix(v); return m.isIdentity ? 'id' : m.toString(); } catch { return v; } }
+          if (v === 'none') return p === 'scale' ? '1' : p === 'translate' ? '0px' : p === 'rotate' ? '0deg' : v; return v; };
+        const moves = (x) => { const ps = new Set(); for (const f of x.k) for (const q of Object.keys(f)) if (q !== 'offset' && q !== 'easing' && q !== 'composite' && q !== 'computedOffset') ps.add(q);
+          return [...ps].some((q) => new Set(x.k.map((f) => (f[q] == null ? '' : norm(q, f[q])))).size > 1); };
+        l.a = l.a.filter(moves); if (!l.a.length) continue;
+      }
       const rec = { a: l.a, f: -3, st: Math.min(3000, l.st) }; e.setAttribute('data-pv-reveal', JSON.stringify(rec)); made.push([e, rec]); n++;
+      // The class names of what holds it, as the opening has left them: a component that plays its opening by moving
+      // from a start variant to its own (Framer: "Desktop - Start" to "Desktop", the opening a layout animation from
+      // the one's sizes to the other's) can be set back to its start by later steps, and the copy then plays the
+      // opening into the start's sizes (Petra Labs' four cream tiles, slid away on the live page, stayed over the hero
+      // picture; held-back custom sites, 2026-12-25). Written back as the page is saved (openingsAtEnd).
+      // PRESERVE_OFF=openingsLayoutKept
+      // (Kept by the part, as the holders above it at each depth: a component set back to its start may be drawn anew,
+      // and the holder then is another one in the same place.)
+      if (layoutKept) { const up = []; for (let h = e.parentElement, i = 0; h && h !== document.body && i < 6; h = h.parentElement, i++) up.push(h.getAttribute('class') || ''); (window.__pvIntroCls ||= []).push([e, up, JSON.stringify(rec), e.getAttribute('class') || '']); }
     }
     // A page that opened behind a loading screen (capitalgroupdc.com: a logo and a counter for about three seconds, then
     // the hero heading rises in) starts its first-screen openings when the screen lifts. The copy has no loading screen
@@ -2586,7 +3023,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -2725,6 +3162,12 @@ export function noteRest() {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
   // The page as it arrived, before anything was opened (unlockRoot).
   window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
+  // And how each part that reads as a slideshow's arrow stands on arrival (putArrowsRest): whether it shows, and the
+  // display written on it.
+  for (const b of document.querySelectorAll('[role="button"][aria-label],button[aria-label],a[aria-label]')) {
+    if (!/prev|next|slide|arrow/i.test(b.getAttribute('aria-label') + ' ' + (typeof b.className === 'string' ? b.className : ''))) continue;
+    b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
+  }
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   for (const e of document.body.querySelectorAll('*')) {
     if (e.closest('header, [id^="preserve"]')) continue;
@@ -2769,6 +3212,29 @@ export function unlockRoot() {
   for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
   return n;
 }
+// A gallery's arrow that showed when the gallery was recorded and is hidden at the end by a "display: none" written
+// on it since. A site's slider hides its "previous" arrow on the first slide and the site's own code shows it again,
+// dimmed, after every tap (kintsugihealth.com's testimonials: Webflow's slider with a click handler on the window);
+// something later in capture made the slider draw itself again with no tap, and the phone copy was saved without
+// the arrow (held: "control-missing", working set 2026-12-25). The arrow is shown again as it was. -> how many.
+// So is an arrow that showed when the page arrived (noteRest), or before the recorder pressed anything, and was
+// hidden by the time the gallery had been recorded: on a fresh copy the same slider's redraw came before the
+// recording (capture's small change of the window's size is enough for Webflow's slider), the arrow was noted as
+// hidden and the copy was held again (2026-12-25). It gets the display it had then. PRESERVE_OFF=galleryArrowsStart
+// And it runs once more as the page is saved, after pressed parts are put back home: that is the last thing that can
+// write on an arrow that is also a pressed part. PRESERVE_OFF=galleryArrowsLate
+// PRESERVE_OFF=galleryArrowsRest
+export function putArrowsRest() {
+  let n = 0;
+  for (const b of document.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev]')) {
+    const was = !window.__pvNoArrow0 && b.__pvArrow0;
+    if ((b.__pvArrowShown !== true && !(was && was[0])) || b.style.getPropertyValue('display') !== 'none') continue;
+    if (was && was[0] && was[1] && was[1] !== 'none') b.style.setProperty('display', was[1]); else b.style.removeProperty('display');
+    if (getComputedStyle(b).display === 'none') { b.style.setProperty('display', 'none'); continue; }
+    n++;
+  }
+  return n;
+}
 export function putRest() {
   const m = window.__pvRest; if (!m || scrollY > 5) return 0; let n = 0;
   for (const [e, c] of m) {
@@ -2781,7 +3247,7 @@ export function putRest() {
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
-  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header')));
+  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
     if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
     else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
@@ -3047,6 +3513,8 @@ export function markSettingsScroll() {
 
 export async function scrollLinked(page) {
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
+  if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
+  if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3069,8 +3537,14 @@ export async function scrollLinked(page) {
   const noteSize = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const r = e.getBoundingClientRect(); const s = e.__pvSz || (e.__pvSz = [0, 0]); if (r.width > s[0]) s[0] = r.width; if (r.height > s[1]) s[1] = r.height; } }).catch(() => {});
   // (How each piece looks at each place is noted too: see the order of the pieces below.)
   const lookFirst = otherPlatform() && !ruleOff('scrollLookFirst');
+  // And on every platform the looks are noted for the count below: past the sixtieth piece, one whose look was seen
+  // to change on the walk down is still taken, up to two hundred. A page with three sections of words that drift in
+  // as it scrolls had the first two take all sixty places, and the third section's eighteen words, saved see-through
+  // and never looked at, stayed so: a whole screen of the copy stood blank where live brings its text in (Jeremy's
+  // review of spot check 4, 2026-12-24, gap row 286). The first sixty are chosen as before. PRESERVE_OFF=scrollMoversPast
+  const moversPast = !ruleOff('scrollMoversPast');
   const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst) await noteLook(); }
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
   // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
   // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
   // Sully's 135 lines of text went first and filled every place, and the customer-story film that grows to full width
@@ -3078,7 +3552,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3087,12 +3561,20 @@ export async function scrollLinked(page) {
     // section stood empty (spot check 4, 2026-12-18). What sits one or two levels inside such a piece is looked at
     // too, a few of them, beyond the usual count; those that do not change down the page are dropped as always.
     const inner = new Set();
+    // Each such piece gets a turn before any gets a second: with the first pieces on the page taking all sixteen
+    // places, the picture inside a later one (the photo in the line of text) was never looked at.
+    const turns = [];
     for (const e of window.__pvSL) {
       if (!e.isConnected || !hasNamed(e)) continue;
-      let c = 0;
-      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || inner.size >= 16) break; if (window.__pvSL.has(d) || inner.has(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; inner.add(d); c++; }
+      let c = 0; const mine = [];
+      for (const d of e.querySelectorAll(':scope > *, :scope > * > *')) { if (c >= 8 || (window.__pvNoClipShare && inner.size >= 16)) break; if (window.__pvSL.has(d) || inner.has(d) || mine.includes(d)) continue; const r = d.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue; if (window.__pvNoClipShare) inner.add(d); else mine.push(d); c++; }
+      turns.push(mine);
     }
-    let k = 0, kin = 0;
+    for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
+    let k = 0, kin = 0, alike = 0; const kinds = new Map();
+    const kindOf = (e) => e.tagName + '.' + (typeof e.className === 'string' ? (alikeAll ? e.className.replace(/\d+(?=\s|$)/g, '#') : e.className) : '');
+    // (How many pieces of each kind are wide enough to count by themselves: a thin letter is taken where two such are.)
+    const wide = new Map(); if (alikeAll && alikeMore) for (const e of window.__pvSL) { if (!e.isConnected) continue; const r = e.getBoundingClientRect(); if (r.width >= 8 && r.height >= 8) { const q = kindOf(e); wide.set(q, (wide.get(q) || 0) + 1); } }
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
     const named = [...window.__pvSL].filter((e) => e.isConnected && hasNamed(e));
@@ -3103,7 +3585,17 @@ export async function scrollLinked(page) {
     const rest = [...window.__pvSL].filter((e) => !named.includes(e)), moves = (e) => lookFirst && e.__pvLs && e.__pvLs.size > 1;
     for (const e of [...named, ...rest.filter(moves), ...rest.filter((e) => !moves(e)), ...inner]) {
       if (!e.isConnected) continue;
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60) continue;
+      // (Past the sixty, more of a kind already taken: a headline split into letters that each brighten as the page
+      // scrolls (Tarakshlaw's 133 letters, a Webflow site) had sixty brighten in the copy and the rest stay dim; the walk
+      // down saw them unchanged, so the rule for parts seen moving did not take them. Up to 240 more parts of the same tag
+      // and class as two taken. Other platforms only. PRESERVE_OFF=scrollAlikeMore)
+      // (Letters that each carry a number in their class name are of one kind all the same, the thin ones count too,
+      // and a text may run past three hundred of them: MobilityLab's paragraph, split by a script into 311 letters named
+      // "gsap_split_letter36" and so on, had its first sixty brighten in the copy, less every i and l among them, and
+      // the rest stay dim (Webflow held-back set, 2026-12-25). The number is left out of the kind, a piece of a kind
+      // already taken twice may be as thin as a letter, and up to 440 are taken. PRESERVE_OFF=scrollAlikeAll)
+      const kind = kindOf(e);
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < (alikeAll ? 440 : 240))) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3118,12 +3610,14 @@ export async function scrollLinked(page) {
         const inSlide = inSlides && own && own.hasAttribute('data-pv-gal') && !e.hasAttribute('data-pv-gi') && !e.hasAttribute('data-pv-gal') && (() => { const gi = e.parentElement && e.parentElement.closest('[data-pv-gi]'); return !!gi && own.contains(gi) && !gi.contains(e.querySelector('[data-pv-gi]')) && !e.querySelector('[data-pv-gi]') && !e.closest('[data-pv-dir], header, [data-pv-pointer], [data-pv-scrollshow], [class*="marquee"], [class*="scrolling"]'); })();
         if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
-      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
+      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width) && !(alikeAll && alikeMore && r.width >= 1 && (wide.get(kind) || 0) >= 2 && !e.childElementCount && (e.textContent || '').trim())) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
+      else if (k - kin >= 60) alike++;
+      kinds.set(kind, (kinds.get(kind) || 0) + 1);
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
@@ -3185,8 +3679,12 @@ export async function scrollLinked(page) {
     let clip = '';
     { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
       if (m && bw > 0 && bh > 0) { const v = m[1].trim().split(/\s+/);
-        if (v.length <= 4 && v.every((x) => /^-?[\d.e-]+(px)?$/.test(x))) { const n = v.map(parseFloat), q = [n[0], n[1] ?? n[0], n[2] ?? n[0], n[3] ?? n[1] ?? n[0]];
-          clip = [q[0] / bh, q[1] / bw, q[2] / bh, q[3] / bw].map((x) => Math.round(x * 10000) / 100).join(' '); } } }
+        // A cut written in hundredths of the box ("inset(-20% 50%)", a small photo in a line of text that opens from
+        // its middle as the page scrolls) is already in the unit kept here; only a cut in pixels was read, so that
+        // photo stayed shut in the copy for good (spot check 4 rerun, 2026-12-23).
+        const pc = !window.__pvNoClipShare;
+        if (v.length <= 4 && v.every((x) => (pc ? /^-?[\d.e-]+(px|%)?$/ : /^-?[\d.e-]+(px)?$/).test(x))) { const q = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+          clip = q.map((x, i) => x.endsWith('%') ? parseFloat(x) : parseFloat(x) / (i % 2 ? bw : bh) * 100).map((x) => Math.round(x * 100) / 100).join(' '); } } }
     return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
   })(e); }); return out; }, n);
   // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
@@ -3423,6 +3921,15 @@ export async function scrollLinked(page) {
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');
       if (e.hasAttribute('data-preserve-slt')) e.style.translate = 'none';
       if (wide) e.setAttribute('data-pv-scroll-w', (wq === 4 ? e.getAttribute('data-preserve-slh') : e.getAttribute('data-preserve-slw')) || '%');
+      // A piece whose written width AND height both change down the page (a picture that grows from a card to the
+      // whole window as the page scrolls): the record's fifth value is the width, and the height goes beside it as a
+      // record of its own. With the width alone the picture grew sideways only, and everything pinned to its box
+      // ended some 230 px short (a studio's opening picture, spot check 4 rerun, 2026-12-23). `window.__pvNoScrollBoth`
+      // (PRESERVE_OFF=scrollWidthHeight) leaves it out.
+      if (wq === 3 && varies(4) && !window.__pvNoScrollBoth) {
+        const hp = []; ys.forEach((y, j) => { const h = samples[j][i][4], last = hp[hp.length - 1], next = samples[j + 1] && samples[j + 1][i][4]; if (last && last[1] === h && next === h) return; hp.push([Math.round(y - top), h]); });
+        e.setAttribute('data-pv-scroll-h', JSON.stringify(hp)); e.setAttribute('data-pv-scroll-hu', (e.getAttribute('data-preserve-slh') || 'hpx').replace(/^h/, ''));
+      }
       // A move written as a share of the part's own size (translate(-50%, -50%) plus a few pixels of drift that
       // follow the scroll) is read here as pixels at this window's size. Played back as pixels in a narrower window,
       // where the part is smaller, it sat 77 px past the window's edge (Vino Disco's bottle picture at 1024 px,
@@ -3457,7 +3964,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3508,7 +4015,7 @@ export async function scrollDirection(page) {
       }
       return F;
     };
-    const go = async (from, to) => { const d = to > from ? 100 : -100; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
+    const go = async (from, to, st = 100) => { const d = to > from ? st : -st; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
     const key = (f) => f[f.length - 1][1].join('|');
     scrollTo(0, 0); await wait(400);
     const L0 = els.map((e) => lookOf(e).join('|'));
@@ -3517,6 +4024,34 @@ export async function scrollDirection(page) {
     let Ld = els.map((e) => lookOf(e).join('|'));
     let up = await during(() => go(D, D - 100));
     let dn = await during(() => go(D - 100, D));
+    // Nothing answered the step up: some sites want to hear of the scroll more than once before they call it "going
+    // up". Glacier's top bar slides away going down and comes back going up, but only at the second scroll event the
+    // same way: one step of 100 px never brings it back, two of 50 px do. Nothing was recorded and the copy's bar
+    // stayed for good, over every screen (Shopify working set, 2026-12-25). The same step once more in four parts.
+    // Other platforms. PRESERVE_OFF=dirFineSteps
+    let upLong = false;
+    if (fine && !els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1)) {
+      up = await during(() => go(D, D - 100, 25));
+      dn = await during(() => go(D - 100, D, 25));
+      // Answered now: the way back to the top is walked too, as below, not jumped.
+      if (els.some((e, i) => key(up[i]) !== Ld[i] && up[i].length > 1)) upLong = true;
+    }
+    // A part one step up did not change: the site may want more than one scroll going up before it counts as "going
+    // up" (Petra Labs' Framer header leaves at once going down and comes back only on the second step up, so the jump
+    // back to the top left it away too and nothing seemed to change; the copy's bar never left, held-back custom
+    // sites, 2026-12-25). Three steps up and three down,
+    // read the same way. PRESERVE_OFF=dirLongerUp
+    if (longerUp && D >= 500 && els.some((e, i) => up[i].length === 1)) {
+      const up2 = await during(() => go(D - 100, D - 400));
+      const dn2 = await during(() => go(D - 400, D - 100));
+      els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+      // The longer way ends a step short of where it began; the passes below take the page to stand where the first
+      // pass left it. From a step short their step up moved nothing, their step down hid the bar that the way back had
+      // just hidden, and every part read as unchanged both ways: Tote Label's phone top bar, which the first pass had
+      // read rightly, was dropped, and in the copy it stayed showing all the way down the page (round 5,
+      // 2026-12-25). The page is taken back down that last step. PRESERVE_OFF=dirBackToDepth
+      if (back) { await go(D - 100, D); await wait(350); }
+    }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
     // next slow one). What it looks like now is its going-down look: one more step up and down against that.
@@ -3545,13 +4080,29 @@ export async function scrollDirection(page) {
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
-    // How far down the page must be before going down counts: from the top, a little at a time.
-    scrollTo(0, 0); await wait(700);
-    const top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    // How far down the page must be before going down counts: from the top, a little at a time. (Back to the top a
+    // step at a time where one jump up is not taken as going up, as above.)
+    if (upLong) await go(D, 0); else scrollTo(0, 0);
+    await wait(700);
+    let top = els.map((e) => lookOf(e).join('|')); const yMin = picked.map(() => null);
+    // A part still away at the top after that jump: on some sites only scrolling up brings it back, and a page that
+    // lands on the top in one jump keeps it away, which no visitor's scroll does. Contourkin's phone bar slides out
+    // going down and back at the first step up; jumped to the top it stayed out, the look at the top never matched
+    // the look after a step up, nothing was recorded, and the copy opened with no bar at all, for good (Shopify
+    // round 5, 2026-12-25). The top is come to again as a visitor does, down a little and up in steps, and the
+    // capture is told to arrive that way before it saves the page (walkTop). Other platforms. PRESERVE_OFF=dirWalkTop
+    let walkTop = false;
+    const awayAtTop = () => picked.some((i) => top[i] !== key(up[i]));
+    if (walk && awayAtTop()) {
+      const y1 = Math.min(D, 600); await go(0, y1); await wait(300); await go(y1, 0, 50); await wait(700);
+      const t2 = els.map((e) => lookOf(e).join('|'));
+      if (picked.some((i) => t2[i] !== top[i])) { top = t2; walkTop = true; }
+    }
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
       picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
     }
+    if (walkTop) { await go(Math.round(scrollY / 50) * 50, 0, 50); await wait(500); }
     const frames = (F) => {
       const d = Math.max(16, F[F.length - 1][0] - F[1][0] + 16), t1 = F[1][0] - 16;
       const f = F.length <= 18 ? F : F.filter((_, i) => i === 0 || i % Math.ceil(F.length / 16) === 0 || i === F.length - 1);
@@ -3571,12 +4122,12 @@ export async function scrollDirection(page) {
         const vary = P.map((_, k) => new Set([...dn[i], ...up[i]].map((x) => x[1][k])).size > 1);
         return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
       };
-      if (!same(top[i], key(up[i]))) return;
+      if (!same(top[i], key(up[i]))) { if (window.__pvDebug) (window.__pvDirDbg = window.__pvDirDbg || []).push([els[i].tagName + '.' + String(els[i].className).slice(0, 40), top[i], key(up[i]), Ld[i]]); return; }
       els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
     });
     scrollTo(0, 0); await wait(700);
-    return { held: nHeld, kept };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater')]);
+    return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth')]);
   return r;
 }
 
@@ -3589,6 +4140,10 @@ export async function scrollDirection(page) {
 // <header>, the <header> is the one watched (Lantern, 2026-12-08: its "stickyhead" went on the outer <header>, so the
 // inner box saw no change and the copy's menu stayed at the top of the page).
 export async function headerScroll(page) {
+  // What the bar does on scroll is read with the pointer on nothing (lib.mjs parkPointer): a bar pointed at can stay as
+  // it is at every depth (Kidznbaby's, with an earlier recorder's pointer left in the window's corner).
+  if (otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(300); }
+  if (await sidewaysHome(page)) await sleep(300);
   // Not on Squarespace, a state the site's code writes as a data attribute counts too (Horizon's header carries
   // data-sticky-state="inactive", "active" once the page has scrolled, and its solid background hangs off that: the copy's
   // header stayed see-through all the way down, measuring K14). It is noted as "@name=value" beside the class names.
@@ -3603,12 +4158,41 @@ export async function headerScroll(page) {
   // header by writing a pale glass background and a blur on it, not by a class, and Sully's copy kept a clear header
   // with light links over the pale page. Noted "~property=value", on from its depth down. PRESERVE_OFF=headerScrollStyle)
   const sty = same && !ruleOff('headerScrollStyle');
-  const read = () => page.evaluate(([attrs, same, sty]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
+  // (And a height the site's script writes on a part, or takes off it: Primitive Skate's phone header folds its
+  // search row away once the page has left the top by writing "height: 0px" on the row's box and taking the height
+  // off the box under it, no class changed; the copy's header stayed 124 px tall where the live one is 89 (Shopify
+  // working set, 2026-12-25). Noted "~height=value", and "~height=" where the part carries none.
+  // PRESERVE_OFF=headerScrollHeight)
+  const hgt = sty && !ruleOff('headerScrollHeight');
+  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
-    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty]);
-  await page.evaluate(() => { delete window.__pvHsId; }).catch(() => {});
-  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); return read(); };
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty, hgt]);
+  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; }).catch(() => {});
+  // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
+  // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
+  // held at the top of the window; nothing of it was watched (Shopify working set, 2026-12-25). Other platforms.
+  // PRESERVE_OFF=headerByPlace
+  if (attrs && !ruleOff('headerByPlace')) await page.evaluate(() => {
+    if (document.getElementById('header') || document.querySelector('header')) return;
+    const home = (a) => { try { const u = new URL(a.href, location.href); return u.origin === location.origin && u.pathname.replace(/\/+$/, '') === ''; } catch { return false; } };
+    let best = null;
+    for (const e of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(e); if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      if (e.closest('[data-preserve-promo]') || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = e.getBoundingClientRect();
+      if (r.top > 4 || r.bottom < 30 || r.width < innerWidth * 0.9 || r.height > innerHeight * 0.4) continue;
+      if (![...e.querySelectorAll('a[href]')].some(home) && !e.querySelector('nav, [role="navigation"]')) continue;
+      if (!best || best.contains(e) === false && !e.contains(best)) { if (!best) best = e; } else if (e.contains(best)) best = e;
+    }
+    if (best) window.__pvHdrRoot = best;
+  }).catch(() => {});
+  // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
+  // a height read half way, "34.7px", is no state of the header.)
+  // (Where each step really came to is kept for the note below: a page that does not move when asked shows nothing.)
+  const trail = [];
+  const at = async (y) => { await page.evaluate((y) => scrollTo(0, y), y); await sleep(250); if (trail.length < 8) trail.push([y, ...(await page.evaluate(() => [Math.round(scrollY), innerWidth, innerHeight, document.documentElement.scrollHeight, getComputedStyle(document.body).position + '/' + getComputedStyle(document.documentElement).position]).catch(() => []))]); let r = await read(); if (!hgt) return r;
+    for (let k = 0; k < 5; k++) { await sleep(200); const r2 = await read(); const eq = JSON.stringify(r2) === JSON.stringify(r); r = r2; if (eq) break; } return r; };
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
   const H = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
@@ -3665,12 +4249,18 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header'))), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*')], by = new Map();
     const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
-  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`) };
+  // When nothing is kept, what was looked at is noted with the result, so a top bar lost in a copy can be traced from
+  // the capture's record alone (Kidznbaby's phone bar, twice running, kept by this recorder when run by itself).
+  let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
+    return { root: (h.tagName + '#' + h.id + '.' + String(h.className)).slice(0, 90), box: [Math.round(r.top), Math.round(r.width), Math.round(r.height)], parts: h.querySelectorAll('*').length, backDiffers: nb, gone: ng, found: nf, seen: nt, y: Math.round(scrollY), lock: getComputedStyle(document.documentElement).overflowY + '/' + getComputedStyle(document.body).overflowY }; },
+    [top.filter((c0, i) => c0 && back[i] && cls(back[i]) !== cls(c0)).length, top.filter((c0, i) => c0 && steps.some(([, st]) => !st[i])).length, found.length, tok.length]).catch(() => undefined);
+  if (why) why.trail = trail;
+  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`), ...(why ? { why } : {}) };
 }
 
 // Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
@@ -4097,6 +4687,23 @@ export async function timedMotion(page, { hover = true } = {}) {
     // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
     // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
     // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
+    // A strip of the same kind beside one whose repeat is already known (same parent, tag and class names, same size,
+    // same speed) repeats the same way: the repeat is taken over instead of watched for again. Uptut's logos run in two
+    // such rows; the watch for the first used up the time and the second, with 8 s left of a 40 s round, was saved
+    // standing still beside a gliding one (widget-frozen; redo round, 2026-12-25). PRESERVE_OFF=tickLikeSibling
+    if (!(p2 > 0) && kind.k !== 'r' && !ruleOff('tickLikeSibling')) {
+      const sib = await page.evaluate(([s, k, v]) => {
+        const e = document.querySelector(s), par = e.parentElement; if (!par) return null;
+        for (const o of par.children) {
+          if (o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || !o.hasAttribute('data-pv-tick')) continue;
+          if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
+          let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
+          if (c && c.k === k && c.p > 0 && Math.sign(c.v) === Math.sign(v) && Math.abs(c.v - v) <= Math.abs(v) * 0.05) return { p: c.p, w: c.w ? 1 : 0 };
+        }
+        return null;
+      }, [sel, kind.k, kind.v]).catch(() => null);
+      if (sib) { p2 = sib.p; wrap = sib.w; if (process.env.PV_DEBUG_TM) console.log('timedMotion like sibling', i, p2); }
+    }
     if (!(p2 > 0) && kind.k !== 'r') {
       const ix = kind.k === 'x' ? 4 : 5, t0 = Date.now(); let prev = null;
       // Or each item, once it has left, is moved on by the strip's whole length to queue up behind the last one, and the
@@ -4112,7 +4719,39 @@ export async function timedMotion(page, { hover = true } = {}) {
         return 0;
       }, [sel, kind.k]);
       const watchMs = Math.min(40000, Math.max(8000, tEnd - Date.now()));
-      while (Date.now() - t0 < watchMs) {
+      // Or the strip is one of two or more alike set side by side, each carried along the same way: what shows repeats
+      // every time they have gone the distance from one to the next, whenever the code puts them back. Sapporo's row
+      // of social photos (Webflow, 2026-12-25) is three lists of thirty-nine photos, each 14,976 px long and moved at
+      // 125 px a second: two minutes to the jump back, far past the watch, so the row was saved standing still and
+      // the copy held for it. The distance to its twin is the repeat, with no wait. PRESERVE_OFF=tickTwinLen
+      if (!ruleOff('tickTwinLen')) p2 = await page.evaluate(([s, ax]) => {
+        const e = document.querySelector(s), M = (x) => { const m = (getComputedStyle(x).transform.match(/-?[\d.e-]+/g) || []).map(Number); return m.length === 6 ? (ax === 'x' ? m[4] : m[5]) : null; };
+        if (e.hasAttribute('data-pv-tick')) return -1;   // a twin's mark already: one speed for the whole row
+        const size = ax === 'x' ? e.offsetWidth : e.offsetHeight, me = M(e); if (!(size > 0) || me === null) return 0;
+        if (!e.childElementCount) return 0;
+        // (The twin may sit one or two parts up: each list alone in a wrapper of its own, the wrappers side by side.)
+        let u = e; const up = [];
+        for (let k = 0; k < 3; k++) {
+          for (const w of [u.nextElementSibling, u.previousElementSibling]) {
+            let o = w; if (!o || o.tagName !== u.tagName) continue;
+            for (let q = up.length - 1; q >= 0 && o; q--) o = o.childElementCount === 1 && o.firstElementChild.tagName === up[q] ? o.firstElementChild : null;
+            if (!o || o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || o.childElementCount !== e.childElementCount) continue;
+            const os = ax === 'x' ? o.offsetWidth : o.offsetHeight, mo = M(o); if (Math.abs(os - size) > 1 || mo === null || Math.abs(mo - me) > 2) continue;
+            const a = e.getBoundingClientRect(), z = o.getBoundingClientRect(), d = Math.abs(ax === 'x' ? z.left - a.left : z.top - a.top);
+            if (d >= size * 0.98 && d <= size * 1.2) {
+              // (Every strip of the row takes the first one's mark: one of them gliding beside two that stand would be worse than none.)
+              for (const x of u.parentElement.children) { let t = x.tagName === u.tagName ? x : null; for (let q = up.length - 1; q >= 0 && t; q--) t = t.childElementCount === 1 && t.firstElementChild.tagName === up[q] ? t.firstElementChild : null;
+                if (t && t !== e && t.tagName === e.tagName && (t.getAttribute('class') || '') === (e.getAttribute('class') || '') && t.childElementCount === e.childElementCount && Math.abs((ax === 'x' ? t.offsetWidth : t.offsetHeight) - size) <= 1 && M(t) !== null && Math.abs(M(t) - me) <= 2) t.setAttribute('data-preserve-tm-tw', ''); }
+              return Math.round(d * 100) / 100;
+            }
+          }
+          const par = u.parentElement; if (!par || par === document.body || par.childElementCount !== 1) break;
+          up.push(u.tagName); u = par;
+        }
+        return 0;
+      }, [sel, kind.k]).catch(() => 0) || p2;
+      if (p2 === -1) continue;
+      while (!(p2 > 0) && Date.now() - t0 < watchMs) {
         const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
         const cur = await read();
         if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
@@ -4125,7 +4764,8 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
       if (process.env.PV_DEBUG_TM) console.log('timedMotion jump', i, p2, wrap ? 'items wrap' : '');
     }
-    if (!(p2 > 0)) continue;
+    // (No repeat found: its kind and speed are noted, in case a strip like it further on turns out to have one.)
+    if (!(p2 > 0)) { if (kind.k !== 'r' && !ruleOff('tickLikeSibling')) await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-preserve-tm-k', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100 }]).catch(() => {}); continue; }
     let hp = 0;
     if (hover) {
       const box = await page.locator(sel).boundingBox().catch(() => null);
@@ -4149,7 +4789,10 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    // (With the strip's own length along its way, l: the copy's player scales the round where the strip's length follows
+    // the window's width. build.mjs TICKER_SCRIPT. PRESERVE_OFF=tickLength)
+    await page.evaluate(([s, c, len]) => { const e = document.querySelector(s), l = len && c.k !== 'r' ? Math.round(c.k === 'x' ? e.offsetWidth : e.offsetHeight) : 0; e.setAttribute('data-pv-tick', JSON.stringify(l > 0 ? { ...c, l } : c)); }, [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }, !ruleOff('tickLength')]);
+    await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
     // tried to move it, and the row shook on the spot before it set off (ramp.com's three rows of reviews, Jeremy's
@@ -4161,6 +4804,23 @@ export async function timedMotion(page, { hover = true } = {}) {
       if (left) e.setAttribute('data-pv-reveal', JSON.stringify(d)); else e.removeAttribute('data-pv-reveal'); }, sel).catch(() => {});
     kept++;
   }
+  // The same the other way round: a strip looked at before the one like it whose repeat was found takes it over now.
+  kept += await page.evaluate(() => {
+    let n = 0;
+    for (const e of document.querySelectorAll('[data-preserve-tm-k]')) {
+      let me; try { me = JSON.parse(e.getAttribute('data-preserve-tm-k')); } catch { me = null; }
+      e.removeAttribute('data-preserve-tm-k');
+      const par = e.parentElement; if (!me || !par || e.hasAttribute('data-pv-tick')) continue;
+      for (const o of par.children) {
+        if (o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || !o.hasAttribute('data-pv-tick')) continue;
+        if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
+        let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
+        if (!(c && c.k === me.k && c.p > 0 && Math.sign(c.v) === Math.sign(me.v) && Math.abs(c.v - me.v) <= Math.abs(me.v) * 0.05)) continue;
+        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}), ...(c.l ? { l: c.l } : {}) })); n++; break;
+      }
+    }
+    return n;
+  }).catch(() => 0);
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
   await sleep(400);
   return kept;
@@ -5253,10 +5913,19 @@ export async function shadowStills(page, outDir, prof, info) {
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
   info.shadowStills = info.shadowStills || {};
+  // A part that never stands still (a player in a row that glides) is never "ready" for the browser's own photo of
+  // one element: bringing it into view waited its full half minute and the photo its quarter minute, for nothing, on
+  // each of fifteen video players in mikom.fr's gliding rows, eleven minutes of one layout's capture with no picture
+  // to show for it (second Webflow clean test, 2026-12-26). On other platforms the wait is short, a part that would
+  // not hold still is photographed as it stands in the window, and the step has two minutes in all.
+  // PRESERVE_OFF=stillsOnTheMove
+  const onTheMove = otherPlatform() && !ruleOff('stillsOnTheMove'), stillsT0 = Date.now();
   for (let i = 0; i < n; i++) {
     const el = await page.$(`[data-preserve-still="${i}"]`);
     if (!el) continue;
-    await el.scrollIntoViewIfNeeded().catch(() => {});
+    if (onTheMove && Date.now() - stillsT0 > 120000) { await el.evaluate((e) => e.removeAttribute('data-preserve-still')).catch(() => {}); info.shadowStillsLeft = (info.shadowStillsLeft || 0) + 1; continue; }
+    if (onTheMove) await el.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {}));
+    else await el.scrollIntoViewIfNeeded().catch(() => {});
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
     if (otherPlatform()) await parkPointer(page, 0, 0);
@@ -5290,11 +5959,31 @@ export async function shadowStills(page, outDir, prof, info) {
     }, [i, OVERLAY_SELECTORS.join(','), otherPlatform()]);
     const box = await el.boundingBox();
     const file = `${prof}-${i}.png`;
-    const ok = box && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: 15000 }).then(() => true, () => false);
+    // One that stands wholly off to the side of the window after being brought into view (a slide waiting its turn in
+    // a row that glides) cannot be photographed where it is; it is not waited for.
+    const vp0 = page.viewportSize(), aside = onTheMove && box && vp0 && (box.x + box.width <= 0 || box.x >= vp0.width);
+    let ok = box && !aside && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: onTheMove ? 5000 : 15000 }).then(() => true, () => false);
+    // As it stands in the window, at a moment when all of it is inside.
+    for (let t = 0; onTheMove && box && !aside && !ok && t < 6; t++) {
+      const b2 = await el.boundingBox().catch(() => null), vp = page.viewportSize();
+      if (b2 && vp && b2.width >= 8 && b2.height >= 8 && b2.x >= 0 && b2.y >= 0 && b2.x + b2.width <= vp.width + 0.5 && b2.y + b2.height <= vp.height + 0.5) {
+        ok = await page.screenshot({ path: path.join(outDir, 'stills', file), clip: { x: b2.x, y: b2.y, width: Math.min(b2.width, vp.width - b2.x), height: Math.min(b2.height, vp.height - b2.y) }, timeout: 8000 }).then(() => true, () => false);
+        if (ok) { box.width = b2.width; box.height = b2.height; (info.shadowStillsMoving ||= []).push(file); }
+        break;
+      }
+      await sleep(350);
+    }
     await page.evaluate(() => { for (const e of [...document.querySelectorAll('[data-preserve-hid]'), ...(window.__pvShadowHid || [])]) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } window.__pvShadowHid = []; });
-    await el.evaluate((e, f) => { if (f) e.setAttribute('data-preserve-still', f); else e.removeAttribute('data-preserve-still'); }, ok ? file : null);
+    await el.evaluate((e, [f, miss]) => { if (f) e.setAttribute('data-preserve-still', f); else { e.removeAttribute('data-preserve-still'); if (miss) e.setAttribute('data-pv-still-miss', '1'); } }, [ok ? file : null, onTheMove]);
     if (ok) info.shadowStills[file] = { tag: await el.evaluate((e) => e.tagName.toLowerCase()), w: Math.round(box.width), h: Math.round(box.height) };
   }
+  // One that got no picture takes the picture of its twin: the same element with the same attributes (what it plays)
+  // at the same size, as the copies a carousel makes of its slides to go round are. PRESERVE_OFF=stillsOnTheMove
+  if (onTheMove) { const tw = await page.evaluate(() => {
+    const sig = (e) => { const a = [...e.attributes].filter((x) => !/^(data-preserve-still|data-pv-still-miss|id|style|class)$/.test(x.name)).map((x) => x.name + '=' + x.value).sort(); if (!a.some((x) => x.length - x.indexOf('=') > 4)) return null; const r = e.getBoundingClientRect(); return e.tagName + '|' + a.join('|') + '|' + Math.round(r.width) + 'x' + Math.round(r.height); };
+    const have = new Map(); for (const e of document.querySelectorAll('[data-preserve-still$=".png"]')) { const k = sig(e); if (k && !have.has(k)) have.set(k, e.getAttribute('data-preserve-still')); }
+    let n = 0; for (const e of document.querySelectorAll('[data-pv-still-miss]')) { e.removeAttribute('data-pv-still-miss'); const k = sig(e), f = k && have.get(k); if (f) { e.setAttribute('data-preserve-still', f); n++; } }
+    return n; }).catch(() => 0); if (tw) info.shadowStillsTwins = (info.shadowStillsTwins || 0) + tw; }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(500);
 }
 
@@ -5318,7 +6007,7 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars]) => {
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
@@ -5373,6 +6062,16 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal]) => {
     const o = {};
     const gm = e.style && e.style.length ? galMoves(e) : false;
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
+    // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
+    // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
+    // such a property is written on the part, the size, line height and letter spacing it gives are read as written
+    // values; the copy writes them on the part at each width, and what is inside it follows. Other platforms only.
+    // PRESERVE_OFF=widthTextVars
+    if (textVars && e.style && e.style.length) {
+      let tv = 0; for (let k = 0; k < e.style.length; k++) if (/^--.*(font-size|line-height|letter-spacing)/.test(e.style[k])) { tv = 1; break; }
+      if (tv) { const cs = getComputedStyle(e); for (const q of ['font-size', 'line-height', 'letter-spacing']) if (!(q in o)) o[q] = cs.getPropertyValue(q); }
+    }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
@@ -5590,6 +6289,35 @@ export async function widthVariants(page, prof, { beforePut = null } = {}) {
   if (bands.length) await addStyle(page, wbandCss(bands)).catch(() => {});
   return k;
 }
+// A part placed by its own height: the site's script writes the part's height on it as a custom property
+// ("--block-height: 104px") and a rule of the site's reads it (a block pinned to the middle of the screen sits at
+// "50% less half its height"). Our stylesheet step works the number into its rule at the capture width, so at every
+// other width, where the part is shorter or taller, it sat off by half the difference (three pinned labels 10 px too
+// high at 1024 wide; cause list "sticky block vertical centering", 2026-12-25). Platform-neutral: any part carrying
+// a custom property that reads as its own height in px is tried: the property is nudged by 40 px for one reading,
+// and an offset of the part's that moves with it is saved with how far it moves per px (data-pv-selfh). The copy
+// then keeps that offset in step with the part's height (build.mjs SELF_HEIGHT_SCRIPT). Nothing is left changed on
+// the page. PRESERVE_OFF=selfHeightOffsets
+export const markSelfHeight = () => {
+  const P = ['top', 'bottom', 'left', 'right', 'margin-top', 'margin-bottom'];
+  let n = 0;
+  for (const e of document.body.querySelectorAll('[style*="--"]')) {
+    const h = e.offsetHeight; if (h < 12 || n >= 60) continue;
+    const cs = getComputedStyle(e); if (cs.display === 'none') continue;
+    for (let i = 0; i < e.style.length; i++) {
+      const v = e.style[i]; if (v.indexOf('--') !== 0) continue;
+      const val = e.style.getPropertyValue(v).trim(), m = /^(-?[\d.]+)px$/.exec(val); if (!m || Math.abs(+m[1] - h) > 0.6) continue;
+      const pr = e.style.getPropertyPriority(v), before = P.map((p) => parseFloat(cs.getPropertyValue(p)));
+      e.style.setProperty(v, (+m[1] + 40) + 'px', pr);
+      const after = P.map((p) => parseFloat(getComputedStyle(e).getPropertyValue(p)));
+      e.style.setProperty(v, val, pr);
+      const d = {}; P.forEach((p, j) => { const k = (after[j] - before[j]) / 40; if (isFinite(k) && Math.abs(k) >= 0.05 && Math.abs(k) <= 4) d[p] = +k.toFixed(4); });
+      if (Object.keys(d).length) { e.setAttribute('data-pv-selfh', JSON.stringify({ v, h: +m[1], d })); n++; break; }
+    }
+  }
+  return n;
+};
+
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
@@ -5610,7 +6338,7 @@ export async function widthSizes(page, prof) {
   // on every five seconds, so each width visited found it somewhere else, "translateX(-2790px)" was written down for
   // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
   // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn')]);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars')]);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
@@ -5695,7 +6423,7 @@ export async function widthSizes(page, prof) {
     if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
     (fixed[id] ||= {})[p] = base; putBack++;
   }
-  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
   // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
   // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
   // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
@@ -6194,6 +6922,90 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
   if (out.seen) await sleep(300);
   return out;
 }
+// A film that plays as the visitor scrolls: a drawing (canvas) pinned to the window inside a tall part of the page,
+// showing another picture of a film for every place along that part (ScrollyVideo and its like: a film's pictures
+// drawn by scroll progress). It stands still while the page does, so canvasFilms leaves it as a still, and the copy
+// showed that one picture all the way down: mobilitylab.ch's map hero, its last hold besides an entrance (Webflow
+// held-back set, 2026-12-26). Here the page is taken through the tall part in even steps, the drawing photographed
+// at each once it has settled, and the pictures put together as a short film, one picture a step; the copy shows the
+// picture for the place the page is scrolled to (build.mjs SFILM_SCRIPT, data-pv-sfilm on the film, data-pv-sfilm-a
+// on the tall part). Other platforms until a Squarespace check. PRESERVE_OFF=scrollFilms
+export async function scrollFilms(page, outDir, prof, { maxFilms = 2, steps = 61, budgetMs = 150000 } = {}) {
+  const t00 = Date.now(), out = { seen: 0, kept: 0, films: [], left: [] };
+  if (!(await ffmpeg(['-version'], true).then(() => true, () => false))) return { ...out, left: [{ why: 'no ffmpeg' }] };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  out.seen = await page.evaluate(() => { let k = 0; for (const c of document.querySelectorAll('canvas[data-preserve-canvas]')) {
+    if (c.hasAttribute('data-preserve-film') || c.hasAttribute('data-preserve-follow') || c.hasAttribute('data-preserve-liquid') || c.hasAttribute('data-preserve-fx') || c.hasAttribute('data-pv-pointer')) continue;
+    if (!/\.png$/.test(c.getAttribute('data-preserve-canvas') || '')) continue;
+    c.setAttribute('data-preserve-sf', String(k++)); } return k; }).catch(() => 0);
+  for (let i = 0; i < out.seen && i < 6 && out.kept < maxFilms; i++) {
+    if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
+    const res = await page.evaluate(async ([i, steps]) => {
+      const c = document.querySelector(`[data-preserve-sf="${i}"]`); if (!c || !c.width || !c.height) return null;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), vh = innerHeight;
+      // The tall part it is pinned inside: the nearest one at least a window and a half tall, with something pinned
+      // (sticky or fixed) between it and the drawing, or the drawing itself pinned.
+      let A = null, pinned = false;
+      for (let e = c; e && e !== document.body; e = e.parentElement) {
+        if (/^(sticky|fixed)$/.test(getComputedStyle(e).position)) pinned = true;
+        const par = e.parentElement; if (par && par !== document.body && par !== document.documentElement && pinned && par.offsetHeight >= vh * 1.5) { A = par; break; }
+      }
+      if (!A) return { why: 'not pinned inside a tall part' };
+      const top = A.getBoundingClientRect().top + scrollY, span = A.offsetHeight - vh; if (!(span > vh / 2)) return { why: 'short' };
+      const N = 24, k = document.createElement('canvas'); k.width = N; k.height = N; const x = k.getContext('2d', { willReadFrequently: true });
+      const look = () => new Promise((r) => requestAnimationFrame(() => { try { x.clearRect(0, 0, N, N); x.drawImage(c, 0, 0, N, N); r(x.getImageData(0, 0, N, N).data); } catch { r(null); } }));
+      const far = (a, b) => { if (!a || !b) return 1; let n = 0; for (let j = 0; j < a.length; j += 4) if (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2]) > 36) n++; return n / (N * N); };
+      // Settled: three looks 90 ms apart that are alike (a player eases towards the place it was sent).
+      const settle = async (cap) => { let a = await look(), same = 0; for (let t = 0; t < cap && same < 2; t += 90) { await wait(90); const b = await look(); same = far(a, b) < 0.004 ? same + 1 : 0; a = b; } return a; };
+      const go = async (p, cap = 1500) => { scrollTo(0, Math.round(top + p * span)); await wait(60); return settle(cap); };
+      const r0 = c.getBoundingClientRect();
+      const a = await go(0.1, 2500), b = await go(0.5, 2500), d = await go(0.9, 2500);
+      const r1 = c.getBoundingClientRect(); if (r1.width < 80 || r1.height < 60 || r1.bottom < 0 || r1.top > vh) return { why: 'not in view along the part', box: [Math.round(r0.width), Math.round(r1.width)] };
+      if (!a || !b || !d) return { why: 'cannot be read' };
+      const moved = Math.max(far(a, b), far(b, d)); if (moved < 0.02) return { why: 'does not follow the scroll', moved: +moved.toFixed(3) };
+      // By itself it stands still (one that moves by itself is canvasFilms' kind, or follows the clock as well).
+      await wait(500); if (far(d, await look()) > 0.01) return { why: 'moves by itself too' };
+      const sc = Math.min(1, 1280 / c.width), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
+      const K = document.createElement('canvas'); K.width = W; K.height = H; const g = K.getContext('2d');
+      const bg = (() => { for (let e = c; e; e = e.parentElement) { const v = getComputedStyle(e).backgroundColor; if (v && !/rgba?\([^)]*,\s*0\)|transparent/.test(v)) return v; } return '#fff'; })();
+      // A picture every dozen points of scrolling or so, sixteen at the least.
+      steps = Math.max(16, Math.min(steps, Math.round(span / 12) + 1));
+      const frames = [];
+      for (let j = 0; j < steps; j++) {
+        await go(j / (steps - 1));
+        await new Promise((r) => requestAnimationFrame(r));
+        try { g.fillStyle = bg; g.fillRect(0, 0, W, H); g.drawImage(c, 0, 0, W, H); frames.push(K.toDataURL('image/jpeg', 0.92)); } catch (e) { return { why: 'cannot be photographed: ' + String(e.message).slice(0, 60) }; }
+      }
+      window.__pvFilmFrames = frames;
+      const id = String(document.querySelectorAll('[data-pv-sfilm-a]').length); A.setAttribute('data-pv-sfilm-a', id);
+      return { n: frames.length, w: W, h: H, a: id, span: Math.round(span), moved: +moved.toFixed(3) };
+    }, [i, steps]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    if (!res) continue;
+    if (!res.n) { out.left.push(res); continue; }
+    const still = await page.evaluate((i) => document.querySelector(`[data-preserve-sf="${i}"]`)?.getAttribute('data-preserve-canvas'), i).catch(() => null);
+    const file = still && still.replace(/\.png$/, '-scroll.webm'), full = file && path.join(outDir, 'stills', file);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvsfilm-')); let n = 0, made = false;
+    try {
+      for (let a = 0; a < res.n; a += 20) { const part = await page.evaluate(([a, b]) => (window.__pvFilmFrames || []).slice(a, b), [a, a + 20]); for (const u of part) fs.writeFileSync(path.join(dir, `f${String(n++).padStart(5, '0')}.jpg`), Buffer.from(u.split(',')[1], 'base64')); }
+      if (full && n === res.n) {
+        // A whole picture every fourth one, so the copy can show any of them at once as the page is scrolled.
+        const src = ['-framerate', '30', '-i', path.join(dir, 'f%05d.jpg'), '-an'];
+        await ffmpeg([...src, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'medium', '-g', '4', '-keyint_min', '4', '-sc_threshold', '0', '-movflags', '+faststart', full.replace(/\.webm$/, '.mp4')]);
+        await ffmpeg([...src, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '42', '-g', '4', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', full]);
+        made = true;
+      }
+    } catch {}
+    await page.evaluate(() => { delete window.__pvFilmFrames; }).catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (!made) { if (full) for (const f of [full, full.replace(/\.webm$/, '.mp4')]) fs.rmSync(f, { force: true }); await page.evaluate((a) => document.querySelector(`[data-pv-sfilm-a="${a}"]`)?.removeAttribute('data-pv-sfilm-a'), res.a).catch(() => {}); out.left.push({ why: 'pictures could not be put together' }); continue; }
+    await page.evaluate(([i, f, n, a]) => { const e = document.querySelector(`[data-preserve-sf="${i}"]`); if (!e) return; e.setAttribute('data-preserve-film', f); e.setAttribute('data-preserve-sfilm', JSON.stringify({ n, a })); }, [i, file, res.n, res.a]).catch(() => {});
+    out.kept++; out.films.push({ n: res.n, w: res.w, h: res.h, span: res.span, moved: res.moved, bytes: fs.statSync(full).size + fs.statSync(full.replace(/\.webm$/, '.mp4')).size });
+  }
+  await page.evaluate((y) => { document.querySelectorAll('[data-preserve-sf]').forEach((e) => e.removeAttribute('data-preserve-sf')); scrollTo(0, y); }, y0).catch(() => {});
+  if (out.seen) await sleep(300);
+  out.ms = Date.now() - t00;
+  return out;
+}
 const ffmpeg = (args, bare) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', ...(bare ? [] : ['-hide_banner', '-loglevel', 'error', '-y']), ...args], { timeout: 180000, maxBuffer: 1 << 20 }, (e) => (e ? reject(e) : resolve())));
 
 // Pictures of each font as the live site draws it, for the review's Fonts step (Adobe files can't be shipped; pictures
@@ -6493,12 +7305,20 @@ export async function capture(url, outDir) {
         Element.prototype.toggleAttribute = function (k, f) { if (k === 'open') say(this, 'toggle', f); return ta.apply(this, arguments); };
         const d = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, 'open'); Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get: d.get, set(v) { say(this, 'prop', v ? 1 : 0); return d.set.call(this, v); }, configurable: true }); });
     }
+    // PV_DEBUG_SCR=<selector>: every move of that box's own scrolling (once it rests 120 ms), with the seconds since
+    // the capture began and whether the pointer is on it.
+    if (process.env.PV_DEBUG_SCR) {
+      const t0 = Date.now();
+      ctx.on('console', (m) => { if (m.text().startsWith('PVSCR ')) console.error(`[${((Date.now() - t0) / 1000).toFixed(1)}s ${prof}] ${m.text()}`); });
+      await ctx.addInitScript((sel) => { addEventListener('load', () => setTimeout(() => { const e = document.querySelector(sel); if (!e) { console.log('PVSCR no such part'); return; } let last = [Math.round(e.scrollLeft), Math.round(e.scrollTop)], tm = 0;
+        console.log('PVSCR at ' + last); e.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const n = [Math.round(e.scrollLeft), Math.round(e.scrollTop)]; if (n + '' !== last + '') { console.log('PVSCR ' + last + ' -> ' + n + ' hover=' + e.matches(':hover') + ' y' + Math.round(scrollY)); last = n; } }, 120); }); }, 3000)); }, process.env.PV_DEBUG_SCR);
+    }
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT);
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
@@ -6574,6 +7394,8 @@ export async function capture(url, outDir) {
     // space it pushed the page down by (gap 158), and everything after sees the page as a visitor who closed it does.
     // An entry screen is answered first, as a visitor would (lib.mjs passEntryScreens).
     { const es = await passEntryScreens(page).catch(() => 0); if (es) (info.entryScreens ||= {})[prof] = es; }
+    if (ruleOff('appButtons')) await page.evaluate(() => { window.__pvNoAppBtn = 1; }).catch(() => {});
+    if (ruleOff('appButtonsUnseen')) await page.evaluate(() => { window.__pvNoAppBtnUnseen = 1; }).catch(() => {});   // …or only those still hidden   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
     // What each drop-down shows as the page opens, before any of our presses: noteSelects below, used by snapshotDom.
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
@@ -6589,6 +7411,8 @@ export async function capture(url, outDir) {
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
+    if (otherPlatform() && !ruleOff('selfSteppingRows')) await page.evaluate(SELF_ROWS_ARM).catch(() => {});
+    if (otherPlatform() && !ruleOff('lateFilmsPlay')) await page.evaluate(noteFilmsAtRest).catch(() => {});
     // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
     // gives the live page (lib.mjs hideOverlays): a reveal library works out where each part comes in when it starts
     // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
@@ -6598,7 +7422,17 @@ export async function capture(url, outDir) {
     // per width, and Webflow's newer interactions, torn down at the change, never played again; Element451's footer
     // came in on the live page and was simply there in the copy, custom-built sites, 2026-12-23. lib.mjs nudgeSize)
     if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
+    // PV_DEBUG_RV=<selector>: for each matching part that got an entrance, where the recorder placed its start (f, from
+    // l to u, shares of the window up from its foot) and where the part stood when its class list first changed.
+    if (process.env.PV_DEBUG_RV) await page.evaluate(() => { const lt = (e) => { let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y - scrollY; }; new MutationObserver((ms) => { for (const m of ms) { const e = m.target; (e.__pvDbgCls ||= []).length < 6 && e.__pvDbgCls.push(((innerHeight - lt(e)) / innerHeight).toFixed(3) + '@' + Math.round(scrollY) + '/' + innerHeight + ' ' + String(e.className).replace(m.oldValue || '', '+').slice(0, 40)); } }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true }); }).catch(() => {});
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (process.env.PV_DEBUG_RV) for (const l of await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.hasAttribute('data-pv-reveal')).map((e) => { const o = e.__pvRv || {}; return `${e.tagName}.${String(e.className).slice(0, 30)} f=${JSON.parse(e.getAttribute('data-pv-reveal')).f} l=${(+o.l).toFixed(3)} u=${(+o.u).toFixed(3)} st=${o.st} tt=${o.tt} cls=${JSON.stringify(e.__pvDbgCls || [])}`; }), process.env.PV_DEBUG_RV).catch(() => [])) console.log('RVDBG', prof, l);
+    // Our marks so far are noted here and put back below, before the presses note them again: a site that splits its
+    // headings again whenever the window changes size throws the words away with their entrance marks at the next of
+    // our size nudges (Sapporo's .skew-up headings, Webflow: 39 entrances recorded, 16 saved; the words rose in on
+    // the live page and simply stood in the copy, 2026-12-25). Other platforms only. PRESERVE_OFF=revealMarksKept
+    const revealMarksKept = otherPlatform() && !ruleOff('keepMarks') && !ruleOff('revealMarksKept');
+    if (revealMarksKept) await page.evaluate(noteMarks).catch(() => {});
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
     const pins = loadPins();
@@ -6668,6 +7502,7 @@ export async function capture(url, outDir) {
     // button: React took out the part holding all of the page's content and put a new one in), and every mark the
     // capture had put on it so far went with it: all of Harvey's scroll entrances were lost (custom-site round 0,
     // 2026-12-22). Our marks are noted before the presses and put back on the part drawn in the same place after.
+    if (revealMarksKept) (info.keepMarks ||= {})[prof + 'Early'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     // The presses take the page as they find it for "how it was", and put that back before the save. A choice our own
     // pointer left behind in an earlier step is therefore undone first: Tenn Travel's hero keeps the last column
@@ -6697,6 +7532,7 @@ export async function capture(url, outDir) {
     await canvasStills(page, outDir, prof, info);
     if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('canvasFilms')) (info.canvasFilms ||= {})[prof] = await canvasFilms(page, outDir, prof, info).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (otherPlatform() && !ruleOff('scrollFilms')) (info.scrollFilms ||= {})[prof] = await scrollFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('boxFilms')) (info.boxFilms ||= {})[prof] = await boxFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
@@ -6774,7 +7610,9 @@ export async function capture(url, outDir) {
     // the width it is shown at, so back at this width they are new elements without our marks (billow.so's clouds
     // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
+    const galNoted = !ruleOff('keepMarks') && !ruleOff('galleryRebuilt') && await page.evaluate(noteGalleries).catch(() => 0);
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Last, as the tour of widths above redraws such a site's parts again: what it put in would be gone. Our marks are
     // put back before the other widths' parts go in, as these change where the page's parts sit among their siblings.
@@ -6798,6 +7636,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
+    if (!ruleOff('selfHeightOffsets')) { const sh = await page.evaluate(markSelfHeight).catch(() => 0); if (sh) (info.selfHeight ||= {})[prof] = sh; }
     if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }
@@ -6805,6 +7644,7 @@ export async function capture(url, outDir) {
     // after the window has settled (see dropMarkCopies).
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
+    if (!ruleOff('galleryArrowsRest')) { if (ruleOff('galleryArrowsStart')) await page.evaluate(() => { window.__pvNoArrow0 = 1; }).catch(() => {}); const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
     // (After any lock is off: a locked page has its own settings on the root. Phone copies. PRESERVE_OFF=bodyFlow.
     // Every platform since 2026-12-23: a Squarespace page with body{overflow-x:hidden;overflow-y:auto} in its custom
@@ -6822,20 +7662,29 @@ export async function capture(url, outDir) {
     // Saved with the pointer on nothing (see widthSizes): no part is saved as it looks while pointed at.
     if (prof !== 'mobile' && otherPlatform() && !ruleOff('pointerOffPage')) { await parkPointer(page); await sleep(400); const un = await unstickPointerMarks(page); if (un) (info.pointerMarks ||= {})[prof] = un; }
     if (otherPlatform() && !ruleOff('autoRowsHome')) { const wh = await rowsHome(page); if (wh) (info.rowsHome ||= {})[prof] = wh; }
-    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    // Where the direction recorder found that a jump to the top leaves a part away (walkTop, above), the top is come
+    // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
+    if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
+    if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, [!ruleOff('likePlayedFilms'), otherPlatform() && !ruleOff('playedAddressFirst')]).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill'), !ruleOff('lateFilmsPlay')]).catch(() => 0);
+    // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
+    // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
+    if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
+    if (ruleOff('playButtonKin')) await page.evaluate(() => { window.__pvNoPlayKin = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
-    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
+    if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
     if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and
     // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, ruleOff('introJsMove')).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
+    // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

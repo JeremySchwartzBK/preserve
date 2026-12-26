@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { diffPct } from './check.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, FREEZE_ANIMATED_IMAGES, PAUSE_LOOPS, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, copyOnly, otherPlatform, unlockPromoLock, unholdPage, addStyle, ENDLESS_MOTION_RECTS, phoneRootClip, gotoSteady } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
@@ -49,6 +49,26 @@ const sizedElements = () => [...document.querySelectorAll('body *')].map((el, i)
 // view (Squarespace's moving backgrounds) are missing: One Mag's "Responsibility" section came out as a black block in
 // the copy's picture (and in the live page's at another width) although both show it normally when scrolled to
 // (other-widths audit, 2026-11-28).
+// How much of the live page at another width is allowed to differ: the live page's own variation there (two live
+// visits at that width), and also how far the live page had moved from what was captured at the layout's own width
+// (the check's second live visit against the capture). A site that shows each visit one of two heroes (Mercury, an
+// experiment: the capture got the landscape hero, both later visits the dark one) was held for 52% of its first screen
+// at 1024 although its copy was the page as captured, since the two visits at 1024 agreed with each other
+// (custom-built sites, held-back set, 2026-12-25). PRESERVE_OFF=widthsSelfNoise
+export function widthNoise(r, self) {
+  const own = ruleOff('widthsSelfNoise') ? {} : self || {};
+  return {
+    firstScreen: Math.max(r?.liveNoise?.firstScreen?.pct || 0, own.firstScreen?.pct || 0),
+    fullPage: Math.max(r?.liveNoise?.fullPage?.pct || 0, own.fullPage?.pct || 0),
+  };
+}
+
+// (See open() below: parts the site eases back after the scroll, given up to three seconds to come to rest.)
+export const SETTLE_BACK = async () => {
+  const look = () => [...document.body.querySelectorAll('[style*="transform"],[style*="translate"],[style*="opacity"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).slice(0, 400).map((e) => e.style.transform + e.style.translate + e.style.opacity).join('|').replace(/-?\d*\.\d+/g, (n) => (+n).toFixed(2));
+  let last = look(), still = 0; const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && still < 2) { await new Promise((o) => setTimeout(o, 250)); const now = look(); still = now === last ? still + 1 : 0; last = now; }
+};
 export async function stitchedShot(page, file) {
   const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
   const tiles = [];
@@ -63,6 +83,11 @@ export async function stitchedShot(page, file) {
     // as different down the page (Little Big Bikes, 12.5% at 1024 wide; Shopify working set, 2026-12-23). The copy
     // is photographed the same way. Not Squarespace until a site check there. PRESERVE_OFF=stitchWaitsEntrances
     if (otherPlatform() && !ruleOff('stitchWaitsEntrances')) await page.evaluate(() => { const run = document.getAnimations().filter((a) => { try { const t = a.effect && a.effect.getComputedTiming(), e = a.effect && a.effect.target, r = e && e.getBoundingClientRect(); return a.playState === 'running' && t && isFinite(t.endTime) && t.endTime - (t.localTime || 0) < 4000 && r && r.bottom > 0 && r.top < innerHeight; } catch { return false; } }); return run.length ? Promise.race([Promise.all(run.map((a) => a.finished.catch(() => 0))), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => requestAnimationFrame(() => r(run.length)))) : 0; }).catch(() => 0);
+    // A picture that has only just come into the window is given up to two seconds to arrive: at 350 ms a lazy picture
+    // can still be on its way, and the screen is photographed with a bare place where a visitor sees the picture a
+    // moment later. The live page is photographed the same way. Not Squarespace until a site check there.
+    // PRESERVE_OFF=stitchWaitsPictures
+    if (otherPlatform() && !ruleOff('stitchWaitsPictures')) await page.evaluate(() => { const ims = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight && (i.currentSrc || i.getAttribute('src')); }); return Promise.race([Promise.all(ims.map((i) => (i.complete ? Promise.resolve() : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })).then(() => i.decode().catch(() => 0)))), new Promise((r) => setTimeout(r, 2000))]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); }).catch(() => 0);
     const at = await page.evaluate(() => scrollY);
     tiles.push({ at, buf: await page.screenshot() });
     if (at + vh >= h || y >= h) break;
@@ -130,11 +155,18 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
       await ctx.addInitScript(() => { window.__pvStill = true; });
     }
     const page = await ctx.newPage();
-    await page.goto(target, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, target, { waitUntil: 'load', timeout: 90000 });
     if (!copy) await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     await sleep(2000);
     if (startW) { await page.setViewportSize({ width: w, height: c.viewport.height }); await sleep(1500); }
     await scrollThrough(page);
+    // Back at the top, parts the site eases back to where the scroll puts them are given time to get there, up to three
+    // seconds: apear.nl's hero wall, tilted at the top and flattened as the page scrolls, is eased back by the site's own
+    // interactions over a second or two, and the photo caught it still flat in the copy, which reads the page at once
+    // after the scroll, against a tilted wall on the live page (28.8% of the first screen at 1024; Webflow thread,
+    // 2026-12-26). Both pages wait the same way: until what the first screen's parts have written on them holds still
+    // for half a second. Other platforms only. PRESERVE_OFF=widthsSettleBack
+    if (otherPlatform() && !ruleOff('widthsSettleBack')) await page.evaluate(SETTLE_BACK).catch(() => {});
     // Animated pictures on their first frame, in the copy and on the live page alike, so a moving GIF doesn't read as a
     // resize fault (Ken Edits, Nov 18 showcase re-run) or as the copy differing from the live page because each photo
     // caught a different frame (Jamesy World's hero, Nov 28 showcase re-run).
@@ -154,7 +186,9 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (getComputedStyle(e).position === 'fixed' && !e.closest('header,#header,.header')) e.style.setProperty('visibility', 'hidden', 'important'); })).catch(() => 0);
     // Video is left out of both pictures too, keeping its space: the live site's player can't play in our browser
     // ("Video is not available"), while the copy plays its own file, and a playing video differs from itself anyway.
-    await page.evaluate(() => document.querySelectorAll('video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]').forEach((e) => e.style.setProperty('visibility', 'hidden', 'important'))).catch(() => 0);
+    // A film the copy sets by the scroll place and never plays (build.mjs SFILM_SCRIPT) stands in for a drawing the live
+    // page shows, so it stays in the picture. PRESERVE_OFF=scrollFilmSeen
+    await page.evaluate((keep) => document.querySelectorAll('video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]').forEach((e) => { if (keep && e.matches('video[data-pv-sfilm]')) return; e.style.setProperty('visibility', 'hidden', 'important'); }), !ruleOff('scrollFilmSeen')).catch(() => 0);
     // So are section backgrounds Squarespace draws with an effect (parallax, liquid...), keeping their space: live draws
     // them with its own script, which can size its drawing before the page has settled and leave it short (Frankly Good
     // Coffee's hero at 1024 wide, an orange band under the picture on every visit there), while the copy draws its own

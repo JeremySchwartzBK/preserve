@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -288,12 +288,21 @@ async function embedStills(layout, pageUrl) {
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
     // still with our play button (gap row 130).
-    const emb = (blocked || refused || blankShot(st)) && box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
-    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused, ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
+    // A Wistia frame's photo here is of our server's answer, not of the film (Jane Street's hero showed the copy's own
+    // page shrunk into it, 2026-12-25): Wistia's own still is used whenever there is one. PRESERVE_OFF=embedWistiaFrame
+    const own = box ? await f.evaluate((el) => el.closest('[data-pv-embed]')?.getAttribute('data-pv-embed') || '').catch(() => '') : '';
+    const wistia = !ruleOff('embedWistiaFrame') && /"p":"wistia"/.test(own);
+    const emb = (blocked || refused || wistia || blankShot(st)) && box ? own : '';
+    const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused && !(wistia && /"m":1/.test(emb)), ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
+    // A still that takes the place of a frame held out of the flow stays where the frame was too: Jane Street's hero
+    // film frame is placed 822 px in from its holder's edge by the site's own rule for the frame, and its still,
+    // put in the flow, lay over the headline at the holder's left edge (held-back sites, 2026-12-26). Other
+    // platforms only. PRESERVE_OFF=stillOutOfFlow
+    const pinStill = box && !fill && otherPlatform() && !ruleOff('stillOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
-      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}), ...(pinStill ? { pin: pinStill } : {}) }); continue;
     }
     // A frame held out of the flow that drew nothing: its empty box stays out of the flow (embed-still.mjs heldOutOfFlow).
     const pin = (!shot || refused || st.max - st.min < 12) && box && !fill && !ruleOff('blankOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
@@ -301,7 +310,7 @@ async function embedStills(layout, pageUrl) {
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
-    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}) });
+    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}), ...(pinStill ? { pin: pinStill } : {}) });
   }
   await browser.close();
   return out;
@@ -448,7 +457,13 @@ for (const layout of ['desktop', 'mobile']) {
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);
   // Full stylesheets load after the first screen at low priority (the first screen's rules are already inlined),
   // so they don't compete with the hero image for bandwidth.
-  $('link[rel=preload][as=style]').each((_, el) => { $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'"); });
+  // Only the ones our first-screen step set to load late (atf.mjs: they carry its onload). A stylesheet the site itself
+  // only fetched ahead, and that was still not applied to the page when it was saved, is one the live page never wore:
+  // a chat add-on fetched its own stylesheet that way for use inside its own box, and applied to the whole page here
+  // its width steps for ".container" made every column of a restaurant chain's home page 160px narrower than live at
+  // the width it was saved at (custom-built sites, 2026-12-25). Those are taken out. PRESERVE_OFF=preloadNotApplied
+  // applies them all, as before.
+  lateStyles($, !ruleOff('preloadNotApplied'));
   $('iframe').each((i, el) => {
     const s = shots[i]; if (!s) return;
     stills.push({ layout, src: s.src.slice(0, 80), replaced: !!s.file, ...(s.provider ? { provider: true } : {}) });
@@ -573,6 +588,10 @@ for (const layout of ['desktop', 'mobile']) {
       // A film of a see-through drawing is solid where the drawing was clear: it is trimmed to the part that was ever
       // drawn on (capture.mjs canvasFilms notes the clear edges), so what the page shows around it is seen again.
       const fc = ($(el).attr('data-preserve-film-clip') || '').split(' ').map(Number), trim = fc.length === 4 && fc.every((n) => n >= 0 && n < 100) && fc.some(Boolean) ? `;clip-path:inset(${fc.map((n) => n + '%').join(' ')})` : '';
+      // A film that plays as the page is scrolled (capture.mjs scrollFilms) is not started: the copy's own script
+      // shows the picture for the place the page is at (build.mjs SFILM_SCRIPT).
+      const sf = $(el).attr('data-preserve-sfilm');
+      if (sf) { $(el).replaceWith(`<video muted playsinline preload="auto" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-sfilm="${sf.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${srcs.join('')}</video>`); stills.push({ layout, src: 'canvas scroll film', replaced: true }); continue; }
       $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none${trim}" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
       stills.push({ layout, src: 'canvas film', replaced: true });
       continue;
