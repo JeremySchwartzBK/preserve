@@ -1,6 +1,6 @@
 // Starting with just an email and the ready email (src/email-start.js). Run: node test-email-start.mjs
 import assert from 'node:assert/strict';
-import { linkToken, readLinkToken, readyEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, ipKey, LINK_DAYS } from './src/email-start.js';
+import { linkToken, readLinkToken, readyEmail, readyBatchEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, ipKey, LINK_DAYS } from './src/email-start.js';
 
 const S = 'test-secret';
 const tok = await linkToken(S, 'k7f2qx9m', Date.UTC(2026, 11, 22));
@@ -53,7 +53,7 @@ assert.equal(r.status, 400);
 
 // The minute check: sends, then marks.
 const sent = [], marked = [];
-const outbox = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('ready_email_outbox')) return [{ copy_id: 'k7f2qx9m', email: 'a@b.co', person_name: null, title: 'Minaab', url: 'https://minaab.com', needs_account: false }]; marked.push(vals[0]); return []; };
+const outbox = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('ready_email_outbox')) return [{ copy_id: 'k7f2qx9m', studio_id: 's1', kind: 'ready', email: 'a@b.co', person_name: null, title: 'Minaab', url: 'https://minaab.com', needs_account: false }]; if (q.includes('accept_by')) throw new Error('no such function'); marked.push(vals[0]); return []; };
 await sendReadyEmails(env, outbox, async (u, o) => { sent.push({ u, b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
 assert.equal(sent.length, 1); assert.equal(sent[0].b.to[0], 'a@b.co'); assert.match(sent[0].b.text, /\?ready=k7f2qx9m\./);
 assert.equal(sent[0].h['idempotency-key'], 'ready-k7f2qx9m'); assert.deepEqual(marked, ['k7f2qx9m']);
@@ -80,5 +80,41 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
   done.length = 0;
   await sendRefineEmails(env, box, async () => new Response('nope', { status: 500 }));
   assert.deepEqual(done, [], 'refine: not marked when the send fails');
+}
+// Several Preserves made together: one email, ready ones linked, failures and ones still being made named.
+{
+  const base = { studio_id: 's2', email: 'a@b.co', person_name: 'Nia Long', needs_account: false, pages: 1 };
+  const rows = [
+    { ...base, copy_id: 'aaaa1111', kind: 'ready', title: 'Minaab', url: 'https://minaab.com' },
+    { ...base, copy_id: 'bbbb2222', kind: 'ready', title: 'Loam', url: 'https://loam.co' },
+    { ...base, copy_id: 'cccc3333', kind: 'failed', title: '', url: 'https://www.gone.com', error: 'We couldn’t open this page: it didn’t answer.' },
+    { ...base, copy_id: 'dddd4444', kind: 'failed', title: 'Oops', url: 'https://oops.com', error: 'capture exit 1' },
+    { ...base, copy_id: 'eeee5555', kind: 'making', title: 'Slow', url: 'https://slow.com' },
+  ];
+  const links = Object.fromEntries(rows.map((r) => [r.copy_id, `https://app.preserve.studio/?ready=${r.copy_id}.x`]));
+  const m = readyBatchEmail(rows, links, '2027-01-09T20:00:00Z');
+  assert.equal(m.subject, '2 Preserves are ready to review');
+  assert.match(m.text, /- Minaab: https:\/\/app\.preserve\.studio\/\?ready=aaaa1111/); assert.match(m.text, /- Loam:/);
+  assert.match(m.text, /These didn’t work out:\n- gone\.com: We couldn’t open this page/);
+  assert.match(m.text, /- Oops: The problem was on our side/, 'our failures never show the raw error');
+  assert.doesNotMatch(m.text, /capture exit/);
+  assert.match(m.text, /Slow is still being made/); assert.match(m.text, /until January 9 to accept them/);
+  assert.match(m.html, /href="https:\/\/app\.preserve\.studio\/\?ready=bbbb2222/);
+  const one = readyBatchEmail([rows[0]], links, null);
+  assert.equal(one.subject, 'Your Preserve of Minaab is ready to review'); assert.doesNotMatch(one.text, /until/);
+  assert.match(readyBatchEmail([rows[0]], links, '2027-01-09T20:00:00Z').text, /until January 9 to accept it\./);
+  const oursOnly = readyBatchEmail([rows[3]], links, null);
+  assert.equal(oursOnly.subject, 'We couldn’t finish your Preserve of Oops'); assert.doesNotMatch(oursOnly.html, /Submit it again/);
+  const pageOnly = readyBatchEmail([rows[2]], links, null);
+  assert.equal(pageOnly.subject, 'We couldn’t make a Preserve of gone.com'); assert.match(pageOnly.text, /Submit it again: https/);
+  // Sending: one email for the set, every named Preserve marked with the same time, the still-being-made one not.
+  const sent2 = [], marks = [];
+  const box = async (strings, ...vals) => { const q = strings.join('?');
+    if (q.includes('ready_email_outbox')) return rows; if (q.includes('accept_by')) return [{ d: '2027-01-09T20:00:00Z' }];
+    marks.push([q.includes('failed') ? 'failed' : 'ready', vals[0], String(vals[1])]); return []; };
+  await sendReadyEmails(env, box, async (u, o) => { sent2.push(JSON.parse(o.body)); return new Response('{}'); });
+  assert.equal(sent2.length, 1); assert.equal(sent2[0].subject, '2 Preserves are ready to review');
+  assert.deepEqual(marks.map((x) => x[0] + ' ' + x[1]), ['ready aaaa1111', 'ready bbbb2222', 'failed cccc3333', 'failed dddd4444']);
+  assert.equal(new Set(marks.map((x) => x[2])).size, 1, 'one send time for all');
 }
 console.log('email start: all checks pass');

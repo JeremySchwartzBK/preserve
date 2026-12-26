@@ -464,6 +464,21 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
   ((select r->>'copy' from st1), 3, 'https://x.com/', 'failed', 3, now() - interval '1 minute');
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
+-- Several Preserves made together (schema-ready-batch.sql): one email once none is still being made, or once the one
+-- being made has taken longer than the wait; failures named only once failure emails are on.
+insert into copy (id, studio_id, source_url, status) select 'batch001', studio_id, 'https://b1.com/', 'review' from copy where id = (select r->>'copy' from st1);
+insert into copy (id, studio_id, source_url, status) select 'batch002', studio_id, 'https://b2.com/', 'processing' from copy where id = (select r->>'copy' from st1);
+insert into copy (id, studio_id, source_url, status) select 'batch003', studio_id, 'https://b3.com/', 'failed' from copy where id = (select r->>'copy' from st1);
+select t.is((select count(*) from ready_email_outbox() where copy_id like 'batch%'), 0::bigint, 'batch: waits while another is being made');
+update email_settings set ready_emails_from = now() - interval '1 day';
+update copy set created_at = now() - interval '3 hours' where id = 'batch002';
+select t.is((select string_agg(copy_id || ':' || kind, ' ' order by copy_id) from ready_email_outbox() where copy_id like 'batch%'), 'batch001:ready batch002:making', 'batch: a stuck one stops holding the rest; failures off');
+update email_settings set failed_emails_from = now() - interval '1 day';
+update copy set created_at = now() where id = 'batch003';
+select t.is((select string_agg(copy_id || ':' || kind, ' ' order by copy_id) from ready_email_outbox() where copy_id like 'batch%'), 'batch001:ready batch002:making batch003:failed', 'batch: failures named');
+select mark_ready_emailed('batch001', now()); select mark_failed_emailed('batch003', now());
+select t.is((select count(*) from ready_email_outbox() where copy_id like 'batch%'), 0::bigint, 'batch: sent once');
+update email_settings set failed_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
 -- Paying for Preserves (schema-payments.sql). Before payments start, Accept stays free.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'pay@designer.co');
