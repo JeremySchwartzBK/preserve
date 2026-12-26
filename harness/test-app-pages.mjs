@@ -58,7 +58,7 @@ await page.locator('[data-l="mobile"]').click(); await sleep(900);
 assert.ok((await page.locator('#fr').getAttribute('src')).includes('/c/9x2arj4e/about-us/mobile?review='), 'the phone layout stays on the inner page');
 // The Tour is one list across pages, in the owner's order, each stop tagged with its page; it can be reordered, and
 // Show on another page's stop opens that page.
-await page.locator('#tabs button').filter({ hasText: /Tour/ }).click(); await sleep(600);
+await page.locator('#tabs button[data-t="tour"]').click(); await sleep(600);
 const stops = () => page.locator('ol.pins.tour > li').evaluateAll((a) => a.map((li) => li.querySelector('b').textContent + ' / ' + [...li.querySelectorAll('small')].map((x) => x.textContent.trim()).filter((t) => t && !/Saved/.test(t)).join(',')));
 assert.deepEqual(await stops(), ['About stop / About us page', 'Home stop / Home page'], 'tour: one list across pages, in order, tagged');
 await page.locator('[data-down="t1"]').click(); await sleep(600);
