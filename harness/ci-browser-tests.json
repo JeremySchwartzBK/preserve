@@ -358,6 +358,7 @@
   {"name": "A film that plays as the page scrolls is recorded and follows the scroll in the copy", "file": "test-scroll-film.mjs", "secs": 40},
   {"name": "A film set by the scroll stays in the width comparison, other video is left out", "file": "test-resize-scroll-film.mjs", "secs": 60},
   {"name": "Tabs that move on by themselves only while on screen go round in the copy", "file": "test-timed-parts-tabs-in-view.mjs", "secs": 60},
+  {"name": "Tabs that step by themselves still answer a press in the copy", "file": "test-timed-parts-press.mjs", "secs": 60},
   {"name": "A line that fills while its tab is the current one fills in the copy too", "file": "test-timed-parts-fills.mjs", "secs": 90},
   {"name": "A strip whose items wrap round one by one keeps moving in the copy", "file": "test-tm-items-wrap.mjs", "secs": 25},
   {"name": "Motion is watched over the whole page, with or without blocks", "file": "test-motion-cells.mjs", "secs": 90},

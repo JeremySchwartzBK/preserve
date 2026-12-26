@@ -258,6 +258,11 @@ export const TIMED_PART_RECTS = () => document.documentElement.hasAttribute('dat
 // names the stop (data-pv-tps; none on the stop the page was saved on, whose look is the page's own). A picture gets
 // that stop's photo and alt text, and the next stop's photo is fetched a stop ahead so that it is there to fade in.
 // Starts from the saved stop. Stays put with reduced motion and while our own tools read the copy.
+// A part of the round that is lit at one stop only and can be pressed (a tab, a button, a link, or drawn with the
+// pointer hand) takes the round to its stop at a press, and the clock starts again from there: tabs that step by
+// themselves still answer a press. mwcivil.com's three service rows step every few seconds and open at a press;
+// the press recorder met them mid-round, and the first row did nothing in the copy (Webflow clean test,
+// 2026-12-26). Only where two or more such parts name different stops. window.__pvNoTpPress switches it off.
 // A page with more than one round (data-pv-tparts.more; each part says which with g) gets a clock for each, and the
 // root names each round's stop on its own attribute (data-pv-tps1 for the second round, and so on).
 export const TPARTS_SCRIPT = `<script id="preserve-tparts">(function(){
@@ -277,6 +282,10 @@ if(p.d&&p.d[cur]!=null)e.style.display=p.d[cur];
 if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',u);if(p.al){if(p.al[cur]==null)e.removeAttribute('alt');else if(e.getAttribute('alt')!==p.al[cur])e.setAttribute('alt',p.al[cur])}}});
 if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur));fill()}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
+if(!window.__pvNoTpPress){var T=[];P.forEach(function(q){var e=q[0],p=q[1],on=[];for(var k=0;k<n;k++)if((p.s[k]||[]).length)on.push(k);
+if(on.length===1&&(e.matches('[role=tab],button,a,[aria-controls]')||getComputedStyle(e).cursor==='pointer'))T.push([e,on[0]])});
+var seen={},kinds=0;T.forEach(function(x){if(!seen[x[1]]){seen[x[1]]=1;kinds++}});
+if(kinds>=2)T.forEach(function(x){x[0].addEventListener('click',function(){if(cur!==x[1]){set(x[1])}arm()})})}
 (window.__pvTpR=window.__pvTpR||[]).push({n:n,parts:P.map(function(q){return q[0]}),step:function(d){set(cur+d);arm()}});
 if(!still&&!window.__pvStill)fill();arm()}
 run(c0,0);(c0.more||[]).forEach(function(c,i){run(c,i+1)})})();</script>`;
