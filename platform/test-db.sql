@@ -479,7 +479,7 @@ select approve_copy('pay00001', 1);
 select t.is((select status || ' ' || paid_with from copy where id = 'pay00001'), 'ready free', 'pay: free before payments start');
 select t.is((select (q->>'pay')::boolean from accept_quote('pay00002') q), false, 'pay: quote says free');
 reset role;
-update payment_settings set paying_from = now() - interval '1 minute', packs = '[{"preserves": 3, "cents": 6000}]';
+update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, packs = '[{"preserves": 3, "cents": 6000}]';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
 select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages')::int from accept_quote('pay00002') q), '3500 2', 'pay: $25 + two pages (one left out)');
 select t.fails($$select approve_copy('pay00002', 1)$$, 'payment-needed');
