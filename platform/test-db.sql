@@ -544,5 +544,7 @@ select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f2', nu
 update purchase set paid_at = now() - interval '25 hours';
 select t.is(payments_sweep(), 3, 'pay: sweep settles three');
 select t.is((select count(*)::int from studio where acquired_at is not null), 2, 'pay: both studios Acquired');
+select t.is(grant_preserves((select s from pay), 2, 'private beta'), (select preserves_left + 2 from studio where id = (select s from pay)), 'pay: grant two free Preserves');
+select t.is((select count(*)::int from preserve_grant where why = 'private beta'), 1, 'pay: grant recorded');
 update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
 \echo database rules: all checks pass

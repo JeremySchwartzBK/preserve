@@ -356,3 +356,26 @@ do $$ begin
       checkout_expired(text), unaccept_copy(uuid, text), refund_seen(text), payments_sweep() to preserve_runner;
   end if;
 end $$;
+
+-- Gifts of free Preserves (private beta, make-goods). Run by the team in the SQL editor:
+--   select grant_preserves('<studio id>', 2, 'private beta');
+create table if not exists preserve_grant (
+  id bigint generated always as identity primary key,
+  studio_id uuid not null references studio(id) on delete cascade,
+  preserves int not null check (preserves <> 0),
+  why text not null,
+  created_at timestamptz not null default now()
+);
+alter table preserve_grant enable row level security;
+
+create or replace function grant_preserves(sid uuid, n int, why text) returns int
+language plpgsql security definer set search_path = public as $$
+declare left_now int;
+begin
+  if n = 0 or coalesce(trim(why), '') = '' then raise exception 'bad-grant'; end if;
+  update studio set preserves_left = preserves_left + n where id = sid returning preserves_left into left_now;
+  if left_now is null then raise exception 'not-found'; end if;
+  insert into preserve_grant (studio_id, preserves, why) values (sid, n, why);
+  return left_now;
+end $$;
+revoke all on function grant_preserves(uuid, int, text) from public, anon, authenticated;
