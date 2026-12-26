@@ -163,7 +163,17 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     for (const { src, at } of imgs) if ((frames.get(src) || 1) > 1) { out.animated[at.blockId] = (out.animated[at.blockId] || 0) + 1; remember(at); }
 
     // 2. Videos: playing, and whether a picture sits over the middle of one (a fallback still never hidden).
-    const vids = await page.evaluate(() => [...document.querySelectorAll('video')].map((v, i) => { const r = v.getBoundingClientRect(); v.dataset.pvVid = i; return r.width >= 50 && r.height >= 50 ? i : null; }).filter((i) => i != null));
+    // (Six films are looked at. Taken in page order, a part with many films used every look: Mini Mad Things' copy
+    // holds seven films in its row of shoppable cards, the live page fewer there (it builds each on a press), so the
+    // live look reached the collage further down and the copy's never did: "a video plays in the collage on the live
+    // page, not in the copy" on four copies running, while all five collage films play in the copy (Shopify round 5,
+    // 2026-12-26). The first film of each part of the page is looked at before any part's second. Other platforms.
+    // PRESERVE_OFF=filmsPerPart)
+    const vids = await page.evaluate((spread) => { const all = [...document.querySelectorAll('video')].map((v, i) => { const r = v.getBoundingClientRect(); v.dataset.pvVid = i; return r.width >= 50 && r.height >= 50 ? i : null; }).filter((i) => i != null);
+      if (!spread || !window.__preserveAnchor) return all;
+      const n = new Map(), rank = new Map();
+      for (const i of all) { let k = ''; try { k = window.__preserveAnchor(document.querySelector(`video[data-pv-vid="${i}"]`)).blockId || ''; } catch { /* no anchor: its own part */ } const c = n.get(k) || 0; n.set(k, c + 1); rank.set(i, c); }
+      return all.slice().sort((x, y) => rank.get(x) - rank.get(y) || x - y); }, otherPlatform() && !ruleOff('filmsPerPart'));
     for (const i of vids.slice(0, 6)) {
       const box = await page.evaluate(async (i) => {
         const el = document.querySelector(`video[data-pv-vid="${i}"]`); el.scrollIntoView({ block: 'center' });

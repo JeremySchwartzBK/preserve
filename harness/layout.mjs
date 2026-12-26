@@ -230,7 +230,8 @@ const measure = () => {
     const share = u.both / Math.max(1, Math.min(u.a, u.c));
     if (share >= 0.02) overlaps[[ka, kb].sort().join('|')] = +Math.min(1, share).toFixed(3);
   }
-  for (const b of Object.values(blocks)) { if (b.paint) b.ink = b.paint.length; delete b.paint; }
+  // (Debug knob PV_DEBUG_LAYOUT_PAINT=1: the drawn boxes are kept in the result, to see what an overlap is made of.)
+  for (const b of Object.values(blocks)) { if (b.paint) b.ink = b.paint.length; if (!window.__pvKeepPaint) delete b.paint; }
   return { width: vw, height: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, blocks, overlaps };
 };
 
@@ -312,6 +313,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
       await page.evaluate(settleScaledText).catch(() => 0);
       await sleep(300);
     }
+    if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);
     if (!isCopy) {
       const drawn = await framesDrawn(page); let i = 0;
