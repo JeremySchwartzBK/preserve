@@ -2385,7 +2385,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft }) => {
+  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2477,6 +2477,22 @@ export async function scrollReveals(page) {
       if (unseenNot && !vary.includes('opacity') && parseFloat(L[0]) <= 0.02) { delete e.__pvTr; e.__pvL0 = L; e.__pvL0k = key; return; }
       const k = pick.map((f) => { const o = { offset: +((f[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = f[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
+      // A part waiting unseen whose start pose the site writes only as its entrance begins: the look noted before
+      // (opacity 0, no move) is the first frame, and the next is already well on its way, so the copy's card stood at
+      // its rest place and on live 100 px lower, and in its first frame dropped 81 px as it faded in (Adsecura's phone
+      // cards, Webflow: first frames none, y 81.5, y 60.9 ... 0, a straight line from y 100). The start move is taken
+      // from the line through the next two frames. Other platforms. PRESERVE_OFF=revealPoseLate
+      if (poseLate && k.length >= 3 && k[0].transform != null && parseFloat(k[0].opacity ?? '1') <= 0.02) {
+        const m = (v) => { try { return v === 'none' ? new DOMMatrix() : new DOMMatrix(v); } catch { return null; } };
+        const m0 = m(k[0].transform), m1 = m(k[1].transform), m2 = m(k[2].transform);
+        if (m0 && m1 && m2 && m0.isIdentity && !m1.isIdentity && k[2].offset > k[1].offset && k[1].offset > 0) {
+          const r = k[1].offset / (k[2].offset - k[1].offset), F = ['a', 'b', 'c', 'd', 'e', 'f'];
+          if (m1.is2D && m2.is2D && F.every((n) => Math.abs(m1[n] - m2[n]) < 1e3)) {
+            const v = F.map((n) => +(m1[n] + (m1[n] - m2[n]) * r).toFixed(3));
+            k[0].transform = 'matrix(' + v.join(', ') + ')'; e.__pvPoseLate = 1;
+          }
+        }
+      }
       e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
       fresh++;
     };
@@ -2571,7 +2587,7 @@ export async function scrollReveals(page) {
     for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') });
+  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -7121,6 +7137,12 @@ export async function capture(url, outDir) {
     // came in on the live page and was simply there in the copy, custom-built sites, 2026-12-23. lib.mjs nudgeSize)
     if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // Our marks so far are noted here and put back below, before the presses note them again: a site that splits its
+    // headings again whenever the window changes size throws the words away with their entrance marks at the next of
+    // our size nudges (Sapporo's .skew-up headings, Webflow: 39 entrances recorded, 16 saved; the words rose in on
+    // the live page and simply stood in the copy, 2026-12-25). Other platforms only. PRESERVE_OFF=revealMarksKept
+    const revealMarksKept = otherPlatform() && !ruleOff('keepMarks') && !ruleOff('revealMarksKept');
+    if (revealMarksKept) await page.evaluate(noteMarks).catch(() => {});
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
     const pins = loadPins();
@@ -7190,6 +7212,7 @@ export async function capture(url, outDir) {
     // button: React took out the part holding all of the page's content and put a new one in), and every mark the
     // capture had put on it so far went with it: all of Harvey's scroll entrances were lost (custom-site round 0,
     // 2026-12-22). Our marks are noted before the presses and put back on the part drawn in the same place after.
+    if (revealMarksKept) (info.keepMarks ||= {})[prof + 'Early'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     // The presses take the page as they find it for "how it was", and put that back before the save. A choice our own
     // pointer left behind in an earlier step is therefore undone first: Tenn Travel's hero keeps the last column

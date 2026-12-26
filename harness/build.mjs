@@ -77,6 +77,14 @@ function revealScript() {
   let s = REVEAL_SCRIPT;
   if (otherPlatform() && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
     "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
+  // A lazy picture that is, or is inside, a part held at its entrance's start waits wherever that start pose puts it,
+  // and one held off to the side, outside the window, is never loaded by the browser: Branchspace's three pictures
+  // slide in from the sides at the foot of its phone page, two popped in late and the third, held left of the window,
+  // never loaded at all (Webflow, 2026-12-26; the live page sets the pose only shortly before, so they load first).
+  // Such pictures are loaded once their part is within 1,500 px below the window. PRESERVE_OFF=revealLazyLoaded
+  if (otherPlatform() && !ruleOff('revealLazyLoaded')) s = s.replace("function upd(){var vh=innerHeight;L.forEach(function(o){if(!o.done&&top(o.el)<vh*(1-o.f))go(o)})}",
+    "function ld(o){o.ld=1;var e=o.el,l=[].slice.call(e.querySelectorAll('img[loading=lazy],iframe[loading=lazy]'));if(e.getAttribute('loading')==='lazy')l.push(e);l.forEach(function(x){x.setAttribute('loading','eager')})}"
+    + "function upd(){var vh=innerHeight;L.forEach(function(o){if(o.done)return;var t=top(o.el);if(!o.ld&&t<vh+1500)ld(o);if(t<vh*(1-o.f))go(o)})}");
   if (!otherPlatform() || ruleOff('revealOwnEntrance')) return s;
   const a = 'if(c.f<0&&unseen(el))return;';
   return s.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
