@@ -11,6 +11,7 @@
 //     will work: the page is there, public and on Squarespace (page-check.js);
 //   - POST /start and POST /ready-link: starting a Preserve with just an email, and the ready email's sign-in
 //     (email-start.js); the minute check also sends the ready emails;
+//   - POST /resend-webhook and /unsubscribe: email numbers and unsubscribes (email-track.js);
 //   - when it has been quiet for sleepAfter, the container is asked whether it's still busy (its /health page) and is
 //     stopped only if it isn't. On stop (SIGTERM) the runner hands any running job back to the queue.
 import { Container } from '@cloudflare/containers';
@@ -21,6 +22,7 @@ import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
 import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { resendWebhook, unsubscribe } from './email-track.js';
 
 // The address check and page picker also serve people starting with just an email, who aren't signed in yet
 // (email-start.js): a guest is let through at a set pace per network address (the ANON_CHECKS rate limit).
@@ -125,6 +127,9 @@ export default {
       } });
     }
     if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
+    // Email numbers (email-track.js): Resend's delivery reports, and the unsubscribe page and one-click header.
+    if (url.pathname === '/resend-webhook') return withDb(env, (sql) => resendWebhook(req, env, { sql }));
+    if (url.pathname === '/unsubscribe' && (req.method === 'GET' || req.method === 'POST')) return withDb(env, (sql) => unsubscribe(req, env, { sql }));
     if (url.pathname === '/ready-link' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => readyLink(req, env, { sql }));
     // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in or a guest.
     if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: signedInOrGuest(env, req) });

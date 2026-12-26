@@ -5,8 +5,12 @@ import { shell } from './embed-frame.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { PLANS } from './store-local.js';
 import { SUPABASE_URL, SUPABASE_KEY, VIEW, HOST, TURNSTILE_SITEKEY } from './config.js';
+import { source } from './track.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' } });
+let sourceSentFor = null;
+// Tracking never gets in the way: no waiting on it, and a failure is ignored.
+const track = (fn, args) => { sb.rpc(fn, args).then(() => {}, () => {}); };
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
@@ -56,6 +60,8 @@ async function refresh() {
   if (!session) { signedInAs = null; me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
   signedInAs = uid;
+  // Where this studio came from (track.js, schema-tracking.sql): kept once by the database, so once a page load is plenty.
+  if (sourceSentFor !== uid) { sourceSentFor = uid; const src = source(); if (src) sb.rpc('record_source', { src }).then(() => {}, () => {}); }
   const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq, biq] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
@@ -272,6 +278,8 @@ export const store = {
   setStatus: (id, status) => rpc('set_copy_status', { cid: id, new_status: status }).then(() => null, say),
   remove: (id) => act('delete_copy', { cid: id }),
   // Signed review link for the preview frame (schema-review-links.sql); null until private review links are switched on.
+  // Opening a Preserve in review: a step in the funnel (schema-tracking.sql), counted once per Preserve.
+  trackReview: (id) => track('track_step', { step: 'review', cid: id }),
   reviewToken: async (id) => { const { data } = await sb.rpc('review_link', { cid: id }); return data || null; },
   notifications: () => notes,
   adobe: () => adobeConn,
@@ -336,6 +344,7 @@ export const store = {
   // itself checks again).
   async checkPage(url) {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return 'That doesn’t look like a web address.'; }
+    track('track_visit', { step: 'enter_url', src: source() || {}, page: 'app' });
     const { data: { session } } = await sb.auth.getSession();
     try {
       const r = await fetch(`${HOST}/page-check?url=${encodeURIComponent(u.href)}`, { headers: session ? { authorization: `Bearer ${session.access_token}` } : {}, signal: AbortSignal.timeout(12000) });
@@ -372,6 +381,7 @@ export const store = {
     try {
       const r = await fetch(`${HOST}/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, url: u.href, pages, turnstile }), signal: AbortSignal.timeout(20000) });
       const j = await r.json().catch(() => ({}));
+      if (j.token) { const src = source(); if (src) track('record_source_for_start', { tok: j.token, src }); }
       return j.token ? { token: j.token } : { error: START_ERRORS[j.error] || say(j.error || 'failed') };
     } catch (e) { return { error: say(e) }; }
   },
