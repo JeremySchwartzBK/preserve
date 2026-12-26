@@ -64,6 +64,7 @@
   {"name": "Text the site splits into lines starts as sent, so the kept code splits it once", "file": "test-split-text.mjs", "secs": 30},
   {"name": "Split letters keep their scroll player", "file": "test-split-marks-players.mjs", "secs": 5},
   {"name": "Split text that no kept code splits gets its lines back", "file": "test-split-back.mjs", "secs": 30},
+  {"name": "The own-styles step's first photo shows split text as the copy will", "file": "test-own-css-split-in-first-photo.mjs", "secs": 120},
   {"name": "A part that looks shown and still fades in as it is scrolled to is kept as an entrance", "file": "test-reveal-late.mjs", "secs": 30},
   {"name": "A heading block written as a header element keeps its scroll entrance", "file": "test-reveal-content-header.mjs", "secs": 25},
   {"name": "Tiles a photo wall moves into place each come in as they reach the window", "file": "test-reveal-shifted-holder.mjs", "secs": 30},
