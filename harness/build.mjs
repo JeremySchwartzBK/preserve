@@ -441,7 +441,7 @@ var W0=cw(),w0=sl[0].getBoundingClientRect().width;
 var gap=cfg.gap!=null?cfg.gap:(parseFloat(sl[0].style.marginRight)||0);
 var spv=still?1:typeof cfg.spv==='number'?cfg.spv:Math.max(1,Math.round((W0+gap)/(w0+gap)));var spg=!still&&!window.__pvNoSwGroup&&cfg.spg>1?cfg.spg:1;
 var auto=!still&&cfg.spv===null;
-var speed=cfg.speed!=null&&!isNaN(+cfg.speed)?+cfg.speed:400,loop=!!cfg.loop,autoH=cfg.autoHeight||sw.classList.contains('swiper-autoheight');
+var speed=cfg.speed!=null&&!isNaN(+cfg.speed)?+cfg.speed:400,loop=!!cfg.loop,rw=!!cfg.rw&&!window.__pvNoSwRewind,autoH=cfg.autoHeight||sw.classList.contains('swiper-autoheight');
 var cur=0;sl.forEach(function(e,i){if(!dup(i)&&e.classList.contains('swiper-slide-active'))cur=i});
 function ri(i){var v=sl[i]&&sl[i].getAttribute('data-swiper-slide-index');return v!=null&&v!==''?+v:i}
 function dup(i){return sl[i]&&/swiper-slide-duplicate(\\s|$)/.test(sl[i].className)}
@@ -506,14 +506,14 @@ FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate
 sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;var to='translate3d('+P+'px,0px,0px)';
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
-var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay||rw?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
 function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
-function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+function ends(){if(loop||cfg.autoplay||rw)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 // Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
 // capture.mjs snapshotDom) moves each of them: such an arrow's press goes on to whatever else listens on it. (It was
 // kept from the page beyond the arrow at first, and with it from the site's own Swiper where the copy keeps the
