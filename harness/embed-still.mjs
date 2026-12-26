@@ -73,5 +73,6 @@ export function stillHtml(s) {
   const over = 'position:absolute;left:0;top:0;width:100%;height:100%';
   if (!s.file && s.h && s.pin && !s.fill) return `<div class="preserve-embed-blank" style="position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;pointer-events:none"></div>`;
   if (!s.file) return s.h ? `<div class="preserve-embed-blank" style="${s.fill ? over : `width:100%;max-width:${s.w}px;height:${s.h}px`}"></div>` : '';
-  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${s.fill ? `${over};object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
+  const place = s.fill ? `${over};object-fit:cover` : s.pin ? `position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`;
+  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${place}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
 }

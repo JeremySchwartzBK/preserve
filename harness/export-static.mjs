@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -294,10 +294,15 @@ async function embedStills(layout, pageUrl) {
     const wistia = !ruleOff('embedWistiaFrame') && /"p":"wistia"/.test(own);
     const emb = (blocked || refused || wistia || blankShot(st)) && box ? own : '';
     const pst = emb ? await providerStill(ctx.request, emb, box.width, box.height, { play: !refused && !(wistia && /"m":1/.test(emb)), ...(refused && sourceOrigin ? { referer: `${sourceOrigin}/` } : {}) }) : null;
+    // A still that takes the place of a frame held out of the flow stays where the frame was too: Jane Street's hero
+    // film frame is placed 822 px in from its holder's edge by the site's own rule for the frame, and its still,
+    // put in the flow, lay over the headline at the holder's left edge (held-back sites, 2026-12-26). Other
+    // platforms only. PRESERVE_OFF=stillOutOfFlow
+    const pinStill = box && !fill && otherPlatform() && !ruleOff('stillOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
     if (pst) {
       const name = crypto.createHash('sha1').update(pst).digest('hex').slice(0, 12) + '.webp';
       fs.writeFileSync(path.join(assetDir, name), pst); bytes += pst.length;
-      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}) }); continue;
+      out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), provider: true, ...(fill ? { fill } : {}), ...(refused ? { refused } : {}), ...(pinStill ? { pin: pinStill } : {}) }); continue;
     }
     // A frame held out of the flow that drew nothing: its empty box stays out of the flow (embed-still.mjs heldOutOfFlow).
     const pin = (!shot || refused || st.max - st.min < 12) && box && !fill && !ruleOff('blankOutOfFlow') ? await f.evaluate(heldOutOfFlow).catch(() => null) : null;
@@ -305,7 +310,7 @@ async function embedStills(layout, pageUrl) {
     const buf = await sharp(shot).webp({ quality: 80 }).toBuffer();
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length;
-    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}) });
+    out.push({ src, file: `a/${name}`, w: Math.round(box.width), h: Math.round(box.height), ...(fill ? { fill } : {}), ...(pinStill ? { pin: pinStill } : {}) });
   }
   await browser.close();
   return out;
