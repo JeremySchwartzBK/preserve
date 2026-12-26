@@ -1360,6 +1360,31 @@ t.setAttribute('aria-pressed',v.paused?'true':'false')}
 document.addEventListener('click',hit,true);
 })();</script>`;
 
+// A part that plays a timed entrance where the page reaches it, and plays it back when the page goes up again, has
+// both records: the entrance (data-pv-reveal, its frames in time) and a sampled record tied to the scroll
+// (data-pv-scroll), since it came back the same way going up. The scroll walk saw it change across one of its steps only
+// (a few hundred px), so the record is a slope over that one step, starting at the step's top: in the copy the part ran
+// early and with the scroll, not as a timed move once there. Drinkzello's 21 line masks (a GSAP trigger that plays
+// back) slid open as the line reached the middle of the phone screen, not its upper third, and the check found no
+// entrance where the live page has one (Webflow thread, 2026-12-26). Where the scroll record changes across one step
+// alone (or two side by side: a step that caught the move's last moment), the entrance is kept and the scroll record
+// dropped. Other platforms only. PRESERVE_OFF=revealOverStep. -> how many parts.
+export function revealOverStep($) {
+  if (!otherPlatform() || ruleOff('revealOverStep')) return 0;
+  let n = 0;
+  $('[data-pv-reveal][data-pv-scroll]').each((_, el) => {
+    const e = $(el); let pts; try { pts = JSON.parse(e.attr('data-pv-scroll')); } catch { return; }
+    if (!Array.isArray(pts) || pts.length < 2) return;
+    const key = (p) => JSON.stringify(p.slice(1));
+    const ch = []; for (let i = 1; i < pts.length; i++) if (key(pts[i]) !== key(pts[i - 1])) ch.push(i);
+    if (!ch.length || ch.length > 2 || (ch.length === 2 && ch[1] !== ch[0] + 1)) return;
+    if (e.attr('data-pv-scroll-clip') || e.attr('data-pv-scroll-h')) return;
+    e.removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-hu data-pv-scroll-pc data-pv-scroll-a data-pv-scroll-vis');
+    n++;
+  });
+  return n;
+}
+
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -3326,6 +3351,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
+      { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
