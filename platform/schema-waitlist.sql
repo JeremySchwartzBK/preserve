@@ -6,8 +6,6 @@ create table if not exists waitlist (
   portfolio_url text,
   audit_status text not null default 'requested' check (audit_status in ('requested', 'running', 'sent', 'failed')),
   audit_sent_at timestamptz,
-  platform text,
-  sites_per_year text,
   utm_source text, utm_medium text, utm_campaign text, ref text, referrer text, landing text, page text,
   visitor_id text,                 -- pv_src's v (schema-tracking.sql), to join source and partner credit later
   src jsonb,                       -- the whole pv_src record as the browser had it

@@ -1,7 +1,7 @@
 ---
 // The private beta's entry point, in place of PreserveForm while facts.privateBeta is on: the free portfolio audit
-// (Jeremy, Dec 26), which also puts the person on the waitlist. Portfolio address and email, then two optional
-// questions that help decide who to invite first. Saved by functions/api/waitlist.js with where the
+// (Jeremy, Dec 26), which also puts the person on the waitlist. Portfolio address and email only; the audit records
+// each site's platform, so there are no questions. Saved by functions/api/waitlist.js with where the
 // visitor came from (the first landing of the visit: utm_*, ref, referring site, page).
 import facts from '../facts.mjs';
 const { id = 'wl' } = Astro.props;
@@ -18,14 +18,6 @@ const audit = facts.auditEndpoint || '';
     <label class="skip" for={id}>Your email</label>
     <input id={id} name="email" type="email" autocomplete="email" spellcheck="false" placeholder="you@yourstudio.com" required>
     <button class="btn" type="submit">Get my free audit</button>
-  </div>
-  <div class="wl-more">
-    <label>Which platform do you build on?
-      <select name="platform"><option value="">Choose one</option><option>Squarespace</option><option>Webflow</option><option>Shopify</option><option>Framer</option><option>Wix</option><option>WordPress</option><option>Custom-built</option><option>Other</option></select>
-    </label>
-    <label>About how many sites a year?
-      <select name="sites"><option value="">Choose one</option><option value="1-4">One to four</option><option value="5-15">5 to 15</option><option value="16+">16 or more</option></select>
-    </label>
   </div>
   {audit && <div class="cf-turnstile wl-check" data-sitekey={facts.turnstileKey} data-size="flexible" data-appearance="interaction-only"></div>}
   <input class="skip" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -82,7 +74,7 @@ const audit = facts.auditEndpoint || '';
         }
         const r = await fetch('/api/waitlist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...data, ...first, src, page: location.pathname }) });
         if (!r.ok) throw new Error();
-        f.querySelectorAll('.wl-ask,.wl-help,.field,.wl-more,.wl-fine').forEach((n) => n.remove()); done.hidden = false;
+        f.querySelectorAll('.wl-ask,.wl-help,.field,.wl-fine').forEach((n) => n.remove()); done.hidden = false;
       } catch { err.textContent = 'That didn’t go through. Please try again.'; err.hidden = false; btn.disabled = false; }
     });
   });
