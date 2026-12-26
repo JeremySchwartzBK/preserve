@@ -19,7 +19,7 @@ create table if not exists audit_settings (
   paused boolean not null default false,
   per_email_day int not null default 1,     -- audits for one address in 24 hours
   per_ip_day int not null default 3,        -- audits from one network address in 24 hours
-  per_day int not null default 100,         -- audits run in 24 hours (about $0.50 each); more wait for the next day
+  per_day int not null default 20,          -- audits run in 24 hours (Jeremy 12-26: 20 to keep costs down while we learn); more wait
   reuse_days int not null default 7,        -- a portfolio audited this recently is not audited again
   review_first boolean not null default true -- every report waits for Jeremy's approval before it is emailed
 );
