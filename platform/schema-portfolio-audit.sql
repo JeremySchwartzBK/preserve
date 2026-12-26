@@ -291,3 +291,6 @@ do $$ begin
     create trigger wake_on_portfolio_audit after insert or update of state on portfolio_audit for each row when (new.state = 'queued') execute function wake_runner();
   end if;
 end $$;
+
+-- The per-studio platform list (schema-platforms.sql, PR 663) adds its audit part whichever lands first.
+do $$ begin if to_regprocedure('make_platform_views()') is not null then perform make_platform_views(); end if; end $$;
