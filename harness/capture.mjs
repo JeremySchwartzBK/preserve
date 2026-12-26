@@ -2831,8 +2831,12 @@ export const INTRO_INIT = (o) => {
     R.mo.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
     requestAnimationFrame(tick); });
   addEventListener('load', () => { end = Math.min(performance.now() + 4000, (t0 || 0) + 15000); });
-  const tick = () => {
-    const now = document.timeline.currentTime;
+  // On a page that is drawn long before its content is ready (scripts still arriving), parts can fade in and be done
+  // by then: Workgroup's row of tabs under its hero was seen by nobody here, and stood there at once in its copy. The
+  // browser's own animations are therefore noted from the first frame, timed from the first of them; what the script
+  // restyles is still followed from when the content is ready (Shopify working set, 2026-12-26).
+  let e0 = null;
+  const noteAnims = (now) => {
     for (const a of document.getAnimations()) {
       if (seenA.has(a)) continue; seenA.add(a);
       const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
@@ -2851,8 +2855,13 @@ export const INTRO_INIT = (o) => {
       a.finished.then(() => { rec.fin = 1; }, () => {});
       a.addEventListener('cancel', () => { if (!rec.fin) rec.cut = 1; });
       const l = R.by.get(e) || { a: [], st: Infinity, at: now, lk0: lookOf(e) }; l.a.push(rec);
-      l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - t0))); R.by.set(e, l);
+      l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - (t0 ?? (e0 ??= a.startTime == null ? now : a.startTime))))); R.by.set(e, l);
     }
+  };
+  if (o.early) { const pre = () => { if (t0 != null) return; noteAnims(document.timeline.currentTime); requestAnimationFrame(pre); }; requestAnimationFrame(pre); }
+  const tick = () => {
+    const now = document.timeline.currentTime;
+    noteAnims(now);
     for (const e of moved) {
       moved.delete(e);
       // Restyled again after it had settled: something that steps on its own (a slideshow), not an entrance.
@@ -7354,7 +7363,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst') });
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
