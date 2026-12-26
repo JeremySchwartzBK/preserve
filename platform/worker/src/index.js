@@ -607,6 +607,14 @@ export default {
       if (!obj) return new Response(null, { status: 404 });
       return new Response(obj.body, { headers: { 'content-type': BI_TYPE[bi[2]], 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': ROBOTS } });
     }
+    // Portfolio Audit pictures for the report page (runner.mjs portfolioAudits): the launch view and the live view of
+    // each project, under the audit's random id, which only its report page names. Never indexed.
+    const ap = /^\/_p\/audit\/([0-9a-f-]{36})\/((?:launch|live)-\d{1,2})\.jpg$/.exec(url.pathname);
+    if (ap) {
+      const obj = await env.COPIES.get(`audits/${ap[1]}/${ap[2]}.jpg`);
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=86400', 'x-robots-tag': ROBOTS, 'access-control-allow-origin': '*' } });
+    }
     if (url.pathname === '/_p/tour.js') {
       const obj = await env.COPIES.get('platform/tour.js');
       if (!obj) return new Response(null, { status: 404 });

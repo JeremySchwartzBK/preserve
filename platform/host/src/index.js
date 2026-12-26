@@ -21,6 +21,7 @@ import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
 import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { requestAudit, sendAuditEmails, sendAuditReviews, auditReview } from './portfolio-audit.js';
 
 // The address check and page picker also serve people starting with just an email, who aren't signed in yet
 // (email-start.js): a guest is let through at a set pace per network address (the ANON_CHECKS rate limit).
@@ -125,6 +126,9 @@ export default {
       } });
     }
     if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
+    // The free Portfolio Audit's form on preserve.studio (portfolio-audit.js).
+    if (url.pathname === '/audit' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => requestAudit(req, env, { sql }));
+    if (url.pathname.startsWith('/audit-review/') && (req.method === 'GET' || req.method === 'POST')) return withDb(env, (sql) => auditReview(req, env, { sql }));
     if (url.pathname === '/ready-link' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => readyLink(req, env, { sql }));
     // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in or a guest.
     if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: signedInOrGuest(env, req) });
@@ -148,6 +152,8 @@ export default {
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendReadyEmails(env, sql)).catch((e) => console.error('ready emails failed:', e.message)));
     // And one each time a refinement finishes (schema-refine-email.sql: off until refine_emails_from is set).
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendRefineEmails(env, sql)).catch((e) => console.error('refine emails failed:', e.message)));
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditEmails(env, sql)).catch((e) => console.error('audit emails failed:', e.message)));
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditReviews(env, sql)).catch((e) => console.error('audit review emails failed:', e.message)));
     // If the database can't be reached, the alert check below says so (when alerts are on).
     let waiting = false, dbError = null, count = 1;
     try { const w = await workWaiting(env); waiting = w.jobs > 0 || w.serving; count = w.count; if (count > 1) console.log(`runners wanted: ${count} (waiting ${w.jobs}, being made ${w.busy})`); } catch (e) { dbError = e.message || String(e); console.error('queue check failed:', dbError); }

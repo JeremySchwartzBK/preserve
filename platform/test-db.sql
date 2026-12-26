@@ -465,4 +465,78 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+
+-- The free Portfolio Audit (schema-portfolio-audit.sql): caps, reuse, the daily total, claim, review and the report.
+set role preserve_runner;
+create temp table pa1 as select request_portfolio_audit('Dee@Studio.co', 'www.dee-studio.com/work/', 'ipA', '{"from":"/audit"}') as r;
+select t.is((select r->>'state' from pa1), 'queued', 'audit: first request queued');
+select t.fails($$select request_portfolio_audit('dee@studio.co', 'https://other.com/', 'ipB')$$, 'email-limit');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'http://localhost/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://10.0.0.1/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://a.com:8080/', 'ipB')$$, 'bad-url');
+select t.fails($$select request_portfolio_audit('x@studio.co', 'https://user@a.com/', 'ipB')$$, 'bad-url');
+select request_portfolio_audit('p1@studio.co', 'https://p1.com/', 'ipC');
+select request_portfolio_audit('p2@studio.co', 'https://p2.com/', 'ipC');
+select request_portfolio_audit('p3@studio.co', 'https://p3.com/', 'ipC');
+select t.fails($$select request_portfolio_audit('p4@studio.co', 'https://p4.com/', 'ipC')$$, 'ip-limit');
+reset role;
+update audit_settings set per_day = 4;
+set role preserve_runner;
+select t.is((select request_portfolio_audit('w@studio.co', 'https://w.com/', 'ipD')->>'state'), 'waiting', 'audit: past the daily total, it waits');
+create temp table pc as select * from claim_portfolio_audit('w1', 900);
+select t.is((select portfolio from pc), 'https://www.dee-studio.com/work/', 'audit: oldest queued first');
+select t.is((select count(*) from claim_portfolio_audit('w1', 900) c where c.portfolio = 'https://w.com/'), 0::bigint, 'audit: a waiting one is not taken while the day is full');
+reset role;
+update portfolio_audit set state = 'review', finished_at = now(), result = '{"projects":[{"client":"A"}]}', counts = '{"intact":1}' where id = (select id from pc);
+set role preserve_runner;
+select t.is((select count(*) from portfolio_audit_outbox()), 0::bigint, 'audit: a report waiting for review is not sent');
+select t.is((select request_portfolio_audit('Eve@studio.co', 'https://dee-studio.com/work', 'ipE')->>'reused'), 'true', 'audit: same portfolio this week is reused');
+select approve_portfolio_audit((select id from pc));
+select t.is((select count(*) from portfolio_audit_outbox() where id = (select id from pc)), 0::bigint, 'audit: results emails off by default');
+reset role;
+update audit_settings set emails_from = now() - interval '1 hour';
+set role preserve_runner;
+select t.is((select count(*) from portfolio_audit_outbox() where id = (select id from pc)), 1::bigint, 'audit: approved report is ready to send');
+select mark_portfolio_audit_sent((select id from pc));
+reset role;
+select secret as pa_secret from portfolio_audit where id = (select id from pc) \gset
+set role anon;
+select t.is(portfolio_audit_report(:'pa_secret')->'projects'->0->>'client', 'A', 'audit: report page by its secret');
+select t.is(portfolio_audit_report('nope'), null::jsonb, 'audit: unknown secret shows nothing');
+select t.fails($$select request_portfolio_audit('q@studio.co', 'https://q.com/', null)$$, 'permission denied');
+reset role;
+update audit_settings set per_day = 100;
+-- The audit's one Preserve: the first Squarespace site still as built, in a guest studio for the email.
+insert into portfolio_audit (email, portfolio, portfolio_key, state, finished_at, approved_at, counts, result) values ('pres@studio.co', 'https://pres.studio/', 'pres.studio/', 'ready', now(), now(), '{"intact":2}',
+  '{"projects":[{"client":"W","platform":"Webflow","category":"intact","liveUrl":"https://w-client.com/"},{"client":"S","platform":"Squarespace","category":"small_changes","liveUrl":"https://s-client.com/"},{"client":"T","platform":"Squarespace","category":"intact","liveUrl":"https://t-client.com/"}]}');
+create temp table pp as select id from portfolio_audit where email = 'pres@studio.co';
+grant select on pp to preserve_runner;
+set role preserve_runner;
+select make_audit_preserve((select id from pp)) as pp_copy \gset
+select t.is((select make_audit_preserve((select id from pp))), :'pp_copy', 'audit Preserve: made once');
+reset role;
+select t.is((select source_url from copy where id = :'pp_copy'), 'https://t-client.com/', 'audit Preserve: the site still as built, before one with small changes');
+select t.is((select s.pending_email || ' ' || (c.ready_emailed_at is not null) from portfolio_audit a join copy c on c.id = a.preserve_copy join studio s on s.id = c.studio_id where a.id = (select id from pp)),
+  'pres@studio.co true', 'audit Preserve: in a guest studio for the email, no separate ready email');
+set role preserve_runner;
+select t.is((select count(*) from portfolio_audit_outbox() where id = (select id from pp)), 0::bigint, 'audit Preserve: the email waits while it is being made');
+reset role;
+update copy set status = 'review' where id = (select preserve_copy from portfolio_audit where id = (select id from pp));
+set role preserve_runner;
+select t.is((select preserve_copy is not null and needs_account and other_platform = 1 from portfolio_audit_outbox() where id = (select id from pp)), true, 'audit Preserve: ready to accept, in the email');
+-- Jeremy's review step.
+reset role;
+update portfolio_audit set state = 'review', approved_at = null where id = (select id from pp);
+set role preserve_runner;
+select t.is((select preserve_status from audit_review_outbox() where id = (select id from pp)), 'review', 'review: the audit and its Preserve go to Jeremy');
+select t.is((select count(*) from portfolio_audit_outbox() where id = (select id from pp)), 0::bigint, 'review: nothing sent before he chooses');
+select t.is(audit_for_review((select id from pp))->'preserve'->>'status', 'review', 'review page: the Preserve');
+select t.is(review_portfolio_audit((select id from pp), 'no_preserve'), 'ready', 'review: send without the Preserve');
+select t.is((select preserve_copy from portfolio_audit_outbox() where id = (select id from pp)), null, 'review: the email leaves the Preserve out');
+select t.is(review_portfolio_audit((select id from pp), 'approved'), 'ready', 'review: a second tap changes nothing');
+reset role;
+select t.is((select reviewed || ' ' || predicted_ready || ' ' || predicted_and_approved from audit_review_stats), '2 1 0', 'review stats: as-is approvals counted against our prediction');
+select t.is((select review_portfolio_audit(id, 'held') from portfolio_audit where state = 'review' limit 1), 'failed', 'review: held, never sent');
+reset role;
+update audit_settings set emails_from = null;
 \echo database rules: all checks pass

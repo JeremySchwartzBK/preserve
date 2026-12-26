@@ -21,7 +21,7 @@ export const readyOn = (env) => !!(env.RESEND_API_KEY && env.SUPABASE_SECRET_KEY
 
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-async function hmac(secret, text) {
+export async function hmac(secret, text) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
 }
@@ -172,13 +172,13 @@ export async function sendReadyEmails(env, sql, f = fetch) {
 // The refinement emails (schema-refine-email.sql), one for each round that finishes. Wording from the Preserve emails
 // doc, "Your refinement is ready" and "This refinement didn't finish"; Jeremy approves changes there. The issue lists
 // use review's own words, "Appear fixed" and "Do not appear fixed".
-function emailPage({ preview, hi, blocks, button, link, signoff }) {
+export function emailPage({ preview, hi, blocks, button, link, signoff, footer }) {
   const p = (t) => `<p style="margin:0 0 16px">${escHtml(t)}</p>`;
   const body = blocks.map((b) => (Array.isArray(b)
     ? `<ul style="margin:0 0 16px;padding-left:22px">${b.map((t) => `<li style="margin:0 0 6px">${escHtml(t)}</li>`).join('')}</ul>`
     : p(b))).join('\n');
   const lines = blocks.map((b, i) => (Array.isArray(b) ? b.map((t) => `- ${t}`).join('\n') : b) + (Array.isArray(blocks[i + 1]) ? '\n' : '\n\n')).join('');
-  const text = `${hi}\n\n${lines}${button ? `${button}: ${link}\n\n` : ''}${signoff.join('\n')}\n`;
+  const text = `${hi}\n\n${lines}${button ? `${button}: ${link}\n\n` : ''}${signoff.join('\n')}\n${footer ? `\n${footer}\n` : ''}`;
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1d1d1b;font-size:16px;line-height:1.5">
 <div style="display:none;max-height:0;overflow:hidden">${escHtml(preview)}</div>
 <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:32px">
@@ -186,7 +186,7 @@ ${p(hi)}
 ${body}
 ${button ? `<p style="margin:24px 0"><a href="${escHtml(link)}" style="display:inline-block;background:#1d1d1b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">${escHtml(button)}</a></p>` : ''}
 <p style="margin:0">${signoff.map(escHtml).join('<br>')}</p>
-</div></body></html>`;
+</div>${footer ? `\n<p style="max-width:520px;margin:16px auto 0;font-size:13px;color:#6b6b66">${escHtml(footer)}</p>` : ''}</body></html>`;
   return { text, html };
 }
 
