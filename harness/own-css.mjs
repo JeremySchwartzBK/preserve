@@ -1440,7 +1440,21 @@ export function pctDiff(a, b, masks = []) {
     const k = m.vw ? A.width / m.vw : 1, x0 = Math.max(0, Math.floor(m.x * k)), x1 = Math.min(w, Math.ceil((m.x + m.w) * k)), y0 = Math.max(0, Math.floor(m.y * k)), y1 = Math.min(h, Math.ceil((m.y + m.h) * k));
     for (let y = y0; y < y1; y++) { ca.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); cb.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); }
   }
-  return +(100 * pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 }) / (w * h)).toFixed(2);
+  const whole = pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 });
+  if (!whole || !otherPlatform() || ruleOff('onePixelShift')) return +(100 * whole / (w * h)).toFixed(2);
+  // A strip of the page that stands one line of pixels higher or lower is the same strip: heights that end in part
+  // of a pixel add up a hair differently and the browser rounds the other way. Little Big Bikes' four blog photos,
+  // one pixel up, read as 1.28% of the page different and held the copy (Shopify working set, 2026-12-26). Each strip
+  // of 40 lines is therefore also compared one line up and one down, and the closest counts. A part that moved by
+  // more, or changed, still differs.
+  const S = 40; let n = 0;
+  const at = (I, y, k) => I.data.subarray(y * w * 4, (y + k) * w * 4);
+  for (let y = 0; y < h; y += S) {
+    const k = Math.min(S, h - y); let best = pixelmatch(at(ca, y, k), at(cb, y, k), null, w, k, { threshold: 0.1 });
+    for (const d of [-1, 1]) if (best && y + d >= 0 && y + d + k <= h) best = Math.min(best, pixelmatch(at(ca, y, k), at(cb, y + d, k), null, w, k, { threshold: 0.1 }));
+    n += best;
+  }
+  return +(100 * Math.min(n, whole) / (w * h)).toFixed(2);
 }
 
 export async function ownCss(stage) {
