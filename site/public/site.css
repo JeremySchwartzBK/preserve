@@ -64,12 +64,21 @@ section{padding:72px 0}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
 @media (max-width:860px){.split{grid-template-columns:1fr;gap:28px}}
 
-/* The live Preserve on the home page */
-.demo{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--sunk);box-shadow:var(--shadow);aspect-ratio:16/10}
-.demo.phone{aspect-ratio:auto;height:min(78svh,720px);max-width:400px;margin:0 auto}
+/* The live Preserve on the home page, in a browser frame (Jeremy 2026-12-22: smaller, so it reads as an example set
+   into our page with some of the page showing around it). */
+.browser{max-width:960px;margin:0 auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);box-shadow:0 2px 6px rgba(29,26,36,.06),0 18px 50px rgba(29,26,36,.12)}
+.browser-bar{display:flex;align-items:center;gap:12px;height:38px;padding:0 8px 0 14px;background:var(--sunk);border-bottom:1px solid var(--line)}
+.browser-bar .dots{display:flex;gap:6px;flex:none}.browser-bar .dots i{width:10px;height:10px;border-radius:50%;background:#d9d6de}
+.browser-bar .addr{flex:1;min-width:0;text-align:center;font-size:.8rem;color:var(--sub);background:var(--card);border-radius:6px;padding:3px 10px;max-width:360px;margin:0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.browser-bar .pop{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:7px;color:var(--sub)}
+.browser-bar .pop:hover{background:var(--card);color:var(--accent)}.browser-bar .pop svg{width:16px;height:16px}
+.demo{position:relative;overflow:hidden;background:var(--sunk);width:100%;aspect-ratio:16/10;max-height:56svh}
+.browser.phone{max-width:380px}
+.browser.phone .demo{aspect-ratio:auto;height:min(66svh,640px);max-height:none}
 .demo iframe{position:absolute;top:0;left:0;border:0;transform-origin:0 0}
 .demo .still{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--sub);padding:20px}
-.demo-bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:.9rem;color:var(--sub)}
+.demo-bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px auto 0;max-width:960px;font-size:.9rem;color:var(--sub)}
+.browser.phone+.demo-bar{max-width:380px}
 
 /* FAQ and lists of links */
 .faq details{border-bottom:1px solid var(--line);padding:16px 0}

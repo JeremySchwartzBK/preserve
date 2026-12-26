@@ -1,23 +1,35 @@
 ---
-// A real Preserve, live on the home page. The page shows a placeholder first and loads the Preserve only when it
-// scrolls into view, so the home page itself stays fast. Desktop screens get the desktop layout scaled to fit;
-// phones get the phone layout. Same scale-don't-reflow rule as our embed codes.
+// A real Preserve, live on the home page, inside a browser frame so visitors see at once that it's an example set
+// into our page. The page shows a placeholder first and loads the Preserve only when it scrolls into view, so the home
+// page itself stays fast. Desktop screens get the desktop layout scaled to fit; phones get the phone layout. Same
+// scale-don't-reflow rule as our embed codes.
+// The expand button and "Open larger" are plain links to the Preserve: /lightbox.js (loaded by the home page) opens
+// them in a lightbox, and without it they open the Preserve itself.
 const { id, name } = Astro.props;
 const view = `https://view.preserve.studio/c/${id}/`;
 ---
-<div class="demo" data-view={view} data-name={name}>
-  <div class="still">A live Preserve of {name} loads here.</div>
+<div class="browser">
+  <div class="browser-bar">
+    <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="addr">{name}</span>
+    <a class="pop" href={view} data-preserve-title={name} aria-label={`Open the ${name} Preserve larger`} title="Open larger">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
+    </a>
+  </div>
+  <div class="demo" data-view={view} data-name={name}>
+    <div class="still">A live Preserve of {name} loads here.</div>
+  </div>
 </div>
 <div class="demo-bar">
   <span>This is a live Preserve of {name}. Scroll and click around inside it.</span>
-  <a href={view} target="_blank" rel="noopener">Open full screen</a>
+  <a href={view} data-preserve-title={name}>Open larger</a>
 </div>
 <script>
   document.querySelectorAll<HTMLElement>('.demo').forEach((box) => {
     let frame: HTMLIFrameElement | null = null, layout = '';
     const fit = () => {
       const want = innerWidth < 760 ? 'mobile' : 'desktop', v = want === 'desktop' ? 1440 : 390;
-      box.classList.toggle('phone', want === 'mobile');
+      box.closest('.browser')?.classList.toggle('phone', want === 'mobile');
       if (!frame || layout !== want) {
         frame?.remove();
         frame = document.createElement('iframe');
