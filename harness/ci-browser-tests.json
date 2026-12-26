@@ -62,6 +62,7 @@
   {"name": "A figure the live page counts up when it comes into view counts in the copy too, with our own code", "file": "test-count-up.mjs", "secs": 30},
   {"name": "A page counter under a row (17 / 31) is not a count-up and is set back to its first value", "file": "test-count-not-pager.mjs", "secs": 90},
   {"name": "Text the site splits into lines starts as sent, so the kept code splits it once", "file": "test-split-text.mjs", "secs": 30},
+  {"name": "Split letters keep their scroll player", "file": "test-split-marks-players.mjs", "secs": 5},
   {"name": "Split text that no kept code splits gets its lines back", "file": "test-split-back.mjs", "secs": 30},
   {"name": "A part that looks shown and still fades in as it is scrolled to is kept as an entrance", "file": "test-reveal-late.mjs", "secs": 30},
   {"name": "A heading block written as a header element keeps its scroll entrance", "file": "test-reveal-content-header.mjs", "secs": 25},
