@@ -593,6 +593,7 @@
   {"name": "A bar that leaves only after a longer way down is kept by the direction recorder", "file": "test-scroll-direction-far.mjs", "secs": 30},
   {"name": "A bar that comes back only on the second scroll up is kept", "file": "test-scroll-direction-up-twice.mjs", "secs": 25},
   {"name": "A hover a script plays frame by frame moves the same way in the copy, arriving and leaving", "file": "test-acts-hover-movement.mjs", "secs": 25},
+  {"name": "A control shown only while the part around it is pointed at is pressed and kept", "file": "test-acts-hover-shown.mjs", "secs": 60},
   {"name": "A row that pointing at a card scrolls along does so in the copy", "file": "test-acts-hover-scrolls.mjs", "secs": 25},
   {"name": "A row and its cards that both answer the pointer are a hover each", "file": "test-acts-hover-inner-own.mjs", "secs": 50},
   {"name": "A menu opened during its holder's hover turn is not opened again by the undo", "file": "test-acts-hover-inner-undo.mjs", "secs": 60},
