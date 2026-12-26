@@ -393,7 +393,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, named]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -476,6 +476,20 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // did anything in the copy, 2026-12-21.)
     const holder = (e) => !e.matches('button,[role=button],summary,a') && (!e.matches('[aria-expanded],[aria-controls]') || e.querySelectorAll('button,[role=button],[role=tab]').length >= 2);
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && holder(e)) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
+    // A box that listens for presses on parts it names (jQuery's $(box).on('click', '.prev, .next', fn)) says which
+    // of its parts are pressed: those are tried, however they are drawn. The box itself was the only candidate, and a
+    // press in its middle hits none of them. archtober.org's tabs have an arrow each way, a plain block with a
+    // drawing in it and no pointer hand, wired that way; neither did anything in the copy (Webflow clean test,
+    // 2026-12-26). A named part too small to press (its drawing hangs out of a box 0 wide) is pressed by its first
+    // part that shows. At most 8 parts a name; a name that fits more is a list of things, not a control.
+    // Other platforms. PRESERVE_OFF=pressNamedInBox
+    if (shop && named) { const jq = window.jQuery;
+      if (jq && jq._data) for (const [e, r] of L.reg) { if (!r.c || e === document.body || e === document.documentElement) continue;
+        let hs = []; try { hs = (jq._data(e, 'events') || {}).click || []; } catch {}
+        for (const h of hs) { if (!h || !h.selector || typeof h.selector !== 'string') continue;
+          let got = []; try { got = [...e.querySelectorAll(h.selector)]; } catch {}
+          if (!got.length || got.length > 8) continue;
+          for (let x of got) { if (!vis(x)) x = [...x.querySelectorAll('*')].find((c) => vis(c)); if (x) add(x, 'c', 'named-listener'); } } } }
     // Controls the site builder's own code listens on have stand-ins of ours, each for its kind, and are not pressed
     // here. One kind had none: a control that takes the visitor elsewhere on the page (a banner's "scroll down" arrow).
     // A few small ones that name themselves that way are pressed last, and kept only if the page moves (pressScroll).
@@ -514,7 +528,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // pressed once, in its middle, "nothing changed", and no tab did anything in the copy (Highgear's services tabs,
     // a Will Myers plugin, 2026-12-15). Those controls are a set (data-preserve-grp): see "pick one of several" below.
     const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL));
-    const boxOnly = new Set(list.filter((y) => y.k === 'c' && (shop ? holder(y.e) : !y.e.matches(CTRL + ',a')) && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
+    // (Also a box whose named parts are candidates, see "named-listener" above: it listens for them, not for itself.)
+    const boxOnly = new Set(list.filter((y) => y.k === 'c' && (shop ? holder(y.e) : !y.e.matches(CTRL + ',a')) && (inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity) || (shop && list.some((x) => x.why === 'named-listener' && x.e !== y.e && y.e.contains(x.e))))));
     if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
     // Tabs that are not side by side in the markup: links within the page that name nothing (a script's own
     // controls), or parts marked as tabs, that share one class name. Each sat in its own panel on a doctor's practice
@@ -606,7 +621,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), !ruleOff('pressNamedInBox')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
