@@ -25,13 +25,15 @@ export function page(r) {
   const files = r.files;
   const pic = (f, alt) => (f ? `<img loading="lazy" src="${VIEW}/_p/audit/${esc(files)}/${esc(f)}" alt="${esc(alt)}">` : '<div class="nopic">No picture</div>');
   const card = (p) => {
-    const canPreserve = ['intact', 'small_changes'].includes(p.category) && p.platform === 'Squarespace' && p.liveUrl;
+    const ours = r.preserveSite != null && projects.indexOf(p) === r.preserveSite;
+    const canPreserve = !ours && ['intact', 'small_changes'].includes(p.category) && p.platform === 'Squarespace' && p.liveUrl;
     const notYet = ['intact', 'small_changes'].includes(p.category) && p.platform && p.platform !== 'Squarespace' && p.platform !== 'other';
     return `<article class="proj">
   <h3>${esc(p.client || host(p.liveUrl) || 'Project')}</h3>
   <p class="addr">${p.liveUrl ? `<a href="${esc(p.liveUrl)}" rel="noopener nofollow">${esc(host(p.finalUrl || p.liveUrl))}</a>` : ''}</p>
   <p>${esc(p.reason)}</p>
   ${p.launch || p.live ? `<div class="pair"><figure>${pic(p.launch?.file, 'At launch')}<figcaption>${p.launch?.source === 'archive' ? `At launch (Internet Archive, ${esc(p.launch.at || '')})` : 'In your portfolio'}</figcaption></figure><figure>${pic(p.live, 'Today')}<figcaption>Live today</figcaption></figure></div>` : ''}
+  ${ours ? '<p><strong>We’ve already made a Preserve of this one for you.</strong> The link is in your email.</p>' : ''}
   ${canPreserve ? `<p><a class="btn" href="${APP}/?start=${encodeURIComponent(p.liveUrl)}">Preserve this one</a></p>` : ''}
   ${notYet ? `<p class="fine">Built on ${esc(p.platform)}. We’ll let you know when Preserve supports it.</p>` : ''}
 </article>`;

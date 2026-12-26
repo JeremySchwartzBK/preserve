@@ -798,6 +798,9 @@ async function main() {
         await sql(`update portfolio_audit set state = case when (select review_first from audit_settings) then 'review' else 'ready' end, finished_at = now(), worker_id = null, lease_until = null,
           result = ${lit(JSON.stringify(result))}::jsonb, counts = ${lit(JSON.stringify(out.counts))}::jsonb, cost = ${+out.cost || 0}, error = null where id = ${lit(a.id)}`);
         log('portfolio audit', a.portfolio, JSON.stringify(out.counts), `$${out.cost}`, `${Math.round(out.ms / 1000)}s`);
+        // The audit's one Preserve (make_audit_preserve picks the site); its build joins the usual queue.
+        const [made] = await sql(`select make_audit_preserve(${lit(a.id)}) as copy`).catch((e) => { log('audit Preserve not made', String(e.message).slice(0, 120)); return []; });
+        if (made?.copy) log('audit Preserve queued', a.id, made.copy);
       } catch (e) {
         log('portfolio audit failed', a.portfolio, String(e.message).slice(0, 200));
         if (a.tries >= 2) await fail('We couldn’t finish your audit. We’ve logged it and will look into it.', e.message).catch(() => {});

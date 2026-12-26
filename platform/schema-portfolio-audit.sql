@@ -27,6 +27,8 @@ insert into audit_settings (only_row) values (true) on conflict do nothing;
 -- Results emails go out only for reports approved (or finished) after this time; null keeps them off, and turning them
 -- on never emails old reports.
 alter table audit_settings add column if not exists emails_from timestamptz;
+-- Each audit makes one Preserve for the designer (Jeremy, 2026-12-26): the best site still as built on Squarespace.
+alter table audit_settings add column if not exists make_preserve boolean not null default true;
 alter table audit_settings enable row level security;
 revoke all on audit_settings from anon, authenticated;
 
@@ -55,6 +57,16 @@ create table if not exists portfolio_audit (
   error         text,                        -- said to the designer
   internal      text                         -- for us
 );
+-- The audit's one Preserve (make_audit_preserve below).
+-- Jeremy's quick check (2026-12-26): every results email, with its Preserve, waits for him until the automatic checks
+-- predict Accept-ready 95% of the time. review_emailed_at: his review email went; review_outcome: what he chose;
+-- preserve_predicted: the Preserve was ready to accept by our checks when he looked (in review, not held for our team).
+alter table portfolio_audit add column if not exists review_emailed_at timestamptz;
+alter table portfolio_audit add column if not exists reviewed_at timestamptz;
+alter table portfolio_audit add column if not exists review_outcome text check (review_outcome in ('approved', 'no_preserve', 'held'));
+alter table portfolio_audit add column if not exists preserve_predicted boolean;
+alter table portfolio_audit add column if not exists preserve_copy text references copy (id) on delete set null;
+alter table portfolio_audit add column if not exists preserve_site int;   -- which project in result.projects
 create index if not exists portfolio_audit_email on portfolio_audit (email, requested_at);
 create index if not exists portfolio_audit_ip on portfolio_audit (ip_hash, requested_at);
 create index if not exists portfolio_audit_key on portfolio_audit (portfolio_key, finished_at);
@@ -136,27 +148,109 @@ revoke execute on function claim_portfolio_audit(text, int) from public, anon, a
 create or replace function portfolio_audit_report(s text) returns jsonb language sql stable security definer set search_path = public as $$
   select case when a.id is null then null else jsonb_build_object(
     'portfolio', a.portfolio, 'checked', coalesce(o.finished_at, a.finished_at), 'counts', a.counts, 'projects', a.result -> 'projects',
-    'files', coalesce(a.reuse_of, a.id)) end
-  from portfolio_audit a left join portfolio_audit o on o.id = a.reuse_of
+    'files', coalesce(a.reuse_of, a.id), 'preserveSite', case when a.review_outcome is distinct from 'no_preserve' and pc.status in ('review', 'ready', 'paused', 'archived') and (pc.status <> 'review' or pc.manual_review_at is null) then a.preserve_site end) end
+  from portfolio_audit a left join portfolio_audit o on o.id = a.reuse_of left join copy pc on pc.id = a.preserve_copy
   where a.secret = s and a.state = 'sent' and a.expires_at > now()
 $$;
 grant execute on function portfolio_audit_report(text) to anon, authenticated;
 
--- Jeremy's approval while review_first is on: the report goes out at the next minute check.
-create or replace function approve_portfolio_audit(aid uuid) returns void language sql security definer set search_path = public as $$
-  update portfolio_audit set state = 'ready', approved_at = now() where id = aid and state = 'review';
-$$;
-revoke execute on function approve_portfolio_audit(uuid) from public, anon, authenticated;
+-- The audit's one Preserve (Jeremy, 2026-12-26: every results email carries one accept-ready Preserve). After the
+-- runner writes the result, it calls make_audit_preserve: the first site still as built on Squarespace (then the first
+-- with only small changes), homepage only, made in the designer's studio, or a guest studio for the email until they
+-- sign in (schema-email-start.sql, the same way as starting a Preserve by email). The results email carries it, so
+-- its own "ready" email is marked done at once. Nothing is made when no site fits, when it's switched off, or when a
+-- studio cap refuses; the audit goes on without it.
 
--- Reports ready to email (the host's minute check), and the mark once one has gone.
+create or replace function make_audit_preserve(aid uuid) returns text language plpgsql security definer set search_path = public as $$
+declare a portfolio_audit; pick record; st record; cid text;
+begin
+  select * into a from portfolio_audit where id = aid for update;
+  if a.id is null or a.preserve_copy is not null or a.reuse_of is not null or not (select make_preserve from audit_settings) then return a.preserve_copy; end if;
+  select (p.n - 1)::int as i, p.v ->> 'liveUrl' as url into pick
+    from jsonb_array_elements(coalesce(a.result -> 'projects', '[]')) with ordinality p(v, n)
+    where p.v ->> 'platform' = 'Squarespace' and p.v ->> 'category' in ('intact', 'small_changes') and p.v ->> 'liveUrl' ~* '^https?://'
+    order by (p.v ->> 'category' = 'intact') desc, p.n limit 1;
+  if pick.url is null then return null; end if;
+  begin
+    select * into st from studio_for_email(a.email, true);
+    cid := request_copy_in(st.sid, st.pid, pick.url);
+  exception when others then
+    update portfolio_audit set internal = left(coalesce(internal || ' ', '') || 'no Preserve: ' || sqlerrm, 500) where id = aid;
+    return null;
+  end;
+  update copy set ready_emailed_at = now() where id = cid;
+  update portfolio_audit set preserve_copy = cid, preserve_site = pick.i where id = aid;
+  return cid;
+end $$;
+revoke execute on function make_audit_preserve(uuid) from public, anon, authenticated;
+
+-- Jeremy's review: one email per finished audit once its Preserve is made (or failed, or an hour has passed), then
+-- his choice on the review page: approved (send as is), no_preserve (send without the Preserve), held (don't send).
+create or replace function audit_review_outbox() returns table (id uuid, portfolio text, email text, counts jsonb, preserve_copy text, preserve_status text, preserve_held boolean, preserve_title text, preserve_url text)
+language sql stable security definer set search_path = public as $$
+  select a.id, a.portfolio, a.email, a.counts, c.id, c.status, c.manual_review_at is not null, c.title, c.source_url
+  from portfolio_audit a left join copy c on c.id = a.preserve_copy
+  where a.state = 'review' and a.review_emailed_at is null
+    and (c.id is null or c.status <> 'processing' or a.finished_at < now() - interval '1 hour')
+  order by a.finished_at limit 20
+$$;
+create or replace function mark_audit_review_emailed(aid uuid) returns void language sql security definer set search_path = public as $$
+  update portfolio_audit set review_emailed_at = now() where id = aid;
+$$;
+-- What the review page shows.
+create or replace function audit_for_review(aid uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', a.id, 'state', a.state, 'email', a.email, 'portfolio', a.portfolio, 'counts', a.counts, 'projects', a.result -> 'projects',
+    'files', coalesce(a.reuse_of, a.id), 'secret', a.secret, 'preserveSite', a.preserve_site, 'outcome', a.review_outcome, 'cost', a.cost,
+    'preserve', case when c.id is null then null else jsonb_build_object('id', c.id, 'status', c.status, 'held', c.manual_review_at is not null,
+      'title', c.title, 'url', c.source_url) end)
+  from portfolio_audit a left join copy c on c.id = a.preserve_copy where a.id = aid
+$$;
+create or replace function review_portfolio_audit(aid uuid, outcome text) returns text language plpgsql security definer set search_path = public as $$
+declare a portfolio_audit; c copy;
+begin
+  if outcome not in ('approved', 'no_preserve', 'held') then raise exception 'bad-outcome'; end if;
+  select * into a from portfolio_audit where id = aid for update;
+  if a.id is null then raise exception 'not-found'; end if;
+  if a.state <> 'review' then return a.state; end if;   -- already chosen (a second tap changes nothing)
+  select * into c from copy where id = a.preserve_copy;
+  update portfolio_audit set reviewed_at = now(), review_outcome = outcome,
+    preserve_predicted = case when c.id is null then null else c.status = 'review' and c.manual_review_at is null end,
+    state = case when outcome = 'held' then 'failed' else 'ready' end,
+    approved_at = case when outcome = 'held' then null else now() end,
+    review_emailed_at = coalesce(review_emailed_at, now())
+  where id = aid;
+  return case when outcome = 'held' then 'failed' else 'ready' end;
+end $$;
+-- The old one-step approval, kept for scripts.
+create or replace function approve_portfolio_audit(aid uuid) returns void language sql security definer set search_path = public as $$
+  select review_portfolio_audit(aid, 'approved');
+$$;
+revoke execute on function approve_portfolio_audit(uuid), review_portfolio_audit(uuid, text), audit_for_review(uuid), audit_review_outbox(), mark_audit_review_emailed(uuid) from public, anon, authenticated;
+
+-- How often Jeremy sends the Preserve as is, when our checks called it ready to accept: the 95% that ends his check.
+create or replace view audit_review_stats as
+  select count(*) filter (where review_outcome is not null) as reviewed,
+    count(*) filter (where review_outcome = 'approved') as approved_as_is,
+    count(*) filter (where preserve_predicted) as predicted_ready,
+    count(*) filter (where preserve_predicted and review_outcome = 'approved') as predicted_and_approved,
+    round(100.0 * count(*) filter (where preserve_predicted and review_outcome = 'approved') / nullif(count(*) filter (where preserve_predicted), 0), 1) as accept_ready_pct
+  from portfolio_audit where reuse_of is null;
+revoke all on audit_review_stats from public, anon, authenticated;
+
+-- A report with a Preserve waits for it: until it reaches review, or fails, or an hour has passed. The Preserve is in
+-- the email only when it is ready to accept (in review, not held for our team).
 drop function if exists portfolio_audit_outbox();
-create or replace function portfolio_audit_outbox() returns table (id uuid, email text, secret text, portfolio text, counts jsonb, other_platform int)
+create or replace function portfolio_audit_outbox() returns table (id uuid, email text, secret text, portfolio text, counts jsonb, other_platform int,
+  preserve_copy text, preserve_title text, preserve_url text, needs_account boolean)
 language sql stable security definer set search_path = public as $$
   select a.id, a.email, a.secret, a.portfolio, a.counts,
     (select count(*)::int from jsonb_array_elements(coalesce(a.result -> 'projects', '[]')) p
-      where p ->> 'category' in ('intact', 'small_changes') and coalesce(p ->> 'platform', 'other') not in ('Squarespace', 'other'))
-  from portfolio_audit a cross join audit_settings s
+      where p ->> 'category' in ('intact', 'small_changes') and coalesce(p ->> 'platform', 'other') not in ('Squarespace', 'other')),
+    case when c.status = 'review' and c.manual_review_at is null and a.review_outcome is distinct from 'no_preserve' then c.id end, c.title, c.source_url,
+    not exists (select 1 from studio_member m where m.studio_id = c.studio_id)
+  from portfolio_audit a cross join audit_settings s left join copy c on c.id = a.preserve_copy
   where a.state = 'ready' and s.emails_from is not null and greatest(a.requested_at, a.approved_at, a.finished_at) >= s.emails_from
+    and (c.id is null or c.status <> 'processing' or a.finished_at < now() - interval '1 hour')
   order by a.finished_at limit 20
 $$;
 create or replace function mark_portfolio_audit_sent(aid uuid) returns void language sql security definer set search_path = public as $$
@@ -164,7 +258,8 @@ create or replace function mark_portfolio_audit_sent(aid uuid) returns void lang
 $$;
 revoke execute on function portfolio_audit_outbox(), mark_portfolio_audit_sent(uuid) from public, anon, authenticated;
 
-grant execute on function request_portfolio_audit(text, text, text, jsonb), claim_portfolio_audit(text, int), approve_portfolio_audit(uuid),
+grant execute on function request_portfolio_audit(text, text, text, jsonb), claim_portfolio_audit(text, int), approve_portfolio_audit(uuid), make_audit_preserve(uuid),
+  review_portfolio_audit(uuid, text), audit_for_review(uuid), audit_review_outbox(), mark_audit_review_emailed(uuid),
   portfolio_audit_outbox(), mark_portfolio_audit_sent(uuid), portfolio_audit_report(text) to preserve_runner;
 grant select, update on portfolio_audit, audit_settings to preserve_runner;
 

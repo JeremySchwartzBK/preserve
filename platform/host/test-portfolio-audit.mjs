@@ -1,6 +1,6 @@
 // The Portfolio Audit's form endpoint (src/portfolio-audit.js). Run: node test-portfolio-audit.mjs
 import assert from 'node:assert/strict';
-import { requestAudit, CONSENT, auditEmail, sendAuditEmails } from './src/portfolio-audit.js';
+import { requestAudit, CONSENT, auditEmail, sendAuditEmails, sendAuditReviews, auditReview, reviewToken } from './src/portfolio-audit.js';
 
 const env = { TURNSTILE_SECRET: 't', EMAIL_LINK_SECRET: 's' };
 const req = (body, origin = 'https://preserve.studio') => new Request('https://host/audit', { method: 'POST', headers: { origin, 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify(body) });
@@ -50,4 +50,42 @@ assert.deepEqual(sent, ['audit-r1']); assert.deepEqual(marked, ['r1']);
 marked.length = 0;
 await sendAuditEmails({ RESEND_API_KEY: 'k' }, dbq, async () => new Response('no', { status: 500 }));
 assert.deepEqual(marked, [], 'not marked when the send fails');
-console.log('portfolio audit endpoint and email: all checks pass');
+
+// With the audit's Preserve: it leads, the report link follows.
+m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 3 }, preserve_copy: 'k1', preserve_title: 'Bloom Bakery | Home', preserve_url: 'https://bloom.com/' }, { preserveLink: 'https://app/?ready=t' });
+assert.match(m.text, /already made a Preserve of Bloom Bakery for you/);
+assert.match(m.text, /The other two that still match can become Preserves/);
+assert.match(m.text, /Review your Preserve: https:\/\/app\/\?ready=t/);
+assert.match(m.text, /See your full report: https:\/\/preserve\.studio\/report\/abc/);
+m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 1 }, preserve_copy: 'k1', preserve_url: 'https://bloom.com/' }, { preserveLink: 'x' });
+assert.doesNotMatch(m.text, /other|can become/, 'the only match is the Preserve');
+
+// Jeremy's review: an email with a signed link; the page; a choice only by POST.
+const renv = { RESEND_API_KEY: 'k', EMAIL_LINK_SECRET: 'sec' };
+const id = '11111111-2222-3333-4444-555555555555';
+let mail = null, reviewed = [];
+const rdb = async (strings, ...vals) => {
+  const q = strings.join('?');
+  if (q.includes('audit_review_outbox')) return [{ id, portfolio: 'https://dee.studio/', email: 'd@studio.co', counts: { intact: 2, redesigned: 1 }, preserve_copy: 'k1', preserve_status: 'review', preserve_held: false, preserve_title: 'Bloom', preserve_url: 'https://bloom.com/' }];
+  if (q.includes('audit_for_review')) return [{ a: { id, state: 'review', email: 'd@studio.co', portfolio: 'https://dee.studio/', counts: { intact: 2 }, files: id, secret: 'abc', preserveSite: 0, cost: 0.4,
+    projects: [{ client: 'Bloom', category: 'intact', reason: 'Same.', liveUrl: 'https://bloom.com/', caseUrl: 'https://dee.studio/bloom', platform: 'Squarespace', launch: { file: 'launch-0.jpg' }, live: 'live-0.jpg' }],
+    preserve: { id: 'k1', status: 'review', held: false, title: 'Bloom', url: 'https://bloom.com/' } } }];
+  if (q.includes('review_portfolio_audit')) { reviewed.push(vals); return [{ state: 'ready' }]; }
+  return [];
+};
+await sendAuditReviews(renv, rdb, async (url, o) => { mail = JSON.parse(o.body); return new Response('{}'); });
+assert.deepEqual(mail.to, ['jeremy@preserve.studio']); assert.match(mail.subject, /dee\.studio/);
+const tok = await reviewToken('sec', id);
+assert.ok(mail.text.includes(`/audit-review/${id}/${tok}`), 'signed link in the email');
+assert.match(mail.text, /ready to accept by our checks/);
+const at = (path, init) => new Request('https://host' + path, init);
+r = await auditReview(at(`/audit-review/${id}/${'0'.repeat(40)}`), renv, { sql: rdb });
+assert.equal(r.status, 404, 'a wrong signature opens nothing');
+r = await auditReview(at(`/audit-review/${id}/${tok}`), renv, { sql: rdb });
+let page = await r.text();
+assert.match(page, /Approve and send/); assert.match(page, /Send without the Preserve/); assert.match(page, /already made a Preserve of Bloom/);
+assert.match(page, /view\.preserve\.studio\/c\/k1\/\?review/); assert.deepEqual(reviewed, [], 'looking changes nothing');
+const fd = new FormData(); fd.set('outcome', 'approved');
+r = await auditReview(at(`/audit-review/${id}/${tok}`, { method: 'POST', body: fd }), renv, { sql: rdb });
+assert.match(await r.text(), /Sending within a minute/); assert.deepEqual(reviewed, [[id, 'approved']]);
+console.log('portfolio audit endpoint, emails and review: all checks pass');
