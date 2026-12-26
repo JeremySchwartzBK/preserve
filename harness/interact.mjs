@@ -676,7 +676,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
   }, SHOP && !ruleOff('hoverScrolls'));
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
-  const stop = (noise) => page.evaluate(([noise, other]) => {
+  const stop = (noise) => page.evaluate(([noise, other, icons]) => {
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
     const ch = [];
     for (const [e, o] of window.__pvM.at) {
@@ -723,7 +723,13 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     // kept with where they went; a part that was only shuffled inside the same parent is not one.
     const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const r = n.getBoundingClientRect(); return r.width * r.height > 0; })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
     window.__pvLast = { ch, added, fresh, removed, sc, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
-    const lost = removed.filter((r) => big(r) && !swapped.includes(r)).length;
+    // A lone icon (a drawing or picture with no words) taken out of a small icon holder that is still on the page is
+    // the site redrawing an icon, not replacing part of the page: opening Oscar Health's phone menu redraws the arrow
+    // icons on its three brand cards, and the menu was skipped as replacing part of the page, so the copy's menu
+    // button did nothing (held-back sites, 2026-12-26). Other platforms only. PRESERVE_OFF=iconSlotRedrawn
+    const iconSlot = ([n, t]) => { if (!icons || !t || !t.isConnected || (n.textContent || '').trim() || !(n.matches('svg,img,picture') || (n.children.length === 1 && n.firstElementChild.matches('svg,img')))) return false;
+      const r = t.getBoundingClientRect(); return r.width <= 64 && r.height <= 64; };
+    const lost = removed.filter((r) => big(r) && !swapped.includes(r) && !iconSlot(r)).length;
     // How the parts holding what opened look while it is open: an attribute that hides a whole part (hidden, inert,
     // aria-hidden) is noted on each of its holders. A framework can set one of those on a shared panel only after the
     // first menu closes, once our watch is over: flora.ai's two header menus share one panel, which had no "hidden"
@@ -748,7 +754,7 @@ async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 12000
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
     return { n: ch.length, added: fresh.length, removed: lost };
-  }, [noise, SHOP]);
+  }, [noise, SHOP, otherPlatform() && !ruleOff('iconSlotRedrawn')]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
   // Every change our presses made is remembered too, with how the page was before the first of them: a carousel's own
