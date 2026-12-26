@@ -479,10 +479,11 @@ async function layoutCss(base, stage, layout, report) {
     // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
     // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
     // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
-    const [rest, liveCls] = await page.evaluate((ids) => {
-      const r = window.__oc.capture(), c = {};
+    const [rest, liveCls, restVars] = await page.evaluate((ids) => {
+      const r = window.__oc.capture(), c = {}, v = {};
+      try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) v[b.n] = (b.o === 'b' ? document.body : document.documentElement).style.getPropertyValue(b.n); } catch { /* none measured */ }
       for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
-      return [r, c];
+      return [r, c, v];
     }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
     for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
@@ -689,6 +690,24 @@ async function layoutCss(base, stage, layout, report) {
       s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
       return list.slice(0, 40);
     }));
+    // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
+    // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
+    // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
+    // Aruwant's page starts under its header, margin -104px, and one step of its slideshow said -83.7px, the step its
+    // phone page opens on, so everything sat 20 px too low (Shopify working set, 2026-12-26). While steps are read the
+    // variables keep the values the page at rest was read with; not where the measured part holds the slideshow or
+    // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
+    // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
+    // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
+    const holdVars = async (gi) => { if (!otherPlatform() || ruleOff('stepVarsHeld')) return;
+      const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
+        const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
+        for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
+          if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
+          const t = b.o === 'b' ? document.body : document.documentElement;
+          if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
+        return n; }, [gi, restVars]);
+      if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
     // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ
@@ -702,7 +721,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const i of gals[gi]) {
         await startObs(); await show(gi, i);
         const ch = await endObs();
-        if (Object.keys(ch).length) runs.push({ i, ch, d: diffAll(rest, await capture()) });
+        if (Object.keys(ch).length) runs.push({ i, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
         await putBack(gi, ch);
       }
       // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
@@ -711,7 +730,7 @@ async function layoutCss(base, stage, layout, report) {
         for (let k = 0; k < Math.min(tn, 12); k++) {
           await startObs(); await page.evaluate(([gi, k]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShowT(k), [gi, k]);
           const ch = await endObs();
-          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: diffAll(rest, await capture()) });
+          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
           await putBack(gi, ch);
         } }
       if (!runs.length) continue;
@@ -913,6 +932,7 @@ async function layoutCss(base, stage, layout, report) {
         await sleep(60);
         const ch = await endObs();
         if (Object.keys(ch).length) {
+          await holdVars(null);
           const d = diffAll(rest, await capture());
           const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
           for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
