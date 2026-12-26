@@ -659,6 +659,7 @@
   {"name": "Two rounds on one page each go round on their own clock", "file": "test-timed-parts-rounds.mjs", "secs": 30},
   {"name": "A timed round of more than eight stops is found", "file": "test-timed-parts-long.mjs", "secs": 60},
   {"name": "The widths allowance takes in how far the live page moved from the capture", "file": "test-widths-self-noise.mjs", "secs": 5},
+  {"name": "The width photos wait for parts the site eases back after the scroll", "file": "test-widths-settle-back.mjs", "secs": 12},
   {"name": "An address changed in place is no reload", "file": "test-check-reload-in-place.mjs", "secs": 40},
   {"name": "A Wistia film pasted in as a frame plays as on the live page", "file": "test-build-wistia-frame.mjs", "secs": 5},
   {"name": "A pop-up that comes up late is set aside before a slideshow is tried with the pointer", "file": "test-capture-late-popup-swipe.mjs", "secs": 40},
