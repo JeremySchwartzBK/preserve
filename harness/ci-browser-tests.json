@@ -16,6 +16,7 @@
   {"name": "A slideshow the site glides with its own CSS from the first move on is left to that glide from the first press", "file": "test-gallery-own-glide-first.mjs", "secs": 10},
   {"name": "A finger swipe that starts on a slideshow's own arrow moves the slideshow", "file": "test-gallery-swipe-from-arrow.mjs", "secs": 20},
   {"name": "A slideshow arrow hidden during capture is shown again as it was when the slideshow was recorded", "file": "test-gallery-arrows-rest.mjs", "secs": 20},
+  {"name": "A row arrow our presses switched off is put back as it looked when the page opened", "file": "test-gallery-arrows-at-open.mjs", "secs": 8},
   {"name": "Arrows two carousels share move both, as on the live page", "file": "test-swiper-shared-arrows.mjs", "secs": 10},
   {"name": "A slideshow saved on a later step is drawn for the window's width when the copy opens", "file": "test-gallery-fit-at-open.mjs", "secs": 10},
   {"name": "A carousel the site moves several slides at a press moves by as many in the copy", "file": "test-swiper-groups.mjs", "secs": 10},
