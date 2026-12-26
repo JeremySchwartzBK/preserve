@@ -38,5 +38,13 @@ try {
   process.env.PRESERVE_OFF = 'dragHiddenArrows';
   const [h0] = await rec(true, hidden); delete process.env.PRESERVE_OFF;
   assert.ok(h0.how !== 'drag' && !(h0.steps > 1), 'without the rule the hidden arrow is pressed and nothing is recorded: ' + JSON.stringify(h0));
+  // The drag that puts the row back after the first try is lost while the slider is busy (The Essential's Bestsellers,
+  // Shopify working set, 2026-12-26): the row must still be recorded from its first slide and saved on it.
+  const busy = html.replace('function go(n){', 'var lost=0;function go(n){if(n<i&&!lost){lost=1;return}');
+  const [q, qAt] = await rec(true, busy);
+  assert.equal(q.steps, 4, `a lost drag back: steps ${q.steps}`); assert.equal(qAt, 'translateX(0px)', 'a lost drag back: still put back on its first slide');
+  process.env.PRESERVE_OFF = 'dragBackAgain';
+  const [q0, q0At] = await rec(true, busy); delete process.env.PRESERVE_OFF;
+  assert.ok(q0.steps === 3 && q0At !== 'translateX(0px)', 'without the rule it is recorded from its second slide: ' + JSON.stringify([q0, q0At]));
   console.log('carousel drag: ok');
 } finally { await b.close(); }
