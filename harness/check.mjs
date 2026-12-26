@@ -452,7 +452,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // visible part is and how see-through it is, just after a screen is scrolled to and once it has settled. On the
     // Webflow spot check such entrances were lost while everything looked right in still pictures (Jeremy, 2026-12-12).
     const LOOK = (arg) => {
-      const [below, replaced] = Array.isArray(arg) ? arg : [arg, true];
+      const [below, replaced, zeroAuto] = Array.isArray(arg) ? arg : [arg, true, false];
       const m = new Map(), vw = innerWidth, vh = innerHeight * (1 + below); let n = 0;
       // The one picture that fills this part, if that is what it holds.
       const im1 = (e) => { const l = e.getElementsByTagName('img'); if (l.length !== 1) return null; const a = l[0].getBoundingClientRect(), b = e.getBoundingClientRect(); return a.width * a.height >= b.width * b.height * 0.6 ? l[0] : null; };
@@ -509,13 +509,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // The same for the frame a picture sits in alone (a gallery's item wrapper fades with its picture).
         const im = e.tagName === 'IMG' ? e : e.childElementCount <= 2 && (im1(e) || null);
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
-        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + c.top + c.left + c.clipPath, paStill,
+        m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + (zeroAuto && c.top === '0px' ? 'auto' : c.top) + (zeroAuto && c.left === '0px' ? 'auto' : c.left) + c.clipPath, paStill,
           // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
           !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
-    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge')]).then((a) => new Map(a)).catch(() => new Map());
+    // (A part given position relative with no offsets where it had none, top and left going from auto to 0px, has not
+    // moved: Sendwave's Trustpilot widget, set so by its script as it loads and widened from its placeholder, read as
+    // sliding in on the phone in every round, 2026-12-26. Other platforms only. PRESERVE_OFF=placeAutoZero)
+    const zeroAuto = otherPlatform() && !ruleOff('placeAutoZero');
+    const looks = (below = 0) => page.evaluate(LOOK, [below, !ruleOff('replacedNoEdge'), zeroAuto]).then((a) => new Map(a)).catch(() => new Map());
   try {
     // The first moments too: how the first screen looks just as the page's content is ready, against once it has
     // settled (an opening animation the copy lost opens finished).
@@ -527,7 +531,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
     // machine, where the timer itself runs late (diadembio.com's header and heading held as lost in about half the
     // looks with three checks side by side, 2026-12-15). A part's first look is the earliest of these that differs
     // from how it settles.
-    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
+    await page.addInitScript(`window.__pvLook=${LOOK};window.__pvA0=[];window.__pvA0t=[];document.addEventListener('load',function(e){var t=e.target;if(t&&t.tagName==='IMG')t.__pvLd=performance.now()},true);document.addEventListener('DOMContentLoaded',function(){function l(){try{window.__pvA0.push(window.__pvLook([0,${!ruleOff('replacedNoEdge')},${zeroAuto}]));window.__pvA0t.push(performance.now())}catch(e){}}l();setTimeout(l,80);setTimeout(l,150)})`);
     await gotoSteady(page, url, { waitUntil: 'domcontentloaded', timeout: 90000 }); await sleep(150);
     const own = await page.evaluate(() => window.__pvA0 || []).catch(() => []);
     const early = own.length ? own.map((a) => new Map(a)) : [await looks()];
