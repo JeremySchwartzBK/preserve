@@ -2732,7 +2732,7 @@ export async function scrollReveals(page) {
   // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
   const again = otherPlatform() && !ruleOff('revealLoopsLeft');
   if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
-  const n = await page.evaluate(({ own, first }) => {
+  const n = await page.evaluate(({ own, first, footZero }) => {
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
@@ -2741,11 +2741,17 @@ export async function scrollReveals(page) {
     // whose start lies a step's width either side of the window's foot came out a hair below 0, which the copy takes
     // for an opening, and the part was simply there: insitro's phone pictures (custom-built sites, round 7, 2026-12-24).
     const sig = (e) => (e.getAttribute('class') || '').trim() + '|' + (e.__pvRv.tt ? 'tt|' + e.__pvRv.tt : JSON.stringify(e.__pvRv.a.map((x) => [x.k, x.d, x.e])));
+    // The same for one a script moves frame by frame (no listed animation), read alone, below the first screen: its
+    // frames differ a little from those of its likes, and a start a few pixels past the window's foot came out a hair
+    // below 0 there too. An opening plays on the first screen only, so below it such a start is the foot: Archtober's
+    // first row of event cards (Webflow interactions, fade and rise) was simply there in the copy while the one below
+    // it, recorded at +0.005, came in (Webflow thread, 2026-12-26). Other platforms. PRESERVE_OFF=revealFootZero
+    if (footZero) for (const e of keep) { const r = e.getBoundingClientRect(); e.__pvLow = r.top + scrollY > innerHeight; }
     for (const e of keep) { const o = e.__pvRv, d = (o.sh || []).reduce((t, [n, y]) => t + (keep.includes(n) ? y : 0), 0) / innerHeight; o.l += d; o.u += d; }
     const G = new Map();
     for (const e of keep) { const g = sig(e), o = e.__pvRv, b = G.get(g) || { l: -Infinity, u: Infinity }; b.l = Math.max(b.l, o.l); b.u = Math.min(b.u, o.u); G.set(g, b); }
     for (const e of keep) {
-      const o = e.__pvRv, b = G.get(sig(e)); let f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2; if (o.tt && f < 0 && f > -0.05) f = 0;
+      const o = e.__pvRv, b = G.get(sig(e)); let f = b.l <= b.u ? (b.l + b.u) / 2 : (o.l + o.u) / 2; if ((o.tt || (footZero && e.__pvLow)) && f < 0 && f > -0.05) f = 0;
       e.setAttribute('data-pv-reveal', JSON.stringify({ a: o.a, f: +Math.max(-3, Math.min(1, f)).toFixed(3), st: o.st }));
     }
     // An entrance that plays once may be spent before this scan: the capture has scrolled the page before, and a part
@@ -2763,7 +2769,7 @@ export async function scrollReveals(page) {
     }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; delete e.__pvGone; }
     return keep.length + spent;
-  }, { own: c.own, first: c.first });
+  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero') });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
