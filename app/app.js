@@ -65,6 +65,11 @@ function acceptLabel(c) {
   return `Accept for ${usd(q.total)}`;
 }
 // Unaccept is offered for a day after Accept on a Preserve paid for (Jeremy, 2026-12-15).
+// 14 days to accept, from the email that said it was ready (schema-payments.sql accept_by). null: no deadline yet.
+const offerEnded = (c) => !!c.acceptBy && new Date(c.acceptBy) <= new Date();
+const acceptByLine = (c) => !c.acceptBy ? '' : offerEnded(c)
+  ? '<p class="fine" id="accby">The 14 days to accept this Preserve have ended.</p>'
+  : `<p class="fine" id="accby">Accept by ${esc(day(c.acceptBy))}.</p>`;
 function unacceptUntil(c) {
   if (!pay().on || !c.acceptedAt || !['card', 'balance'].includes(c.paidWith)) return null;
   const until = new Date(new Date(c.acceptedAt).getTime() + pay().hours * 3600e3);
@@ -1087,7 +1092,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>

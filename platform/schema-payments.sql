@@ -157,6 +157,7 @@ begin
   select * into c from copy where id = cid for update;
   if c.status <> 'review' then raise exception 'not-ready'; end if;
   if c.manual_review_at is not null then raise exception 'with-our-team'; end if;
+  if not offer_open(cid) then raise exception 'offer-ended'; end if;   -- 14 days to accept, below
   if s.plan = 'unlimited' then perform accept_now(cid, ver, 'unlimited', null); return; end if;
   if not paying() then perform accept_now(cid, ver, 'free', null); return; end if;
   if s.gift_preserves_left > 0 then
@@ -193,6 +194,7 @@ begin
   if not paying() then raise exception 'not-paying'; end if;
   select * into s from studio where id = sid for update;
   if s.plan = 'unlimited' then raise exception 'unlimited'; end if;
+  if cid is not null and not offer_open(cid) then raise exception 'offer-ended'; end if;   -- 14 days to accept, below
   if cid is not null and s.gift_preserves_left > 0 then raise exception 'nothing-to-pay'; end if;
   select * into p from payment_settings;
   if coalesce(pack, 0) > 0 then
@@ -391,3 +393,71 @@ begin
   return left_now;
 end $$;
 revoke all on function grant_preserves(uuid, int, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 14 days to accept (Jeremy, 2026-12-26): once someone is told a Preserve is ready, they have 14 days to accept it.
+-- The clock starts when the email saying so is sent: the ready email (copy.ready_emailed_at, set only once the send
+-- is accepted, for every Preserve one email covers) or, after a refinement, that round's email (copy_job.emailed_at).
+-- The later of the two counts, so a refinement starts the 14 days again. A Preserve no email has told anyone about
+-- has no deadline yet. After the deadline, Accept and checkout say 'offer-ended'; the files stay (six months, Dec 19).
+-- Gift and collaborator claims (schema-gifts.sql) never pass through Accept, so claim links keep their six months.
+--
+-- Off until deadlines_from is set (the go-live). Emails sent before then count from that moment, so Preserves already
+-- waiting get their full 14 days. Off switch: update payment_settings set deadlines_from = null; then
+-- select refresh_accept_by();
+
+alter table payment_settings add column if not exists accept_days int default 14 check (accept_days between 1 and 365);
+alter table payment_settings add column if not exists deadlines_from timestamptz;
+alter table copy add column if not exists accept_by timestamptz;   -- kept by the triggers below; the app reads it
+
+-- The deadline for one Preserve. sent: an email about to go out (the ready email passes now(), then stores that same
+-- time in ready_emailed_at), so the date it prints is the date the app will show.
+create or replace function accept_by(cid text, sent timestamptz default null) returns timestamptz
+language sql stable security definer set search_path = public as $$
+  select case when p.deadlines_from is null or p.accept_days is null or t.at is null then null
+              else greatest(t.at, p.deadlines_from) + make_interval(days => p.accept_days) end
+  from payment_settings p,
+       (select greatest(sent, c.ready_emailed_at,
+                        (select max(j.emailed_at) from copy_job j where j.copy_id = c.id)) at
+          from copy c where c.id = cid) t;
+$$;
+revoke execute on function accept_by(text, timestamptz) from public, anon, authenticated;
+
+create or replace function copy_accept_by_set() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.accept_by := accept_by(new.id, new.ready_emailed_at);
+  return new;
+end $$;
+drop trigger if exists copy_accept_by on copy;
+create trigger copy_accept_by before update of ready_emailed_at on copy for each row
+  when (new.ready_emailed_at is distinct from old.ready_emailed_at) execute function copy_accept_by_set();
+
+create or replace function job_accept_by_set() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update copy set accept_by = accept_by(new.copy_id, new.emailed_at) where id = new.copy_id;
+  return null;
+end $$;
+drop trigger if exists job_accept_by on copy_job;
+create trigger job_accept_by after update of emailed_at on copy_job for each row
+  when (new.emailed_at is not null and new.emailed_at is distinct from old.emailed_at) execute function job_accept_by_set();
+
+-- After turning deadlines on or off, or changing accept_days: work every waiting Preserve's deadline out again.
+create or replace function refresh_accept_by() returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  update copy set accept_by = accept_by(id) where status = 'review' and accept_by is distinct from accept_by(id);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function refresh_accept_by() from public, anon, authenticated;
+
+create or replace function offer_open(cid text) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select accept_by from copy where id = cid) > now(), true);
+$$;
+revoke execute on function offer_open(text) from public, anon, authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'preserve_runner') then
+    grant execute on function accept_by(text, timestamptz), offer_open(text) to preserve_runner;
+  end if;
+end $$;

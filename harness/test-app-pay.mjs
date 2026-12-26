@@ -40,6 +40,18 @@ await page.evaluate((id) => { location.hash = `#/copy/${id}`; }, pick); await sl
 await page.locator('#tabs button[data-t="talent"]').click(); await sleep(500);
 assert.equal((await page.locator('#acc').innerText()).trim(), 'Accept Preserve', 'free: the button as before');
 
+// 14 days to accept: the date under the button, and once it has passed, no Accept.
+const setBy = (iso) => page.evaluate((v) => { const k = 'preserve-demo-v6', db = JSON.parse(localStorage.getItem(k));
+  db.copies.find((x) => x.id === '9x2arj4e').acceptBy = v; localStorage.setItem(k, JSON.stringify(db)); }, iso);
+const reopen = async () => { await page.reload({ waitUntil: 'load' }); await sleep(800); await closeCards(); await page.locator('#tabs button[data-t="talent"]').click(); await sleep(500); };
+await setBy(new Date(Date.now() - 864e5).toISOString()); await reopen();
+assert.equal((await page.locator('#accby').innerText()).trim(), 'The 14 days to accept this Preserve have ended.');
+assert.equal(await page.locator('#acc').isDisabled(), true, 'no Accept after the deadline');
+await setBy('2099-01-09T12:00:00Z'); await reopen();
+assert.equal((await page.locator('#accby').innerText()).trim(), 'Accept by Jan 9, 2099.');
+assert.equal(await page.locator('#acc').isDisabled(), false);
+await setBy(null); await reopen();
+
 // With payments on: the price on the button and the card, then Stripe (pretend), then Live with Unaccept for a day.
 await page.goto(base + `/?demo&pay#/copy/${pick}`, { waitUntil: 'load' }); await sleep(900); await closeCards();
 await page.locator('#tabs button[data-t="talent"]').click(); await sleep(500);
