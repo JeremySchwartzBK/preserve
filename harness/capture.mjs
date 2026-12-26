@@ -3584,6 +3584,7 @@ export async function scrollLinked(page) {
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
+  await page.evaluate((v) => { window.__pvClipRound = v; }, otherPlatform() && !ruleOff('scrollClipRound')).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3752,8 +3753,12 @@ export async function scrollLinked(page) {
     if (cs.visibility === 'hidden' && e.style.visibility === 'hidden') { op = 0; e.setAttribute('data-preserve-slv', ''); }
     // What a box is cut down to, when it is a plain rectangle (a picture's window that opens to the full frame as the
     // page scrolls): the four edges, in hundredths of the box's own width and height so it fits any window.
-    let clip = '';
+    let clip = '', rnd = 0;
     { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
+      // (With round corners the cut ends in "round 16px". That was not read, so the whole effect was thrown away:
+      // Hikeep's film, which opens from a small rounded card to the full width of the window, was full width all
+      // along in the copy; Shopify working set, 2026-12-26. One size for all corners, in pixels. PRESERVE_OFF=scrollClipRound)
+      if (m && window.__pvClipRound) { const q = / round (\d[\d.]*)px$/.exec(m[1]); if (q) { rnd = Math.round(+q[1] * 10) / 10; m[1] = m[1].slice(0, q.index); } }
       if (m && bw > 0 && bh > 0) { const v = m[1].trim().split(/\s+/);
         // A cut written in hundredths of the box ("inset(-20% 50%)", a small photo in a line of text that opens from
         // its middle as the page scrolls) is already in the unit kept here; only a cut in pixels was read, so that
@@ -3761,7 +3766,7 @@ export async function scrollLinked(page) {
         const pc = !window.__pvNoClipShare;
         if (v.length <= 4 && v.every((x) => (pc ? /^-?[\d.e-]+(px|%)?$/ : /^-?[\d.e-]+(px)?$/).test(x))) { const q = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
           clip = q.map((x, i) => x.endsWith('%') ? parseFloat(x) : parseFloat(x) / (i % 2 ? bw : bh) * 100).map((x) => Math.round(x * 100) / 100).join(' '); } } }
-    return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip];
+    return [t, op, bl ? Math.round(+bl[1] * 100) / 100 : 0, wd, hd, R - L > 1 && B - T > 1, clip, rnd];
   })(e); }); return out; }, n);
   // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
   // not moving while it is gone.
@@ -3991,7 +3996,7 @@ export async function scrollLinked(page) {
       // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
       // was written as "translate", now part of the transform the stand-in writes.
       if (samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) {
-        const cp = []; ys.forEach((y, j) => { const c = samples[j][i][6], last = cp[cp.length - 1], next = samples[j + 1] && samples[j + 1][i][6]; if (last && last[1] === c && next === c) return; cp.push([Math.round(y - top), c]); });
+        const cp = [], rd = samples.some((s) => s[i][7]), cut = (v) => v[6] + (rd ? ' ' + (v[7] || 0) : ''); ys.forEach((y, j) => { const c = cut(samples[j][i]), last = cp[cp.length - 1], next = samples[j + 1] && cut(samples[j + 1][i]); if (last && last[1] === c && next === c) return; cp.push([Math.round(y - top), c]); });
         e.setAttribute('data-pv-scroll-clip', JSON.stringify(cp));
       }
       if (e.hasAttribute('data-preserve-slv')) e.setAttribute('data-pv-scroll-vis', '');

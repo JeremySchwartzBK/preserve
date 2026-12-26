@@ -1556,7 +1556,7 @@ var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame
 // Inside a box the window holds (position: fixed) the measure is the section it keeps step with (data-pv-scroll-a -> data-pv-sa),
 // else the scroll itself, from the top of the page, as capture took it.
 // A box cut down to a rectangle that opens or closes down the page carries the four edges at each place
-// (data-pv-scroll-clip, in hundredths of its own width and height) and is cut the same way in between; a piece the
+// (data-pv-scroll-clip, in hundredths of its own width and height, then its corners' size in pixels where they are round) and is cut the same way in between; a piece the
 // live page hides outright where it is see-through (data-pv-scroll-vis) is hidden and shown at the same places.
 // Where the live page had no transform at all (both places either side say "none"), ours writes none too, not a
 // transform that moves nothing: any transform makes its part the box that pinned (position: fixed) parts inside it are
@@ -1570,14 +1570,14 @@ var items=[];
 var prev=null;pts=pts.map(function(p){var t=dec(p[1]);if(prev&&t.raw==null&&prev.raw==null){while(t.r-prev.r>Math.PI)t.r-=2*Math.PI;while(t.r-prev.r<-Math.PI)t.r+=2*Math.PI}prev=t;return{y:p[0],t:t,o:p[2],b:p[3]||0,w:p[4]||0}});
 var st=null,fx=false;for(var x=e.parentElement;x&&x!==document.body;x=x.parentElement){var ps=getComputedStyle(x).position;if(ps==='sticky')st=x;if(ps==='fixed')fx=true}
 var sa=e.getAttribute('data-pv-scroll-a'),sb=sa!=null&&document.querySelector('[data-pv-sa="'+sa+'"]');if(sb)fx=false;
-var cl=null;try{cl=JSON.parse(e.getAttribute('data-pv-scroll-clip')||'null')}catch(x){}if(cl)cl=cl.map(function(c){return{y:c[0],v:String(c[1]).split(' ').map(Number)}}).filter(function(c){return c.v.length===4&&!c.v.some(isNaN)});
+var cl=null;try{cl=JSON.parse(e.getAttribute('data-pv-scroll-clip')||'null')}catch(x){}if(cl)cl=cl.map(function(c){return{y:c[0],v:String(c[1]).split(' ').map(Number)}}).filter(function(c){return(c.v.length===4||c.v.length===5)&&!c.v.some(isNaN)});
 items.push({e:e,p:pts,cl:cl&&cl.length>1?cl:null,vz:e.hasAttribute('data-pv-scroll-vis'),hb:pts.some(function(p){return p.b>0}),wu:e.getAttribute('data-pv-scroll-w'),hp:(function(){try{var h=JSON.parse(e.getAttribute('data-pv-scroll-h')||'null');return h&&h.length?h:null}catch(x){return null}})(),hu:e.getAttribute('data-pv-scroll-hu')||'px',pc:(function(v){v=(v||'').split(',').map(Number);return v.length===4&&v[2]>0&&v[3]>0?v:null})(e.getAttribute('data-pv-scroll-pc')),sm:+e.getAttribute('data-pv-scroll-s')||0,cur:null,fx:fx,base:sb||(st?st.parentElement||st:e.parentElement||e)})});
 if(!items.length)return;
 function lerp(a,b,k){return a+(b-a)*k}
 function m3(t){if(t.m3)return t.m3;var c=Math.cos(t.r),n=Math.sin(t.r),k=t.k||0;return[t.sx*c,t.sx*n,0,0,t.sy*(k*c-n),t.sy*(k*n+c),0,0,0,0,1,0,t.x,t.y,0,1]}
 function clipAt(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.cl,i=0,v;
 if(s<=p[0].y)v=p[0].v;else if(s>=p[p.length-1].y)v=p[p.length-1].v;else{while(i<p.length-2&&p[i+1].y<s)i++;var A=p[i],B=p[i+1],k=(s-A.y)/((B.y-A.y)||1);v=A.v.map(function(a,j){return lerp(a,B.v[j],k)})}
-return'inset('+v.map(function(x){return(+x.toFixed(2))+'%'}).join(' ')+')'}
+return'inset('+v.slice(0,4).map(function(x){return(+x.toFixed(2))+'%'}).join(' ')+(v[4]>0?' round '+(+v[4].toFixed(1))+'px':'')+')'}
 // The written height of a piece whose width and height both follow the scroll (data-pv-scroll-h, beside the width in
 // the record): read at the same place down the page as the rest.
 function hAt(it){var top=it.fx?0:it.base.getBoundingClientRect().top+scrollY,s=(it.sm&&it.cur!=null?it.cur:scrollY)-top,p=it.hp,i=0;
