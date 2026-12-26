@@ -3244,7 +3244,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
       countUps($);
-      splitText($);
+      const splitLate = otherPlatform() && !ruleOff('splitAfterPlayers');
+      if (!splitLate) splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
@@ -3310,6 +3311,12 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-shadow]').length) $('body').append(SHADOW_SCRIPT);
       if ($('[data-pv-mvars],[data-pv-mh]').length) $('body').append(MEASURED_VARS_SCRIPT);
       if (outName !== 'index.html' && $('[class*="rte-scaled-text"]').length) $('body').append(fitScript(PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.width));
+      // Text set back to how it was sent for the site's kept code to split again (splitText) goes back only now, once
+      // every player of ours has been chosen by the marks on the page: its split form, carried along and put back by
+      // the stylesheet step where nothing splits it, holds marks of its own (the scroll-linked fade of each letter of
+      // Tarakshlaw's headline, Webflow), and with the text set back first no player for them was added, so the letters
+      // came back marked and stood still. PRESERVE_OFF=splitAfterPlayers
+      if (splitLate) splitText($);
     }
     $('body').append(REPLICA_SCRIPT);
     if (outName !== 'index.html') $('body').append(widthScript(outName.replace('.html', '')));
