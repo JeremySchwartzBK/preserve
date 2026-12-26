@@ -29,9 +29,9 @@ const audit = facts.auditEndpoint || '';
   </div>
   {audit && <div class="cf-turnstile wl-check" data-sitekey={facts.turnstileKey} data-size="flexible" data-appearance="interaction-only"></div>}
   <input class="skip" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-  <p class="fine wl-fine">By giving us your email address, you consent to receiving marketing messages. You’ll also be on the waitlist for the private beta.</p>
+  <p class="fine wl-fine">By giving us your email address, you consent to receiving marketing messages. You’ll also join the waitlist, and we’ll email you when Preserve opens to everyone.</p>
   <p class="err" hidden></p>
-  <p class="wl-done" hidden>Thanks. We’ll email your audit, and let you know when there’s room for you in the beta.</p>
+  <p class="wl-done" hidden>Thanks. We’ll email your audit soon. You’re on the waitlist too, and we’ll email you when Preserve opens to everyone.</p>
 </form>
 <script>
   const KEY = 'pv_first';
