@@ -3402,7 +3402,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3422,6 +3422,9 @@ export async function scrollLinked(page) {
     }
     for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
     let k = 0, kin = 0, alike = 0; const kinds = new Map();
+    const kindOf = (e) => e.tagName + '.' + (typeof e.className === 'string' ? (alikeAll ? e.className.replace(/\d+(?=\s|$)/g, '#') : e.className) : '');
+    // (How many pieces of each kind are wide enough to count by themselves: a thin letter is taken where two such are.)
+    const wide = new Map(); if (alikeAll && alikeMore) for (const e of window.__pvSL) { if (!e.isConnected) continue; const r = e.getBoundingClientRect(); if (r.width >= 8 && r.height >= 8) { const q = kindOf(e); wide.set(q, (wide.get(q) || 0) + 1); } }
     // The pieces that carry named values go first: on a page with many moving words they came after the sixtieth and
     // were never looked at, so the picture window they open stayed shut (same site, fresh copy, 2026-12-19).
     const named = [...window.__pvSL].filter((e) => e.isConnected && hasNamed(e));
@@ -3436,8 +3439,13 @@ export async function scrollLinked(page) {
       // scrolls (Tarakshlaw's 133 letters, a Webflow site) had sixty brighten in the copy and the rest stay dim; the walk
       // down saw them unchanged, so the rule for parts seen moving did not take them. Up to 240 more parts of the same tag
       // and class as two taken. Other platforms only. PRESERVE_OFF=scrollAlikeMore)
-      const kind = e.tagName + '.' + (typeof e.className === 'string' ? e.className : '');
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < 240)) continue;
+      // (Letters that each carry a number in their class name are of one kind all the same, the thin ones count too,
+      // and a text may run past three hundred of them: MobilityLab's paragraph, split by a script into 311 letters named
+      // "gsap_split_letter36" and so on, had its first sixty brighten in the copy, less every i and l among them, and
+      // the rest stay dim (Webflow held-back set, 2026-12-25). The number is left out of the kind, a piece of a kind
+      // already taken twice may be as thin as a letter, and up to 440 are taken. PRESERVE_OFF=scrollAlikeAll)
+      const kind = kindOf(e);
+      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < (alikeAll ? 440 : 240))) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3452,14 +3460,14 @@ export async function scrollLinked(page) {
         const inSlide = inSlides && own && own.hasAttribute('data-pv-gal') && !e.hasAttribute('data-pv-gi') && !e.hasAttribute('data-pv-gal') && (() => { const gi = e.parentElement && e.parentElement.closest('[data-pv-gi]'); return !!gi && own.contains(gi) && !gi.contains(e.querySelector('[data-pv-gi]')) && !e.querySelector('[data-pv-gi]') && !e.closest('[data-pv-dir], header, [data-pv-pointer], [data-pv-scrollshow], [class*="marquee"], [class*="scrolling"]'); })();
         if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide) continue; }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
-      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width)) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
+      const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width) && !(alikeAll && alikeMore && r.width >= 1 && (wide.get(kind) || 0) >= 2 && !e.childElementCount && (e.textContent || '').trim())) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
       else if (k - kin >= 60) alike++;
       kinds.set(kind, (kinds.get(kind) || 0) + 1);
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore')]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
@@ -4543,7 +4551,39 @@ export async function timedMotion(page, { hover = true } = {}) {
         return 0;
       }, [sel, kind.k]);
       const watchMs = Math.min(40000, Math.max(8000, tEnd - Date.now()));
-      while (Date.now() - t0 < watchMs) {
+      // Or the strip is one of two or more alike set side by side, each carried along the same way: what shows repeats
+      // every time they have gone the distance from one to the next, whenever the code puts them back. Sapporo's row
+      // of social photos (Webflow, 2026-12-25) is three lists of thirty-nine photos, each 14,976 px long and moved at
+      // 125 px a second: two minutes to the jump back, far past the watch, so the row was saved standing still and
+      // the copy held for it. The distance to its twin is the repeat, with no wait. PRESERVE_OFF=tickTwinLen
+      if (!ruleOff('tickTwinLen')) p2 = await page.evaluate(([s, ax]) => {
+        const e = document.querySelector(s), M = (x) => { const m = (getComputedStyle(x).transform.match(/-?[\d.e-]+/g) || []).map(Number); return m.length === 6 ? (ax === 'x' ? m[4] : m[5]) : null; };
+        if (e.hasAttribute('data-pv-tick')) return -1;   // a twin's mark already: one speed for the whole row
+        const size = ax === 'x' ? e.offsetWidth : e.offsetHeight, me = M(e); if (!(size > 0) || me === null) return 0;
+        if (!e.childElementCount) return 0;
+        // (The twin may sit one or two parts up: each list alone in a wrapper of its own, the wrappers side by side.)
+        let u = e; const up = [];
+        for (let k = 0; k < 3; k++) {
+          for (const w of [u.nextElementSibling, u.previousElementSibling]) {
+            let o = w; if (!o || o.tagName !== u.tagName) continue;
+            for (let q = up.length - 1; q >= 0 && o; q--) o = o.childElementCount === 1 && o.firstElementChild.tagName === up[q] ? o.firstElementChild : null;
+            if (!o || o === e || o.tagName !== e.tagName || (o.getAttribute('class') || '') !== (e.getAttribute('class') || '') || o.childElementCount !== e.childElementCount) continue;
+            const os = ax === 'x' ? o.offsetWidth : o.offsetHeight, mo = M(o); if (Math.abs(os - size) > 1 || mo === null || Math.abs(mo - me) > 2) continue;
+            const a = e.getBoundingClientRect(), z = o.getBoundingClientRect(), d = Math.abs(ax === 'x' ? z.left - a.left : z.top - a.top);
+            if (d >= size * 0.98 && d <= size * 1.2) {
+              // (Every strip of the row takes the first one's mark: one of them gliding beside two that stand would be worse than none.)
+              for (const x of u.parentElement.children) { let t = x.tagName === u.tagName ? x : null; for (let q = up.length - 1; q >= 0 && t; q--) t = t.childElementCount === 1 && t.firstElementChild.tagName === up[q] ? t.firstElementChild : null;
+                if (t && t !== e && t.tagName === e.tagName && (t.getAttribute('class') || '') === (e.getAttribute('class') || '') && t.childElementCount === e.childElementCount && Math.abs((ax === 'x' ? t.offsetWidth : t.offsetHeight) - size) <= 1 && M(t) !== null && Math.abs(M(t) - me) <= 2) t.setAttribute('data-preserve-tm-tw', ''); }
+              return Math.round(d * 100) / 100;
+            }
+          }
+          const par = u.parentElement; if (!par || par === document.body || par.childElementCount !== 1) break;
+          up.push(u.tagName); u = par;
+        }
+        return 0;
+      }, [sel, kind.k]).catch(() => 0) || p2;
+      if (p2 === -1) continue;
+      while (!(p2 > 0) && Date.now() - t0 < watchMs) {
         const wl = await wrapLen(); if (wl > 0) { p2 = wl; wrap = 1; break; }
         const cur = await read();
         if (cur.m.length === 6 && prev && Math.sign(cur.m[ix] - prev.m[ix]) === -Math.sign(kind.v) && Math.abs(cur.m[ix] - prev.m[ix]) > 40) {
@@ -4582,6 +4622,7 @@ export async function timedMotion(page, { hover = true } = {}) {
       }
     }
     await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
     // tried to move it, and the row shook on the spot before it set off (ramp.com's three rows of reviews, Jeremy's

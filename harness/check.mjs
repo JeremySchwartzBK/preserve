@@ -641,6 +641,23 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // Skydiving Club, 2026-12-13).
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
       for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      // A line of the copy that holds a stand-in for a contact detail (scrub.py: an address becomes "123 Main Street",
+      // a phone number "(555) 555-0100", an email "name@yourcompany.com") is as long as the stand-in, not as the
+      // owner's words: DGDM's footer address reached the right edge on the live phone page and stopped at two thirds
+      // in the copy, and the cell past its end read as "shows on the live page, empty in the copy" in two rounds
+      // running (Webflow held-back set, 2026-12-25). The cells such a line covers, taken as far as the part it sits
+      // in goes, count as shown in the copy. PRESERVE_OFF=shownByStandIn
+      if (isCopy && !ruleOff('shownByStandIn')) {
+        const lines = await page.evaluate(() => { const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+          while ((n = w.nextNode()) && out.length < 40) { if (!/123 Main Street|Anytown|@yourcompany\.com|555\D{0,3}555\D{0,3}01\d\d/.test(n.nodeValue)) continue;
+            let e = n.parentElement; while (e && e !== document.body && /^inline/.test(getComputedStyle(e).display)) e = e.parentElement; if (!e || e === document.body) continue;
+            const r = e.getBoundingClientRect(); if (!(r.width > 2 && r.height > 2 && r.height < 400 && r.bottom > 0 && r.top < innerHeight)) continue;
+            // (A line that is only as wide as its words: as far as the part it sits in goes, where the owner's words could reach.)
+            let a = e.parentElement, k = 0, x1 = r.right; while (a && a !== document.documentElement && k++ < 5) { const q = a.getBoundingClientRect(); if (q.width > r.width + 2) { x1 = Math.max(x1, q.right); break; } a = a.parentElement; }
+            out.push({ x0: r.left, y0: r.top, x1, y1: r.bottom }); }
+          return out; }).catch(() => []);
+        for (const bl of cells) if (!out.__shown[bl.key] && lines.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0)) out.__shown[bl.key] = true;
+      }
       for (const bl of cells) {
         const frac = paths(bl);
         const onVideo = vids.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.5 * bl.w * bl.h);
