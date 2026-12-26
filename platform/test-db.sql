@@ -554,4 +554,17 @@ reset role;
 select t.is((select status || ' ' || paid_with || ' ' || (select gift_preserves_left || '/' || preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00006'), 'ready gift 1/2', 'pay: accepted with a free Preserve, pack balance kept');
 select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'nothing-to-pay');
 update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
+-- Platforms per studio (schema-platforms.sql).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a7', 'plat@designer.co');
+create temp table plat as select studio_id s from studio_member where person_id = '00000000-0000-0000-0000-0000000000a7';
+insert into copy (id, studio_id, created_by, source_url, status) values
+  ('plat0001', (select s from plat), '00000000-0000-0000-0000-0000000000a7', 'https://a.com/', 'ready'),
+  ('plat0002', (select s from plat), '00000000-0000-0000-0000-0000000000a7', 'https://b.com/', 'failed');
+insert into unsupported_site (person_id, url, host, seen, source) values
+  ('00000000-0000-0000-0000-0000000000a7', 'https://shop.com/', 'shop.com', '{shopify}', 'start'),
+  ('00000000-0000-0000-0000-0000000000a7', 'https://hand.com/', 'hand.com', '{}', 'start');
+select t.is((select string_agg(platform || ':' || sites_submitted || '/' || sites_unsupported, ' ' order by platform) from studio_platform where studio_id = (select s from plat)),
+  'custom:1/1 shopify:1/1 squarespace:1/0', 'platforms: per studio, failed copy left out, unsupported counted');
+select t.is((select studios from platform_rank where platform = 'shopify') >= 1, true, 'platforms: ranked');
+select t.is(platform_name('Other') || platform_name('WordPress') || platform_name(null), 'customwordpressunknown', 'platforms: names');
 \echo database rules: all checks pass
