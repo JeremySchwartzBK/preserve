@@ -895,7 +895,21 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
   const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
-  const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) { window.__pvOwnClickAt = performance.now(); t.click(); } }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
+  // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
+  // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
+  // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,
+  // 2026-12-26). One that still falls off its button that way is made once more. Every platform but Squarespace. PRESERVE_OFF=pressSettled
+  const settled = SHOP && !ruleOff('pressSettled');
+  const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) { window.__pvOwnClickAt = performance.now(); t.click(); } }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else if (settled) {
+    await page.mouse.move(p.x, p.y); await sleep(250);
+    await page.evaluate(() => {
+      if (!window.__pvHitOn) { window.__pvHitOn = 1; addEventListener('pointerdown', (e) => { window.__pvHit = { d: e.target.closest && e.target.closest('button,a,[role="button"]') }; }, true); addEventListener('click', (e) => { if (window.__pvHit && e.isTrusted) window.__pvHit.c = e.target; }, true); }
+      window.__pvHit = null;
+    }).catch(() => {});
+    await page.mouse.click(p.x, p.y);
+    const fell = await page.evaluate(([x, y]) => { const h = window.__pvHit; if (!h || !h.d || !h.c || h.d.contains(h.c)) return false; const t = document.elementFromPoint(x, y); return !!t && h.c.contains(t); }, [p.x, p.y]).catch(() => false);
+    if (fell) { await sleep(500); await page.mouse.click(p.x, p.y); }
+  } else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
   // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):

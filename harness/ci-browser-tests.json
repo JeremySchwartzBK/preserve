@@ -12,6 +12,7 @@
   {"name": "A picture that arrives is not drawn in, whatever edge its styles name", "file": "test-motion-picture-edge.mjs", "secs": 60},
   {"name": "An opening a motion library plays (end look written on, animation taken away) is kept (Hadrian)", "file": "test-intro-commit.mjs", "secs": 5},
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 30},
+  {"name":"acts press settled","file":"test-acts-press-settled.mjs","secs":60},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 20},
   {"name": "A recorded gallery the site builds anew in another shape during the width tour is saved as the site left it", "file": "test-gallery-rebuilt-in-tour.mjs", "secs": 10},
   {"name": "Filler cards a carousel makes anew at each width take the numbers of the ones they replace", "file": "test-gallery-copies-remade.mjs", "secs": 20},
