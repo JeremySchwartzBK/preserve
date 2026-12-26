@@ -465,4 +465,84 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+-- Paying for Preserves (schema-payments.sql). Before payments start, Accept stays free.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'pay@designer.co');
+create temp table pay as select studio_id s from studio_member where person_id = '00000000-0000-0000-0000-0000000000f1';
+grant select on pay to public;
+update studio set daily_limit = 100 where id = (select s from pay);
+insert into copy (id, studio_id, source_url, status) select 'pay0000' || n, (select s from pay), 'https://pay-site-' || n || '.com/', 'review' from generate_series(1, 7) n;
+insert into copy_version (copy_id, version, verdict) select id, 1, 'pass' from copy where id like 'pay0000%';
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00002', 'ab12', 'about', 'x'), ('pay00002', 'cd34', 'work', 'x'), ('pay00002', 'ef56', 'team', 'x');
+update copy_page set left_out_at = now() where copy_id = 'pay00002' and path = 'team';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select approve_copy('pay00001', 1);
+select t.is((select status || ' ' || paid_with from copy where id = 'pay00001'), 'ready free', 'pay: free before payments start');
+select t.is((select (q->>'pay')::boolean from accept_quote('pay00002') q), false, 'pay: quote says free');
+reset role;
+update payment_settings set paying_from = now() - interval '1 minute', packs = '[{"preserves": 3, "cents": 6000}]';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages')::int from accept_quote('pay00002') q), '3500 2', 'pay: $25 + two pages (one left out)');
+select t.fails($$select approve_copy('pay00002', 1)$$, 'payment-needed');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00002', 1, 0)$$, 'permission denied');
+select t.fails($$update studio set preserves_left = 5$$, '');
+reset role;
+-- A card payment for one Preserve with its pages.
+set role preserve_runner;
+create temp table co1 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00002', 1, 0) r;
+reset role;
+select t.is((select (r->>'cents')::int || ' ' || jsonb_array_length(r->'lines') from co1), '3500 2', 'pay: checkout lines');
+select t.is((select email from (select r->>'email' email from co1) x), 'pay@designer.co', 'pay: checkout email');
+select checkout_session((select (r->>'purchase')::uuid from co1), 'cs_1', 'cus_1');
+select t.is((select stripe_customer_id from studio where id = (select s from pay)), 'cus_1', 'pay: Stripe customer kept');
+select checkout_paid('cs_1', 'pi_1', 3640);
+select checkout_paid('cs_1', 'pi_1', 3640);
+select t.is((select status || ' ' || paid_with from copy where id = 'pay00002'), 'ready card', 'pay: paid and Live');
+select t.is((select count(*)::int from purchase where state = 'paid'), 1, 'pay: heard twice, counted once');
+-- Unaccept: money back with its tax share; offline; can't be made Live again.
+select t.is((select (unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')->>'refund_cents')::int), 3640, 'pay: unaccept refunds all');
+select t.is((select status || ' ' || (unaccepted_at is not null) from copy where id = 'pay00002'), 'paused true', 'pay: unaccepted goes offline');
+select t.fails($$select unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')$$, 'already-unaccepted');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.fails($$select set_copy_status('pay00002', 'ready')$$, 'not-found');
+reset role;
+-- A pack bought at Accept: one goes to this Preserve, two wait; then a balance Accept needs no checkout.
+create temp table co2 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00003', 1, 3) r;
+select checkout_session((select (r->>'purchase')::uuid from co2), 'cs_2', null);
+select checkout_paid('cs_2', 'pi_2', 6000);
+select t.is((select status || ' ' || paid_with || ' ' || (select preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00003'), 'ready balance 2', 'pay: pack at accept');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select approve_copy('pay00004', 1);
+reset role;
+select t.is((select paid_with || ' ' || (select preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00004'), 'balance 1', 'pay: from the balance');
+-- Unaccept a balance Preserve: it goes back, nothing to refund (a pack is never refunded).
+select t.is((select (r->>'refund_cents')::int || ' ' || (r->>'back')::int from unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00004') r), '0 1', 'pay: balance unaccept');
+select t.is((select preserves_left from studio where id = (select s from pay)), 2, 'pay: Preserve back on the balance');
+-- A balance Preserve kept for a pages-only checkout goes back when the checkout lapses.
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00005', 'ab12', 'about', 'x');
+create temp table co3 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00005', 1, 0) r;
+select t.is((select (r->>'cents')::int from co3), 500, 'pay: pages only, from the balance');
+select t.is((select preserves_left from studio where id = (select s from pay)), 1, 'pay: kept for the checkout');
+select checkout_session((select (r->>'purchase')::uuid from co3), 'cs_3', null);
+select checkout_expired('cs_3');
+select t.is((select preserves_left from studio where id = (select s from pay)), 2, 'pay: back when it lapses');
+-- Unaccept window, the launch special, packs bought ahead, and the sweep that makes a studio Acquired.
+update copy set accepted_at = now() - interval '25 hours' where id = 'pay00003';
+select t.fails($$select unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00003')$$, 'too-late');
+update payment_settings set first_pages_free = true;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f2', 'new@designer.co');
+insert into copy (id, studio_id, source_url, status) select 'pay00008', studio_id, 'https://pay-8.com/', 'review' from studio_member where person_id = '00000000-0000-0000-0000-0000000000f2';
+insert into copy_version (copy_id, version, verdict) values ('pay00008', 1, 'pass');
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00008', 'ab12', 'about', 'x');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f2');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages_free')::int from accept_quote('pay00008') q), '2500 1', 'pay: launch special');
+reset role;
+create temp table co4 as select checkout_open('00000000-0000-0000-0000-0000000000f2', null, null, 3) r;
+select checkout_session((select (r->>'purchase')::uuid from co4), 'cs_4', null);
+select checkout_paid('cs_4', 'pi_4', 6000);
+select t.is((select preserves_left from studio s join studio_member m on m.studio_id = s.id where m.person_id = '00000000-0000-0000-0000-0000000000f2'), 3, 'pay: pack bought ahead');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f2', null, null, 4)$$, 'bad-pack');
+update purchase set paid_at = now() - interval '25 hours';
+select t.is(payments_sweep(), 3, 'pay: sweep settles three');
+select t.is((select count(*)::int from studio where acquired_at is not null), 2, 'pay: both studios Acquired');
+update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
 \echo database rules: all checks pass

@@ -39,6 +39,7 @@ const SEED_FONTS = { '9x2arj4e': [
 const SEED_STUDIO_FONTS = [{ id: 'gt-standard', name: 'GT Standard', file: 'GTStandard-M-Regular.woff2', at: ago(15) }];
 // ?demo&states: sample cards for every pending and failed state, to review the dashboard (2026-11-24). They run in
 // real time (speed 1); a Preserve made in the demo runs a minute a second.
+const PAY = typeof location !== 'undefined' && /[?&]pay\b/.test(location.search);
 const SAMPLE_STATES = typeof location !== 'undefined' && /[?&]states\b/.test(location.search);
 const minsAgo = (m) => new Date(Date.now() - m * 60e3).toISOString();
 const SAMPLES = () => [
@@ -89,6 +90,16 @@ export const store = {
   signOut() { db = null; emit(); },
   studio() { return db.studio; },
   plan() { return PLANS.find((p) => p.id === db.studio.plan); },
+  // Paying at Accept (store-supabase.js). The demo is free; ?demo&pay shows paying, with $25 + $5 a page and a pretend
+  // checkout that pays at once (Stripe's own page isn't part of the demo).
+  pay() { return { on: PAY, home: 2500, page: 500, firstFree: false, packs: [], hours: 24, left: db.studio.left || 0 }; },
+  acceptPrice(c) {
+    const p = this.pay(), pages = (c.pages || []).filter((g) => g.path && !g.leftOut).length, fromBalance = p.left > 0;
+    return { pages, free: 0, home: fromBalance ? 0 : p.home, pagesCents: pages * p.page, total: (fromBalance ? 0 : p.home) + pages * p.page, fromBalance };
+  },
+  async checkout(id) { const c = this.copy(id); c.status = 'ready'; c.live = c.versions.at(-1).v; c.findings = []; c.paidWith = 'card'; c.acceptedAt = now(); c.paid = this.acceptPrice(c).total; emit(); return null; },
+  async unaccept(id) { const c = this.copy(id); c.status = 'deleted'; emit(); return { refund: c.paid || 0, back: 0 }; },
+  async waitPaid() { return true; },
   // Over the new plan's live-copy limit: archive (never delete) the copies published longest ago.
   setPlan(id) { db.studio.plan = id; const lim = this.plan().copies; db.copies.filter((c) => ['ready', 'paused'].includes(c.status)).slice(lim).forEach((c) => (c.status = 'archived')); emit(); },
   copies() { return db.copies.filter((c) => c.status !== 'deleted'); },

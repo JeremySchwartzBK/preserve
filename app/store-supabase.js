@@ -10,9 +10,10 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' }
 // Address problems: the person can fix these by giving another address (runner.mjs FAILED, platform/host/src/alerts.js).
 const ADDRESS_CODES = ['page-unreachable', 'password-protected'];
 const UNSUPPORTED_CODES = ['not-supported', 'not-squarespace'];  // a site on a platform we don't cover yet
-const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'bad-color': 'Pick each color again: one of them isn’t a color we can use.', 'bad-shape': 'Pick a button shape.', 'busy': 'We’re still studying your site. Give it a few more seconds.', 'too-many': 'You’ve imported from sites 30 times today. Try again tomorrow, or pick your colors by hand.', 'no-link': 'Add the link the Tour CTA opens.', 'no-brand': 'Pick your brand colors first.', 'adobe-not-connected': 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.', 'font-rights': 'Confirm you have the rights to use your own font on the web, or pick another font.', 'bad-font': 'One of the fonts can’t be used. Pick it again, or pick another font.' };
+const ERRORS = { 'not-a-font': 'That isn’t a font file. Upload a .woff2, .woff, .otf or .ttf file.', 'font-too-big': 'That file is too big for a web font. Upload one under 5 MB.', 'not-in-review': 'This Preserve has been accepted or is being refined, so that can’t change now.', 'plan-limit': null, 'daily-limit': null, 'too-many-pins': 'This Preserve has reached its limit of 300 notes.', 'note-too-long': 'That note is too long. Keep it under 2,000 characters.', 'too-many-fonts': 'Your studio has uploaded 30 font files in the last 24 hours. You can upload more tomorrow.', 'bad-url': 'That doesn’t look like a web address.', 'name-taken': 'That name is taken in your studio.', 'bad-name': 'Use letters and numbers.', 'no-new-notes': 'Flag at least one new issue first.', 'refine-cap': 'This Preserve has had all 20 refinement rounds.', 'not-an-adobe-key': 'That doesn’t look like an Adobe Fonts API token. Copy the whole token from your Adobe Fonts token page and paste it again.', 'not-connected': 'Connect your Adobe Fonts account first.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'payment-needed': 'This Preserve needs paying for first. Reload the page to see its price.', 'nothing-not-fixed': 'Mark the issues that aren’t fixed first.', 'already-drafted': 'A Tour has already been generated for this Preserve.', 'not-a-pdf': 'That file isn’t a PDF.', 'file-too-big': 'That file is too big. Upload one under 5 MB.', 'file-too-long': 'That file is too long. Keep it under 30,000 characters.', 'empty-file': 'That file is empty.', 'not-ready': 'This Preserve changed in another tab or window, so that can’t be done now. The page now shows where it stands.', 'page-limit': 'Your plan doesn’t include that many extra pages.', 'bad-page': 'One of those pages can’t be preserved. Pick pages from the same site.', 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'bad-color': 'Pick each color again: one of them isn’t a color we can use.', 'bad-shape': 'Pick a button shape.', 'busy': 'We’re still studying your site. Give it a few more seconds.', 'too-many': 'You’ve imported from sites 30 times today. Try again tomorrow, or pick your colors by hand.', 'no-link': 'Add the link the Tour CTA opens.', 'no-brand': 'Pick your brand colors first.', 'adobe-not-connected': 'Connect Adobe Fonts first to use a font from Adobe, or pick another font.', 'font-rights': 'Confirm you have the rights to use your own font on the web, or pick another font.', 'bad-font': 'One of the fonts can’t be used. Pick it again, or pick another font.' };
 
 let fontsOn = false, drafts = new Map(), draftsOn = false, voice = null, brand = null, brandOn = false, iconOn = false, studioCta = null, studioCtaOn = false, audit = null, auditOn = false;
+let prices = null;   // schema-payments.sql's price_list(): null until that's in the database
 let me = null, studio = null, copies = [], queue = null, notes = [], studioFonts = [], ready = false, timer = null, adobeConn = null;
 // Each refresh gets a number, and only the newest one may change what the screens show. Refreshes overlap (a save, the
 // 5-second check while a Preserve is being made, the sign-in check when the tab comes back into view), and an older,
@@ -41,6 +42,7 @@ const START_ERRORS = {
 };
 const AUDIT_COLS = 'url,state,result,error,requested_at,finished_at';
 const auditOf = (r) => ({ url: r.url, state: r.state, result: r.result, error: r.error, at: r.requested_at, done: r.finished_at });
+const PAY_ERRORS = { 'not-signed-in': 'You’ve been signed out. Sign in again to carry on.', 'not-ready': 'This Preserve changed in another tab or window. The page now shows where it stands.', 'with-our-team': 'Our team is working on this Preserve. We’ll email you with an update.', 'too-late': 'The time to unaccept this Preserve has passed.', 'already-unaccepted': 'This Preserve has already been unaccepted.', 'not-paid': 'This Preserve wasn’t paid for, so there’s nothing to unaccept.', 'nothing-to-pay': null, 'not-paying': 'Payments aren’t open yet. Try again later.' };
 const say = (e) => { const m = e?.message || String(e); return ERRORS[m] ?? (m === 'daily-limit' ? `Your studio has made ${studio?.daily_limit ?? 20} new Preserves in the last 24 hours, which is the limit. You can make more tomorrow. Refinements aren’t counted.` : m === 'plan-limit' ? `Your ${planOf().name} plan’s Live Preserves are all in use. Archive a Live Preserve or upgrade your plan first.` : unsaid(m)); };
 // Anything without a sentence of its own: a database code ("not-allowed") or a network failure never shows as it is
 // (product QA, 2026-12-09).
@@ -56,7 +58,7 @@ async function refresh() {
   if (!session) { signedInAs = null; me = null; studio = null; copies = []; ready = true; emit(); return; }
   const uid = session.user.id;
   signedInAs = uid;
-  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq, biq] = await Promise.all([
+  const [{ data: person }, { data: st }, { data: cs }, { data: nt }, { data: sf }, { data: ad }, td, { data: sv }, bq, scq, baq, bfq, biq, pl] = await Promise.all([
     sb.from('person').select('*').eq('id', uid).maybeSingle(),
     sb.from('studio').select('*').limit(1).maybeSingle(),
     sb.from('copy').select('*, copy_name(name,is_current,created_at), copy_version(version,verdict,findings,notes,fonts,created_at,pages), copy_job(attempt,state,step,error,queued_at,started_at), copy_pin(*), copy_font(*), copy_page(page_id,path,source_url,title,sort,created_at,left_out_at)').order('created_at', { ascending: false }),
@@ -80,6 +82,8 @@ async function refresh() {
     sb.from('studio_brand').select('fonts').maybeSingle(),
     // The brand's icon for the Tour pill (schema-brand-icon.sql), on its own for the same reason.
     sb.from('studio_brand').select('icon').maybeSingle(),
+    // What Accept costs (schema-payments.sql), on its own for the same reason: until then Accept is free, as before.
+    sb.rpc('price_list'),
   ]);
   if (run !== latest) return;
   adobeConn = ad && ad.state !== 'disconnected' ? { state: ad.state, acceptedToo: ad.accepted_too, families: ad.families || {}, connectedAt: ad.connected_at } : null;
@@ -95,7 +99,9 @@ async function refresh() {
   brand = bq.data ? { panel: bq.data.panel, ink: bq.data.ink, accent: bq.data.accent, onAccent: bq.data.on_accent, shape: bq.data.shape, fonts: bfq.data?.fonts || {}, icon: biq.data?.icon || null, applied: bq.data.applied || null } : null;
   fontsOn = !bfq.error; iconOn = !biq.error;
   drafts = new Map((td.data || []).map((d) => [d.copy_id, { state: d.state, error: d.error, at: d.requested_at }]));
-  const next = (cs || []).map(shape);
+  prices = pl.error ? null : pl.data;
+  // An unaccepted Preserve leaves the Dashboard for good (schema-payments.sql); its files are kept, unseen.
+  const next = (cs || []).filter((r) => !r.unaccepted_at).map(shape);
   // How many Preserves are ahead in line (schema-queue.sql), for the time estimate on pending cards. Until that function
   // is in the database the estimate leaves the line out.
   queue = null;
@@ -150,6 +156,8 @@ function shape(r) {
     // The latest refinement didn't finish: the earlier version is still the one in review.
     // Request Manual Review (schema-refined-review.sql): our team has it; Accept and Refine wait.
     manualReviewAt: r.status === 'review' ? r.manual_review_at || null : null,
+    // How it was paid for (schema-payments.sql): card or balance can be unaccepted for a day after Accept.
+    paidWith: r.paid_with || null, acceptedAt: r.accepted_at || null,
     refineFailed: r.status === 'review' && job?.state === 'failed' && job.attempt > 1,
     fonts: r.status === 'review' || last?.fonts?.length ? fontsOf(r, last) : null,
   };
@@ -203,6 +211,47 @@ export const store = {
   async signOut() { await sb.auth.signOut(); },
   studio: () => studio,
   plan: planOf,
+  // Paying for Preserves (schema-payments.sql, platform/host/src/payments.js). on: Accept asks for payment.
+  pay() {
+    const on = !!prices?.pay && studio?.plan !== 'unlimited';
+    return { on, home: prices?.home_cents ?? 0, page: prices?.page_cents ?? 0, firstFree: !!prices?.first_pages_free, packs: prices?.packs || [],
+      hours: prices?.unaccept_hours ?? 24, left: studio?.preserves_left ?? 0 };
+  },
+  // What Accept costs for this Preserve, in cents: the same sum as accept_quote in the database.
+  acceptPrice(c) {
+    const p = this.pay(), pages = (c.pages || []).filter((g) => g.path && !g.leftOut).length;
+    const paidBefore = copies.some((x) => x.paidWith === 'card' || x.paidWith === 'balance');
+    const free = p.firstFree && !paidBefore ? pages : 0, fromBalance = p.left > 0;
+    return { pages, free, home: fromBalance ? 0 : p.home, pagesCents: (pages - free) * p.page, total: (fromBalance ? 0 : p.home) + (pages - free) * p.page, fromBalance };
+  },
+  // Opens Stripe's checkout page for accepting this Preserve (or, with no id, for buying a pack). Answers an error in
+  // words, or goes to Stripe.
+  async checkout(id, pack = 0) {
+    const { data: { session } } = await sb.auth.getSession();
+    const c = id ? copies.find((x) => x.id === id) : null;
+    try {
+      const r = await fetch(`${HOST}/checkout`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session?.access_token || ''}` }, body: JSON.stringify({ copy: id || null, version: c?.versions.at(-1)?.v ?? null, pack }), signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => ({}));
+      if (j.url) { location.href = j.url; return null; }
+      if (j.error === 'not-ready') await refresh();
+      return PAY_ERRORS[j.error] || 'We couldn’t open the payment page. Try again in a minute.';
+    } catch { return 'We couldn’t open the payment page. Check your connection and try again.'; }
+  },
+  async unaccept(id) {
+    const { data: { session } } = await sb.auth.getSession();
+    try {
+      const r = await fetch(`${HOST}/unaccept`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session?.access_token || ''}` }, body: JSON.stringify({ copy: id }), signal: AbortSignal.timeout(20000) });
+      const j = await r.json().catch(() => ({}));
+      await refresh();
+      return j.error ? { error: PAY_ERRORS[j.error] || 'That didn’t work. Try again in a minute.' } : { refund: j.refund_cents || 0, back: j.back || 0 };
+    } catch { return { error: 'That didn’t work. Check your connection and try again.' }; }
+  },
+  // Waits for Stripe's notice after coming back from its page: true once this Preserve is accepted.
+  async waitPaid(id, ms = 30000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { await refresh(); const c = copies.find((x) => x.id === id); if (c && c.status !== 'review') return true; await new Promise((r) => setTimeout(r, 2000)); }
+    return false;
+  },
   setPlan() { alert('Plan changes go through Stripe checkout, which isn’t connected yet.'); },
   copies: () => copies,
   copy: (id) => copies.find((c) => c.id === id),

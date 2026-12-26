@@ -11,6 +11,8 @@
 //     will work: the page is there, public and on Squarespace (page-check.js);
 //   - POST /start and POST /ready-link: starting a Preserve with just an email, and the ready email's sign-in
 //     (email-start.js); the minute check also sends the ready emails;
+//   - POST /checkout, POST /stripe and POST /unaccept: paying for Preserves through Stripe (payments.js); the minute
+//     check settles payments past their Unaccept window;
 //   - when it has been quiet for sleepAfter, the container is asked whether it's still busy (its /health page) and is
 //     stopped only if it isn't. On stop (SIGTERM) the runner hands any running job back to the queue.
 import { Container } from '@cloudflare/containers';
@@ -21,6 +23,7 @@ import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
 import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { payOn, checkout, stripeNotice, unaccept, sweepPayments } from './payments.js';
 
 // The address check and page picker also serve people starting with just an email, who aren't signed in yet
 // (email-start.js): a guest is let through at a set pace per network address (the ANON_CHECKS rate limit).
@@ -126,6 +129,9 @@ export default {
     }
     if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
     if (url.pathname === '/ready-link' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => readyLink(req, env, { sql }));
+    if (url.pathname === '/checkout' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => checkout(req, env, { sql, signedIn: supabaseSignedIn(env) }));
+    if (url.pathname === '/stripe' && req.method === 'POST') return withDb(env, (sql) => stripeNotice(req, env, { sql }));
+    if (url.pathname === '/unaccept' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => unaccept(req, env, { sql, signedIn: supabaseSignedIn(env), alert: (a) => (alertsOn(env) ? sendAlert(env, a) : Promise.resolve()) }));
     // The site's other pages for the picker on "Create Preserve" (site-pages.js), signed in or a guest.
     if (url.pathname === '/site-pages' && (req.method === 'GET' || req.method === 'OPTIONS')) return sitePages(req, { signedIn: signedInOrGuest(env, req) });
     if (url.pathname === '/page-check' && (req.method === 'GET' || req.method === 'OPTIONS')) {
@@ -148,6 +154,8 @@ export default {
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendReadyEmails(env, sql)).catch((e) => console.error('ready emails failed:', e.message)));
     // And one each time a refinement finishes (schema-refine-email.sql: off until refine_emails_from is set).
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendRefineEmails(env, sql)).catch((e) => console.error('refine emails failed:', e.message)));
+    // Payments past their Unaccept window are settled, and a studio's first makes it Acquired (payments.js).
+    if (payOn(env)) ctx.waitUntil(withDb(env, (sql) => sweepPayments(sql)).catch((e) => console.error('payments sweep failed:', e.message)));
     // If the database can't be reached, the alert check below says so (when alerts are on).
     let waiting = false, dbError = null, count = 1;
     try { const w = await workWaiting(env); waiting = w.jobs > 0 || w.serving; count = w.count; if (count > 1) console.log(`runners wanted: ${count} (waiting ${w.jobs}, being made ${w.busy})`); } catch (e) { dbError = e.message || String(e); console.error('queue check failed:', dbError); }
