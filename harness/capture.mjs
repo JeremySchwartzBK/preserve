@@ -1263,7 +1263,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1364,6 +1364,21 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     // (Counted whether or not they show now, since all but one tab's are hidden; each must have slides and a "next" of its own.)
     if (anyKeys) for (const [b, c] of [...byBlock]) { const ins = [...c.querySelectorAll(gSel)].filter((o) => pics(o) >= 2 && o.querySelector(nSel)); if (ins.filter((o) => !ins.some((m) => m !== o && o.contains(m))).length > 1) byBlock.delete(b); }
     if (anyKeys) for (const [b, c] of [...byBlock]) if ([...byBlock.values()].some((o) => o !== c && o.contains(c))) byBlock.delete(b);
+    // Words that change with the pictures but sit beside them: a deck of blocks, one per slide, one shown and the rest
+    // hidden, laid over the slideshow from outside its box. Of parts outside we keep only an inline style or two, so
+    // the switch from one block to the next was never recorded, and SoccerMaxx's phone page opened on the first
+    // picture with the second slide's block and no heading at all (Shopify working set, 2026-12-26). Where a holder
+    // of the slideshow's own size has such a deck in it, the holder is the slideshow (rule wordsBeside).
+    if (wordsBeside) for (const [b, c] of [...byBlock]) {
+      if (c.classList.contains('slick-slider')) continue;
+      const r = c.getBoundingClientRect(), rows = new Set([...c.querySelectorAll('*')].map((e) => e.children.length));
+      const deck = (e) => { const K = [...e.children]; return K.length > 1 && rows.has(K.length) && K.every((k) => k.tagName === K[0].tagName && k.textContent.trim()) && K.filter((k) => getComputedStyle(k).display !== 'none').length === 1; };
+      for (let a = c.parentElement, d = 0; a && a !== document.body && d < 3; a = a.parentElement, d++) {
+        const q = a.getBoundingClientRect(); if (q.height > r.height * 1.3 || q.width > r.width * 1.3) break;
+        if ([...byBlock.values()].some((o) => o !== c && a.contains(o))) break;
+        if ([...a.querySelectorAll('*')].some((e) => !c.contains(e) && !e.contains(c) && deck(e))) { byBlock.set(b, a); break; }
+      }
+    }
     const insts = (() => { try { return window.Y?.Squarespace?.GalleryManager?.getGalleries?.() || []; } catch { return []; } })();
     const out = [];
     let id = 0;
@@ -1398,6 +1413,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const snap = () => els.map((e) => [e.getAttribute('class') || '', e.getAttribute('style') || '', attrs(e), ord(e)]);
       const noUrl = (st) => st.replace(/(^|;)\s*[\w-]+\s*:[^;]*url\([^)]*\)[^;]*/g, '$1').replace(/^;+|;;+/g, ';').replace(/^;/, '');
       const ren = (t) => t.replace(/data-sqsp?-/g, 'data-ps-').replace(/(^|[^\w-])sqsrte-/g, '$1rte-').replace(/(^|[^\w-])sqsp?-/g, '$1ps-').replace(/(^|[^\w-])tweak-/g, '$1tw-');
+      // Which parts the site itself marks as current (rule wordsBeside).
+      const curOf = (x) => x.map((v, i) => (/aria-(current|selected)=(true|page|step)/.test(v[2]) ? i : -1)).filter((i) => i >= 0).join();
       const same = (a, b) => a.length === b.length && a.every((x, i) => x[0] === b[i][0] && x[1] === b[i][1] && x[2] === b[i][2] && x[3] === b[i][3]);
       const settle = async () => { let a = snap(); for (let t = 0; t < 20; t++) { await sleep(150); const b = snap(); if (same(a, b)) return b; a = b; } return a; };
       // Still for a good while, not just for a moment: a change made in stages (the new slide marked, shown, faded
@@ -1726,7 +1743,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // three slides in five states; the copy went from the last state to the first and skipped a slide on every
           // other lap). One more press says whether it goes on from there; the copy then goes round from that state.
           const m = states.findIndex((x) => same(s, x));
-          if (m >= 1 && m + 1 < states.length && !auto) { tArm(s); await step(); await sleep(250); const s2 = await settle(); tOn = false; if (same(s2, states[m + 1])) res.join = m; sEnd = s2; }
+          if (m >= 1 && m + 1 < states.length && !auto) { tArm(s); await step(); await sleep(250); const s2 = await settle(); tOn = false; if (same(s2, states[m + 1]) || (wordsBeside && curOf(s2) && curOf(s2) !== curOf(s) && curOf(s2) === curOf(states[m + 1]))) res.join = m; sEnd = s2; }
           break;
         }
         states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); holds.push(cObs ? cHeld() : null); track.on = false;
@@ -1878,7 +1895,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const cset = (x) => x.map((v) => toks(v).filter((t) => goes.has(t)).sort().join(' '));
           const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
             const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
-            return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : -1; };
+            return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : byCur(s); };
+          // Nothing matched, or two steps matched alike: hidden parts keep a different leftover look by the way the
+          // slides were gone through (words that left upwards or have not come yet), and a second round holds every
+          // slide twice. Where the site itself marks what is current, differently for every slide, that mark names the
+          // step, in the round the copy goes on with (rule wordsBeside; SoccerMaxx's phone dots, 2026-12-26).
+          const byCur = (s) => { if (!wordsBeside) return -1; const c = curOf(s), C = states.map(curOf), n = new Set(C).size;
+            if (!c || n < 2 || n !== (round || states.length)) return -1; const k = C.findIndex((x, i) => x === c && i >= (res.join || 0)); return k >= 0 ? k : C.indexOf(c); };
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
@@ -2134,7 +2157,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
