@@ -1,19 +1,19 @@
 name: tests
 on:
   pull_request:
-  push:
-    branches: [main]
+  # The full run on main, once a night at 07:00 UTC (2 AM New York), before the daily go-live check reads it
+  # (Jeremy 2026-12-26). Until then every merge reran the whole list on code its pull request had just passed: 193 times
+  # in the week to 2026-12-26, about a third of all test minutes. A go-live needs last night's run green.
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:   # the full run by hand, e.g. right before a go-live when tonight's run is too far off
   workflow_call:   # deploy.yml runs these before any deploy
 # A new push to a pull request replaces the run for the commit before it: without this, every push queued nine more
 # jobs behind the ones it had just made pointless, and on 2026-12-22 the whole repository waited over an hour for a
 # runner.
-# Runs on main share one group and are never cancelled once started: GitHub keeps one running and one waiting, and a
-# newer commit takes the waiting place. So a full run for a main commit that a newer main has already replaced is
-# skipped before it starts, and the newest main is always tested. On 2026-12-23 the queue was 12 runs deep, most of
-# them for such commits, while every pull request waited behind them. Each commit was tested on its own pull request.
-# The runs deploy.yml calls keep a group of their own each and are never cancelled.
+# The nightly, by-hand and deploy runs keep a group of their own each and are never cancelled.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && 'main' || github.run_id }}
+  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Every job has a time limit with room above its slowest normal run (a browser part takes about 45 minutes; the
 # others a minute or two). Without one a hung job holds a runner for six hours, as one did on main that same day.
@@ -151,18 +151,23 @@ jobs:
   # Seven parts since 2026-12-24: with five, the list had grown to 580 tests and one part ran past its 75 minutes with
   # nothing failing, on a pull request and on main. The seconds in the list were brought up to what GitHub's machines
   # really take (one test was down as 120 s and took 765). When the plan (node ci-run.mjs --plan 7) shows a part near
-  # 55 minutes, add a part here, in the name and in the Tests step.
+  # 55 minutes, add a part here, in the matrix, the name and the Tests step.
   # Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
+  # A pull request runs the quick list in 7 parts (about 42 minutes each): every test except those listed at 115 s or
+  # more (SLOW_SECS in ci-run.mjs, about 50 tests and a third of the time), unless the pull request changes that test's
+  # own file. The nightly, by-hand and deploy runs take the whole list in 10 parts (about 46 minutes each).
   browser-part:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7]
-    name: browser (part ${{ matrix.part }} of 7)
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3,4,5,6,7]' || '[1,2,3,4,5,6,7,8,9,10]') }}
+    name: browser (part ${{ matrix.part }} of ${{ github.event_name == 'pull_request' && 7 || 10 }})
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # the merge commit and its base, so the quick list can see which files changed
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -171,7 +176,7 @@ jobs:
         run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
       - name: Tests
         working-directory: harness
-        run: node ci-run.mjs ${{ matrix.part }} 7
+        run: node ci-run.mjs ${{ matrix.part }} ${{ github.event_name == 'pull_request' && '7 --quick' || '10' }}
   # The Worker that serves Preserves to visitors, on a local stand-in for Cloudflare and with a real browser. These
   # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
   viewer:
