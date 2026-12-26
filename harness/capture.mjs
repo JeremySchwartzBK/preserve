@@ -116,10 +116,19 @@ export async function hoverVideos(page) {
   await sidewaysHome(page);
   return marked;
 }
+// The films on the page, and the play buttons the site keeps hidden, as a visitor finds them on arriving: noted
+// before the capture's passes run (see settleHoverVideos and markPlayButtons). Other platforms.
+// PRESERVE_OFF=lateFilmsPlay
+export function noteFilmsAtRest() {
+  const at = window.__pvRestFilms = new Set();
+  for (const v of document.querySelectorAll('video')) for (const u of [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)]) if (u) at.add(u);
+  for (const b of document.querySelectorAll('button, [role="button"]')) if (b.style.display === 'none') b.__pvRestHid = 1;
+  return at.size;
+}
 // What the copy keeps of a film that plays under the pointer: no start of its own, silent, and loaded far enough to show a picture.
 export function settleHoverVideos(opt = true) {
   // (opt: whether playedSrcKept is on, or [that, whether playedSrcRefill is on]: page.evaluate hands over one value.)
-  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false;
+  const keepSrc = Array.isArray(opt) ? opt[0] : opt, refill = Array.isArray(opt) ? opt[1] : false, late = Array.isArray(opt) ? opt[2] : false;
   let n = 0;
   // A film the page built again after it was seen playing, and built without its file: a page drawn on the server
   // with an empty <source>, whose own script gives it its address once and not again when the framework builds the
@@ -153,6 +162,16 @@ export function settleHoverVideos(opt = true) {
     // 2026-12-24. The same name and class as the one taken out, too. PRESERVE_OFF=playedSrcKept)
     if (keepSrc && window.__pvPlayedSrc && (window.__pvPlayedSrc.get(v.currentSrc || v.src) || []).some((o) => o !== v && !o.isConnected && o.id === v.id && String(o.getAttribute('class')) === String(v.getAttribute('class')))) continue;
     const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    // (Nor one the site put on the page after the visitor arrived, at an address no film had then: a site that loads
+    // each film as its card comes into view lets it start by its "autoplay" there and then, and the browser starts
+    // it only if it is still in view when it has loaded. Our passes brush every card of a row past the window
+    // faster than a film loads, so seven of Mini Mad Things' nine product films on a phone arrived out of view,
+    // never started, and were saved held, still under a play button, where a visitor moving along the row sees
+    // each one start; the check held the copy for "a video that plays on the live page doesn't", Shopify round 5,
+    // 2026-12-26. Such a film plays in the copy while it is in view: data-pv-vio="w", build.mjs VIO_SCRIPT.)
+    if (late && window.__pvRestFilms && (v.muted || v.hasAttribute('muted')) && ![v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)].some((u) => u && window.__pvRestFilms.has(u))) {
+      v.removeAttribute('autoplay'); v.setAttribute('data-pv-vio', 'w'); v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); n++; continue;
+    }
     v.removeAttribute('autoplay'); v.setAttribute('data-pv-vheld', ''); n++;
   }
   return n;
@@ -537,7 +556,10 @@ export function markPlayButtons() {
     if (vs.length !== 1) continue;
     const v = vs[0];
     const kin = b.__pvKin; delete b.__pvKin;
-    if (v.controls || v.hasAttribute('data-pv-vio') || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
+    // (A film that plays while it is in view because it arrived late, settleHoverVideos, keeps its button: a press
+    // stops and starts it as on the live page. The button the site hid stays hidden there: the film plays by itself.)
+    const inView = v.getAttribute('data-pv-vio') === 'w';
+    if (v.controls || (v.hasAttribute('data-pv-vio') && !inView) || v.hasAttribute('data-pv-vhov') || v.hasAttribute('data-pv-film-v')) continue;
     if (!kin && (v.hasAttribute('autoplay') || v.hasAttribute('data-pv-played'))) { if (b.className) later.push({ b }); continue; }
     const src = v.getAttribute('src') || v.querySelector('source[src]')?.getAttribute('src'); if (!src) continue;
     let u; try { u = new URL(src, location.href); } catch { continue; }
@@ -549,6 +571,9 @@ export function markPlayButtons() {
     // button over the film's first picture, and without it the copy has nothing to press (all nine on Mini Mad Things'
     // phone page were saved with display none in their own style, 2026-12-25). It is shown again, and marked so the
     // stand-in hides it while the film plays. PRESERVE_OFF=playButtonShown (window.__pvNoPlayShown)
+    // (Nor is a button shown that the site already kept hidden when the visitor arrived, noteFilmsAtRest: the first
+    // two of the same nine films are on the page from the start, held still, with only their small button showing.)
+    if (b.style.display === 'none' && (inView || b.__pvRestHid)) { b.removeAttribute('data-pv-vplay'); continue; }
     if (!window.__pvNoPlayShown && b.style.display === 'none' && v.paused) { b.style.removeProperty('display'); if (!b.getAttribute('style')) b.removeAttribute('style'); b.setAttribute('data-pv-vplay', 'h'); }
     if (!out.includes(u.href)) out.push(u.href);
   }
@@ -7353,6 +7378,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
     if (otherPlatform() && !ruleOff('selfSteppingRows')) await page.evaluate(SELF_ROWS_ARM).catch(() => {});
+    if (otherPlatform() && !ruleOff('lateFilmsPlay')) await page.evaluate(noteFilmsAtRest).catch(() => {});
     // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
     // gives the live page (lib.mjs hideOverlays): a reveal library works out where each part comes in when it starts
     // and again at every resize, and Landmark Project's footer pictures, placed before the page had its height, were
@@ -7606,7 +7632,7 @@ export async function capture(url, outDir) {
     // to as a visitor comes to it before the page is saved and photographed: the steps since have jumped there again.
     if (info.scrollDirection?.[prof]?.walkTop) await page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(r)); const y1 = Math.min(600, Math.max(0, document.documentElement.scrollHeight - innerHeight)); for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await f(); await f(); } await new Promise((r) => setTimeout(r, 300)); for (let y = y1 - 50; y >= 0; y -= 50) { scrollTo(0, y); await f(); await f(); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); }).catch(() => {});
     if (otherPlatform() && !ruleOff('emptiedVideos')) { const ev = await page.evaluate(fillEmptiedVideos, !ruleOff('likePlayedFilms')).catch(() => []); if (ev.length) { (info.emptiedVideos ||= {})[prof] = ev.length; for (const u of ev) emptied.add(u); } }
-    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill')]).catch(() => 0);
+    if (otherPlatform() && !ruleOff('hoverVideos')) await page.evaluate(settleHoverVideos, [!ruleOff('playedSrcKept'), !ruleOff('playedSrcRefill'), !ruleOff('lateFilmsPlay')]).catch(() => 0);
     // (After the line above: a film the site's code holds still on a phone loses its "autoplay" there, and a film that
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
