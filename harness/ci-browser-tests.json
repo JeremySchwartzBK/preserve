@@ -617,6 +617,7 @@
   {"name": "A box that types text, switches pictures and adds parts by itself plays round in the copy", "file": "test-plays.mjs", "secs": 60},
   {"name": "Parts that lean away from the pointer as it comes near do so in the copy", "file": "test-pointer-fields.mjs", "secs": 20},
   {"name": "A wide block that swings slowly with the pointer over it does so in the copy", "file": "test-pointer-fields-wide.mjs", "secs": 75},
+  {"name": "A picture that drifts with the pointer from far across the page does so in the copy", "file": "test-pointer-fields-far.mjs", "secs": 110},
   {"name": "A line whose height the site writes as the page scrolls grows in the copy too", "file": "test-scroll-linked-height.mjs", "secs": 20},
   {"name": "A picture whose width and height both grow with the scroll grows both ways in the copy", "file": "test-scroll-linked-width-height.mjs", "secs": 30},
   {"name": "A photo in a line of text that opens from its middle as the page scrolls opens in the copy", "file": "test-scroll-linked-clip-share.mjs", "secs": 30},
