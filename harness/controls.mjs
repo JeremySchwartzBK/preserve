@@ -136,7 +136,7 @@ const FIND = (start) => {
     const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
     // A dot that is lit (the slide on show): pressing it moves nothing, on either page.
     const on = kind === 'dot' && (e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className)));
-    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}) });
+    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}), ...(e.closest('[data-pv-tp]') || e.querySelector('[data-pv-tp]') ? { round: 1 } : {}) });
     n++;
   }
   // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
@@ -248,7 +248,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}) };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}), ...(c.round ? { round: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
@@ -416,6 +416,12 @@ export function compareControls(live, copy, prof) {
     // Tilezone's second dot read as "size 44x24 vs 24x24", lit on one side only (Shopify held-back stores,
     // 2026-12-23). The part's other dots, lit alike on both pages, are still compared. PRESERVE_OFF=dotLitLooks
     if (l.kind === 'dot' && !l.on !== !c.on && !ruleOff('dotLitLooks')) continue;
+    // Nor is a control that is part of a round the copy takes on a timer as the site did (timed-parts.mjs; the copy
+    // names such parts): each page is on whichever stop it has got to when it is read, and the control is drawn for
+    // that stop. Uptut's five tabs step every six seconds and the current tab's arrow and ground are coloured; the
+    // copy, going round as the live page does, was held for the colour of a tab that was current on one page and not
+    // on the other (redo round, 2026-12-25). Whether it answers a press is still checked. PRESERVE_OFF=roundLooks
+    if (c.round && !ruleOff('roundLooks')) continue;
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {

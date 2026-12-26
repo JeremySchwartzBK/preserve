@@ -437,6 +437,13 @@ var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),t
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
+// While our own tools read the copy (__pvStill) the site's own carousel, where it has taken over, is held too: its
+// self-play stopped and the row back on its first card. Our players stay at rest then and the site's did not, so a
+// row that glides on by itself stood somewhere else at each look, and a copy opened wide never matched the same copy
+// resized wide (Linker, Webflow: breaks-on-resize 2.6% and 3.5% from one Swiper row; redo round, 2026-12-25).
+// (Held three times, a quarter second apart, then left alone: a press by a tool is not undone.)
+// window.__pvNoOwnHold leaves it running.
+if(window.__pvStill&&!window.__pvNoOwnHold){var hn=0,hk=0,hv=setInterval(function(){if(++hn>48||hk>2)clearInterval(hv);var s=sw.swiper;if(!s)return;hk++;try{if(s.autoplay&&s.autoplay.stop)s.autoplay.stop();if(s.slideToLoop)s.slideToLoop(0,0,false);else if(s.slideTo)s.slideTo(0,0,false)}catch(x){}},250)}
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-cw())}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
 function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
@@ -2716,7 +2723,7 @@ function drivesTimedParts($, t) {
 // of one stop over the picture of another).
 function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
-  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); return 0; };
+  const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); $('[data-pv-tpf]').removeAttr('data-pv-tpf'); return 0; };
   if (!c || !(c.n > 1) || !Array.isArray(c.dt) || ruleOff('timedParts')) return drop();
   // (More than one round on the page: c.more, each part saying which with g. One that is not a round is left out.)
   const rounds = [c, ...(Array.isArray(c.more) ? c.more : [])].map((r) => (r && r.n > 1 && Array.isArray(r.dt) ? r : null));
