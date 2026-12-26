@@ -406,17 +406,24 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
   try {
     const page = await ctx.newPage();
     await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1500);
-    const look = (r, c) => page.evaluate(([r, c, rows, cols]) => {
+    // Other platforms only, PRESERVE_OFF=selfCarried.
+    const carried = otherPlatform() && !ruleOff('selfCarried');
+    const look = (r, c) => page.evaluate(([r, c, rows, cols, carried]) => {
       const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, top = r * ch - scrollY, left = c * cw, m = {};
       for (const e of document.body.getElementsByTagName('*')) {
         const b = e.getBoundingClientRect(); if (b.bottom < top || b.top > top + ch || b.right < left || b.left > left + cw || b.width * b.height < 150 || b.width * b.height > innerWidth * innerHeight * 0.6) continue;
         const s = getComputedStyle(e); if (s.visibility === 'hidden') continue;
         e.__pvMk = e.__pvMk || ('m' + Math.random().toString(36).slice(2));
-        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate];
+        // (And what moves the boxes that hold it, a few up: a card carried along by an endless row keeps its own look
+        // while the row's transform changes. Such a card's sticker read as an entrance lost wherever the copy's row was
+        // elsewhere in its round, and was never found moving here; homeup.nl, Webflow clean test, 2026-12-26.)
+        let up = '';
+        if (carried) for (let a = e.parentElement, n = 0; a && a !== document.body && n < 8; a = a.parentElement, n++) { const t = getComputedStyle(a).transform; if (t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)') up += t; }
+        m[e.__pvMk] = [b.left + scrollX, b.top + scrollY, +s.opacity, (s.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : s.transform) + s.translate, up];
       }
       return m;
-    }, [r, c, MOTION_ROWS, MOTION_COLS]).catch(() => ({}));
-    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && a[3] !== b[3]) || Math.abs(a[2] - b[2]) > 0.3);
+    }, [r, c, MOTION_ROWS, MOTION_COLS, carried]).catch(() => ({}));
+    const moved = (a, b) => a && b && ((Math.hypot(a[0] - b[0], a[1] - b[1]) > 8 && (a[3] !== b[3] || a[4] !== b[4])) || Math.abs(a[2] - b[2]) > 0.3);
     for (const key of keys) {
       const m = /^in:(\d+):(\d+)$/.exec(key); if (!m) continue;
       const r = +m[1], c = +m[2];
