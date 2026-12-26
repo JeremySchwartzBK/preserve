@@ -675,9 +675,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame
   // that holds a known provider's player counts as added; build.mjs openedFilms turns it into a box that starts the
   // player once the window shows it. Other platforms only. PRESERVE_OFF=filmFramesAdded
-  const y0 = await page.evaluate((ff) => { window.__pvRec = 1;
+  const y0 = await page.evaluate(([ff, retext]) => { window.__pvRec = 1; window.__pvRetext = retext;
     window.__pvFilm = ff ? (n) => n.tagName === 'IFRAME' && /player\.vimeo\.com\/video\/\d+|youtube(?:-nocookie)?\.com\/embed\/[\w-]{11}|iframe\.mediadelivery\.net\/embed\/\d+\//i.test(n.getAttribute('src') || n.getAttribute('data-src') || '') : null;
-    return scrollY; }, otherPlatform() && !ruleOff('filmFramesAdded'));
+    return scrollY; }, [otherPlatform() && !ruleOff('filmFramesAdded'), otherPlatform() && !ruleOff('textRedrawn')]);
   // The page itself can still start over (a script that rewrites the document): then nothing recorded is kept.
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
@@ -702,6 +702,29 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const x = added.find((x) => !tw.has(x) && x.isConnected && x.parentElement === t && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim());
         if (!x) return true; tw.add(x); return false;
       });
+      // The same for words the page lays out anew: a text split into lines by script (GSAP SplitText and the like)
+      // is split again when something makes its code look at the page's width, which opening a phone menu does on
+      // mwcivil.com. The old line boxes go and new ones holding the same words come in their place: read as "the press
+      // replaces part of the page", and the copy's menu button did nothing (Webflow clean test, 2026-12-26). A part
+      // of words only that was taken out, whose holder still on the page still holds those words, is left out of
+      // what was taken out, and with it the new parts in that holder whose words are among those taken out; so our
+      // undo leaves the page's own new lines alone. Other platforms. PRESERVE_OFF=textRedrawn
+      if (window.__pvRetext) {
+        const MEDIA = 'img,picture,video,canvas,svg,iframe,input,button,select,textarea';
+        const norm = (v) => (v || '').replace(/\s+/g, '');
+        const words = (n) => (n.matches(MEDIA) || n.querySelector(MEDIA) ? null : norm(n.textContent));
+        const holder = (t) => { for (let k = 0; t && !t.isConnected && k < 6; k++) { const up = removed.find(([n]) => n === t || n.contains(t)); t = up ? up[1] : null; } return t && t.isConnected ? t : null; };
+        const gone = new Map();
+        const rem2 = rem.filter(([n, t]) => {
+          if (n.isConnected) return true; const w = words(n), h = w ? holder(t) : null;
+          if (!h || h === document.body || h.querySelector(MEDIA) || !norm(h.textContent).includes(w)) return true;
+          gone.set(h, (gone.get(h) || '') + '\u0001' + w); return false;
+        });
+        if (gone.size) {
+          const mine = (x) => { if (!x.isConnected) return false; const w = words(x); if (w === null) return false; for (const [h, g] of gone) if (h.contains(x) && h !== x && g.includes(w)) return true; return false; };
+          return [added.filter((x) => !tw.has(x) && !mine(x)), rem2];
+        }
+      }
       return [tw.size ? added.filter((x) => !tw.has(x)) : added, rem];
     };
     window.__pvMo = new MutationObserver((ms) => {
