@@ -291,6 +291,7 @@
   {"name": "A slim bar of messages that slides between them is recorded as a slideshow", "file": "test-gallery-slim-bar.mjs", "secs": 90},
   {"name": "A row the browser itself scrolls sideways is not taken as a slideshow", "file": "test-gallery-native-row-stays.mjs", "secs": 60},
   {"name": "A page box one of our steps moved sideways is put back", "file": "test-capture-sideways-home.mjs", "secs": 30},
+  {"name": "A Klaviyo sign-up form in the page stays; only its pop-ups are left out", "file": "test-promos-klaviyo-inline.mjs", "secs": 30},
   {"name": "A timed slideshow whose changes come in stages is timed by its real rest", "file": "test-gallery-staged-watch.mjs", "secs": 60},
   {"name": "Two galleries on one page: one's steps are not written as a look for the other's parts", "file": "test-own-css-gallery-apart.mjs", "secs": 70},
   {"name": "A sliding reel marks pictures visible as they come into view", "file": "test-reel-visible.mjs", "secs": 3},
