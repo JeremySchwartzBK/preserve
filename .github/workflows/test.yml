@@ -53,6 +53,9 @@ jobs:
       - name: Deleting a Preserve removes its files
         working-directory: platform
         run: node test-delete-files.mjs
+      - name: A gift copies the giver's accepted files
+        working-directory: platform
+        run: node test-clone-files.mjs
       - name: Private review links
         working-directory: platform
         run: node test-review-links.mjs

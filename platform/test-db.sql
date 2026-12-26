@@ -465,4 +465,81 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+-- Gifts to the Team (schema-gifts.sql): an accepted Preserve, a person in its Team, a claim link, a copy of their own.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000f1', 'giver@studio.co', '{"name":"Gia"}'), ('00000000-0000-0000-0000-0000000000f2', 'photo@collab.co', '{"name":"Pat"}');
+create temp table gf (k text primary key, v text); grant all on gf to public;
+insert into gf select 'studio', studio_id::text from studio_member where person_id = '00000000-0000-0000-0000-0000000000f1';
+insert into gf values ('src', new_copy_id());
+insert into gf select 'slug', slug from studio where id = (select v::uuid from gf where k = 'studio');
+insert into copy (id, studio_id, source_url, title, status, live_version, accepted_at, paid_with)
+  values ((select v from gf where k = 'src'), (select v::uuid from gf where k = 'studio'), 'https://gift-site.com/', 'Gift Site', 'review', null, null, null);
+insert into copy_name (studio_id, name, copy_id) values ((select v::uuid from gf where k = 'studio'), 'giftsite', (select v from gf where k = 'src'));
+insert into copy_version (copy_id, version, verdict, approved_at) values ((select v from gf where k = 'src'), 1, 'pass', now());
+insert into copy_pin (copy_id, kind, body, meta) values
+  ((select v from gf where k = 'src'), 'credit', 'Pat Photo', '{"role":"Photography"}'),
+  ((select v from gf where k = 'src'), 'credit', 'SquareKicker', '{"type":"tool"}'),
+  ((select v from gf where k = 'src'), 'tour', 'Why the hero is quiet', '{"title":"Hero"}');
+update copy_pin set block_id = 'b1', x = 0.5, y = 0.5 where kind = 'tour' and copy_id = (select v from gf where k = 'src');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+-- Only once it's accepted.
+select t.fails(format('select team_gifts(%L)', (select v from gf where k = 'src')), 'not-giftable');
+reset role;
+update copy set status = 'ready', live_version = 1, accepted_at = now(), paid_with = 'free' where id = (select v from gf where k = 'src');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.is((select jsonb_array_length(team_gifts((select v from gf where k = 'src')))), 1, 'gifts: Team people only, not Tools');
+select t.fails(format('select make_gift(%L, %L)', (select v from gf where k = 'src'), (select id from copy_pin where body = 'SquareKicker')), 'not-team');
+insert into gf select 'tok', make_gift((select v from gf where k = 'src'), (select id from copy_pin where body = 'Pat Photo')) ->> 'token';
+select t.is((select make_gift((select v from gf where k = 'src'), (select id from copy_pin where body = 'Pat Photo')) ->> 'token'), (select v from gf where k = 'tok'), 'gifts: one link per person');
+select t.is((select team_gifts((select v from gf where k = 'src')) -> 0 -> 'gift' ->> 'state'), 'open', 'gifts: listed as open');
+-- The giver can't claim their own gift.
+select t.fails(format('select claim_gift(%L)', (select v from gf where k = 'tok')), 'own-gift');
+reset role;
+-- Bob can't see or change another studio's gifts.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select team_gifts(%L)', (select v from gf where k = 'src')), 'not-found');
+select t.fails('select * from gift', 'permission denied');
+reset role;
+-- Anyone with the link sees the claim page.
+set role anon;
+select t.is((select gift_preview((select v from gf where k = 'tok')) ->> 'for'), 'Pat Photo', 'claim page: who it is for');
+select t.is((select gift_preview((select v from gf where k = 'tok')) ->> 'view'), 'https://view.preserve.studio/' || (select v from gf where k = 'slug') || '/giftsite', 'claim page: the Preserve to look at');
+select t.fails($$select gift_preview('nope')$$, 'not-found');
+select t.fails(format('select claim_gift(%L)', (select v from gf where k = 'tok')), 'permission denied');
+reset role;
+-- Pat claims: a copy of their own, being made, nothing paid, the Tour and Team carried over.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f2');
+insert into gf select 'new', claim_gift((select v from gf where k = 'tok'));
+select t.is((select claim_gift((select v from gf where k = 'tok'))), (select v from gf where k = 'new'), 'claim: twice gives the same copy');
+select t.is((select status || ' ' || paid_with || ' ' || coalesce(live_version::text, '-') from copy where id = (select v from gf where k = 'new')), 'processing claim -', 'claim: being made, paid with the claim');
+select t.is((select count(*)::int from copy_pin where copy_id = (select v from gf where k = 'new')), 3, 'claim: Tour and Team carried over');
+select t.is((select name from copy_name where copy_id = (select v from gf where k = 'new')), 'giftsite', 'claim: same name in their studio');
+select t.is((select gift_preview((select v from gf where k = 'tok')) ->> 'copy'), (select v from gf where k = 'new'), 'claim page: their copy, to them');
+reset role;
+-- Nobody else can claim it now.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select claim_gift(%L)', (select v from gf where k = 'tok')), 'already-claimed');
+reset role;
+select t.is((select gift_preview((select v from gf where k = 'tok')) ->> 'copy'), null, 'claim page: their copy, to nobody else');
+-- The runner copies the files, then the copy is Live on the giver's version.
+set role preserve_runner;
+select t.is((select src from clones_due()), (select v from gf where k = 'src'), 'clone: queued for the runner');
+select finish_clone((select v from gf where k = 'new'));
+reset role;
+select t.is((select status || ' ' || live_version from copy where id = (select v from gf where k = 'new')), 'ready 1', 'clone: Live once the files are there');
+select t.is((select count(*)::int from copy_version where copy_id = (select v from gf where k = 'new') and approved_at is not null), 1, 'clone: accepted version');
+-- A gift that went past six months can't be claimed.
+update gift set expires_at = now() - interval '1 day', claimed_at = null, claimed_by = null where token = (select v from gf where k = 'tok');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails(format('select claim_gift(%L)', (select v from gf where k = 'tok')), 'expired');
+reset role;
+-- Withdrawn: the link stops working. Deleting the giver's Preserve takes its gifts; claimed copies stay.
+update gift set expires_at = now() + interval '1 day' where token = (select v from gf where k = 'tok');
+insert into gf select 'gid', id::text from gift where token = (select v from gf where k = 'tok');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select withdraw_gift((select v::uuid from gf where k = 'gid'));
+reset role;
+select t.fails(format('select gift_preview(%L)', (select v from gf where k = 'tok')), 'not-found');
+delete from copy where id = (select v from gf where k = 'src');
+select t.is((select count(*)::int from gift), 0, 'gifts go with the giver''s Preserve');
+select t.is((select count(*)::int from copy where id = (select v from gf where k = 'new')), 1, 'the claimed copy stays');
 \echo database rules: all checks pass

@@ -37,6 +37,12 @@ export function cloudflareStore({ account, bucket, kvNamespace, token = process.
       }
     },
     del: (key) => call(`/r2/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+    // One file to another key, keeping its type.
+    copy: async (from, to) => {
+      const r = await call(`/r2/buckets/${bucket}/objects/${encodeURIComponent(from)}`, { method: 'GET' });
+      const type = r.headers.get('content-type') || 'application/octet-stream';
+      await call(`/r2/buckets/${bucket}/objects/${encodeURIComponent(to)}`, { method: 'PUT', body: Buffer.from(await r.arrayBuffer()), headers: { 'content-type': type } });
+    },
     // Lookup records live in R2 (lookup/<key>.json): KV's free tier allows only 1,000 writes a day.
     kvPut: (key, value) => call(`/r2/buckets/${bucket}/objects/${encodeURIComponent(lookupKey(key))}`, { method: 'PUT', body: JSON.stringify(value), headers: { 'content-type': 'application/json' } }),
     kvDel: (key) => call(`/r2/buckets/${bucket}/objects/${encodeURIComponent(lookupKey(key))}`, { method: 'DELETE' }),
@@ -57,6 +63,7 @@ export function bindingStore({ bucket, kv }) {
       }
     },
     del: (key) => bucket.delete(key),
+    copy: async (from, to) => { const o = await bucket.get(from); await bucket.put(to, await o.arrayBuffer(), { httpMetadata: o.httpMetadata }); },
     kvPut: (key, value) => bucket.put(lookupKey(key), JSON.stringify(value), { httpMetadata: { contentType: 'application/json' } }),
     kvDel: (key) => bucket.delete(lookupKey(key)),
   };
@@ -138,4 +145,23 @@ export async function deleteCopyFiles(store, id) {
   }
   for (const k of [`tour:${id}`, `fonts:${id}`, `adobe:${id}`]) await store.kvDel(k).catch(() => {});
   return n;
+}
+
+// A gift claimed (schema-gifts.sql): the giver's files for the accepted version, copied under the new Preserve's id.
+// Other versions' folders are left behind; everything else (shared files, stills) comes along. Files hold no copy id,
+// so they are copied as they are. Safe to run again: a half-finished copy is simply finished.
+export async function cloneCopyFiles(store, { from, to, version, concurrency = 8 }) {
+  for (const id of [from, to]) if (!/^[a-z0-9]{8}$/.test(String(id))) throw new Error(`not a copy id: ${id}`);
+  const prefix = `copies/${from}/`;
+  const keys = (await store.list(prefix)).filter((k) => {
+    if (!k.startsWith(prefix)) throw new Error(`listing ${prefix} returned ${k}`);
+    const v = /^v(\d+)\//.exec(k.slice(prefix.length));
+    return !v || Number(v[1]) === Number(version);
+  });
+  if (!keys.some((k) => k.startsWith(`${prefix}v${version}/`))) throw new Error(`no files for ${from} version ${version}`);
+  let next = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (next < keys.length) { const k = keys[next++]; await store.copy(k, `copies/${to}/${k.slice(prefix.length)}`); }
+  }));
+  return keys.length;
 }

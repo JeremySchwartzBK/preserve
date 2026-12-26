@@ -85,6 +85,8 @@ const COPY_S = 1360, REFINE_EXTRA_S = 260, LONG_MIN = 55;
 const demoSpeed = () => (store.real ? 1 : 60);   // the demo runs a minute of the real thing in a second
 const etaSeen = {};                              // copy id -> highest progress shown, so the bar never goes backwards
 function eta(c) {
+  // A gift being claimed (schema-gifts.sql): nothing to make, only files to copy.
+  if (c.paidWith === 'claim') return { pct: 50, long: false, general: 'Setting up your gift. It’ll be Live in a minute.', words: null };
   // With inner pages each page is made in turn (Jeremy, 2026-12-07), so the time is per page, and the steps repeat:
   // the estimate goes by time spent instead of the step.
   const j = c.job || {}, refine = (j.attempt || 1) > 1, pages = Math.max(1, c.pages?.length || 1), total = (COPY_S + (refine ? REFINE_EXTRA_S : 0)) * pages;
@@ -1062,6 +1064,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
+      ${giftsShown(c, review, tk) ? GIFTS_HTML : ''}
       ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
@@ -1167,6 +1170,7 @@ function panel(c, review) {
   }));
   P.querySelectorAll('[data-tk]').forEach((b) => (b.onclick = () => { view.talentKind = b.dataset.tk; panel(scoped(store.copy(id)) || c, review); }));  // the current Preserve, not the one drawn with: saved Talent isn't in that one  // the current Preserve, not the one drawn with: saved Talent isn't in that one
   on('#addcr', () => { $('#crl > p.fine')?.remove(); const row = document.createElement('div'); row.innerHTML = credRow(null, view.talentKind || 'person'); $('#crl').appendChild(row.firstElementChild); wireCred(id); row.remove(); $('#crl').lastElementChild.querySelector('input').focus(); });
+  if (P.querySelector('#gifts')) drawGifts(id);
   wireCred(id);
   const nm = $('#nm');
   if (nm) {
@@ -1305,6 +1309,81 @@ async function accept(id) {
 const START_VIEWS = [['link', 'Link'], ['desktop', 'Desktop embed'], ['phone', 'Phone embed']];
 const TALENT_KINDS = [['person', 'Team'], ['tool', 'Tools']];  // toggle labels (Jeremy, 2026-12-14: "Team" replaces "Talent" everywhere people read it)
 const talentKind = (p) => (p.meta?.type === 'tool' ? 'tool' : 'person');
+// Gifts to the Team (Jeremy, 2026-12-26, schema-gifts.sql): on an accepted Preserve, each person in the Team can be
+// given a copy of their own, free. The owner copies each person's claim link and sends it themselves.
+const giftsShown = (c, review, tk) => !review && tk !== 'tool' && !!store.teamGifts && c.paidWith !== 'claim' && ['ready', 'paused', 'archived'].includes(c.status);
+const GIFTS_HTML = `<div id="gifts" class="gifts"><h3>Give your Team their own Preserve</h3>
+  <p class="fine">It’s free. Each person gets a link to claim a copy of this Preserve in their own Preserve account. Links work for six months.</p>
+  <label class="check"><input type="checkbox" id="gtour" checked> Include your Tour</label>
+  <label class="check"><input type="checkbox" id="gteam" checked> Include your Team</label>
+  <div id="glist"><p class="fine">Loading…</p></div></div>`;
+const claimUrl = (token) => `${location.origin}${location.pathname}${store.real ? "" : location.search}#/claim/${token}`;   // the demo keeps ?demo
+async function drawGifts(id) {
+  const box = $('#glist');
+  if (!box) return;
+  let list;
+  try { list = await store.teamGifts(id); } catch (e) { box.innerHTML = `<p class="fine bad">${esc(e.message)}</p>`; return; }
+  if (!$('#glist')) return;
+  if (!list.length) { box.innerHTML = '<p class="fine">Add the people who worked on this site above, then give each of them a copy.</p>'; return; }
+  const said = (g) => !g ? '' : g.state === 'claimed' ? 'Claimed' : g.state === 'expired' ? 'Link expired' : 'Link ready';
+  box.innerHTML = list.map((t) => `<div class="gift" data-pin="${esc(t.pin)}"><span><b>${esc(t.name)}</b>${t.role ? ` <small class="fine">${esc(t.role)}</small>` : ''}</span>
+    ${t.gift?.state === 'claimed' ? '<small class="fine">Claimed</small>' : `<button class="btn small secondary" data-gcopy>${t.gift?.state === 'open' ? 'Copy link' : 'Copy claim link'}</button>${t.gift?.state === 'open' ? ' <small class="fine">' + said(t.gift) + '</small>' : ''}`}</div>`).join('')
+    + (list.filter((t) => t.gift?.state !== 'claimed').length > 1 ? '<p><button class="link" id="gall">Copy all links</button></p>' : '');
+  const opts = () => [$('#gtour')?.checked !== false, $('#gteam')?.checked !== false];
+  const make = async (pin) => { const [tour, team] = opts(); return store.makeGift(id, pin, tour, team); };
+  box.querySelectorAll('[data-gcopy]').forEach((b) => (b.onclick = async () => {
+    const pin = b.closest('.gift').dataset.pin;
+    try { const g = await make(pin); await copyText(claimUrl(g.token), 'Claim link'); drawGifts(id); } catch (e) { toast(e.message); }
+  }));
+  if ($('#gall')) $('#gall').onclick = async () => {
+    try {
+      const lines = [];
+      for (const t of list) if (t.gift?.state !== 'claimed') lines.push(`${t.name}: ${claimUrl((await make(t.pin)).token)}`);
+      await copyText(lines.join('\n'), 'Claim links'); drawGifts(id);
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// The claim page (#/claim/<token>): open to anyone with the link. It shows the gift; "Claim it" signs in (or makes the
+// account) and the copy lands in their Preserves. The link is kept through sign-in, which can come back in a new tab.
+const CLAIM_KEY = 'preserve.claim';
+const claimWaiting = () => { try { const c = JSON.parse(localStorage.getItem(CLAIM_KEY) || 'null'); if (c && Date.now() - c.t < 864e5) return c; localStorage.removeItem(CLAIM_KEY); } catch {} return null; };
+const claimKeep = (token, go) => { try { localStorage.setItem(CLAIM_KEY, JSON.stringify({ token, go, t: Date.now() })); } catch {} };
+const claimDone = () => { try { localStorage.removeItem(CLAIM_KEY); } catch {} };
+let claimShown = null;  // the claim page on screen: background redraws leave it be
+async function claimPage(token) {
+  if (!store.giftPreview) { location.hash = '#/'; return; }
+  if (claimShown === token && app.querySelector('.claim, .spin')) return;
+  claimShown = token;
+  app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const g = await store.giftPreview(token);
+  if (location.hash !== `#/claim/${token}`) { claimShown = null; return; }
+  const card = (body) => { app.innerHTML = `<div class="signin claim"><div class="card">${body}</div></div>`; };
+  if (!g || g.error) return card('<h1>This link doesn’t work</h1><p class="lede">It may have been taken back, or the Preserve it was for has been deleted. Ask the person who sent it for a new link.</p>');
+  if (g.state === 'claimed' && g.mine && g.copy) { claimDone(); location.hash = `#/copy/${g.copy}`; return; }
+  if (g.state === 'claimed') return card('<h1>Already claimed</h1><p class="lede">Someone has already claimed this Preserve. If that wasn’t you, ask the person who sent the link.</p>');
+  if (g.state === 'expired') return card(`<h1>This link has expired</h1><p class="lede">Ask ${esc(g.from)} for a new link.</p>`);
+  const site = (() => { try { return new URL(g.site).hostname.replace(/^www\./, ''); } catch { return g.site || ''; } })();
+  card(`<p class="fine">For ${esc(g.for)}</p><h1>${esc(g.from)} gave you a Preserve of ${esc(g.title || site)}</h1>
+    <p class="lede">A Preserve is a live, interactive copy of a site, made for your portfolio. This one is yours to keep, with its own link and embed code. It’s free.</p>
+    ${g.view ? `<div class="claimframe"><iframe src="${esc(g.view)}" title="${esc(g.title || site)}" loading="lazy"></iframe></div><p class="fine"><a href="${esc(g.view)}" target="_blank" rel="noopener">Open it full size</a></p>` : ''}
+    <button class="btn wide" id="claim">Claim your Preserve</button>
+    <p class="fine">${store.me() ? `It goes into the account you’re signed in to (${esc(store.me().email)}).` : 'Already on Preserve? Sign in with the email you use there. New here? You’ll make your account in the next step.'}</p>
+    <p class="err" id="err" hidden></p>`);
+  $('#claim').onclick = async () => {
+    if (!store.me()) { claimKeep(token, true); claimShown = null; return signIn({ note: `Sign in or create your account to claim your Preserve of ${g.title || site}.` }); }
+    claimNow(token);
+  };
+}
+async function claimNow(token) {
+  claimShown = null;
+  app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
+  const r = await store.claimGift(token);
+  claimDone();
+  if (r.copy) { location.hash = `#/copy/${r.copy}`; toast('It’s yours. Your Preserve will be Live in a minute.'); route(); return; }
+  location.hash = `#/claim/${token}`;
+  setTimeout(() => { if ($('#err')) { $('#err').textContent = r.say; $('#err').hidden = false; } }, 600);
+}
 const credRow = (p, kind) => `<div class="cred" data-cid="${p?.id ?? ''}" data-kind="${kind}"><input placeholder="${kind === 'tool' ? 'Purpose' : 'Role'}" value="${esc(p?.meta?.role || '')}" data-f="role"><input placeholder="${kind === 'tool' ? 'Tool' : 'Name'}" value="${esc(p?.body || '')}" data-f="name"><input placeholder="Website" value="${esc(p?.meta?.url || '')}" data-f="url"><button class="link" data-crm>Remove</button></div>`;
 // Two ways into a Tour (Jeremy, 2026-12-17, Version B of https://claude.ai/artifact/GjxM2wR1VSRea6Qkq4qjCE): Generate
 // with AI or Draft manually, each folded away until picked. The AI path is offered until its one draft is asked for;
@@ -2167,11 +2246,15 @@ function route() {
     if (!store.me() || !store.copy?.(id)) return readyArrival(t);
     location.hash = `#/copy/${id}`;
   }
+  if (location.hash.startsWith('#/claim/')) return claimPage(location.hash.slice(8).slice(0, 64));
   if (!store.me()) {
     if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
     if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }
     return signIn();
   }
+  // Back from signing in to claim a gift: claim it now (taken off the shelf first, so a second redraw can't).
+  const claim = claimWaiting();
+  if (claim?.go) { claimDone(); return claimNow(claim.token); }
   const go = startWaiting(true);
   if (go?.go) {
     // Taken off the shelf before anything else, so a second redraw (sign-in fires several) can't start it twice.
