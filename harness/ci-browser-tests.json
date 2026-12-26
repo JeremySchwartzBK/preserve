@@ -13,6 +13,7 @@
   {"name": "The press recorder gives up past a time cap even where the tab still answers, and the layout is taken again without presses", "file": "test-interact-stalled.mjs", "secs": 30},
   {"name": "A press keeps its marks when the site draws its parts again afterwards", "file": "test-acts-redrawn-marks.mjs", "secs": 20},
   {"name": "A recorded gallery the site builds anew in another shape during the width tour is saved as the site left it", "file": "test-gallery-rebuilt-in-tour.mjs", "secs": 10},
+  {"name": "Filler cards a carousel makes anew at each width take the numbers of the ones they replace", "file": "test-gallery-copies-remade.mjs", "secs": 20},
   {"name": "A slideshow the site glides with its own CSS from the first move on is left to that glide from the first press", "file": "test-gallery-own-glide-first.mjs", "secs": 10},
   {"name": "A fading slideshow keeps the slide going out drawn until the copy's fade is over", "file": "test-gallery-fade-hidden.mjs", "secs": 10},
   {"name": "A finger swipe that starts on a slideshow's own arrow moves the slideshow", "file": "test-gallery-swipe-from-arrow.mjs", "secs": 20},

@@ -426,8 +426,11 @@ export function dropMarkCopies() {
   }
   return k;
 }
-export function restoreMarks(keepNew = true) {
+export function restoreMarks(how = true) {
+  const [keepNew, over] = Array.isArray(how) ? how : [how, true];
   const L = window.__pvMarks || []; delete window.__pvMarks;
+  // What was on the page when the marks were noted and still is.
+  const stayed = new Set(L.filter((m) => m.e.isConnected).map((m) => m.e));
   const C0 = window.__pvMarkCls || new Map(); delete window.__pvMarkCls;
   let gone = 0, back = 0;
   const firstCls = (c) => String(c).trim().split(/\s+/)[0] || '';
@@ -458,7 +461,7 @@ export function restoreMarks(keepNew = true) {
   }
   for (const m of L) {
     if (m.e.isConnected) continue; gone++;
-    let x = at(m.path);
+    let x = at(m.path), own = true;
     // The same kind of element in the same place (its first class name the same: the rest can be state the page
     // changes as it is scrolled or pointed at).
     // (Or the wrapper is gone and its only child stands in its place: Framer draws a part first inside a wrapper of
@@ -471,7 +474,7 @@ export function restoreMarks(keepNew = true) {
       // again after its menu links had switched pages in place and back: 17 of its 33 marks found nothing in their
       // old places, its phone menu button among them, and the copy's menu did nothing (custom-built sites, round 2,
       // 2026-12-22).
-      x = null;
+      x = null; own = false;
       if (m.lab || m.at.some(([n]) => n === 'data-pv-at')) {
         const lab = (e) => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80);
         let c = []; try { c = [...document.getElementsByTagName(m.tag)].filter((e) => (e.getAttribute('class') || '') === m.cls && lab(e) === m.lab && ![...e.attributes].some((a) => a.name.startsWith('data-pv-'))); } catch {}
@@ -479,7 +482,16 @@ export function restoreMarks(keepNew = true) {
       }
       if (!x) continue;
     }
-    let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n)) { x.setAttribute(n, v); any = true; }
+    // A carousel that fills its row with copies of its cards throws the copies away at each change of width and
+    // makes them anew FROM the cards, so each new copy comes with the number and place of the card it was made from,
+    // not those of the copy it replaces. The marks then read "there already", nothing was put back, and the new
+    // copies, numbered like the cards, were hidden as duplicates: a gliding row of sixteen was left with six, stood
+    // still and showed a gap (monmariagedigital.fr, two Splide rows, Webflow clean test, 2026-12-26). A new element
+    // that stands in a thrown-away one's own place takes that one's number and place in its gallery over whatever it
+    // came with, and shows again if it was hidden as new. PRESERVE_OFF=marksOverCopies
+    const fresh = over && own && !stayed.has(x);
+    let any = false; for (const [n, v] of m.at) if (!x.hasAttribute(n) || (fresh && (n === 'data-pv-gi' || n === 'data-pv-at') && x.getAttribute(n) !== v)) { x.setAttribute(n, v); any = true; }
+    if (fresh && x.hasAttribute('data-pv-ws-born') && !m.at.some(([n]) => n === 'data-pv-ws-born') && m.at.some(([n]) => n === 'data-pv-gi')) { x.removeAttribute('data-pv-ws-born'); x.style.removeProperty('display'); if (!x.getAttribute('style')) x.removeAttribute('style'); any = true; }
     if (any) back++;
   }
   // A silent film the site played (markPlayedVideos) keeps what starts it in the copy.
@@ -7502,7 +7514,7 @@ export async function capture(url, outDir) {
     // button: React took out the part holding all of the page's content and put a new one in), and every mark the
     // capture had put on it so far went with it: all of Harvey's scroll entrances were lost (custom-site round 0,
     // 2026-12-22). Our marks are noted before the presses and put back on the part drawn in the same place after.
-    if (revealMarksKept) (info.keepMarks ||= {})[prof + 'Early'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (revealMarksKept) (info.keepMarks ||= {})[prof + 'Early'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     // The presses take the page as they find it for "how it was", and put that back before the save. A choice our own
     // pointer left behind in an earlier step is therefore undone first: Tenn Travel's hero keeps the last column
@@ -7520,7 +7532,7 @@ export async function capture(url, outDir) {
       info.errors.push(`${prof}: ${gaveUp}; captured again without presses`);
       noPress.add(prof); profs.push(prof); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); continue;
     }
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('swaps')) (info.swaps ||= {})[prof] = await swaps(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('plays')) (info.plays ||= {})[prof] = await plays(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('drawnAnimations')) (info.drawnAnimations ||= {})[prof] = await drawnAnimations(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -7620,19 +7632,19 @@ export async function capture(url, outDir) {
     const galNoted = !ruleOff('keepMarks') && !ruleOff('galleryRebuilt') && await page.evaluate(noteGalleries).catch(() => 0);
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
-    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Last, as the tour of widths above redraws such a site's parts again: what it put in would be gone. Our marks are
     // put back before the other widths' parts go in, as these change where the page's parts sit among their siblings.
     if (!ruleOff('widthVariants') && prof !== 'mobile') {
       if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
-      (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+      (info.widthVariants ||= {})[prof] = await widthVariants(page, prof, { beforePut: async () => { if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Variants'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] })); } }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
       // (The other-widths pass changes the window's width too, and puts the marks back itself only when it has
       // something to write. Where it found nothing they stayed off whatever the site had drawn again meanwhile:
       // Little Cup Coffee's Instagram row is thrown away and drawn afresh a tenth of a second after every change of
       // width, so its scroll marks and its films' marks, put back once after the pass before, were lost for good,
       // and the copy's arrows did nothing and its films stood still (Shopify working set, 2026-12-23). Put back here
       // whenever they have not been. Not Squarespace until a site check there. PRESERVE_OFF=keepMarksAfterVariants)
-      if (otherPlatform() && !ruleOff('keepMarks') && !ruleOff('keepMarksAfterVariants')) { await sleep(300); const km = (await page.evaluate(() => !!window.__pvMarks).catch(() => false)) ? await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch(() => null) : null; if (km && km.gone) (info.keepMarks ||= {})[prof + 'AfterVariants'] = km; }
+      if (otherPlatform() && !ruleOff('keepMarks') && !ruleOff('keepMarksAfterVariants')) { await sleep(300); const km = (await page.evaluate(() => !!window.__pvMarks).catch(() => false)) ? await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch(() => null) : null; if (km && km.gone) (info.keepMarks ||= {})[prof + 'AfterVariants'] = km; }
     }
     // The site can draw its own parts again after this too (Framer, once more at the last change of width), taking a
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
@@ -7682,7 +7694,7 @@ export async function capture(url, outDir) {
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }
     if (serverHtml && otherPlatform()) { const sp = await page.evaluate(noteSplitText, serverHtml).catch(() => 0); if (sp) (info.splitText ||= {})[prof] = sp; }
-    if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (keepVariantMarks) (info.keepMarks ||= {})[prof + 'Saved'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A film that starts itself with no sound has that written in the page (React sets "muted" as a setting only, and
     // a framework drawing the film again after we marked it leaves it so): without it the copy's browser won't start it,
     // and Hadrian's hero film stood blank (round 4, 2026-12-23). PRESERVE_OFF=mutedWritten
