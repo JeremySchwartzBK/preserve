@@ -59,6 +59,9 @@ export const PLANS = [
 ];
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+const GKEY = 'preserve.demo.gifts';
+const demoGifts = () => { try { return JSON.parse(localStorage.getItem(GKEY)) || {}; } catch { return {}; } };
+const saveGifts = (g) => { try { localStorage.setItem(GKEY, JSON.stringify(g)); } catch {} };
 function save(db) { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 let db = load();
 const listeners = new Set();
@@ -184,6 +187,21 @@ export const store = {
   keepPin(id, pid, f) { const p = this.copy(id).pins.find((x) => x.id === pid); if (p) Object.assign(p, { kind: 'tour' }, f ? { body: f.body, meta: f.meta } : {}); emit(); return Promise.resolve(true); },
   keepAllPins(id, { stopsOnly } = {}) { this.copy(id).pins.forEach((p) => { if (p.kind === 'tour-draft' && !(stopsOnly && p.meta?.intro)) p.kind = 'tour'; }); emit(); return Promise.resolve(true); },
   setTourStart(id, start) { this.copy(id).tourStart = start; emit(); return Promise.resolve(null); },
+  // Gifts to the Team (demo): links are kept in this browser apart from the account, so a claim works after signing
+  // out and in again; claiming opens the giver's Preserve, which has the same id in every demo account.
+  teamGifts(id) {
+    const g = demoGifts();
+    return Promise.resolve(this.copy(id).pins.filter((p) => p.kind === 'credit' && p.meta?.type !== 'tool' && p.meta?.type !== 'cta')
+      .map((p) => ({ pin: p.id, name: p.body, role: p.meta?.role || '', gift: g[p.id] ? { ...g[p.id], state: g[p.id].claimed ? 'claimed' : 'open' } : null })));
+  },
+  makeGift(id, pin) { const g = demoGifts(); g[pin] ||= { token: `demo${id}${pin}`.replace(/[^a-z0-9]/gi, '').slice(0, 32), copy: id, name: this.copy(id).pins.find((p) => p.id === pin)?.body }; saveGifts(g); return Promise.resolve({ token: g[pin].token, state: 'open' }); },
+  giftPreview(tok) {
+    const g = Object.values(demoGifts()).find((x) => x.token === tok);
+    const c = g ? SEED_COPIES.find((x) => x.id === g.copy) || db?.copies?.find((x) => x.id === g.copy) : db?.copies?.find((x) => x.status === 'ready');
+    if (!c) return Promise.resolve({ error: 'not-found' });
+    return Promise.resolve({ state: g?.claimed ? 'claimed' : 'open', for: g?.name || 'Pat Rivera', from: db?.studio?.name || 'Northlight Studio', title: c.title, site: c.url, view: null, mine: !!g?.claimed, copy: g?.claimed ? c.id : null });
+  },
+  claimGift(tok) { const all = demoGifts(); const g = Object.values(all).find((x) => x.token === tok); if (g) { g.claimed = true; saveGifts(all); } return Promise.resolve({ copy: g?.copy || db.copies.find((x) => x.status === 'ready').id }); },
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
   markRead() { db.notifications.forEach((n) => (n.read = true)); emit(); },
