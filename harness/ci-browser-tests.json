@@ -615,6 +615,7 @@
   {"name": "A film of a see-through drawing is trimmed to what was drawn, so the page shows around it", "file": "test-canvas-film-clip.mjs", "secs": 60},
   {"name": "Which live entrances count as lost in the copy", "file": "test-gate-entrance-match.mjs", "secs": 3},
   {"name": "A lost entrance beside one that moves by itself goes with it", "file": "test-gate-entrance-beside-self.mjs", "secs": 2},
+  {"name": "A timed entrance over a one-step scroll record keeps the entrance alone", "file": "test-reveal-over-step.mjs", "secs": 2},
   {"name": "A part carried by an endless row moves by itself", "file": "test-motion-self-carried.mjs", "secs": 12},
   {"name": "A box set relative with no offsets as it loads has not slid in", "file": "test-motion-place-auto-zero.mjs", "secs": 30},
   {"name": "A picture the live page cannot show either is not a miss of the copy", "file": "test-gate-broken-live.mjs", "secs": 5},
