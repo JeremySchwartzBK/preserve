@@ -8,7 +8,7 @@ const VIEW = 'https://view.preserve.studio';
 const APP = 'https://app.preserve.studio';
 
 export const GROUPS = [
-  ['intact', 'Still as you built it', 'These match your portfolio. Preserve one now and it stays exactly like this, whatever happens to the live site.'],
+  ['intact', 'Still as you built it', 'These still look like the screenshots of your work. Preserve one now and it stays exactly like this, whatever happens to the live site.'],
   ['small_changes', 'Small changes', 'Still your design, with edited text, a swapped picture or a new pop-up. A Preserve leaves pop-ups and cookie bars out.'],
   ['redesigned', 'Redesigned', 'These no longer look like the work in your portfolio.'],
   ['gone', 'Gone', 'Dead links, expired plans and parked domains.'],
@@ -39,7 +39,7 @@ export function page(r) {
   const counts = r.counts || {};
   const kept = (counts.intact || 0) + (counts.small_changes || 0);
   const judged = projects.length - (counts.unclear || 0);
-  const lead = judged ? `${num(kept)[0].toUpperCase() + num(kept).slice(1)} of the ${num(judged)} client sites we could check still look like your portfolio.` : 'We couldn’t check any of the client sites in your portfolio this time.';
+  const lead = judged ? `${num(kept)[0].toUpperCase() + num(kept).slice(1)} of the ${num(judged)} live sites we could check still look like the screenshots of your work.` : 'We couldn’t check any of the client sites in your portfolio this time.';
   const checked = r.checked ? new Date(r.checked).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Your portfolio audit · Preserve</title><link rel="stylesheet" href="/site.css">
