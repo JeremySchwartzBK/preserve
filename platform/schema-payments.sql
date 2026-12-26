@@ -69,7 +69,7 @@ grant select on purchase to authenticated;
 alter table copy add column if not exists accepted_at timestamptz;
 alter table copy add column if not exists paid_with text;
 alter table copy drop constraint if exists copy_paid_with_ok;
-alter table copy add constraint copy_paid_with_ok check (paid_with in ('card', 'balance', 'gift', 'unlimited', 'free'));
+alter table copy add constraint copy_paid_with_ok check (paid_with in ('card', 'balance', 'gift', 'unlimited', 'free', 'claim'))  -- 'claim': schema-gifts.sql;
 alter table copy add column if not exists purchase_id uuid references purchase (id) on delete set null;
 alter table copy add column if not exists unaccepted_at timestamptz;
 
@@ -354,7 +354,7 @@ begin
   if c.status in ('processing', 'failed', 'review') then raise exception 'not-allowed'; end if;
   if new_status = 'ready' then
     if c.live_version is null then raise exception 'never-approved'; end if;
-    if c.status = 'archived' and coalesce(c.paid_with, '') not in ('card', 'balance') and live_copy_count(c.studio_id) >= (select copy_limit from studio where id = c.studio_id) then
+    if c.status = 'archived' and not paying() and coalesce(c.paid_with, '') not in ('card', 'balance', 'gift', 'claim') and live_copy_count(c.studio_id) >= (select copy_limit from studio where id = c.studio_id) then
       raise exception 'plan-limit' using hint = 'Your plan''s live Preserves are all in use. Upgrade or archive one.';
     end if;
   end if;
