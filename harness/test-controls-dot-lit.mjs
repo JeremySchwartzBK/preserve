@@ -16,18 +16,18 @@ const ok = (name, cond) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); i
 // "at" is the slide on show when the check arrives; "dead" dots do nothing.
 // "moves": the row goes back to its first slide once its dots have been listed, the way a slideshow that turns by
 // itself is somewhere else by the time its dot is pressed.
-const row = ({ at = 0, dead = false, big = false, moves = false, arrow = '', round = false } = {}) => `<!doctype html><html><head><style>
+const row = ({ at = 0, dead = false, big = false, moves = false, arrow = '', round = false, plays = false, dis = false } = {}) => `<!doctype html><html><head><style>
 body{margin:0} section{padding:40px 0} .wrap{position:relative;width:900px;height:300px;margin:0 auto;overflow:hidden}
 .track{display:flex;transition:transform .3s} .slide{flex:0 0 900px;height:300px}
 .dots{position:absolute;right:10px;top:100px} .dot{display:block;width:14px;height:14px;margin:8px;border-radius:50%;background:#999} .dot.is-active{background:#000;width:34px;border-radius:7px}${big ? ' .dot{width:26px;height:26px}' : ''}
 </style></head><body><section data-section-id="s1"><div class="wrap" id="block-row"><div class="track">
 <div class="slide" style="background:#c33"></div><div class="slide" style="background:#3c3"></div><div class="slide" style="background:#33c"></div></div>
-${arrow ? `<button class="arr" aria-label="Next slide" style="position:absolute;left:10px;top:130px;width:40px;height:40px;border:0;background:${arrow}"${round ? ` data-pv-tp='{"v":["cur"],"s":[["cur"],[]]}'` : ''}></button>` : ''}
+${arrow ? `<button class="arr${dis ? ' swiper-button-disabled' : ''}" aria-label="Next slide" style="position:absolute;left:10px;top:130px;width:40px;height:40px;border:0;background:${arrow}"${round ? ` data-pv-tp='{"v":["cur"],"s":[["cur"],[]]}'` : ''}${plays ? ` data-pv-swiper-next="0"` : ''}></button>${plays ? `<i data-pv-swiper='{"id":0,"autoplay":8000}'></i>` : ''}` : ''}
 <div class="dots">${[1, 2, 3].map((n) => `<span class="dot" role="button" aria-label="Go to slide ${n}"></span>`).join('')}</div></div></section>
 <script>var t=document.querySelector('.track'),d=[].slice.call(document.querySelectorAll('.dot'));function go(n){t.style.transform='translateX('+(-900*n)+'px)';d.forEach(function(b,i){b.classList.toggle('is-active',i===n)})}
 go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}${moves ? 'new MutationObserver(function(m,o){o.disconnect();setTimeout(function(){go(0)},100)}).observe(d[0],{attributes:true,attributeFilter:["data-pv-ctl"]});' : ''}</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
-const pages = { arrLive: row({ arrow: '#000' }), arrRound: row({ arrow: '#c80', round: true }), arrPlain: row({ arrow: '#c80' }), live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }), moved: row({ at: 2, moves: true }) };
+const pages = { arrPlaysEnd: row({ arrow: '#c80', plays: true, dis: true }), arrPlays: row({ arrow: '#c80', plays: true }), arrLive: row({ arrow: '#000' }), arrRound: row({ arrow: '#c80', round: true }), arrPlain: row({ arrow: '#c80' }), live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }), moved: row({ at: 2, moves: true }) };
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -65,6 +65,14 @@ try {
   ok('an arrow that is part of a timed round is not held for its colour', !compareControls(aLive, aRound, 'desktop')['control-looks-different'].length);
   process.env.PRESERVE_OFF = 'roundLooks';
   ok('with the switch off it is', compareControls(aLive, aRound, 'desktop')['control-looks-different'].length > 0);
+  delete process.env.PRESERVE_OFF;
+  // (2026-12-26, cybercrestcompliance.com) An arrow of a row that moves on by itself, greyed as "no further this way"
+  // on one page only, is not held for its colour; greyed on neither, another colour is still caught.
+  const aEnd = await probeControls(b, `${base}/arrPlaysEnd/desktop`, 'desktop', { isCopy: true }), aPlays = await probeControls(b, `${base}/arrPlays/desktop`, 'desktop', { isCopy: true });
+  ok('an arrow of a self-playing row at its end on one page only is not held for its colour', !compareControls(aLive, aEnd, 'desktop')['control-looks-different'].length);
+  ok('at an end on neither page, another colour is still caught', compareControls(aLive, aPlays, 'desktop')['control-looks-different'].length > 0);
+  process.env.PRESERVE_OFF = 'autoplayLooks';
+  ok('with the switch off it is held', compareControls(aLive, aEnd, 'desktop')['control-looks-different'].length > 0);
   delete process.env.PRESERVE_OFF;
 } finally { await b.close(); srv.close(); }
 if (failed) process.exit(1);

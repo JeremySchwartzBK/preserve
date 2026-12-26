@@ -139,13 +139,17 @@ const FIND = (start) => {
     const g = stroked || shapes[0] || e.querySelector('svg') || e, gs = getComputedStyle(g), svg = e.querySelector('svg');
     const sr = svg?.getBoundingClientRect(), vb = svg?.viewBox?.baseVal, scale = sr && vb?.width ? sr.width / vb.width : 1;
     let op = 1; for (let a = e; a && a !== document.body; a = a.parentElement) op *= +getComputedStyle(a).opacity;
+    // An arrow of a row that moves on by itself (the copy's stand-in says so), and whether it is drawn as "no further
+    // this way" just now: see "autoplayLooks" in compareControls.
+    const selfPlays = (x) => { try { const id = x.getAttribute('data-pv-swiper-next') ?? x.getAttribute('data-pv-swiper-prev'); const sw = id != null ? [...document.querySelectorAll('[data-pv-swiper]')].find((y) => String(JSON.parse(y.getAttribute('data-pv-swiper')).id) === id) : x.closest('[data-pv-swiper]'); return !!sw && JSON.parse(sw.getAttribute('data-pv-swiper')).autoplay > 0; } catch { return false; } };
+    const atEnd = (x) => x.classList.contains('swiper-button-disabled') || x.disabled === true || x.getAttribute('aria-disabled') === 'true';
     const style = { color: s.color, background: s.backgroundColor, w: Math.round(r.width), h: Math.round(r.height), stroke: gs.stroke, strokeWidth: +((parseFloat(gs.strokeWidth) || 0) * scale).toFixed(2), fill: gs.fill, opacity: +op.toFixed(2) };
     const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
     // Grouped by section, which the copy keeps as the live page has it (a list section's items get new ids in the copy).
     const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
     // A dot that is lit (the slide on show): pressing it moves nothing, on either page.
     const on = kind === 'dot' && (e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className)));
-    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}), ...(e.closest('[data-pv-tp]') || e.querySelector('[data-pv-tp]') ? { round: 1 } : {}) });
+    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}), ...(e.closest('[data-pv-tp]') || e.querySelector('[data-pv-tp]') ? { round: 1 } : {}), ...(selfPlays(e) ? { plays: 1 } : {}), ...(atEnd(e) ? { dis: 1 } : {}) });
     n++;
   }
   // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
@@ -258,7 +262,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}), ...(c.round ? { round: 1 } : {}) };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}), ...(c.round ? { round: 1 } : {}), ...(c.plays ? { plays: 1 } : {}), ...(c.dis ? { dis: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
@@ -438,6 +442,11 @@ export function compareControls(live, copy, prof) {
     // copy, going round as the live page does, was held for the colour of a tab that was current on one page and not
     // on the other (redo round, 2026-12-25). Whether it answers a press is still checked. PRESERVE_OFF=roundLooks
     if (c.round && !ruleOff('roundLooks')) continue;
+    // Nor an arrow of a row that moves on by itself, where one page shows it as "no further this way" and the other
+    // does not: the live page has moved along by the time it is read and the copy is held on its first slide, so the
+    // greyed arrow is the other one on each. cybercrestcompliance.com's reviews (a new one every eight seconds, no
+    // going round) read as two arrows of another colour (Webflow clean test, 2026-12-26). PRESERVE_OFF=autoplayLooks
+    if (c.plays && !!c.dis !== !!l.dis && !ruleOff('autoplayLooks')) continue;
     if ((thin || size || paint || faint) && !lost['control-looks-different'].some((x) => x.base === base)) lost['control-looks-different'].push({ base, at, detail: `${prof}: ${l.kind} in ${where(k)} is drawn differently (${[thin && `line ${ls.strokeWidth} vs ${cs.strokeWidth}`, size && `size ${ls.w}x${ls.h} vs ${cs.w}x${cs.h}`, paint && 'colour', faint && `seen at ${Math.round((ls.opacity ?? 1) * 100)}% vs ${Math.round((cs.opacity ?? 1) * 100)}%`].filter(Boolean).join(', ')})` });
   }
   for (const [k, n] of Object.entries(live.counts || {})) {
