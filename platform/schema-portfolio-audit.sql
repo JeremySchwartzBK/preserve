@@ -24,6 +24,9 @@ create table if not exists audit_settings (
   review_first boolean not null default true -- every report waits for Jeremy's approval before it is emailed
 );
 insert into audit_settings (only_row) values (true) on conflict do nothing;
+-- Results emails go out only for reports approved (or finished) after this time; null keeps them off, and turning them
+-- on never emails old reports.
+alter table audit_settings add column if not exists emails_from timestamptz;
 alter table audit_settings enable row level security;
 revoke all on audit_settings from anon, authenticated;
 
@@ -146,9 +149,15 @@ $$;
 revoke execute on function approve_portfolio_audit(uuid) from public, anon, authenticated;
 
 -- Reports ready to email (the host's minute check), and the mark once one has gone.
-create or replace function portfolio_audit_outbox() returns table (id uuid, email text, secret text, portfolio text, counts jsonb)
+drop function if exists portfolio_audit_outbox();
+create or replace function portfolio_audit_outbox() returns table (id uuid, email text, secret text, portfolio text, counts jsonb, other_platform int)
 language sql stable security definer set search_path = public as $$
-  select a.id, a.email, a.secret, a.portfolio, a.counts from portfolio_audit a where a.state = 'ready' order by a.finished_at limit 20
+  select a.id, a.email, a.secret, a.portfolio, a.counts,
+    (select count(*)::int from jsonb_array_elements(coalesce(a.result -> 'projects', '[]')) p
+      where p ->> 'category' in ('intact', 'small_changes') and coalesce(p ->> 'platform', 'other') not in ('Squarespace', 'other'))
+  from portfolio_audit a cross join audit_settings s
+  where a.state = 'ready' and s.emails_from is not null and greatest(a.requested_at, a.approved_at, a.finished_at) >= s.emails_from
+  order by a.finished_at limit 20
 $$;
 create or replace function mark_portfolio_audit_sent(aid uuid) returns void language sql security definer set search_path = public as $$
   update portfolio_audit set state = 'sent', sent_at = now() where id = aid and state = 'ready';

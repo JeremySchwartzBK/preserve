@@ -6,7 +6,7 @@
 //   (the record Jeremy chose on 2026-11-09), and a one-way stand-in for the network address, never the address itself.
 // Off until TURNSTILE_SECRET and EMAIL_LINK_SECRET are set (the same secrets as starting a Preserve by email).
 import { OK_URL, LOCAL } from './page-check.js';
-import { verifyTurnstile, ipKey } from './email-start.js';
+import { verifyTurnstile, ipKey, emailPage, FROM, REPLY_TO } from './email-start.js';
 
 export const SITE_ORIGINS = ['https://preserve.studio', 'https://www.preserve.studio', 'https://preserve-site-8ix.pages.dev'];
 export const CONSENT = 'By giving us your email address, you consent to receiving marketing messages.';
@@ -41,4 +41,57 @@ export async function requestAudit(req, env, { sql, f = fetch }) {
     if (!code) console.error('portfolio audit request failed:', e.message);
     return reply(req, { error: code || 'failed' }, code ? 422 : 500);
   }
+}
+
+// The results email (wording DRAFT: the marketing thread's edits of 2026-12-26, waiting for Jeremy's approval). One
+// email per report, sent from the minute check once audit_settings.emails_from is set; reports approved before then
+// are never emailed. The report link is the site's /report/<secret> page.
+export const REPORT = 'https://preserve.studio/report/';
+export const PRIVATE_BETA = true;   // the audit is the beta waitlist sign-up; false once Preserve is open to all
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const num = (n) => (n < 10 ? WORDS[n] : String(n));
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || ''); } };
+const and = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+export function auditEmail(row, { beta = PRIVATE_BETA } = {}) {
+  const c = row.counts || {};
+  const n = (k) => Number(c[k] || 0);
+  const match = n('intact') + n('small_changes'), redesigned = n('redesigned'), gone = n('gone'), unclear = n('unclear');
+  const total = match + redesigned + gone + unclear, compared = total - unclear, lost = redesigned + gone;
+  const subject = compared ? `Your portfolio audit: ${num(match)} of ${num(compared)} client sites still look like your work` : 'Your portfolio audit is ready';
+  const blocks = [`We checked the ${total === 1 ? 'one client site' : `${num(total)} client sites`} in your portfolio (${hostOf(row.portfolio)}) against the pictures in your case studies.`];
+  if (lost) {
+    const parts = [];
+    if (redesigned) parts.push(`${num(redesigned)} ${redesigned === 1 ? 'has' : 'have'} already been redesigned`);
+    if (gone) parts.push(`${num(gone)} ${gone === 1 ? 'is' : 'are'} gone`);
+    blocks.push(`${cap(and(parts))}, so ${lost === 1 ? 'the version in your case study no longer exists' : 'the versions in your case studies no longer exist'} anywhere live.`);
+  }
+  if (match) blocks.push(match === 1 ? 'The one that still matches can become a Preserve before it changes too.' : `The ${num(match)} that still match can become Preserves before they change too.`);
+  if (unclear) blocks.push(`We couldn’t compare ${num(unclear)}${unclear === 1 ? '' : ' of them'}; the report says why.`);
+  if (row.other_platform) blocks.push('Preserve works with Squarespace today; Webflow and Shopify are next. We’ll tell you when yours is ready.');
+  if (beta) blocks.push('Preserve is in private beta. You’re on the list, and we’re inviting designers in small groups. We’ll email you when your spot opens.');
+  blocks.push('The report link works for 90 days.');
+  const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each site beside your portfolio picture.';
+  return { subject, ...emailPage({ preview, hi: 'Hi,', blocks, button: 'See your report', link: REPORT + row.secret,
+    signoff: ['Jeremy Schwartz', 'Founder, Preserve'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
+}
+
+export async function sendAuditEmails(env, sql, f = fetch) {
+  const rows = await sql`select * from portfolio_audit_outbox()`;
+  for (const row of rows) {
+    try {
+      const m = auditEmail(row);
+      const r = await f('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        // One email per report even if this runs twice before it's marked sent.
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `audit-${row.id}` },
+        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [row.email], subject: m.subject, text: m.text, html: m.html }),
+      });
+      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+      await sql`select mark_portfolio_audit_sent(${row.id})`;
+      console.log('audit email sent:', row.id);
+    } catch (e) { console.error('audit email not sent:', row.id, e.message); }
+  }
+  return rows.length;
 }

@@ -1,6 +1,6 @@
 // The Portfolio Audit's form endpoint (src/portfolio-audit.js). Run: node test-portfolio-audit.mjs
 import assert from 'node:assert/strict';
-import { requestAudit, CONSENT } from './src/portfolio-audit.js';
+import { requestAudit, CONSENT, auditEmail, sendAuditEmails } from './src/portfolio-audit.js';
 
 const env = { TURNSTILE_SECRET: 't', EMAIL_LINK_SECRET: 's' };
 const req = (body, origin = 'https://preserve.studio') => new Request('https://host/audit', { method: 'POST', headers: { origin, 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify(body) });
@@ -27,4 +27,27 @@ r = await requestAudit(req({ email: 'd@studio.co', portfolio: 'https://studio.co
 assert.equal(r.headers.get('access-control-allow-origin'), null, 'other sites not allowed');
 r = await requestAudit(req({ email: 'd@studio.co', portfolio: 'https://studio.co/' }), {}, { sql: sql(), f: turnstile(true) });
 assert.equal(r.status, 503, 'off until its secrets are set');
-console.log('portfolio audit endpoint: all checks pass');
+
+// The results email.
+let m = auditEmail({ secret: 'abc', portfolio: 'https://www.dee.studio/work', counts: { intact: 1, small_changes: 3, redesigned: 1, unclear: 2 }, other_platform: 0 });
+assert.equal(m.subject, 'Your portfolio audit: four of five client sites still look like your work');
+assert.match(m.text, /We checked the seven client sites in your portfolio \(dee\.studio\)/);
+assert.match(m.text, /One has already been redesigned, so the version in your case study no longer exists anywhere live\./);
+assert.match(m.text, /The four that still match can become Preserves/);
+assert.match(m.text, /private beta/); assert.doesNotMatch(m.text, /\$/, 'no price');
+assert.match(m.text, /See your report: https:\/\/preserve\.studio\/report\/abc/);
+assert.match(m.html, /asked for a portfolio audit/);
+m = auditEmail({ secret: 'x', portfolio: 'a.co', counts: { redesigned: 2, gone: 1, intact: 1 }, other_platform: 1 }, { beta: false });
+assert.match(m.text, /Two have already been redesigned and one is gone, so the versions in your case studies no longer exist/);
+assert.match(m.text, /The one that still matches can become a Preserve/);
+assert.match(m.text, /Webflow and Shopify are next/); assert.doesNotMatch(m.text, /private beta/);
+assert.equal(auditEmail({ secret: 'x', portfolio: 'a.co', counts: { unclear: 3 } }).subject, 'Your portfolio audit is ready');
+// Sending: marked only after Resend says yes; one key per report.
+const sent = [], marked = [];
+const dbq = async (strings, ...vals) => (strings.join('?').includes('outbox') ? [{ id: 'r1', email: 'd@studio.co', secret: 's', portfolio: 'a.co', counts: { intact: 1 } }] : (marked.push(vals[0]), []));
+await sendAuditEmails({ RESEND_API_KEY: 'k' }, dbq, async (url, o) => { sent.push(o.headers['idempotency-key']); return new Response('{}', { status: 200 }); });
+assert.deepEqual(sent, ['audit-r1']); assert.deepEqual(marked, ['r1']);
+marked.length = 0;
+await sendAuditEmails({ RESEND_API_KEY: 'k' }, dbq, async () => new Response('no', { status: 500 }));
+assert.deepEqual(marked, [], 'not marked when the send fails');
+console.log('portfolio audit endpoint and email: all checks pass');
