@@ -838,7 +838,7 @@ function onFrameMessage(m, id) {
   // listed and new pins all go with the page on screen.
   const shown = d.type === 'preserve-ready' ? pageAtPath(c, d.page) : null;
   if (shown && shown.id !== pageNow(c)?.id) {
-    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}`;
+    view.page = shown.id; view.pinFor = null; view.missing = []; view.frameKey = `${id}|${shown.id}|${view.layout}|${view.frameKey?.endsWith('|v') ? 'v' : ''}`;
     copyPage(id);
     return onFrameMessage(m, id);
   }
