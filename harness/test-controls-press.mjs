@@ -27,8 +27,10 @@ document.getElementById('go').addEventListener('click', function(){ location.hre
 ${dead ? '' : "[1,2,3].forEach(function(k){document.getElementById('t'+k).addEventListener('click',function(){document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on')});document.getElementById('p'+k).classList.add('on')})});"}
 </script></body></html>`;
 
+const menuPage = page().replace('<section data-section-id="s1">', `<section data-section-id="s0"><div id="bar" style="position:relative;z-index:9;height:60px;background:#fff"><div id="shop" style="width:120px;height:60px;cursor:pointer">Shop</div><div id="drop" style="display:none;position:absolute;top:60px;left:0;right:0;height:900px;background:#fc9">All we sell</div></div>
+<script>shop.onmouseenter=function(){drop.style.display='block'};bar.onmouseleave=function(){drop.style.display='none'}</script></section><section data-section-id="s1">`);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -47,6 +49,14 @@ try {
   process.env.PRESERVE_OFF = 'pressCheck';
   const off = await probeControls(b, `${base}/live/desktop`, 'desktop');
   ok('the switch turns it off', !Object.values(off.controls).some((c) => c.kind === 'press'));
+  delete process.env.PRESERVE_OFF;
+  // A menu that stays open while the pointer is anywhere in its bar must not lie over the next part pressed: the
+  // pointer rests off the page between presses, not in the corner, which is the bar (Yellowbox, 2026-12-26).
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const menu = async (o) => { if (o) process.env.PRESERVE_OFF = o; const r = await probeControls(b, `${base}/menu/desktop`, 'desktop'); delete process.env.PRESERVE_OFF; return Object.values(r.controls).find((c) => c.kind === 'press' && /practice/.test(c.label)); };
+  const [kept, corner] = [await menu(), await menu('pointerOffPage')];
+  ok('a part under a menu is reached once the menu has shut', kept?.reacted >= 0.05);
+  ok('with the pointer left in the corner the menu is in the way', !(corner?.reacted >= 0.05));
 } finally { await b.close(); srv.close(); }
 console.log(failed ? `${failed} FAILED` : 'ok');
 process.exit(failed ? 1 : 0);

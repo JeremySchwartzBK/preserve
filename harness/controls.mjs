@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady } from './lib.mjs';
+import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -320,7 +320,10 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
         const after = left ? 0 : changed(b, await shot(page), box);
         Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(after), left });
-        await page.keyboard.press('Escape').catch(() => {}); await page.mouse.move(1, 1).catch(() => {});
+        // The pointer then leaves the page, not for the window's corner, which is still the site's top bar: a menu the
+        // press opened stays open in a copy while the pointer is anywhere in its bar, lay over the hero, and the
+        // hero's arrow was read as doing nothing (Yellowbox, whose arrow works, 2026-12-26).
+        await page.keyboard.press('Escape').catch(() => {}); await parkPointer(page);
         continue;
       }
       const pk = `${c.fkey}|${c.part}|${c.kind === 'prev' ? 'next' : c.kind}`;
