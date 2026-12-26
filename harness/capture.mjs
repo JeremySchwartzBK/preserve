@@ -574,6 +574,11 @@ export function markPlayButtons() {
     // (Nor is a button shown that the site already kept hidden when the visitor arrived, noteFilmsAtRest: the first
     // two of the same nine films are on the page from the start, held still, with only their small button showing.)
     if (b.style.display === 'none' && (inView || b.__pvRestHid)) { b.removeAttribute('data-pv-vplay'); continue; }
+    // (Nor where the film has another play button that shows: the site put the hidden one away for that one. The
+    // same nine films again: one whose film was on the page at arrival but whose large button the site hid a moment
+    // later was saved with the large button back over it, beside its small one; the live page never shows it there.
+    // PRESERVE_OFF=playButtonOther, window.__pvNoPlayOther)
+    if (!window.__pvNoPlayOther && b.style.display === 'none' && [...h.querySelectorAll('button, [role="button"]')].some((o) => o !== b && says(o) && o.style.display !== 'none' && o.getClientRects().length > 0)) { b.removeAttribute('data-pv-vplay'); continue; }
     if (!window.__pvNoPlayShown && b.style.display === 'none' && v.paused) { b.style.removeProperty('display'); if (!b.getAttribute('style')) b.removeAttribute('style'); b.setAttribute('data-pv-vplay', 'h'); }
     if (!out.includes(u.href)) out.push(u.href);
   }
@@ -7678,6 +7683,7 @@ export async function capture(url, outDir) {
     // still carried it was passed over here. Mini Mad Things' nine phone play buttons stayed dead for that, 2026-12-24.)
     if (ruleOff('playButtonShown')) await page.evaluate(() => { window.__pvNoPlayShown = 1; }).catch(() => {});
     if (ruleOff('playButtonKin')) await page.evaluate(() => { window.__pvNoPlayKin = 1; }).catch(() => {});
+    if (ruleOff('playButtonOther')) await page.evaluate(() => { window.__pvNoPlayOther = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('playButtonFilms')) { const pb = await page.evaluate(markPlayButtons).catch(() => []); if (pb.length) { (info.playButtons ||= {})[prof] = pb.length; for (const u of pb) emptied.add(u); } }
     if (serverHtml) await page.evaluate(noteCountedNumbers, serverHtml).catch(() => {});
     if (!ruleOff('countUps')) { const cu = await page.evaluate(noteCountUps, otherPlatform() && !ruleOff('countNotPager')).catch(() => 0); if (cu) (info.countUps ||= {})[prof] = cu; }

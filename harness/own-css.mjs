@@ -154,15 +154,20 @@ function diffDecls(a = [], z = []) {
   // column-gap: 40px from 1150 px up), takes the shorthand's value again: reverting it would wipe that out, and
   // Element Matcha's menu links ran together under 1150 px wide (first Shopify round, 2026-12-09). The shorthand is
   // written again, and the longhands the new state keeps under it after it.
-  const again = new Set();
+  // Where that longhand was !important at rest, the shorthand written again has to be too, or the rest rule's
+  // longhand still wins over it; and so do the longhands the new state keeps under it, written after it. A sale
+  // label with margin:0 at every width and margin-top:-3px !important from 370 px up kept the -3 px under 370: our
+  // width rule said margin:0 without the mark (Yellowbox, every copy held by 5.5% of the page at 360; Shopify round
+  // 5, 2026-12-26). PRESERVE_OFF=againImportant
+  const again = new Set(), strong = new Set();
   for (const [k, y] of am) if (!zm.has(k)) {
     const sh = [...zm.keys()].filter((s) => covers(s, k));
-    if (sh.length) { for (const s of sh) again.add(s); continue; }
+    if (sh.length) { for (const s of sh) { again.add(s); if (y[2] && !ruleOff('againImportant')) strong.add(s); } continue; }
     out.push([k, 'revert', y[2]]), put.push(k);
   }
   for (const [k, x] of zm) {
-    const y = am.get(k);
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2])]), put.push(k);
+    const y = am.get(k), under = strong.size > 0 && [...strong].some((p) => covers(p, k));
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
   }
   return out;
 }

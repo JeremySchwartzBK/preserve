@@ -379,6 +379,12 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const same = (a, c) => !off(a[0], c[0], L.pic, L.picPx) && !off(a[1], c[1], L.pic, L.picPx);
     // PRESERVE_OFF=picGlideAmong
     const among = !ruleOff('picGlideAmong') && gi && lp && cp && ((cb.picsGlideAll || []).some((x) => same(lp, x)) || (lb.picsGlideAll || []).some((x) => same(cp, x)));
+    // The strip may also be standing still on one side at the moment it is read (a store's strip that only runs while
+    // it is in the window; ours runs always): that side then has no strip sizes at all and its largest picture is the
+    // one that happens to be drawn. Its whole size only has to be among the running side's (the same strip, a copy
+    // later: every picture of it loaded in the copy, two of four on the live page). PRESERVE_OFF=picGlideOneSide
+    const whole = (a) => [a[2] ?? a[0], a[3] ?? a[1]];
+    const oneSide = !ruleOff('picGlideOneSide') && !gl && !gi && lp && cp && ((inner(cb) && !lb.picsGlide && cb.picsGlideAll.some((x) => same(whole(lp), x))) || (inner(lb) && !cb.picsGlide && lb.picsGlideAll.some((x) => same(whole(cp), x))));
     // A picture in a row that runs past the side of the window is cut there, and how much of it shows depends on
     // where the row stands and which of its pictures are drawn: Hikeep's blog row on a phone had its first picture
     // not yet drawn on the live page, the next one showed 65 px at the window's edge, and the row read as "289×216
@@ -388,7 +394,7 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     // PRESERVE_OFF=picEdgeWhole
     const fewer = lp && cp && ((lp[4] && !cp[4] && lb.picsN < cb.picsN) || (cp[4] && !lp[4] && cb.picsN < lb.picsN));
     const edge = !ruleOff('picEdgeWhole') && !gi && !gl && fewer && lp[2] && cp[2] && same([lp[2], lp[3]], [cp[2], cp[3]]);
-    if (lp && cp && !among && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
+    if (lp && cp && !among && !oneSide && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
       out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });

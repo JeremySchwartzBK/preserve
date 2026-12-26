@@ -12,12 +12,12 @@ import { probeLayout, compareLayout } from './layout.mjs';
 const pic = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#57a"/></svg>`);
 // A word mark, wide and low, among square badges that are larger by area. late = the badges are not drawn yet.
 const S = [[150, 150], [370, 42], [120, 150], [150, 150], [370, 42], [120, 150], [150, 150], [370, 42]];
-const strip = (late, k) => `<div id="shopify-section-a" class="shopify-section"><h2>Smart, strong, speed</h2><div style="overflow:hidden;width:900px"><div class="row">${S.map(([w, h]) => (late && h > 100 ? `<img style="width:0;height:0">` : `<img src="${pic(w, h)}" style="width:${w * k}px;height:${h * k}px">`)).join('')}</div></div></div>`;
+const strip = (late, k, still) => `<div id="shopify-section-a" class="shopify-section"><h2>Smart, strong, speed</h2><div style="overflow:hidden;width:900px"><div class="row${still ? ' still' : ''}">${S.map(([w, h]) => (late && h > 100 ? `<img style="width:0;height:0">` : `<img src="${pic(w, h)}" style="width:${w * k}px;height:${h * k}px">`)).join('')}</div></div></div>`;
 // Three cards, the third cut by the side of the window. late = the first two pictures are not drawn yet.
 const row = (late, w) => `<div id="shopify-section-c" class="shopify-section"><h2>Blog posts</h2><div style="display:flex;gap:30px;margin-left:20px;overflow-x:auto;width:calc(100vw - 20px)">${[0, 1, 2].map((i) => `<div style="flex:none;width:${w}px;height:400px">${late && i < 2 ? '' : `<img src="${pic(w, 400)}" style="width:${w}px;height:400px;display:block">`}</div>`).join('')}</div></div>`;
 const page = (what, late, k) => `<!doctype html><title>Home</title><style>body{margin:0;overflow-x:hidden}
-@keyframes go{from{transform:translateX(0)}to{transform:translateX(-10px)}}.row{display:flex;gap:30px;align-items:center;width:max-content;animation:go 60s linear infinite}</style>
-${what === 's' ? strip(late, k) : row(late, k)}
+@keyframes go{from{transform:translateX(0)}to{transform:translateX(-10px)}}.row{display:flex;gap:30px;align-items:center;width:max-content;animation:go 60s linear infinite}.still{animation:none}</style>
+${what === 's' ? strip(late, k) : what === 'p' ? strip(late, k, 1) : row(late, k)}
 <div id="shopify-section-b" class="shopify-section" style="height:900px"><p>Bikes built for streets and trails.</p></div>`;
 const srv = http.createServer((q, r) => { const [what, late, k] = q.url.slice(1).split('-'); r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(what, +late, +k)); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
@@ -32,6 +32,14 @@ try {
   delete process.env.PRESERVE_OFF;
   const big = await probeLayout(b, `${u}/s-0-1.5`, { isCopy: true });
   assert.ok(diff(live, big).length >= 1, 'a strip whose pictures are another size is still found');
+
+  // The live strip is standing still when it is read (it runs only in the window) and has pictures not drawn yet.
+  const liveP = await probeLayout(b, `${u}/p-1-1`);
+  assert.deepEqual(diff(liveP, copy), [], 'a strip standing still on the live page with some pictures not loaded yet');
+  process.env.PRESERVE_OFF = 'picGlideOneSide';
+  assert.ok(diff(liveP, copy).length >= 1, 'with the rule off the standing strip is held again');
+  delete process.env.PRESERVE_OFF;
+  assert.ok(diff(liveP, big).length >= 1, 'against a standing strip, pictures of another size are still found');
 
   const liveR = await probeLayout(b, `${u}/r-1-600`), copyR = await probeLayout(b, `${u}/r-0-600`, { isCopy: true });
   assert.deepEqual(diff(liveR, copyR), [], 'a row whose first pictures are not drawn yet on the live page');

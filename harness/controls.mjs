@@ -368,7 +368,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // for "pressing play does nothing" (custom-built sites, rounds 7 to 9). PRESERVE_OFF=embedStartCounts
       const fr1 = ruleOff('embedStartCounts') ? fr0 : await c.frame.evaluate(() => document.querySelectorAll('iframe[data-pv-runtime]').length).catch(() => fr0);
       const pl1 = await running();
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      // So has a press on a play button that stops one: the film was already running when the press came (a film that
+      // plays by itself while its card is in the window), the press paused it, and a paused film looks like a running
+      // one a moment before. Six of Mini Mad Things' nine "Play media" buttons on a phone read as "moves it on the
+      // live page (100%), not in the copy (0%)" for buttons that stop and start their films (Shopify round 5,
+      // 2026-12-26). PRESERVE_OFF=filmStopCounts
+      const stopped = pl1 < pl0 && !ruleOff('filmStopCounts') && /\b(play|pause)/i.test(c.label || '');
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
