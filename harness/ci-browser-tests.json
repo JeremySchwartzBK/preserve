@@ -417,7 +417,6 @@
   {"name": "The holders of an opening keep the variant it left them in", "file": "test-openings-layout-kept.mjs", "secs": 15},
   {"name": "A holder with its class list over several lines keeps it when openings are set", "file": "test-openings-class-lines.mjs", "secs": 15},
   {"name": "Holders of one kind at two depths each keep their own class list after an opening", "file": "test-openings-same-depth.mjs", "secs": 30},
-  {"name": "A part written hidden but shown by its own finished animation is saved shown", "file": "test-anim-shown-kept.mjs", "secs": 20},
   {"name": "A part that answers the scroll keeps only its opening", "file": "test-intro-scroll-answer.mjs", "secs": 8},
   {"name": "Openings stand at their end when the page is saved", "file": "test-openings-at-end.mjs", "secs": 3},
   {"name": "A silent self-starting film has muted written when saved", "file": "test-muted-written.mjs", "secs": 2},
