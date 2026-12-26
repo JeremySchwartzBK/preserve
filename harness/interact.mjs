@@ -923,7 +923,32 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress'), true, !ruleOff('frameWindowsOut')]).catch(() => 0)); if (n <= 0) return false;
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
-  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
+  // Or under a window one of our own presses opened and that is up again, or never quite went, though it was seen to
+  // close: Judge.me's review window on a busy machine, which stayed after the third review and covered every control
+  // tried after it, so half the review films opened nothing in the copy (Little Big Bikes, 2026-12-26). Closed as a
+  // visitor would, with Escape, then by its own close button. Only a pinned layer that was not showing when the
+  // pass began. PRESERVE_OFF=coveredOwnWindow
+  const pinnedOver = ([i, first]) => {
+    const pin = (t) => { for (let a = t; a && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return a; return null; };
+    if (first) { window.__pvPinned0 = new Set([...document.querySelectorAll('body *')].filter((n) => getComputedStyle(n).position === 'fixed' && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }))); return false; }
+    const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return false; const r = e.getBoundingClientRect();
+    const a = pin(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))));
+    if (!a || a.contains(e) || (window.__pvPinned0 && window.__pvPinned0.has(a))) return false;
+    const q = a.getBoundingClientRect(); if (q.width * q.height < innerWidth * innerHeight * 0.3) return false;
+    const c = [...a.querySelectorAll('button,[role="button"],a')].find((b) => /close|dismiss/i.test(`${b.getAttribute('aria-label') || ''} ${b.className} ${b.title || ''}`) && b.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    const k = c && c.getBoundingClientRect(); return k ? { x: k.left + k.width / 2, y: k.top + k.height / 2 } : {};
+  };
+  const ownWin = SHOP && !ruleOff('coveredOwnWindow'); let ownTries = 0;
+  if (ownWin) await page.evaluate(pinnedOver, [null, true]).catch(() => {});
+  const ownWindow = async (i) => {
+    if (!ownWin || ownTries >= 8) return false;
+    let w = await page.evaluate(pinnedOver, [i, false]).catch(() => false); if (!w) return false; ownTries++;
+    await page.keyboard.press('Escape').catch(() => {}); await sleep(700); await settle();
+    w = await page.evaluate(pinnedOver, [i, false]).catch(() => false);
+    if (w && w.x) { if (prof === 'mobile') await page.touchscreen.tap(w.x, w.y).catch(() => {}); else await page.mouse.click(w.x, w.y).catch(() => {}); await sleep(700); await settle(); w = await page.evaluate(pinnedOver, [i, false]).catch(() => false); }
+    if (w) return false; out.ownWindows = (out.ownWindows || 0) + 1; return true;
+  };
+  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
   // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
   // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
   // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,

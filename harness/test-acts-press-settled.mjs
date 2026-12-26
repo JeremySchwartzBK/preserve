@@ -18,19 +18,29 @@ function away(c,ms){var k=c.firstChild;k.style.visibility='hidden';setTimeout(fu
 var a=document.getElementById('a'),b=document.getElementById('b');draw(a);draw(b);
 a.addEventListener('mousedown',function(){if(performance.now()-a.t<100)away(a,100)});a.addEventListener('mouseenter',function(){a.t=performance.now()});
 b.addEventListener('mousedown',function(){if(!b.late){b.late=1;away(b,300)}});</script>`;
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
+// The second page: a window that closes on Escape or its own button, and the first time is back a moment later (Judge.me's
+// on a busy machine), over the other card.
+const back = `<!doctype html><style>body{margin:0;height:1200px}.play{position:absolute;top:300px;width:60px;height:60px}.win{display:none;position:fixed;inset:0;background:#234;color:#fff}.win.on{display:block}</style>
+<button class="play play-a" aria-label="Play" style="left:190px">Play</button><button class="play play-b" aria-label="Play" style="left:590px">Play</button><div class="win"><button aria-label="Close" class="close">x</button><h2></h2></div>
+<script>var w=document.querySelector('.win'),n=0;function shut(){if(!w.classList.contains('on'))return;w.classList.remove('on');if(!n++)setTimeout(function(){w.classList.add('on')},MS)}
+['a','b'].forEach(function(k){document.querySelector('.play-'+k).onclick=function(){w.querySelector('h2').textContent='Review '+k;w.classList.add('on')}});
+w.querySelector('.close').onclick=shut;addEventListener('keydown',function(e){if(e.key==='Escape')shut()});</script>`.replace('MS', '1500');
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(/back/.test(q.url) ? back : live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const browser = await launch();
 try {
-  const run = async (off) => {
+  const run = async (off, at = '') => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const ctx = await browser.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
-    const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' }); await sleep(300);
+    const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${srv.address().port}/${at}`, { waitUntil: 'load' }); await sleep(300);
     const r = await recordInteractions(page, 'desktop'); await ctx.close(); delete process.env.PRESERVE_OFF;
-    return { kept: r.states.filter((s) => s.k === 'c' && s.added).map((s) => (/play-(\w)/.exec(s.what) || [])[1]).sort().join(), skipped: r.skipped, n: r.states.length, what: r.states.map((s) => s.what) };
+    return { kept: r.states.filter((s) => s.k === 'c' && s.added).map((s) => (/play-(\w)/.exec(s.what) || [])[1]).sort().join(), skipped: r.skipped, own: r.ownWindows || 0, clicks: r.states.filter((s) => s.k === 'c').reduce((n, s) => n + s.triggers, 0), n: r.states.length, what: r.states.map((s) => s.what) };
   };
   const on = await run(), off = await run('pressSettled');
   assert.equal(on.kept, 'a,b', 'both cards open their window: ' + JSON.stringify(on));
   assert.notEqual(off.kept, 'a,b', 'the rule off: one is lost, as before: ' + JSON.stringify(off));
+  const w1 = await run('', 'back'), w0 = await run('coveredOwnWindow', 'back');
+  assert.ok(w1.own >= 1 && w1.clicks === 2, 'a window that came back is closed again, and the card under it is tried: ' + JSON.stringify(w1));
+  assert.ok(w0.clicks < 2, 'without the rule the other card is lost: ' + JSON.stringify(w0));
   console.log('acts press settled: ok');
 } finally { await browser.close(); srv.close(); }
