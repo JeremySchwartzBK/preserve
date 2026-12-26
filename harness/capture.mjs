@@ -2905,11 +2905,18 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   // (Only a holder of the same kind: its first class name the same.)
   for (let [e, up, rv, own] of window.__pvIntroCls || []) {
     // (A part drawn anew is found by its opening, or else as the one part with its class names.)
-    if (!e.isConnected) { e = [...document.querySelectorAll('[data-pv-reveal]')].find((x) => x.getAttribute('data-pv-reveal') === rv);
+    // (Found by its opening only if no other part has the same one: alike sections side by side, each with the same
+    // opening, gave the first one's holders the lists noted for another's; Oscar Health, see below.)
+    if (!e.isConnected) { const byRv = [...document.querySelectorAll('[data-pv-reveal]')].filter((x) => x.getAttribute('data-pv-reveal') === rv); e = sameDepth && byRv.length > 1 ? null : byRv[0];
       if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
     if (!e) continue;
     // (At any depth: the start variant may hold the part at another depth than its own.)
     for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.trim().split(/\s+/)[0];
+      // (Never a holder of the page's own frame: one that holds its main part or its footer, or is taller than two
+      // windows. Oscar Health's page frame ("flex min-h-full flex-col", main above footer) was given a section's list
+      // ("flex desktop:flex-row ..."), the footer stood beside the page as a dark column and the page's right side
+      // read as empty as it scrolled; held-back custom sites, 2026-12-26.)
+      if (sameDepth && (h.querySelector('main, footer, [role="main"]') || h.getBoundingClientRect().height > 2 * innerHeight)) break;
       // (A class list written over several lines begins with white space, and its "first name" read as nothing:
       // the holder was then given an empty class list. DLG International's dark banner was saved as its pale
       // loading shimmer and Augustink's logo link lost its place in the header, Shopify round 5, 2026-12-26.)
