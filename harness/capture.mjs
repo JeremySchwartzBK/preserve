@@ -3549,7 +3549,14 @@ export async function scrollLinked(page) {
   // review of spot check 4, 2026-12-24, gap row 286). The first sixty are chosen as before. PRESERVE_OFF=scrollMoversPast
   const moversPast = !ruleOff('scrollMoversPast');
   const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
-  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
+  // A script may also move a part by holding an animation still and setting its place in time from the scroll
+  // position (the Web Animations way, as Motion's scroll() does): no style is rewritten, so the watch above never
+  // sees the part. Hikeep's copyright line slides up 40 px into place over the last stretch of the page, and the
+  // copy had it in place all the way down (Shopify round 5, 2026-12-26). A part whose held animation stands at
+  // another time than it did at the place before is watched too. Other platforms. PRESERVE_OFF=scrollHeldAnims
+  const heldAnims = otherPlatform() && !ruleOff('scrollHeldAnims');
+  const noteHeld = () => page.evaluate(() => { for (const a of document.getAnimations()) { const e = a.effect && a.effect.target; if (!e || e.nodeType !== 1 || a.playState !== 'paused' || (a.effect.pseudoElement)) continue; const t = +a.currentTime || 0; if (a.__pvT != null && Math.abs(a.__pvT - t) > 0.5 && document.body.contains(e)) window.__pvSL.add(e); a.__pvT = t; } }).catch(() => {});
+  for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (heldAnims) await noteHeld(); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
   // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
   // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
   // Sully's 135 lines of text went first and filled every place, and the customer-story film that grows to full width

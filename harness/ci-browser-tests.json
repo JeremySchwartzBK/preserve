@@ -711,6 +711,7 @@
   {"name": "Width twins of one gallery each answer their own arrows and dots", "file": "test-gallery-band-twins.mjs", "secs": 30},
   {"name": "A load-more link that adds items to a list in place adds them in the copy", "file": "test-load-more.mjs", "secs": 20},
   {"name": "Heavily smoothed fades tied to the scroll are kept; a one-time reveal is not", "file": "test-scroll-linked-eased-fade.mjs", "secs": 130},
+  {"name": "A part moved by a held animation set from the scroll is kept as tied to the scroll", "file": "test-scroll-linked-held-anim.mjs", "secs": 60},
   {"name": "A film started by its play button, put in the page only on the press, plays in the copy", "file": "test-poster-films.mjs", "secs": 5},
   {"name": "A part whose class name follows the window is one part, not one per width", "file": "test-width-variants-same-part.mjs", "secs": 40},
   {"name": "Pressing a copy's buy buttons leaves its rows where they stood, so the row's arrow is judged fairly", "file": "test-controls-buy-row-back.mjs", "secs": 45},
