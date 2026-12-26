@@ -4651,7 +4651,9 @@ export async function timedMotion(page, { hover = true } = {}) {
         await page.evaluate(() => document.querySelectorAll('[data-preserve-tm-aside]').forEach((c) => { c.style.visibility = c.getAttribute('data-preserve-tm-aside'); c.removeAttribute('data-preserve-tm-aside'); }));
       }
     }
-    await page.evaluate(([s, c]) => document.querySelector(s).setAttribute('data-pv-tick', JSON.stringify(c)), [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }]);
+    // (With the strip's own length along its way, l: the copy's player scales the round where the strip's length follows
+    // the window's width. build.mjs TICKER_SCRIPT. PRESERVE_OFF=tickLength)
+    await page.evaluate(([s, c, len]) => { const e = document.querySelector(s), l = len && c.k !== 'r' ? Math.round(c.k === 'x' ? e.offsetWidth : e.offsetHeight) : 0; e.setAttribute('data-pv-tick', JSON.stringify(l > 0 ? { ...c, l } : c)); }, [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }, !ruleOff('tickLength')]);
     await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
@@ -4676,7 +4678,7 @@ export async function timedMotion(page, { hover = true } = {}) {
         if (Math.abs(o.offsetWidth - e.offsetWidth) > 1 || Math.abs(o.offsetHeight - e.offsetHeight) > 1 || o.children.length !== e.children.length) continue;
         let c; try { c = JSON.parse(o.getAttribute('data-pv-tick')); } catch { continue; }
         if (!(c && c.k === me.k && c.p > 0 && Math.sign(c.v) === Math.sign(me.v) && Math.abs(c.v - me.v) <= Math.abs(me.v) * 0.05)) continue;
-        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}) })); n++; break;
+        e.setAttribute('data-pv-tick', JSON.stringify({ k: me.k, v: me.v, p: c.p, hp: c.hp || 0, ...(c.w ? { w: 1 } : {}), ...(c.l ? { l: c.l } : {}) })); n++; break;
       }
     }
     return n;
@@ -6753,6 +6755,90 @@ export async function canvasFilms(page, outDir, prof, info, { maxFilms = 3, maxS
   if (out.seen) await sleep(300);
   return out;
 }
+// A film that plays as the visitor scrolls: a drawing (canvas) pinned to the window inside a tall part of the page,
+// showing another picture of a film for every place along that part (ScrollyVideo and its like: a film's pictures
+// drawn by scroll progress). It stands still while the page does, so canvasFilms leaves it as a still, and the copy
+// showed that one picture all the way down: mobilitylab.ch's map hero, its last hold besides an entrance (Webflow
+// held-back set, 2026-12-26). Here the page is taken through the tall part in even steps, the drawing photographed
+// at each once it has settled, and the pictures put together as a short film, one picture a step; the copy shows the
+// picture for the place the page is scrolled to (build.mjs SFILM_SCRIPT, data-pv-sfilm on the film, data-pv-sfilm-a
+// on the tall part). Other platforms until a Squarespace check. PRESERVE_OFF=scrollFilms
+export async function scrollFilms(page, outDir, prof, { maxFilms = 2, steps = 61, budgetMs = 150000 } = {}) {
+  const t00 = Date.now(), out = { seen: 0, kept: 0, films: [], left: [] };
+  if (!(await ffmpeg(['-version'], true).then(() => true, () => false))) return { ...out, left: [{ why: 'no ffmpeg' }] };
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  out.seen = await page.evaluate(() => { let k = 0; for (const c of document.querySelectorAll('canvas[data-preserve-canvas]')) {
+    if (c.hasAttribute('data-preserve-film') || c.hasAttribute('data-preserve-follow') || c.hasAttribute('data-preserve-liquid') || c.hasAttribute('data-preserve-fx') || c.hasAttribute('data-pv-pointer')) continue;
+    if (!/\.png$/.test(c.getAttribute('data-preserve-canvas') || '')) continue;
+    c.setAttribute('data-preserve-sf', String(k++)); } return k; }).catch(() => 0);
+  for (let i = 0; i < out.seen && i < 6 && out.kept < maxFilms; i++) {
+    if (Date.now() - t00 > budgetMs) { out.left.push({ why: 'out of time' }); break; }
+    const res = await page.evaluate(async ([i, steps]) => {
+      const c = document.querySelector(`[data-preserve-sf="${i}"]`); if (!c || !c.width || !c.height) return null;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), vh = innerHeight;
+      // The tall part it is pinned inside: the nearest one at least a window and a half tall, with something pinned
+      // (sticky or fixed) between it and the drawing, or the drawing itself pinned.
+      let A = null, pinned = false;
+      for (let e = c; e && e !== document.body; e = e.parentElement) {
+        if (/^(sticky|fixed)$/.test(getComputedStyle(e).position)) pinned = true;
+        const par = e.parentElement; if (par && par !== document.body && par !== document.documentElement && pinned && par.offsetHeight >= vh * 1.5) { A = par; break; }
+      }
+      if (!A) return { why: 'not pinned inside a tall part' };
+      const top = A.getBoundingClientRect().top + scrollY, span = A.offsetHeight - vh; if (!(span > vh / 2)) return { why: 'short' };
+      const N = 24, k = document.createElement('canvas'); k.width = N; k.height = N; const x = k.getContext('2d', { willReadFrequently: true });
+      const look = () => new Promise((r) => requestAnimationFrame(() => { try { x.clearRect(0, 0, N, N); x.drawImage(c, 0, 0, N, N); r(x.getImageData(0, 0, N, N).data); } catch { r(null); } }));
+      const far = (a, b) => { if (!a || !b) return 1; let n = 0; for (let j = 0; j < a.length; j += 4) if (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2]) > 36) n++; return n / (N * N); };
+      // Settled: three looks 90 ms apart that are alike (a player eases towards the place it was sent).
+      const settle = async (cap) => { let a = await look(), same = 0; for (let t = 0; t < cap && same < 2; t += 90) { await wait(90); const b = await look(); same = far(a, b) < 0.004 ? same + 1 : 0; a = b; } return a; };
+      const go = async (p, cap = 1500) => { scrollTo(0, Math.round(top + p * span)); await wait(60); return settle(cap); };
+      const r0 = c.getBoundingClientRect();
+      const a = await go(0.1, 2500), b = await go(0.5, 2500), d = await go(0.9, 2500);
+      const r1 = c.getBoundingClientRect(); if (r1.width < 80 || r1.height < 60 || r1.bottom < 0 || r1.top > vh) return { why: 'not in view along the part', box: [Math.round(r0.width), Math.round(r1.width)] };
+      if (!a || !b || !d) return { why: 'cannot be read' };
+      const moved = Math.max(far(a, b), far(b, d)); if (moved < 0.02) return { why: 'does not follow the scroll', moved: +moved.toFixed(3) };
+      // By itself it stands still (one that moves by itself is canvasFilms' kind, or follows the clock as well).
+      await wait(500); if (far(d, await look()) > 0.01) return { why: 'moves by itself too' };
+      const sc = Math.min(1, 1280 / c.width), W = Math.max(2, Math.round(c.width * sc / 2) * 2), H = Math.max(2, Math.round(c.height * sc / 2) * 2);
+      const K = document.createElement('canvas'); K.width = W; K.height = H; const g = K.getContext('2d');
+      const bg = (() => { for (let e = c; e; e = e.parentElement) { const v = getComputedStyle(e).backgroundColor; if (v && !/rgba?\([^)]*,\s*0\)|transparent/.test(v)) return v; } return '#fff'; })();
+      // A picture every dozen points of scrolling or so, sixteen at the least.
+      steps = Math.max(16, Math.min(steps, Math.round(span / 12) + 1));
+      const frames = [];
+      for (let j = 0; j < steps; j++) {
+        await go(j / (steps - 1));
+        await new Promise((r) => requestAnimationFrame(r));
+        try { g.fillStyle = bg; g.fillRect(0, 0, W, H); g.drawImage(c, 0, 0, W, H); frames.push(K.toDataURL('image/jpeg', 0.92)); } catch (e) { return { why: 'cannot be photographed: ' + String(e.message).slice(0, 60) }; }
+      }
+      window.__pvFilmFrames = frames;
+      const id = String(document.querySelectorAll('[data-pv-sfilm-a]').length); A.setAttribute('data-pv-sfilm-a', id);
+      return { n: frames.length, w: W, h: H, a: id, span: Math.round(span), moved: +moved.toFixed(3) };
+    }, [i, steps]).catch((e) => ({ why: 'error: ' + String(e.message).split('\n')[0] }));
+    if (!res) continue;
+    if (!res.n) { out.left.push(res); continue; }
+    const still = await page.evaluate((i) => document.querySelector(`[data-preserve-sf="${i}"]`)?.getAttribute('data-preserve-canvas'), i).catch(() => null);
+    const file = still && still.replace(/\.png$/, '-scroll.webm'), full = file && path.join(outDir, 'stills', file);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvsfilm-')); let n = 0, made = false;
+    try {
+      for (let a = 0; a < res.n; a += 20) { const part = await page.evaluate(([a, b]) => (window.__pvFilmFrames || []).slice(a, b), [a, a + 20]); for (const u of part) fs.writeFileSync(path.join(dir, `f${String(n++).padStart(5, '0')}.jpg`), Buffer.from(u.split(',')[1], 'base64')); }
+      if (full && n === res.n) {
+        // A whole picture every fourth one, so the copy can show any of them at once as the page is scrolled.
+        const src = ['-framerate', '30', '-i', path.join(dir, 'f%05d.jpg'), '-an'];
+        await ffmpeg([...src, '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'medium', '-g', '4', '-keyint_min', '4', '-sc_threshold', '0', '-movflags', '+faststart', full.replace(/\.webm$/, '.mp4')]);
+        await ffmpeg([...src, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '42', '-g', '4', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', full]);
+        made = true;
+      }
+    } catch {}
+    await page.evaluate(() => { delete window.__pvFilmFrames; }).catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (!made) { if (full) for (const f of [full, full.replace(/\.webm$/, '.mp4')]) fs.rmSync(f, { force: true }); await page.evaluate((a) => document.querySelector(`[data-pv-sfilm-a="${a}"]`)?.removeAttribute('data-pv-sfilm-a'), res.a).catch(() => {}); out.left.push({ why: 'pictures could not be put together' }); continue; }
+    await page.evaluate(([i, f, n, a]) => { const e = document.querySelector(`[data-preserve-sf="${i}"]`); if (!e) return; e.setAttribute('data-preserve-film', f); e.setAttribute('data-preserve-sfilm', JSON.stringify({ n, a })); }, [i, file, res.n, res.a]).catch(() => {});
+    out.kept++; out.films.push({ n: res.n, w: res.w, h: res.h, span: res.span, moved: res.moved, bytes: fs.statSync(full).size + fs.statSync(full.replace(/\.webm$/, '.mp4')).size });
+  }
+  await page.evaluate((y) => { document.querySelectorAll('[data-preserve-sf]').forEach((e) => e.removeAttribute('data-preserve-sf')); scrollTo(0, y); }, y0).catch(() => {});
+  if (out.seen) await sleep(300);
+  out.ms = Date.now() - t00;
+  return out;
+}
 const ffmpeg = (args, bare) => new Promise((resolve, reject) => execFile('nice', ['-n', '10', 'ffmpeg', ...(bare ? [] : ['-hide_banner', '-loglevel', 'error', '-y']), ...args], { timeout: 180000, maxBuffer: 1 << 20 }, (e) => (e ? reject(e) : resolve())));
 
 // Pictures of each font as the live site draws it, for the review's Fonts step (Adobe files can't be shipped; pictures
@@ -7266,6 +7352,7 @@ export async function capture(url, outDir) {
     await canvasStills(page, outDir, prof, info);
     if (!ruleOff('fxPictures')) (info.fxPictures ||= {})[prof] = await page.evaluate(afterCanvasStills).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('canvasFilms')) (info.canvasFilms ||= {})[prof] = await canvasFilms(page, outDir, prof, info).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (otherPlatform() && !ruleOff('scrollFilms')) (info.scrollFilms ||= {})[prof] = await scrollFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('boxFilms')) (info.boxFilms ||= {})[prof] = await boxFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));

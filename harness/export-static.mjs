@@ -588,6 +588,10 @@ for (const layout of ['desktop', 'mobile']) {
       // A film of a see-through drawing is solid where the drawing was clear: it is trimmed to the part that was ever
       // drawn on (capture.mjs canvasFilms notes the clear edges), so what the page shows around it is seen again.
       const fc = ($(el).attr('data-preserve-film-clip') || '').split(' ').map(Number), trim = fc.length === 4 && fc.every((n) => n >= 0 && n < 100) && fc.some(Boolean) ? `;clip-path:inset(${fc.map((n) => n + '%').join(' ')})` : '';
+      // A film that plays as the page is scrolled (capture.mjs scrollFilms) is not started: the copy's own script
+      // shows the picture for the place the page is at (build.mjs SFILM_SCRIPT).
+      const sf = $(el).attr('data-preserve-sfilm');
+      if (sf) { $(el).replaceWith(`<video muted playsinline preload="auto" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none" data-pv-canvas="1" data-pv-sfilm="${sf.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${srcs.join('')}</video>`); stills.push({ layout, src: 'canvas scroll film', replaced: true }); continue; }
       $(el).replaceWith(`<video autoplay muted loop playsinline preload="metadata" poster="a/${name}"${cls ? ` class="${cls}"` : ''} style="${style}${fill};object-fit:fill;pointer-events:none${trim}" data-pv-canvas="1" data-pv-film="1">${srcs.join('')}</video>`);
       stills.push({ layout, src: 'canvas film', replaced: true });
       continue;

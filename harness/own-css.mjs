@@ -1423,6 +1423,13 @@ export async function ownCss(stage) {
       // Text that is already in lines in the first photo is laid out again there as it will be in the copy: the two
       // photos then differ by the stylesheet alone (hubcycle.com's phone page read 9% different at 360 for a
       // paragraph the copy lays out as the live page does and the first photo showed as saved).
+      // And text the build set back to how the page was sent, which nothing in the copy splits again, has its saved
+      // lines back in the first photo too, as it will in the copy (splitBack, first thing in layoutCss): a heading
+      // the site's code had split while its typeface was still arriving stood on three lines as saved and on two as
+      // sent, so the first photo was a line (96 px) shorter than the copy and the live page alike, and 17% of
+      // Sapporo's desktop page read as changed by our stylesheet (Webflow held-back set, 2026-12-26).
+      // PRESERVE_OFF=origSplitBack
+      if (!ruleOff('origSplitBack')) await splitBack(orig, layout, null).catch(() => 0);
       if (!ruleOff('relineVerify') && relineFile(orig, layout, null)) await relineVerify(`${base}/.orig-${layout}.html`, orig, layout);
       try {
         let before = await shots(base, layout, `.orig-${layout}.html`);

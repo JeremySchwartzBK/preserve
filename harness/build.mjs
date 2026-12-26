@@ -1641,19 +1641,45 @@ function u(){for(var i=1;i<secs.length;i++){var a=L[i];if(!a)continue;var t=secs
 addEventListener('scroll',u,{passive:true});addEventListener('resize',u);u();
 })(${d});</script>`;
 
+// A film that plays as the visitor scrolls (capture.mjs scrollFilms): n pictures, one a thirtieth of a second, taken
+// at even steps along the tall part the film is pinned inside (data-pv-sfilm-a). The film is never played: it is
+// set to the picture for the place the page is scrolled to, and again once that picture has arrived if the page has
+// moved on meanwhile. Shown from the start, also to visitors who ask for less motion (it only moves with their
+// scrolling). window.__pvNoSfilm leaves the first picture standing.
+const SFILM_SCRIPT = `<script id="preserve-sfilm">(function(){
+if(window.__pvNoSfilm)return;
+[].forEach.call(document.querySelectorAll('video[data-pv-sfilm]'),function(v){var c;try{c=JSON.parse(v.getAttribute('data-pv-sfilm'))}catch(x){return}
+var A=c&&document.querySelector('[data-pv-sfilm-a="'+c.a+'"]');if(!A||!(c.n>1))return;var want=-1,busy=false;
+function at(){var r=A.getBoundingClientRect(),d=r.height-innerHeight,p=d>0?Math.min(1,Math.max(0,-r.top/d)):0;return(Math.round(p*(c.n-1))+0.5)/30}
+function put(){var t=at();if(t===want)return;want=t;if(v.readyState<1||busy)return;busy=true;try{v.currentTime=t}catch(x){busy=false}}
+v.addEventListener('seeked',function(){busy=false;if(Math.abs(v.currentTime-want)>0.01){busy=true;try{v.currentTime=want}catch(x){busy=false}}});
+v.addEventListener('loadedmetadata',function(){var t=want;want=-1;busy=false;put()});
+try{v.pause()}catch(x){}v.__pvSfilmAt=at;addEventListener('scroll',put,{passive:true});addEventListener('resize',put);put()});
+})();</script>`;
+
+// A strip whose length follows the window's width (photos sized by the window) repeats after a share of its own
+// length, not a fixed distance: Sapporo's row of photos, saved 14,976 px long on a desktop, is 12,374 px long in a
+// window 1024 wide, so run by the saved distance it jumped at the end of each round there, and after a resize it stood
+// 3,900 px from where the same copy opened at that width stands, which held the copy (Webflow held-back set,
+// 2026-12-26). Where the capture noted the strip's length (l), the distance is scaled by the strip's length now, and
+// again when the window is resized, keeping the place in the round and the round's own clock (so its start is the
+// same place whenever the window was resized). window.__pvNoTickFit = the old way.
 const TICKER_SCRIPT = `<script id="preserve-ticker">(function(){
 if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-tick]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-tick'))}catch(x){return}
 if(!c||!(c.p>0)||!c.v||!e.animate)return;
 if(c.w&&c.k!=='r'){wrap(e,c);return}
-var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f;
+var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f,S=1,P=c.p,an;
+function fit(){var l=c.k!=='r'&&c.l>0&&!window.__pvNoTickFit?(c.k==='x'?e.offsetWidth:e.offsetHeight)/c.l:1;return l>0&&Math.abs(l-1)>=0.01?l:1}
 if(c.k==='r'){var a=m.length===6?Math.atan2(m[1],m[0])*180/Math.PI:0;f=function(t){return'rotate('+(a+t)+'deg)'}}
-else{var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%c.p;if(n>0)n-=c.p;var s0=d<0?0:-c.p;
-f=function(t){return(c.k==='x'?'translateX(':'translateY(')+(s0+t)+'px)'}}
-e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/c.p:(n+c.p)/c.p));
-var an=e.animate([{transform:f(0)},{transform:f(d*c.p)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:ph});
+else{S=fit();P=c.p*S;var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%P;if(n>0)n-=P;
+f=function(t){return(c.k==='x'?'translateX(':'translateY(')+((d<0?0:-P)+t)+'px)'}}
+e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/P:(n+P)/P));
+function go(h){an=e.animate([{transform:f(0)},{transform:f(d*P)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:h})}go(ph);
 if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEventListener('mouseleave',function(){an.play()})}
+if(c.k!=='r'&&c.l>0)window.addEventListener('resize',function(){var s=fit();if(Math.abs(s-S)<0.01*S)return;
+var t=an.currentTime,held=an.playState==='paused';an.cancel();S=s;P=c.p*S;go(ph);try{an.currentTime=t}catch(x){}if(held)an.pause()});
 });
 // A strip whose items each move on by its whole length once they have left (w): the strip slides one length, every item
 // that has gone past its start is queued behind the last, and the whole repeats, so it never jumps (ramp.com, 2026-12-12).
@@ -3024,7 +3050,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, SFILM_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -3300,6 +3326,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-appear]').length) $('body').append(APPEAR_SCRIPT);
       if ($('[data-pv-reveal]').length) $('body').append(revealScript());
       if ($('[data-pv-tick]').length) $('body').append(TICKER_SCRIPT);
+      if ($('[data-preserve-sfilm], [data-pv-sfilm]').length) $('body').append(SFILM_SCRIPT);
       if (!ruleOff('drawnAnimations') && $('[data-pv-lottie]').length) $('body').append(LOTTIE_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
