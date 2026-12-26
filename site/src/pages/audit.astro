@@ -2,6 +2,8 @@
 // The audit's own page, for outreach and social posts. Add ?from=<source> to links so each request records where it came from.
 import Base from '../layouts/Base.astro';
 import AuditForm from '../components/AuditForm.astro';
+import WaitlistForm from '../components/WaitlistForm.astro';
+import facts from '../facts.mjs';
 ---
 <Base title="Portfolio audit" description="Find out which projects in your portfolio no longer match their live sites.">
   <section class="hero">
@@ -10,7 +12,7 @@ import AuditForm from '../components/AuditForm.astro';
         <h1>Does your portfolio still match the live sites?</h1>
         <p class="lede">Sites get edited, redesigned and taken down after launch. We’ll check every project in your portfolio against its live site and email you a short report. Free.</p>
       </div>
-      <AuditForm id="audit" button="Send me my audit" />
+      {facts.privateBeta ? <WaitlistForm id="audit" /> : <AuditForm id="audit" button="Send me my audit" />}
     </div>
   </section>
   <section class="band">

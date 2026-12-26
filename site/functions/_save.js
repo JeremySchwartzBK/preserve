@@ -12,7 +12,7 @@ export async function save(context, kind, pick) {
   const fields = pick(body);
   if (!fields) return new Response('Missing fields', { status: 400 });
   const at = new Date().toISOString();
-  const record = { kind, at, email: body.email.trim().toLowerCase(), ...fields, country: request.cf?.country || null, ...(kind === 'audit' ? { consent: CONSENT } : {}) };
+  const record = { kind, at, email: body.email.trim().toLowerCase(), ...fields, country: request.cf?.country || null, ...(fields.audit_status && !fields.consent ? { consent: CONSENT } : {}) };
   await env.FORMS.put(`${kind}:${at}:${crypto.randomUUID().slice(0, 8)}`, JSON.stringify(record));
   return Response.json({ ok: true });
 }
