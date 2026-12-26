@@ -4,7 +4,7 @@
 // Usage: node test-shown-picture.mjs
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { sizesWithFiles, useShownPictures, srcsetParts } from './shown-picture.mjs';
+import { sizesWithFiles, useShownPictures, srcsetParts, dropSidewaysSizes, lyingOnItsSide } from './shown-picture.mjs';
 
 const have = new Set(['/x/p-640.webp', '/x/q-320.webp', '/x/q-640.webp', '/x/r.jpg']);
 const saved = async (u) => have.has(u);
@@ -29,4 +29,29 @@ assert.deepEqual(srcsetParts(' /x/a.jpg 1x,\n /x/b.jpg 2x '), ['/x/a.jpg 1x', '/
 assert.deepEqual(srcsetParts('/i/w_100,h_50/a.jpg 100w, /i/w_200,h_100/a.jpg 200w'), ['/i/w_100,h_50/a.jpg 100w', '/i/w_200,h_100/a.jpg 200w']);
 assert.deepEqual(srcsetParts('/x/a.jpg, /x/b.jpg 2x'), ['/x/a.jpg', '/x/b.jpg 2x']);
 assert.equal(await sizesWithFiles('/x/q-320.webp 320w,/x/q-640.webp 640w,/x/none.webp 900w', saved), '/x/q-320.webp 320w, /x/q-640.webp 640w');
+// Sizes that hold the picture lying on its side (outdoorstoreborn.de, 2026-12-26): the upload carries a note that
+// turns it upright, its smaller versions lost the note and were not turned. They are left out of the list.
+{
+  const shapes = { 'a/full.jpg': { w: 3000, h: 4000, noted: true }, 'a/s1080.jpg': { w: 1080, h: 810, noted: false }, 'a/s1600.jpg': { w: 1600, h: 1200, noted: false },
+    'a/ok800.jpg': { w: 600, h: 800, noted: false }, 'a/wide.jpg': { w: 2000, h: 1000, noted: false }, 'a/wide500.jpg': { w: 500, h: 250, noted: false }, 'a/tall.jpg': { w: 1000, h: 2000, noted: false },
+    'a/sq.jpg': { w: 1000, h: 1000, noted: true }, 'a/sq2.jpg': { w: 500, h: 500, noted: false } };
+  const shape = async (u) => shapes[u] || null;
+  const $s = cheerio.load(`<body>
+<img id="a" src="a/full.jpg" sizes="940px" srcset="a/s1080.jpg 1080w, a/s1600.jpg 1600w, a/full.jpg 3000w">
+<img id="b" src="a/full.jpg" sizes="940px" srcset="a/s1080.jpg 1080w, a/s1600.jpg 1600w">
+<img id="c" src="a/full.jpg" srcset="a/ok800.jpg 800w, a/s1080.jpg 1080w">
+<img id="d" src="a/wide.jpg" srcset="a/wide500.jpg 500w, a/tall.jpg 1000w, a/wide.jpg 2000w">
+<img id="e" src="a/sq.jpg" srcset="a/sq2.jpg 500w, a/sq.jpg 1000w">
+<img id="f" src="a/unknown.png" srcset="a/s1080.jpg 1080w">
+</body>`);
+  assert.equal(await dropSidewaysSizes($s, shape), 5);
+  assert.equal($s('#a').attr('srcset'), 'a/full.jpg 3000w', 'the sizes lying on their side are left out');
+  assert.equal($s('#b').attr('srcset'), undefined, 'none left: the plain address draws it');
+  assert.equal($s('#b').attr('sizes'), undefined);
+  assert.equal($s('#c').attr('srcset'), 'a/ok800.jpg 800w', 'a size that stands as the upload does is kept');
+  assert.equal($s('#d').attr('srcset'), 'a/wide500.jpg 500w, a/tall.jpg 1000w, a/wide.jpg 2000w', 'no note anywhere: a list of different shapes is the site\'s own choice');
+  assert.equal($s('#e').attr('srcset'), 'a/sq2.jpg 500w, a/sq.jpg 1000w', 'a square picture cannot be told');
+  assert.equal($s('#f').attr('srcset'), 'a/s1080.jpg 1080w', 'a plain file we cannot read: left alone');
+  assert.equal(lyingOnItsSide({ w: 3000, h: 4000, noted: true }, { w: 1080, h: 1440, noted: false }), false);
+}
 console.log('shown picture: ok');

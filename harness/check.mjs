@@ -690,8 +690,23 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // (2026-12-22). Where the round is seen going in any cell its parts cover, all the cells they cover count.
       if (isCopy) {
         const round = await page.evaluate(() => (document.documentElement.hasAttribute('data-pv-tparts') ? [...document.querySelectorAll('[data-pv-tp]')].map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter((m) => m.x1 - m.x0 > 2 && m.y1 - m.y0 > 2) : [])).catch(() => []);
-        const over = round.length ? cells.filter((bl) => round.some((m) => Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)) > 0.1 * bl.w * bl.h)) : [];
-        if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true };
+        // (A part much smaller than a cell, one word that changes, counts for the cell that holds most of it: it never
+        // covered a tenth of one. PRESERVE_OFF=smallRoundParts)
+        const small = !ruleOff('smallRoundParts');
+        const over = round.length ? cells.filter((bl) => round.some((m) => { const a = Math.max(0, Math.min(bl.x + bl.w, m.x1) - Math.max(bl.x, m.x0)) * Math.max(0, Math.min(bl.y + bl.h, m.y1) - Math.max(bl.y, m.y0)); return a > 0.1 * bl.w * bl.h || (small && a > 0.5 * (m.x1 - m.x0) * (m.y1 - m.y0)); })) : [];
+        if (over.some((bl) => out[bl.key]?.moving && !out[bl.key].inRound)) { for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true }; }
+        // A round whose stops last longer than the looks are apart (three pictures 2 s apart, a change needed between
+        // each pair) shows in them only by chance: a word that changes every 3 s on sendhark.com's phone page did so
+        // in the copy as on the live page, where each change is typed out over a second, and the copy was held as
+        // frozen there in both looks (Webflow clean test, 2026-12-26). Where nothing was seen, the round's parts in
+        // view are watched for one change of their own, up to 9 s: if our player moves them on, their cells count.
+        // PRESERVE_OFF=slowRoundWatch
+        else if (over.length && !over.some((bl) => out[bl.key]?.moving) && !ruleOff('slowRoundWatch') && await page.evaluate(async () => {
+          const its = [...document.querySelectorAll('[data-pv-tp]')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < innerHeight; });
+          if (!its.length) return false; let k = 0; const mo = new MutationObserver((r) => { k += r.length; });
+          for (const x of its) mo.observe(x, { attributes: true, childList: true, characterData: true, subtree: true });
+          const t = performance.now(); while (!k && performance.now() - t < 9000) await new Promise((r) => setTimeout(r, 100)); mo.disconnect(); return k > 0; }).catch(() => false))
+          for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true, slowTurn: true };
       }
       // The same for a slideshow the copy turns by itself (our players: data-pv-swiper with autoplay, data-pv-gal with
       // auto): which cells a turn changes depends on the slides it goes between. Four quotes of different lengths
@@ -709,7 +724,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           // row was held as frozen though it stepped like the live one (custom-built held-back set, 2026-12-25). Such
           // a one is watched for a turn of its own, up to its rhythm and a second and a half more: if our player moves
           // it on, its cells count as moving. PRESERVE_OFF=slowSelfPlayWatch
-          const slow = m.ms > MOTION_GAP_MS * 1.5 && !ruleOff('slowSelfPlayWatch') && over.length && !over.some((bl) => out[bl.key]?.moving);
+          // (From any rhythm over the 2 s between pictures, not only over 3 s: one that turns every 3 s exactly, as
+          // sendhark.com's quotes do, shows a change between both pairs one time in three. PRESERVE_OFF=slowSelfPlayFrom2)
+          const slow = m.ms > MOTION_GAP_MS * (ruleOff('slowSelfPlayFrom2') ? 1.5 : 1) && !ruleOff('slowSelfPlayWatch') && over.length && !over.some((bl) => out[bl.key]?.moving);
           if (slow && await page.evaluate(async ([n, ms]) => { const e = document.querySelectorAll('[data-pv-swiper],[data-pv-gal]')[n]; if (!e) return false; let k = 0; const mo = new MutationObserver((r) => { k += r.length; }); const its = e.querySelectorAll('[data-pv-gi],.swiper-slide,.swiper-wrapper'); if (!its.length) return false; for (const x of its) mo.observe(x, { attributes: true, attributeFilter: ['class', 'style'] }); const t = performance.now(); while (!k && performance.now() - t < Math.min(ms, 9000) + 1500) await new Promise((r) => setTimeout(r, 100)); mo.disconnect(); return k > 0; }, [m.n, m.ms]).catch(() => false)) {
             for (const bl of over) if (out[bl.key] && !out[bl.key].moving) out[bl.key] = { ...out[bl.key], moving: true, inRound: true, slowTurn: true };
             continue;

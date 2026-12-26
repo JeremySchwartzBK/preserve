@@ -228,6 +228,27 @@ export async function recordInteractions(page, prof, opts = {}) {
   // What was marked a pop-up before any press of ours stood there at rest: it stays a pop-up, whatever our presses
   // do to it later (see keepOwnLayers).
   if (otherPlatform()) await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoRest = 1; }).catch(() => {});
+  // A press the site makes from a timer of its own, while we are trying a control, is kept from landing. A page that
+  // turns its first-screen tabs every five seconds by "clicking" the next tab closed its phone menu each time (the
+  // menu closes on any click outside it), on the live page as under our recorder: the menu opened at our press,
+  // shut by itself before we pressed again, our second press opened it once more, and it was left out as "opens
+  // over the page and does not close", so the copy's phone menu did nothing (monmariagedigital.fr, Webflow clean
+  // test, 2026-12-26). A click made by script counts as the site's answer to a press when it is made while a
+  // real one is being handled (a custom arrow that clicks a hidden one), or is one of ours (see press, below); any other is from a
+  // timer and is stopped while the recorder runs. What turns by itself is recorded elsewhere (timed-parts.mjs).
+  // Other platforms. PRESERVE_OFF=timerClicks
+  if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate(() => {
+    if (window.__pvTimerClicksOff) return; let inside = false, n = 0;
+    const T = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'keydown', 'keyup'];
+    const real = () => { if (!inside) { inside = true; setTimeout(() => { inside = false; }, 0); } };
+    const seen = (e) => { if (e.isTrusted) real(); };
+    const stop = (e) => { const t = performance.now(); if (e.isTrusted) { real(); return; } if (t > (window.__pvTimerClicksUntil || 0) || inside || t - (window.__pvOwnClickAt || -1e9) <= 80) return; e.stopImmediatePropagation(); e.preventDefault(); n++; };
+    // (Only while a try is under way: each try pushes this half a minute on, so nothing of ours that clicks by script
+    // in a later step is stopped if the recorder ends early.)
+    window.__pvTimerClicksUntil = performance.now() + 30000;
+    for (const t of T) addEventListener(t, seen, true); addEventListener('click', stop, true);
+    window.__pvTimerClicksOff = () => { for (const t of T) removeEventListener(t, seen, true); removeEventListener('click', stop, true); delete window.__pvTimerClicksOff; return n; };
+  }).catch(() => {});
   // A tab that stops answering altogether (a site's own script running without end: insitro.com's, after its menu
   // links had switched pages in place a few times; custom-built sites, round 1, 2026-12-22) is given up on: every
   // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture
@@ -603,7 +624,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if (e !== t) { t.removeAttribute('data-preserve-busy'); e.setAttribute('data-preserve-busy', ''); }
     }
   }).catch(() => {});
-  if (!cands.length) { await page.evaluate(() => document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'))).catch(() => {}); return out; }
+  if (!cands.length) { await page.evaluate(() => { document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy')); if (window.__pvTimerClicksOff) window.__pvTimerClicksOff(); }).catch(() => {}); return out; }
 
   // Nothing leaves the page while we click: navigations get an empty "no content" answer (the browser then stays on the
   // page; refusing them outright would swap the page for an error page), new windows don't open, forms don't send.
@@ -858,7 +879,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
   const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await latePopup()) ? whereNow(i) : null);
-  const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.click(); }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
+  const press = async (p) => { if (p.direct !== undefined) { await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) { window.__pvOwnClickAt = performance.now(); t.click(); } }, p.direct).catch(() => {}); return; } if (prof === 'mobile') await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); };
 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
   // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):
@@ -943,6 +964,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   for (const c of order) {
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
+    if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate(() => { if (window.__pvTimerClicksOff) window.__pvTimerClicksUntil = performance.now() + 30000; }).catch(() => {});
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));
     // Hovers go first, and below the top of the page they are effects (a card's second picture) where the presses
     // still waiting are controls: once six tenths of the time is spent such a hover gives way to them. Glacier PC
@@ -1525,7 +1547,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   await page.evaluate(() => { for (const n of window.__pvPutBack || []) { const p = n.parentElement; if (n.isConnected && p && [...p.children].some((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim())) n.remove(); } }).catch(() => {});
   // What lay over the last few we couldn't press, for the record.
   if (out.skipped['covered or off screen']) out.coveredBy = await page.evaluate(() => window.__pvCoveredBy || null).catch(() => null);
-  if (out.error) return out;
+  if (out.error) { await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => {}); return out; }
   // Into the page: the states as data for our stand-in (one change list per state, same triggers merged), elements a
   // plugin added back in their place, hidden.
   // HOLDER_ATTRS: a holder of what a state adds that differs now from how it was while the state was open (hidden,
@@ -1631,6 +1653,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   }, [data, permanent]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
+  { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }
 
   if (otherPlatform() && !ruleOff('leftOpenNew')) await page.mouse.move(-2, Math.round((page.viewportSize() || { height: 800 }).height / 2)).catch(() => {});
   await page.evaluate((y) => scrollTo(0, y), y0); await sleep(400);

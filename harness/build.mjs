@@ -667,8 +667,14 @@ function draw(i,anim,dir){ends.forEach(clearTimeout);ends=[];
 if(!anim||reduce){els.forEach(function(e){if(e){e.style.transition='none';e.style.translate=''}});put(i);return}
 var gl=g.getBoundingClientRect(),W=gl.width||1,x=function(e){return e?e.getBoundingClientRect().left-gl.left:0};
 var own=els.map(function(e,j){if(!e)return false;e.style.transition='';var s=getComputedStyle(e);return (/transform|translate|left|all/.test(s.transitionProperty)&&parseFloat(s.transitionDuration)>0)||ownTo(i,j)});
-var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OF;e.style.translate=''}return x(e)});
-tr=function(e,j){if(!own[j])e.style.transition=OF};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
+// (A part the step hides goes on being drawn until the fade is over: our fade is written over the site's own, and a
+// slide whose step class sets "visibility: hidden" vanished at once, its fade unseen, while the next one was still
+// coming in. Betterment's hero showed bare background for most of each move, every round (the site's own rule holds
+// visibility back by the fade's length). Visibility given the same glide stays visible to the end of it, and comes
+// on at once for a part shown. window.__pvNoFadeVis switches it off.)
+var OV=window.__pvNoFadeVis?OF:OF+','+OF.replace(/^\s*opacity/,'visibility');
+var b4=els.map(function(e,j){if(e&&!own[j]){e.style.transition=OV;e.style.translate=''}return x(e)});
+tr=function(e,j){if(!own[j])e.style.transition=OV};put(i);tr=null;var af=els.map(x),wd=els.map(function(e){return e?e.getBoundingClientRect().width:0}),near=function(v,j){return v<3*W&&v+(j==null?0:wd[j])>-2*W};
 var ds=[];els.forEach(function(e,j){var d=af[j]-b4[j];if(e&&near(b4[j],j)&&near(af[j],j)&&Math.abs(d)>1&&Math.abs(d)<1.5*W)ds.push(d)});
 var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1:-1):1);ds=ds.filter(function(d){return (d<0)===(sg>0)});
 ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;var kc=cfg.sf&&!window.__pvNoKidsCarry;
@@ -1353,6 +1359,31 @@ if(v.paused){v.__pvHeld=0;var p=v.play();if(p&&p.catch)p.catch(function(){})}els
 t.setAttribute('aria-pressed',v.paused?'true':'false')}
 document.addEventListener('click',hit,true);
 })();</script>`;
+
+// A part that plays a timed entrance where the page reaches it, and plays it back when the page goes up again, has
+// both records: the entrance (data-pv-reveal, its frames in time) and a sampled record tied to the scroll
+// (data-pv-scroll), since it came back the same way going up. The scroll walk saw it change across one of its steps only
+// (a few hundred px), so the record is a slope over that one step, starting at the step's top: in the copy the part ran
+// early and with the scroll, not as a timed move once there. Drinkzello's 21 line masks (a GSAP trigger that plays
+// back) slid open as the line reached the middle of the phone screen, not its upper third, and the check found no
+// entrance where the live page has one (Webflow thread, 2026-12-26). Where the scroll record changes across one step
+// alone (or two side by side: a step that caught the move's last moment), the entrance is kept and the scroll record
+// dropped. Other platforms only. PRESERVE_OFF=revealOverStep. -> how many parts.
+export function revealOverStep($) {
+  if (!otherPlatform() || ruleOff('revealOverStep')) return 0;
+  let n = 0;
+  $('[data-pv-reveal][data-pv-scroll]').each((_, el) => {
+    const e = $(el); let pts; try { pts = JSON.parse(e.attr('data-pv-scroll')); } catch { return; }
+    if (!Array.isArray(pts) || pts.length < 2) return;
+    const key = (p) => JSON.stringify(p.slice(1));
+    const ch = []; for (let i = 1; i < pts.length; i++) if (key(pts[i]) !== key(pts[i - 1])) ch.push(i);
+    if (!ch.length || ch.length > 2 || (ch.length === 2 && ch[1] !== ch[0] + 1)) return;
+    if (e.attr('data-pv-scroll-clip') || e.attr('data-pv-scroll-h')) return;
+    e.removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-hu data-pv-scroll-pc data-pv-scroll-a data-pv-scroll-vis');
+    n++;
+  });
+  return n;
+}
 
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
@@ -2210,10 +2241,14 @@ addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(set)},{passiv
 })();</script>`;
 
 // Films a loader plays only while they are in the window (capture.mjs fillEmptiedVideos, data-pv-vio): each plays,
-// silently, while a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+// silently, once a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+// "Leaves" is the whole of it: one that plays goes on while any of it shows. A first-screen film (airconhireaus.com.au,
+// Webflow clean test, 2026-12-26) stopped in the copy as soon as under a quarter of it was left in the window, while
+// the live one's last strip went on playing under the next part, and the copy was held as frozen there.
+// window.__pvVioQuarterStop = true: stops under a quarter, as before.
 export const VIO_SCRIPT = `<script id="preserve-vio">(function(){
 var v=[].slice.call(document.querySelectorAll('video[data-pv-vio]'));if(!v.length||!window.IntersectionObserver)return;
-var io=new IntersectionObserver(function(es){es.forEach(function(e){var x=e.target;try{if(e.isIntersecting){x.muted=true;var p=x.play();if(p&&p.catch)p.catch(function(){})}else x.pause()}catch(_){}})},{threshold:0.25});
+var old=!!window.__pvVioQuarterStop;var io=new IntersectionObserver(function(es){es.forEach(function(e){var x=e.target;try{if(old?e.isIntersecting:e.intersectionRatio>=0.25){x.muted=true;var p=x.play();if(p&&p.catch)p.catch(function(){})}else if(old||!e.isIntersecting)x.pause()}catch(_){}})},{threshold:old?0.25:[0,0.25]});
 v.forEach(function(x){x.muted=true;io.observe(x)});
 })();</script>`;
 
@@ -3316,6 +3351,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
+      { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
