@@ -7121,6 +7121,12 @@ export async function capture(url, outDir) {
     // came in on the live page and was simply there in the copy, custom-built sites, 2026-12-23. lib.mjs nudgeSize)
     if (otherPlatform() && !ruleOff('scrollReveals') && !ruleOff('revealNudge')) { const vp = page.viewportSize(); if (vp) { await page.setViewportSize(nudgeSize(vp)).catch(() => {}); await sleep(200); await page.setViewportSize(vp).catch(() => {}); await sleep(250); } }
     if (!ruleOff('scrollReveals')) (info.scrollReveals ||= {})[prof] = await scrollReveals(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // Our marks so far are noted here and put back below, before the presses note them again: a site that splits its
+    // headings again whenever the window changes size throws the words away with their entrance marks at the next of
+    // our size nudges (Sapporo's .skew-up headings, Webflow: 39 entrances recorded, 16 saved; the words rose in on
+    // the live page and simply stood in the copy, 2026-12-25). Other platforms only. PRESERVE_OFF=revealMarksKept
+    const revealMarksKept = otherPlatform() && !ruleOff('keepMarks') && !ruleOff('revealMarksKept');
+    if (revealMarksKept) await page.evaluate(noteMarks).catch(() => {});
     await scrollThrough(page);
     // A refinement: give the blocks the person pinned time to load and play, and load what they brought in.
     const pins = loadPins();
@@ -7190,6 +7196,7 @@ export async function capture(url, outDir) {
     // button: React took out the part holding all of the page's content and put a new one in), and every mark the
     // capture had put on it so far went with it: all of Harvey's scroll entrances were lost (custom-site round 0,
     // 2026-12-22). Our marks are noted before the presses and put back on the part drawn in the same place after.
+    if (revealMarksKept) (info.keepMarks ||= {})[prof + 'Early'] = await page.evaluate(restoreMarks, !ruleOff('redrawKeepsNew')).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     // The presses take the page as they find it for "how it was", and put that back before the save. A choice our own
     // pointer left behind in an earlier step is therefore undone first: Tenn Travel's hero keeps the last column

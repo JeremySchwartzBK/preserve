@@ -373,6 +373,7 @@
   {"name": "Entrances a script sets up only as the page nears them are kept", "file": "test-reveal-late-hidden.mjs", "secs": 60},
   {"name": "A part a script fades in step by step under its own short transition ends fully shown", "file": "test-reveal-transition-steps.mjs", "secs": 25},
   {"name": "A transition the frame-by-frame reading cannot see is kept as the browser lists it", "file": "test-reveal-track-unseen.mjs", "secs": 20},
+  {"name": "Entrance marks come back on headings the site splits again at each resize", "file": "test-reveal-marks-resplit.mjs", "secs": 8},
   {"name": "A change that leaves a part unseen is not kept as its entrance; the fade that follows is", "file": "test-reveal-still-unseen.mjs", "secs": 120},
   {"name": "A part already in a transition as the scroll step begins does not end it in an error", "file": "test-reveal-early-transition.mjs", "secs": 20},
   {"name": "A part still moving on its own after four seconds is not kept as an entrance", "file": "test-reveal-loop-left.mjs", "secs": 40},
