@@ -63,6 +63,12 @@ export function widthNoise(r, self) {
   };
 }
 
+// (See open() below: parts the site eases back after the scroll, given up to three seconds to come to rest.)
+export const SETTLE_BACK = async () => {
+  const look = () => [...document.body.querySelectorAll('[style*="transform"],[style*="translate"],[style*="opacity"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).slice(0, 400).map((e) => e.style.transform + e.style.translate + e.style.opacity).join('|').replace(/-?\d*\.\d+/g, (n) => (+n).toFixed(2));
+  let last = look(), still = 0; const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && still < 2) { await new Promise((o) => setTimeout(o, 250)); const now = look(); still = now === last ? still + 1 : 0; last = now; }
+};
 export async function stitchedShot(page, file) {
   const { w, h, vh } = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0), vh: innerHeight }));
   const tiles = [];
@@ -154,6 +160,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     await sleep(2000);
     if (startW) { await page.setViewportSize({ width: w, height: c.viewport.height }); await sleep(1500); }
     await scrollThrough(page);
+    // Back at the top, parts the site eases back to where the scroll puts them are given time to get there, up to three
+    // seconds: apear.nl's hero wall, tilted at the top and flattened as the page scrolls, is eased back by the site's own
+    // interactions over a second or two, and the photo caught it still flat in the copy, which reads the page at once
+    // after the scroll, against a tilted wall on the live page (28.8% of the first screen at 1024; Webflow thread,
+    // 2026-12-26). Both pages wait the same way: until what the first screen's parts have written on them holds still
+    // for half a second. Other platforms only. PRESERVE_OFF=widthsSettleBack
+    if (otherPlatform() && !ruleOff('widthsSettleBack')) await page.evaluate(SETTLE_BACK).catch(() => {});
     // Animated pictures on their first frame, in the copy and on the live page alike, so a moving GIF doesn't read as a
     // resize fault (Ken Edits, Nov 18 showcase re-run) or as the copy differing from the live page because each photo
     // caught a different frame (Jamesy World's hero, Nov 28 showcase re-run).
