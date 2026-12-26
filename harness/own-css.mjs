@@ -433,6 +433,8 @@ async function layoutCss(base, stage, layout, report) {
     if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
     // PRESERVE_OFF=deviceWidthSwitch
     if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
+    // PRESERVE_OFF=sidesOverLogical (see cascade in the engine)
+    if (otherPlatform() && !ruleOff('sidesOverLogical')) await page.evaluate(() => { window.__ocSidesOver = true; });
     // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
     if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });

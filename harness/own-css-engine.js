@@ -233,12 +233,26 @@
     }
     return LONGHANDS.get(name);
   }
+  // A "both sides" setting written by direction (padding-inline, margin-block, inset-inline and their -start and -end)
+  // is dead once a later declaration sets both of the sides it stands for: the browser does not list the sides among
+  // what "padding" sets by name, so "padding-inline: var(--page-padding)" stayed beside the more specific
+  // "padding: 0 12.5px" that overrules it. Harmless at the width captured, but where the variable changes at another
+  // width only the dead one was written again, after the live one: Hikeep's Deals banner stood 960 px wide in a
+  // 1920 px window where the live store's is 1375 (own-stylesheet-mismatch 1.9% at 1920 on four copies running,
+  // Shopify working set, 2026-12-26). Other platforms (window.__ocSidesOver, set by own-css.mjs).
+  const BY_DIR = /^(padding|margin|inset)-(inline|block)(-start|-end)?$/;
+  function sidesOf(k) {
+    const m = BY_DIR.exec(k); if (!m) return null;
+    const pair = m[2] === 'inline' ? ['left', 'right'] : ['top', 'bottom'];
+    return m[1] === 'inset' ? pair : pair.map((x) => `${m[1]}-${x}`);
+  }
   function cascade(list) {
     const m = new Map(), imp = new Map();
     for (const r of list) for (const [name, v, important] of r.ds) {
       const tgt = important ? imp : m;
       if (SH_ALSO[name]) for (const k of SH_ALSO[name]) tgt.delete(k);
       const ls = longhands(name);
+      if (window.__ocSidesOver && ls) for (const k of [...tgt.keys()]) { const sd = sidesOf(k); if (sd && sd.every((x) => ls.has(x))) tgt.delete(k); }
       for (const k of [...tgt.keys()]) if ((ls ? ls.has(k) : k.startsWith(name + '-')) && !(SH_KEEP[name] || []).some((x) => k.startsWith(x)) && !cornerKept(name, k)) tgt.delete(k);
       tgt.delete(name); tgt.set(name, v);
     }
