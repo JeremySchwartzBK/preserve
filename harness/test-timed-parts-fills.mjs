@@ -10,10 +10,10 @@ import { launch } from './lib.mjs';
 import { timedPartsArm, timedParts, TP_SKIP, TPARTS_SCRIPT } from './timed-parts.mjs';
 const b = await launch();
 const html = `<!doctype html><body style="margin:0"><div id="tabs"><div style="display:flex;width:600px;height:40px">${[0, 1, 2].map((i) => `<a class="tab${i ? '' : ' cur'}" style="flex:1;position:relative">Tab ${i + 1}<div class="bar" style="position:absolute;left:0;bottom:0;width:100%;height:4px"><div class="fill" style="width:0%;height:4px;background:#a00"></div></div></a>`).join('')}</div>
-<div>${[0, 1, 2].map((i) => `<div class="pane${i ? '' : ' on'}" style="height:100px">Pane ${i + 1}</div>`).join('')}</div><div id="clock" style="width:10%;height:4px;background:#00a"></div></div>
+<div>${[0, 1, 2].map((i) => `<div class="pane${i ? '' : ' on'}" style="height:100px">Pane ${i + 1}</div>`).join('')}</div>${[0, 1, 2].map((i) => `<div class="det" style="height:${i ? '0px' : 'auto'};overflow:hidden">Detail ${i + 1}<br>more</div>`).join('')}<div id="clock" style="width:10%;height:4px;background:#00a"></div></div>
 <style>.pane{display:none}.pane.on{display:block}.cur{font-weight:bold}</style>
-<script>var k=0,t0=performance.now(),D=1500,T=[].slice.call(document.querySelectorAll('.tab')),P=[].slice.call(document.querySelectorAll('.pane')),F=[].slice.call(document.querySelectorAll('.fill')),stop=false;
-function frame(){if(stop)return;var x=(performance.now()-t0)/D;if(x>=1){F[k].style.width='0%';k=(k+1)%3;t0=performance.now();x=0;T.forEach(function(e,i){e.classList.toggle('cur',i===k)});P.forEach(function(e,i){e.classList.toggle('on',i===k)})}
+<script>var k=0,t0=performance.now(),D=1500,T=[].slice.call(document.querySelectorAll('.tab')),P=[].slice.call(document.querySelectorAll('.pane')),F=[].slice.call(document.querySelectorAll('.fill')),E=[].slice.call(document.querySelectorAll('.det')),stop=false;
+function frame(){if(stop)return;var x=(performance.now()-t0)/D;if(x>=1){F[k].style.width='0%';k=(k+1)%3;t0=performance.now();x=0;T.forEach(function(e,i){e.classList.toggle('cur',i===k)});P.forEach(function(e,i){e.classList.toggle('on',i===k)});E.forEach(function(e,i){var kk=k;e.style.height='17.5px';setTimeout(function(){if(!stop)e.style.height=i===kk?'auto':'0px'},300)})}
 F[k].style.width=(x*100).toFixed(2)+'%';document.getElementById('clock').style.width=(10+Math.random()*50)+'%';requestAnimationFrame(frame)}requestAnimationFrame(frame);</script></body>`;
 const run = async (opts) => {
   const p = await b.newPage({ viewport: { width: 700, height: 500 } });
@@ -48,5 +48,21 @@ assert.ok(kept.every((x) => x.slice(1).every((w) => w === 74)), 'switched off in
 // The rule off: the round as before, no line marked.
 const off = await run({ fills: false }); await off.p.close();
 assert.ok(off.r.found === 1 && !off.r.fills && off.marks.every((m) => !m), 'off: ' + JSON.stringify(off.r));
+// (2026-12-26, mwcivil.com) A panel the code opens with a height written on it (auto on the current tab, 0px on the
+// others) is kept per stop (data-pv-tpr) and the copy's player opens and closes it with the round.
+{
+  const c = await run();
+  const dets = await c.p.evaluate(() => [...document.querySelectorAll('.det')].map((e) => JSON.parse(e.getAttribute('data-pv-tpr') || 'null')));
+  assert.ok(c.r.rests === 3, 'three panels kept: ' + JSON.stringify(c.r));
+  dets.forEach((m, i) => assert.deepEqual(m && m.h, [0, 1, 2].map((k) => (k === tabs[i] ? 'auto' : '0px')), 'panel ' + i + ': ' + JSON.stringify(m)));
+  await c.p.evaluate(() => { window.stop = true; }); await c.p.waitForTimeout(400);
+  await c.p.evaluate(() => { for (const e of document.querySelectorAll('.det')) e.style.height = '0px'; });
+  await c.p.addScriptTag({ content: TPARTS_SCRIPT.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '') });
+  const seenD = []; for (let i = 0; i < 8; i++) { await c.p.waitForTimeout(400); seenD.push(await c.p.evaluate(() => [[...document.querySelectorAll('.tab')].findIndex((e) => e.classList.contains('cur')), ...[...document.querySelectorAll('.det')].map((e) => e.style.height)])); }
+  assert.ok(new Set(seenD.map((x) => x[0])).size >= 2 && seenD.every((x) => x.slice(1).every((h, j) => h === (j === x[0] ? 'auto' : '0px'))), 'the open panel follows the round: ' + JSON.stringify(seenD));
+  await c.p.close();
+  const o = await run({ rests: false }); const none = await o.p.evaluate(() => document.querySelectorAll('[data-pv-tpr]').length); await o.p.close();
+  assert.ok(!o.r.rests && none === 0, 'off: ' + JSON.stringify(o.r));
+}
 await b.close();
 console.log('timed parts, lines that fill: ok');
