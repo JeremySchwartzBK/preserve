@@ -247,6 +247,7 @@
   {"name": "The scroll check leaves out a part that changes by itself, not with the scroll", "file": "test-behavior-scroll-back.mjs", "secs": 200},
   {"name": "A video left in the copy with no file to play is reported, whatever the live page shows", "file": "test-behavior-dead-video.mjs", "secs": 140},
   {"name": "A film that starts late after coming into view still reads as playing", "file": "test-behavior-film-slow-start.mjs", "secs": 90},
+  {"name": "The check looks at the first film of each part of the page before any second", "file": "test-behavior-films-per-part.mjs", "secs": 120},
   {"name": "A step that stops says why in the job record", "file": "test-last-words.mjs", "secs": 2},
   {"name": "A picture that reports no size but draws is not counted as missing", "file": "test-check-broken-images.mjs", "secs": 4},
   {"name": "Saving the page never writes a size on a picture where that changes its box", "file": "test-snapshot-dims.mjs", "secs": 4},
