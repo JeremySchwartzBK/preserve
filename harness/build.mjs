@@ -590,7 +590,10 @@ var steps=cfg.steps||[],n=steps.length;if(n<2&&!(n&&cfg.strip&&cfg.strip.drift))
 // (Not a copy of a part that the site made at another window width and that is saved hidden, capture.mjs "born":
 // it carries its original's number, took its place here, and the carousel moved the hidden copies while the
 // real cards stood still; shown again by the first step, they lay over them. Spot check 4, 2026-12-19.)
-var els=[];[].forEach.call(g.querySelectorAll('[data-pv-gi]:not([data-pv-ws-born])'),function(e){els[+e.getAttribute('data-pv-gi')]=e});
+// (Nor a part of another gallery saved inside one of this one's slides: its numbers start at 0 too and took the places
+    // of this gallery's first parts, so the strip stood still with its cards out of sight. homeup.nl's row of house
+    // cards, each card saved as a small gallery of its own; second Webflow clean test, 2026-12-26. window.__pvNoOwnGi = as before.)
+    var els=[];[].forEach.call(g.querySelectorAll('[data-pv-gi]:not([data-pv-ws-born])'),function(e){if(!window.__pvNoOwnGi&&e.parentElement&&e.parentElement.closest('[data-pv-gal]')!==g)return;els[+e.getAttribute('data-pv-gi')]=e});
 if(g.hasAttribute('data-pv-gi'))els[+g.getAttribute('data-pv-gi')]=g;
 var base=[];els.forEach(function(e,j){if(e)base[j]=e.getAttribute('style')||''});
 // What a part passes through between two steps (cfg.tr, capture.mjs: by the pair of states it leads from and to).

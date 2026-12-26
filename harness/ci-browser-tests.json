@@ -415,6 +415,7 @@
   {"name": "A pointer follower inside a hidden fixed layer shows over its section and travels as far as it did live", "file": "test-pointer-wrapped.mjs", "secs": 25},
   {"name": "A shorthand changed at another width keeps the longhands that stay the same", "file": "test-own-css-shorthand.mjs", "secs": 40},
   {"name": "A ticker strip keeps drifting by itself", "file": "test-ticker-drift.mjs", "secs": 3},
+  {"name": "A gallery saved inside another gallery's slide does not take the places of the outer one's parts", "file": "test-gallery-own-parts.mjs", "secs": 30},
   {"name": "A wall of tiles carried sideways is not taken for a slideshow strip", "file": "test-capture-wall-not-strip.mjs", "secs": 60},
   {"name": "Live fit text a hair too big for its line is held on one line before parts are measured", "file": "test-fit-text-settle.mjs", "secs": 5},
   {"name": "A parallax hero starts its effect at the top of the page, as live", "file": "test-parallax-hero.mjs", "secs": 5},
