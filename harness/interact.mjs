@@ -234,7 +234,7 @@ export async function recordInteractions(page, prof, opts = {}) {
   // takes that layout again without presses (capture.mjs).
   const stop = {};
   // Ten times the time it is given to press (two minutes on a desktop, one on a phone), and never under five minutes.
-  const capMs = opts.capMs ?? Math.max(300000, 10 * (opts.budgetMs ?? (prof === 'desktop' ? 120000 : 60000)));
+  const capMs = opts.capMs ?? Math.max(300000, 10 * (opts.budgetMs ?? actsTime(prof)));
   const cap = (async () => { for (const t = Date.now(); !stop.done && Date.now() - t < capMs;) await sleep(Math.min(1000, capMs)); if (!stop.done) throw new Error(STALLED); })();
   try { return await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]); }
   finally { stop.done = true; await within(page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}), 5000); }
@@ -320,7 +320,14 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   return marks;
 }
 
-async function recordPresses(page, prof, { budgetMs = prof === 'desktop' ? 120000 : 60000, maxCand = 36, overMs = null, skipSigs = null } = {}) {
+// How long the controls of one layout are tried for. A phone layout had half a desktop's time, from when only
+// Squarespace sites were copied and their phone pages had few controls of their own. A store's phone page has as
+// many as its desktop page: Hikeep's had 36, 13 were tried before the time ran out, and the button that opens its
+// film window was not among them, so it did nothing in the copy while the recorder alone on the live page keeps it
+// (four copies running, Shopify round 5, 2026-12-26). Other platforms: the phone layout gets the desktop's time.
+// PRESERVE_OFF=phoneActsTime
+export const actsTime = (prof) => (prof === 'desktop' || (otherPlatform() && !ruleOff('phoneActsTime')) ? 120000 : 60000);
+async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 36, overMs = null, skipSigs = null } = {}) {
   // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
   // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
   budgetMs *= Math.min(6, Math.max(1, +process.env.PRESERVE_INTERACT_TIME || 1));
