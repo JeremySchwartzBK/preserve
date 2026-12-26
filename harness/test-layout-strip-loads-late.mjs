@@ -1,0 +1,44 @@
+// Two ways a row of pictures reads as "a picture shows at a different size" when every picture is the same size on
+// both sides (Hikeep, Shopify round 5, 2026-12-26). One: a strip gliding by itself whose pictures load only as they
+// come into the window, so the largest one drawn on the live page is not the largest in the copy, where all of them
+// are loaded. Two: a row running past the side of the window whose first pictures are not drawn yet on the live
+// page, so the largest one showing there is a slice at the window's edge. Neither is held; a strip or a row whose
+// pictures really are another size still is. Usage: node test-layout-strip-loads-late.mjs
+import http from 'node:http';
+import assert from 'node:assert/strict';
+import { launch } from './lib.mjs';
+import { probeLayout, compareLayout } from './layout.mjs';
+
+const pic = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#57a"/></svg>`);
+// A word mark, wide and low, among square badges that are larger by area. late = the badges are not drawn yet.
+const S = [[150, 150], [370, 42], [120, 150], [150, 150], [370, 42], [120, 150], [150, 150], [370, 42]];
+const strip = (late, k) => `<div id="shopify-section-a" class="shopify-section"><h2>Smart, strong, speed</h2><div style="overflow:hidden;width:900px"><div class="row">${S.map(([w, h]) => (late && h > 100 ? `<img style="width:0;height:0">` : `<img src="${pic(w, h)}" style="width:${w * k}px;height:${h * k}px">`)).join('')}</div></div></div>`;
+// Three cards, the third cut by the side of the window. late = the first two pictures are not drawn yet.
+const row = (late, w) => `<div id="shopify-section-c" class="shopify-section"><h2>Blog posts</h2><div style="display:flex;gap:30px;margin-left:20px;overflow-x:auto;width:calc(100vw - 20px)">${[0, 1, 2].map((i) => `<div style="flex:none;width:${w}px;height:400px">${late && i < 2 ? '' : `<img src="${pic(w, 400)}" style="width:${w}px;height:400px;display:block">`}</div>`).join('')}</div></div>`;
+const page = (what, late, k) => `<!doctype html><title>Home</title><style>body{margin:0;overflow-x:hidden}
+@keyframes go{from{transform:translateX(0)}to{transform:translateX(-10px)}}.row{display:flex;gap:30px;align-items:center;width:max-content;animation:go 60s linear infinite}</style>
+${what === 's' ? strip(late, k) : row(late, k)}
+<div id="shopify-section-b" class="shopify-section" style="height:900px"><p>Bikes built for streets and trails.</p></div>`;
+const srv = http.createServer((q, r) => { const [what, late, k] = q.url.slice(1).split('-'); r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(what, +late, +k)); }).listen(0);
+await new Promise((o) => srv.once('listening', o));
+const b = await launch(), u = `http://127.0.0.1:${srv.address().port}`;
+const diff = (l, c) => compareLayout(l, c)['picture-size-differs'];
+try {
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const live = await probeLayout(b, `${u}/s-1-1`), copy = await probeLayout(b, `${u}/s-0-1`, { isCopy: true });
+  assert.deepEqual(diff(live, copy), [], 'a strip with some pictures not loaded yet on the live page');
+  process.env.PRESERVE_OFF = 'picGlideAmong';
+  assert.ok(diff(live, copy).length >= 1, 'with the rule off the strip is held again');
+  delete process.env.PRESERVE_OFF;
+  const big = await probeLayout(b, `${u}/s-0-1.5`, { isCopy: true });
+  assert.ok(diff(live, big).length >= 1, 'a strip whose pictures are another size is still found');
+
+  const liveR = await probeLayout(b, `${u}/r-1-600`), copyR = await probeLayout(b, `${u}/r-0-600`, { isCopy: true });
+  assert.deepEqual(diff(liveR, copyR), [], 'a row whose first pictures are not drawn yet on the live page');
+  process.env.PRESERVE_OFF = 'picEdgeWhole';
+  assert.ok(diff(liveR, copyR).length >= 1, 'with the rule off the row is held again');
+  delete process.env.PRESERVE_OFF;
+  const wide = await probeLayout(b, `${u}/r-0-900`, { isCopy: true });
+  assert.ok(diff(liveR, wide).length >= 1, 'a row whose pictures are another size is still found');
+  console.log('layout strip loads late: ok');
+} finally { await b.close(); srv.close(); }
