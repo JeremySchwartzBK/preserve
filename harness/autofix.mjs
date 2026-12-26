@@ -36,15 +36,17 @@ export { usdOf }; // list prices, kept with the fix step (fix-pins.mjs), which s
 // try with spot null. Confident kinds go first, then other findings on a block, then page-wide ones, so the limits cut
 // the least sure tries.
 const layoutOf = (r) => /^\s*(mobile|phone)\b/i.test(r.detail || '') ? 'mobile' : 'desktop';
-export function pickSpots(verdict, max = LIMITS.findings) {
-  const sure = [], onBlock = [], wide = [];
+// On a refinement (make-copy.mjs) `pinned` holds the blocks the person's pins are on: those have had their own fix step
+// (fix-pins.mjs) and are left out here, so only what the check found elsewhere gets a try.
+export function pickSpots(verdict, max = LIMITS.findings, pinned = []) {
+  const sure = [], onBlock = [], wide = [], pins = new Set(pinned.filter(Boolean));
   for (const r of verdict?.reasons || []) {
     if (SELF_KINDS.has(r.code) || r.quiet) continue;
     const spots = r.spots || [], live = spots.filter((s) => s.vet?.verdict !== 'false-alarm');
     if (spots.length && !live.length) continue;
     const list = CONFIDENT.has(r.code) ? sure : onBlock;
     for (const s of live) {
-      if (!s.blockId) continue;
+      if (!s.blockId || pins.has(s.blockId)) continue;
       if ([...sure, ...onBlock].some(([rr, o]) => rr.code === r.code && o.blockId === s.blockId)) continue;
       list.push([r, s]);
     }
@@ -53,10 +55,10 @@ export function pickSpots(verdict, max = LIMITS.findings) {
   return [...sure, ...onBlock, ...wide].slice(0, max);
 }
 
-export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false, savedPages = [] }) {
+export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false, savedPages = [], pinned = [] }) {
   if (!force && !autoFixOn()) return verdict;
   if (!verdict?.reasons?.length) return verdict;
-  const todo = pickSpots(verdict, limits.findings);
+  const todo = pickSpots(verdict, limits.findings, pinned);
   if (!todo.length) return verdict;
   const subs = substituteFonts(verdict);
   // The fixer's own deadline leaves room for its closing comparison of a fix the model says matches (about 30 s), so

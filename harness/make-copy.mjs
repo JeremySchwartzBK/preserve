@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { runCapped } from './capped.mjs';
-import { stripOff } from './rules.mjs';
+import { stripOff, ruleOff } from './rules.mjs';
 import { loadPins, loadAllPins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
 import { vetFindings } from './ai-vet.mjs';
@@ -277,8 +277,12 @@ try {
       }
       // Before the person's first look, what the check found gets refinement's own fix, page-wide findings too
       // (autofix.mjs, Part C, Jeremy 2026-12-07, widened 2026-12-15). Fixed ones never reach review; the rest show as usual.
-      if (!REFINING && autoFixOn() && p.verdict.reasons?.length) {
-        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log, savedPages: pages.map((q) => q.url) })); }
+      // On a refinement too (2026-12-26): what the check finds on the new copy away from the person's pins gets the same
+      // try, so a new issue is not shown to them untried. Blocks with a pin had their own fix step and are left out.
+      // PRESERVE_OFF=autoFixRefining
+      if ((!REFINING || !ruleOff('autoFixRefining')) && autoFixOn() && p.verdict.reasons?.length) {
+        const pinned = REFINING ? loadPins().map((x) => x?.block_id) : [];
+        try { p.verdict = await step('auto-fix', () => autoFix(p.verdict, { liveUrl: p.url, copyDir: p.stage, dir: path.join(p.siteDir, 'auto-fix'), log, savedPages: pages.map((q) => q.url), pinned })); }
         catch (e) { log('auto-fix skipped', String(e.message).slice(0, 200)); }
       }
     });
