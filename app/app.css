@@ -262,6 +262,7 @@ button.shot .noshot{color:transparent}  /* the spinner takes the place of the na
 .pins.suggested,.introbox .pins{list-style:none;padding-left:0}.pins.suggested li{position:relative;padding-left:34px}
 .pins.suggested li.intro{padding-left:0}.pins.suggested .kicker{display:block;color:var(--sub);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
 ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
+.choices{display:grid;gap:8px;margin:14px 0 4px}.choice{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:8px;cursor:pointer}.choice:has(input:checked){border-color:currentColor}.choice input{margin-top:3px}
 .draftbox h3+.opt{display:block;margin:0 0 6px}
 /* Page tabs above the preview, like a spreadsheet's (inner pages, Jeremy 2026-12-07). */
 .ptabs{display:flex;gap:2px;overflow-x:auto;padding:0 10px;margin-bottom:-1px;position:relative;z-index:1}

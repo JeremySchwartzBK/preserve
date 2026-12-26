@@ -53,6 +53,23 @@ const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eig
 const num = (n) => (n >= 0 && n < 10 ? NUM[n] : String(n));
 const count = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Prices (platform/schema-payments.sql) are kept in cents: $25, or $25.50.
+const usd = (cents) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const pay = () => store.pay?.() || { on: false };
+// What the Accept button says once Accept is paid for (checkout sketches, 2026-12-16).
+function acceptLabel(c) {
+  if (!pay().on) return 'Accept Preserve';
+  const q = store.acceptPrice(c), left = pay().left;
+  if (q.fromGift) return `Accept, using one of your ${num(pay().gifts)} free Preserves`;
+  if (q.fromBalance) return q.total ? `Accept for ${usd(q.total)}, using one of your ${num(left)} Preserves` : `Accept, using one of your ${num(left)} Preserves`;
+  return `Accept for ${usd(q.total)}`;
+}
+// Unaccept is offered for a day after Accept on a Preserve paid for (Jeremy, 2026-12-15).
+function unacceptUntil(c) {
+  if (!pay().on || !c.acceptedAt || !['card', 'balance'].includes(c.paidWith)) return null;
+  const until = new Date(new Date(c.acceptedAt).getTime() + pay().hours * 3600e3);
+  return until > new Date() ? until : null;
+}
 const planFull = () => { const n = store.plan().copies; return n === 1 ? 'Your plan provides for one Live Preserve, which is currently in use.' : `Your plan provides for ${count(n, 'Live Preserve')}, which are all currently in use.`; };
 // Dashboard thumbnails. The demo has pictures of its five test sites. A real Preserve shows its desktop still (made by
 // the runner for each version, platform/runner.mjs): the version in review, or the accepted one. Only a Live one's
@@ -155,13 +172,19 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger }) {
+// choices: [{ value, label, ok }], one picked (the first to start); the card then answers the picked value, or false.
+function confirmCard({ title, warn, body, points, choices, ok, cancel = 'Cancel', danger }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
     dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${warn ? `<p class="note">${esc(warn)}</p>` : ''}${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-      <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
+      ${choices ? `<div class="choices">${choices.map((c, i) => `<label class="choice"><input type="radio" name="pick" value="${esc(String(c.value))}"${i ? '' : ' checked'}> <span>${esc(c.label)}</span></label>`).join('')}</div>` : ''}
+      <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok" id="cdok">${esc(choices?.[0]?.ok || ok)}</button></div></form>`;
+    if (choices) dlg.querySelectorAll('[name=pick]').forEach((r, i) => (r.onchange = () => { $('#cdok').textContent = choices[i].ok || ok; }));
     dlg.returnValue = '';
-    dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+    dlg.onclose = () => {
+      const yes = dlg.returnValue === 'ok';
+      done(yes && choices ? choices[[...dlg.querySelectorAll('[name=pick]')].findIndex((r) => r.checked)]?.value ?? false : yes);
+      if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
     dlg.showModal();
   });
 }
@@ -298,7 +321,9 @@ function dashboard() {
 const active = (c) => (c.status === 'review' || c.status === 'processing' ? 1 : 0);
 function drawList() {
   const plan = store.plan();
-  $('#cap').textContent = plan.copies >= 100000 ? `${plural(store.liveCount(), 'Live Preserve')} · ${plan.name} plan` : `${store.liveCount()} of ${plan.copies} Live on your ${plan.name} plan`;
+  // Once Accept is paid for there are no plans: the count of Live ones, and any Preserves left from a pack.
+  $('#cap').textContent = pay().on ? `${plural(store.liveCount(), 'Live Preserve')}${pay().gifts ? ` · ${cap(count(pay().gifts, 'free Preserve'))} remaining` : ''}${pay().left ? ` · ${cap(count(pay().left, 'Preserve'))} remaining` : ''}`
+    : plan.copies >= 100000 ? `${plural(store.liveCount(), 'Live Preserve')} · ${plan.name} plan` : `${store.liveCount()} of ${plan.copies} Live on your ${plan.name} plan`;
   const q = dash.q.trim().toLowerCase();
   // Ready to review and in progress first, newest first: a Preserve just started used to sit below every one waiting for
   // review (Jeremy, 2026-12-09); then the rest, newest first.
@@ -1062,13 +1087,14 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>Accept Preserve</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>
         <div class="linkedit"><span>${esc(base.replace(/^https?:\/\//, ''))}</span><input id="nm" value="${esc(c.name)}" spellcheck="false" aria-label="Name in the link"><span>/</span></div></label>
       <div class="row"><button class="btn small" id="cl">Copy link</button><button class="btn small secondary" id="ce">Copy embed code</button><a class="btn small secondary" href="${esc(store.link(c))}" target="_blank" rel="noopener">View</a></div>
       <p class="fine">Old links keep working after a name change. Embed codes never change.</p>
+      ${unacceptUntil(c) ? `<p class="fine">Changed your mind? <button class="link" id="unacc">Unaccept</button> (until ${esc(unacceptUntil(c).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))})</p>` : ''}
       <h3>Start with Tour &amp; Team open</h3><p class="fine">Visitors see a “Take the design tour” button. Turn this on to show your tour stops and Team right away instead. On phones it always starts as the button.</p>
       <div class="stack tstart">${START_VIEWS.map(([k, t]) => `<label class="switch"><input type="checkbox" data-start="${k}" ${c.tourStart?.[k] === true ? 'checked' : ''}><span class="knob"></span><span>${t}</span></label>`).join('')}</div>
 `;
@@ -1123,6 +1149,7 @@ function panel(c, review) {
   P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast(p.meta?.intro ? 'Intro card saved' : 'Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
   on('#acc', () => oneAtATime(() => accept(id)));
+  on('#unacc', () => oneAtATime(() => unacceptCopy(id)));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));
   P.querySelectorAll('[data-showfont]').forEach((b) => (b.onclick = () => {
     const f = c.fonts.find((x) => x.id === b.dataset.showfont);
@@ -1283,12 +1310,31 @@ async function accept(id) {
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
   }
   const fix = toFix(store.copy(id));
+  // Paid for at Accept (platform/schema-payments.sql): the same card lists the price, and its button goes to Stripe's
+  // page. With a Preserve left from a pack and no pages to pay for, Accept takes one off the balance, no payment.
+  const q = pay().on ? store.acceptPrice(store.copy(id)) : null;
+  const lines = q && q.total ? [
+    q.fromBalance ? `Home page: one of your ${num(pay().left)} Preserves` : `Home page: ${usd(q.home)}`,
+    ...(q.pages ? [`${cap(count(q.pages, 'extra page'))}: ${q.free ? 'free with the launch special' : usd(q.pagesCents)}`] : []),
+    `Total: ${usd(q.total)}. Sales tax, if any, is added on the next step.`] : q?.fromGift ? [`This uses one of your ${num(pay().gifts)} free Preserves, extra pages included.`] : q?.fromBalance ? [`This uses one of your ${num(pay().left)} Preserves.`] : null;
+  // Paying by card: just this one, or a pack with this one in it (the rest go on the balance). Pages cost the same either way.
+  const packs = q?.total && !q.fromBalance ? pay().packs : [];
+  const choices = packs.length ? [{ value: 0, label: `Just this one: ${usd(q.total)}`, ok: `Pay ${usd(q.total)} and accept` },
+    ...packs.map((k) => { const t = k.cents + q.pagesCents; return { value: k.preserves,
+      label: `${cap(num(k.preserves))} Preserves for ${usd(k.cents)}${q.pagesCents ? `, plus ${usd(q.pagesCents)} for extra pages` : ''}: this one now, ${num(k.preserves - 1)} for later`,
+      ok: `Pay ${usd(t)} and accept` }; })] : undefined;
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
-  const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
+  const yes = await confirmCard({ choices, title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
     warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',
     body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Team, and custom link.',
-    ok: fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
-  if (!yes) { view.tab = 'check'; copyPage(id); return; }
+    points: lines || undefined,
+    ok: q?.total ? `Pay ${usd(q.total)} and accept` : fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
+  if (yes === false) { view.tab = 'check'; copyPage(id); return; }
+  if (q?.total) {
+    const err = await store.checkout(id, typeof yes === 'number' ? yes : 0);   // on to Stripe's page; back at ?paid= or ?unpaid= (paidArrival)
+    if (err) alert(err);
+    return;
+  }
   await store.approve(id, null);
   const c = store.copy(id);
   if (!c || c.status === 'review') return;   // the database said no (the reason was shown)
@@ -1296,6 +1342,46 @@ async function accept(id) {
   view.flash = c.status === 'archived'
     ? `Accepted. ${planFull()} This Preserve is currently Archived but can be made Live by Archiving a Live Preserve or by upgrading your plan.`
     : 'Accepted and Live. Your link and embed code are below. You can change the Tour and Team any time.';
+  copyPage(id);
+}
+
+// Unaccept (checkout sketches 4b and 4c): offline and off the Dashboard for good, money or the Preserve back.
+async function unacceptCopy(id) {
+  const c = store.copy(id);
+  if (!c || !unacceptUntil(c)) return;
+  const fromPack = c.paidWith === 'balance';
+  const yes = await confirmCard({ title: 'Unaccept this Preserve?', danger: true,
+    body: `It goes offline and leaves your Dashboard for good. ${fromPack ? 'You’ll get the Preserve back to use on another site, and anything you paid for its extra pages back on your card.' : 'We’ll refund what you paid to your card. It can take five to ten days to show.'}`,
+    ok: fromPack ? 'Unaccept' : 'Unaccept and refund', cancel: 'Keep it' });
+  if (!yes) return;
+  const r = await store.unaccept(id);
+  if (r.error) { alert(r.error); return; }
+  location.hash = '#/';
+  toast(r.refund ? `Unaccepted. ${usd(r.refund)} is on its way back to your card.` : r.back ? `Unaccepted. You have ${count(pay().left, 'Preserve')} remaining.` : 'Unaccepted.');
+}
+
+// Back from Stripe's page: ?paid=<purchase> (Stripe's notice may take a second or two) or ?unpaid=<purchase>.
+let paidReturn = null;
+(() => {
+  const q = new URLSearchParams(location.search), p = q.get('paid'), u = q.get('unpaid');
+  if (!p && !u) return;
+  paidReturn = p ? 'paid' : 'unpaid';
+  q.delete('paid'); q.delete('unpaid');
+  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+})();
+async function paidArrival(kind) {
+  const id = location.hash.startsWith('#/copy/') ? location.hash.split('/')[2] : null;
+  if (kind === 'unpaid') {
+    if (id) { view.flash = 'No payment was taken. Your Preserve is still ready to accept.'; copyPage(id); }
+    else { toast('No payment was taken.'); dashboard(); }
+    return;
+  }
+  if (!id) { toast('Payment received. Thank you!'); dashboard(); return; }
+  view.flash = 'Finishing up your payment...'; copyPage(id);
+  const done = await store.waitPaid(id);
+  view.tab = 'share';
+  view.flash = done ? 'Your Preserve is Live. Share it with a link or put it on your site. Within 24 hours you can still unaccept it.'
+    : 'Your payment went through, and we’re still finishing up. This page updates by itself in a minute.';
   copyPage(id);
 }
 
@@ -2172,6 +2258,7 @@ function route() {
     if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }
     return signIn();
   }
+  if (paidReturn) { const k = paidReturn; paidReturn = null; return paidArrival(k); }
   const go = startWaiting(true);
   if (go?.go) {
     // Taken off the shelf before anything else, so a second redraw (sign-in fires several) can't start it twice.
