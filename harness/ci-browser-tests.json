@@ -369,6 +369,7 @@
   {"name": "A first-screen picture sized by the picture itself keeps the note that sizes it", "file": "test-first-screen-own-sized.mjs", "secs": 20},
   {"name": "A capture stopped at its time limit says how far it had got", "file": "test-capture-progress.mjs", "secs": 5},
   {"name": "A shape block's drawing is left to the shape script, not given a table per width", "file": "test-width-sizes-shape.mjs", "secs": 20},
+  {"name": "Text sizes a site writes through its own variables follow the width", "file": "test-width-text-vars.mjs", "secs": 25},
   {"name": "Boxes made inside split text keep rules written with named values", "file": "test-own-css-split-boxes.mjs", "secs": 60},
   {"name": "Scripted, underline and SVG-stroke entrances play in the copy", "file": "test-reveal-scripted.mjs", "secs": 60},
   {"name": "Entrances a script sets up only as the page nears them are kept", "file": "test-reveal-late-hidden.mjs", "secs": 60},

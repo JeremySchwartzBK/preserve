@@ -5824,7 +5824,7 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars]) => {
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
@@ -5879,6 +5879,16 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal]) => {
     const o = {};
     const gm = e.style && e.style.length ? galMoves(e) : false;
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
+    // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
+    // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
+    // such a property is written on the part, the size, line height and letter spacing it gives are read as written
+    // values; the copy writes them on the part at each width, and what is inside it follows. Other platforms only.
+    // PRESERVE_OFF=widthTextVars
+    if (textVars && e.style && e.style.length) {
+      let tv = 0; for (let k = 0; k < e.style.length; k++) if (/^--.*(font-size|line-height|letter-spacing)/.test(e.style[k])) { tv = 1; break; }
+      if (tv) { const cs = getComputedStyle(e); for (const q of ['font-size', 'line-height', 'letter-spacing']) if (!(q in o)) o[q] = cs.getPropertyValue(q); }
+    }
     if (svg) for (const a of G) { const v = e.getAttribute(a); if (v != null && /\d/.test(v) && v.length < 4000) o['@' + a] = v; }
     if (cls) Object.assign(o, cls);
     if (!Object.keys(o).length && !e.__pvWs) continue;
@@ -6145,7 +6155,7 @@ export async function widthSizes(page, prof) {
   // on every five seconds, so each width visited found it somewhere else, "translateX(-2790px)" was written down for
   // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
   // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn')]);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars')]);
   const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
@@ -6230,7 +6240,7 @@ export async function widthSizes(page, prof) {
     if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
     (fixed[id] ||= {})[p] = base; putBack++;
   }
-  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
   // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
   // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
   // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
