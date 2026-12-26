@@ -369,3 +369,14 @@ label.check input{width:auto;margin:3px 0 0;flex:none}
 /* Below 861 the panel already sits under the Preserve, so hiding it gave nothing (Jeremy, 2026-12-22): no button, and a
    panel hidden on a wider window shows again here. */
 @media (max-width:860px){#expand{display:none}.split.wide{grid-template-columns:1fr}.split.wide .side{display:block}}
+/* Brand and Tour CTA as review steps (Jeremy, 2026-12-26): the Settings forms, stacked for the narrow panel. */
+.brandstep .brandgrid { grid-template-columns: 1fr; gap: 16px; margin-top: 12px; }
+.brandstep .breader { margin: 10px 0 0; padding: 12px; } .brandstep .breader .row { flex-wrap: wrap; } .brandstep .breader input { max-width: none; min-width: 0; }
+.brandstep .bslot { grid-template-columns: minmax(0, 1fr) 40px 84px; gap: 8px; }
+.brandstep .bslot.bshape, .brandstep .bslot.bicon { grid-template-columns: 1fr; }
+.brandstep .bslot.bfont { grid-template-columns: 1fr; }
+.brandstep .brandpreview { padding: 14px; }
+.brandstep > .row, .ctastep > .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ctastep .ctaset { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; } .ctastep input { width: 100%; box-sizing: border-box; margin: 0; }
+.ctastep .fine { margin: 8px 0 0; }
+.brandstep .breader .row { flex-direction: column; align-items: stretch; } .brandstep .breader .row .btn { align-self: flex-start; }

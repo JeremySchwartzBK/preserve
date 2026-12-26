@@ -330,6 +330,10 @@ const AREA_BRIDGE = `<script id="preserve-area">(function(){var __name=function(
 // (without it the script stopped at its first call in production, 2026-12-18); tests slice the source between 'function areaBridge()' and
 // 'const AREA_BRIDGE', so keep comments out of that gap.
 
+// The review panel's Brand step (Jeremy, 2026-12-26): on a review link shown as visitors see it, the app may send the
+// brand colors being picked, and they are tried on the Tour here, after the applied brand. Only the parent page may
+// send them; they are a style sheet and nothing else. "open" opens the Tour once, so its panel is there to see.
+const BRAND_PREVIEW = `<script id="preserve-brand-preview">(function(){if(window.top===window)return;var s=null,tries=0;function open(){var p=document.querySelector('.pt-pill');if(p){if(!document.querySelector('.pt-panel'))p.click()}else if(tries++<20)setTimeout(open,150)}addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.type!=='preserve-brand-preview')return;if(!s){s=document.createElement('style');s.id='preserve-brand-try'}document.body.appendChild(s);s.textContent=typeof m.css==='string'?m.css.slice(0,20000):'';if(m.open)open()})})()</script>`;
 const REVIEW_BRIDGE = `<script id="preserve-review">(function(){var on=false,P=window.parent,layer=null,box=null,COL={issue:'#e5484d',tour:'#111',credit:'#b07d10',finding:'#6e56cf','finding-done':'#8b8d98','tour-draft':'#8b8d98'};function lum(r,g,b){return(r*299+g*587+b*114)/1000}var cv=null;function dark(dot){var r=dot.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,st=document.elementsFromPoint(x,y);for(var i=0;i<st.length;i++){var e=st[i];if(e.className==='preserve-pin'||e===layer||(layer&&layer.contains(e)))continue;if(e.tagName==='IMG'||e.tagName==='VIDEO'){var w=e.naturalWidth||e.videoWidth,h=e.naturalHeight||e.videoHeight;if(w&&h){try{var q=e.getBoundingClientRect();cv=cv||document.createElement('canvas');cv.width=cv.height=1;var cx=cv.getContext('2d');cx.drawImage(e,Math.max(0,Math.min(w-1,(x-q.left)/q.width*w)),Math.max(0,Math.min(h-1,(y-q.top)/q.height*h)),1,1,0,0,1,1);var px=cx.getImageData(0,0,1,1).data;if(px[3]>128)return lum(px[0],px[1],px[2])<110}catch(err){}}}for(var a=e;a&&a!==document.documentElement;a=a.parentElement){var c=getComputedStyle(a).backgroundColor,m=c&&c.match(/[0-9.]+/g);if(m&&(m.length<4||+m[3]>.5))return lum(+m[0],+m[1],+m[2])<110}return false}return false}
 function blk(e){return e&&e.closest&&(e.closest('[id^="block-"],.sqs-block,[data-block-id],section[data-section-id]')||e.closest('header,footer')||document.body)}
 function idOf(b){if(b===document.body)return 'el:body';if(/^(HEADER|FOOTER)$/.test(b.tagName)&&!b.id)return 'el:'+b.tagName.toLowerCase();var own=/^yui_/.test(b.id||'')?'':b.id;return own||b.getAttribute('data-block-id')||(b.getAttribute('data-section-id')?'section:'+b.getAttribute('data-section-id'):b.id)}
@@ -553,7 +557,7 @@ async function serveCopy(req, env, ctx, id, rest) {
     }
     const hasTour = tour && ((tour.spots || []).length || (tour.credits || []).length);
     if (file.endsWith('.html') || hasTour || fontCss) {
-      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + pageLinks);
+      const html = beforeBodyEnd(body, reviewFonts + fontCss + (hasTour ? tourTags(tour) : '') + brand + (file.endsWith('.html') ? FRAME_SCALE : '') + (reviewLink && file.endsWith('.html') ? BRAND_PREVIEW : '') + pageLinks);
       return new Response(html, { headers: h });
     }
   }

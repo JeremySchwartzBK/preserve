@@ -5,6 +5,7 @@ import { store, PLANS } from './store.js';
 import { GOOGLE, HOME } from './config.js';
 import { spotMessage, pageMessage, groupMessage, HIDDEN } from './review-messages.js';
 import { shell as frameShell, FRAMES, LINE_COLORS, CORNERS } from './embed-frame.js';
+import { brandColorCss } from './brand-css.js';
 if (!store.real) window.__store = store;   // demo mode only: browser tests read the demo's Preserves
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -155,14 +156,13 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-// raw: resolve with the button pressed ('ok' or 'cancel'), or '' when the card is closed with Esc.
-function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger, raw }) {
+function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
     dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${warn ? `<p class="note">${esc(warn)}</p>` : ''}${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
     dlg.returnValue = '';
-    dlg.onclose = () => { done(raw ? dlg.returnValue : dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+    dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
     dlg.showModal();
   });
 }
@@ -563,7 +563,14 @@ function copyPage(id) {
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
   const review = c.status === 'review';
-  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'], ['talent', 'Team']] : [];
+  // Brand and Tour CTA are studio settings, so they are steps only until the studio has applied them (Jeremy,
+  // 2026-12-26): after the Tour, so the picks are seen on the Tour just made, and before Team. On the Preserve where they
+  // are applied, they stay until it is left, so a step doesn't vanish while it is being used.
+  if (review && store.brandReady?.() && !store.brand?.()?.applied) view.brandStep = id;
+  if (review && store.studioCtaReady?.() && !store.studioCta?.()) view.ctaStep = id;
+  const steps = review ? [...(fontsShown(c).length ? [['fonts', 'Fonts']] : []), ['check', 'Look and Feel'], ['tour', 'Tour'],
+    ...(view.brandStep === id ? [['brand', 'Brand']] : []), ...(view.ctaStep === id ? [['cta', 'Tour CTA']] : []), ['talent', 'Team']] : [];
+  view.steps = steps.map(([k]) => k);
   const tabs = review ? steps.map(([k, l], i) => [k, `${i + 1}. ${l}`])
     // Accepted: the captured page can never change again (Jeremy, 2026-10-28), so there is no issue reporting here;
     // only the Tour, Team, link name and Live/Archived stay editable.
@@ -572,7 +579,9 @@ function copyPage(id) {
   // Otherwise, after a refinement, it goes straight to its results on Look and Feel (Jeremy, 2026-12-09).
   if (!tabs.some((t) => t[0] === view.tab)) view.tab = review && fontsNeedAnswer(c) ? 'fonts' : review && c.lastRoundAt ? 'check' : tabs[0][0];
   const pg = pageNow(c);
-  const key = `${id}|${pg?.id || ''}|${view.layout}`;
+  // The Brand step shows the page as visitors see it, Tour included, so the picks can be tried on it.
+  const asVisitor = review && view.tab === 'brand';
+  const key = `${id}|${pg?.id || ''}|${view.layout}|${asVisitor ? 'v' : ''}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
   if (review && store.reviewToken && !(view.reviewToken?.id === id && Date.now() - view.reviewToken.at < 6 * 3600e3)) {
     const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null };
@@ -581,7 +590,7 @@ function copyPage(id) {
   }
   if (view.frameKey !== key || !$('#fr')) {
     view.frameKey = key;
-    const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}`;
+    const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}${asVisitor ? '&visitor' : ''}`;
     // The desktop frame shrinks a 1440-wide page to fit, which on rare designs makes a hairline appear or vanish
     // (Air Skydiving Club, 1 of 58 test sites, 2026-12-03; the live site does the same when shrunk). "View full size"
     // shows the same page, same link, in its own tab at full size so the person can double-check (Jeremy, 2026-12-03),
@@ -604,6 +613,7 @@ function copyPage(id) {
     $('#expand').onclick = () => { view.wide = !view.wide; $('.split').classList.toggle('wide', view.wide); copyPage(id); fitFrame(); };
     fitFrame();
     window.onmessage = (m) => onFrameMessage(m, id);
+    if (asVisitor) $('#fr').addEventListener('load', () => previewBrandInFrame(brandDraft, true));
     $('#morebtn').onclick = () => { $('#more').hidden = !$('#more').hidden; };
     $('#del').onclick = async () => { $('#more').hidden = true; if (await confirmDelete()) { await store.remove(id); location.hash = '#/'; } };
   } else {
@@ -989,6 +999,12 @@ const WITH_TEAM = 'Our team is working on this Preserve, and will email you with
 const refinedGroups = (c, rf) => [['Appear fixed', rf.fixed], ['Do not appear fixed', rf.notFixed]].filter(([, l]) => l.length)
   .map(([t, l]) => `<p class="fgroup"><b>${t}</b></p><ol class="pins findings refined">${l.map((p) => refinedItem(c, p)).join('')}</ol>`).join('');
 
+// The button at the foot of a step leads to the step after it, whichever steps this Preserve has.
+function nextButton(tab) {
+  const k = view.steps?.[view.steps.indexOf(tab) + 1];
+  const label = { brand: 'Next: Brand', cta: 'Next: Tour CTA', talent: 'Next: Add Your Team' }[k];
+  return label ? `<button class="btn wide" data-t2="${k}">${label}</button>` : '';
+}
 function panel(c, review) {
   const id = c.id, P = $('#panel');
   const flash = view.flash ? `<p class="note ok">${view.flash}</p>` : '';
@@ -1061,13 +1077,19 @@ function panel(c, review) {
     P.innerHTML = `${flash}<h2>Guided Tour <span class="opt">optional</span></h2><p class="fgroup">Create a tour through your Preserve by directing visitors to components that reflect your strategic, creative, or technical work.</p>
       ${lost ? `<p class="note">${cap(count(lost, 'stop'))} no longer ${lost === 1 ? 'lands' : 'land'} on the page. Move ${lost === 1 ? 'it' : 'them'} below.</p>` : ''}
       ${tourBody(c)}
-      ${brandLink(c)}
-      ${ctaSection(true)}
-      ${review ? '<div class="stack"><button class="btn wide" data-t2="talent">Next: Add Your Team</button></div>' : ''}`;
+      ${review && view.brandStep === c.id ? '' : brandLink(c)}
+      ${review && view.ctaStep === c.id ? '' : ctaSection(true)}
+      ${review ? `<div class="stack">${nextButton('tour')}</div>` : ''}`;
     if (keepCta) { const el = $('#' + keepCta.id); if (el) { el.value = keepCta.v; el.focus(); try { el.setSelectionRange(keepCta.s, keepCta.s); } catch {} } }
     wireStudioCta(() => keepTyping(() => copyPage(c.id)));
     wireDraft(c);
     wireTourPath(c);
+  } else if (view.tab === 'brand') {
+    P.innerHTML = `${flash}${brandSection(true)}<div class="stack">${nextButton('brand')}</div>`;
+    wireBrand(() => keepTyping(() => copyPage(c.id)));
+  } else if (view.tab === 'cta') {
+    P.innerHTML = `${flash}${ctaSection(true, true)}<div class="stack">${nextButton('cta')}</div>`;
+    wireStudioCta(() => keepTyping(() => copyPage(c.id)));
   } else if (view.tab === 'talent') {
     // Two kinds of Talent (Jeremy, 2026-11-18): people (individuals, agencies) and tools (Squarespace, Claude, ...).
     // The toggle picks which list is being edited; entries made before it have no type and count as people.
@@ -1296,22 +1318,6 @@ async function accept(id) {
   if (c0 && adobeReal(c0) && usesAdobe(c0) && store.adobe?.()?.state !== 'checking') {
     const connect = await confirmCard({ title: 'Connect Adobe Fonts?', body: 'Your Preserve shows your Adobe fonts while you review. Unless you connect your Adobe Creative Cloud account, visitors will see a substitute for them.', ok: 'Connect Adobe Fonts', cancel: 'Accept with substitutes' });
     if (connect) { view.tab = 'fonts'; copyPage(id); adobeCard(c0); return; }
-  }
-  // Branding and a Tour CTA, once (Jeremy, 2026-12-25): a studio that has applied neither, or one of them, hears that it
-  // can, just before the card that says the Preserve can't be changed. Both are studio settings, so the card says they
-  // can still be added after accepting. Once the studio picks "Skip for now" it never shows again ("Stop after skip").
-  if (store.acceptPromptDue?.()) {
-    const noBrand = !!store.brandReady?.() && !store.brand?.()?.applied, noCta = !!store.studioCtaReady?.() && !store.studioCta?.();
-    if (noBrand || noCta) {
-      const what = noBrand && noCta ? 'your brand and a Tour CTA' : noBrand ? 'your brand' : 'a Tour CTA';
-      const pick = await confirmCard({ raw: true, title: `Add ${what}?`,
-        body: `You haven’t set ${what} yet. You can add ${noBrand && noCta ? 'both' : 'it'} before or after you accept, and ${noBrand && noCta ? 'they apply' : 'it applies'} to all your Preserves.`,
-        points: [noBrand && 'Your brand: your colors, fonts and icon on the Tour, in place of the standard look.', noCta && 'A Tour CTA: a button on the last stop of every Tour, such as “Book a call”.'].filter(Boolean),
-        ok: 'Set it up', cancel: 'Skip for now' });
-      if (pick === 'ok') { location.hash = `#/settings/${noBrand ? 'brand' : 'cta'}/${id}`; return; }
-      if (pick !== 'cancel') return;   // closed with Esc: nothing chosen, nothing accepted
-      await store.skipAcceptPrompt?.();
-    }
   }
   const fix = toFix(store.copy(id));
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
@@ -1661,13 +1667,21 @@ function iconSlot(b, ar) {
   return `<div class="bslot bicon"><span><b>Tour button icon</b><small>On the “Take the design tour” button</small></span>
     ${ch.length ? `<div class="bicons"><button type="button" class="bicn bicn-none${b.icon ? '' : ' on'}" data-bicon="" aria-pressed="${!b.icon}">None</button>${ch.map(img).join('')}</div>` : '<small class="bicnhint">Import your brand to use your site’s icon here.</small>'}</div>`;
 }
-function brandSection() {
+// The Brand step's picks, tried on the Tour in the review frame (the viewer's brand preview script takes them from
+// this page only). The Tour opens the first time, so its panel and button are there to see.
+function previewBrandInFrame(b, open) {
+  const w = view.tab === 'brand' && $('#fr')?.contentWindow;
+  if (w) w.postMessage({ type: 'preserve-brand-preview', css: brandColorCss(b || { ...BRAND_DEFAULT, ...(store.brand() || {}) }), open: !!open }, store.view);
+}
+function brandSection(inReview) {
   if (!store.brandReady?.()) return '';
   const b = brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   const ar = store.brandAudit?.()?.state === 'done' ? store.brandAudit().result : null;
   const found = (k) => { const f = auditFound(ar, k); return f.length ? `<span class="bfound">${f.map((c) => `<button class="bchip${c === b[k] ? ' on' : ''}" data-bpick="${k}" data-v="${c}" style="background:${c}" title="${c}" aria-label="Use ${c}"></button>`).join('')}</span>` : ''; };
-  return `<section class="card setbox" id="brand"><h2>Branding</h2>
-    <p class="sub">Customize visitor Tours with your brand elements.</p>
+  // In review it is a step of its own (Jeremy, 2026-12-26), shown until a brand is applied, and plainly optional.
+  const changed = !brandMatches(b, { ...BRAND_DEFAULT, fonts: {} });
+  return `<section class="${inReview ? 'brandstep' : 'card setbox'}" id="brand"><h2>${inReview ? 'Tour Brand <span class="opt">optional</span>' : 'Branding'}</h2>
+    <p class="${inReview ? 'fgroup' : 'sub'}">${inReview ? 'Use your own colors, fonts, button shape and icon on your Tours. Colors and button shape show on this Preserve’s Tour as you pick them; fonts and icon show once you apply. Applying uses them on all your Preserves, and you can change them any time in Settings.' : 'Customize visitor Tours with your brand elements.'}</p>
     ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
@@ -1676,7 +1690,7 @@ function brandSection() {
       ${iconSlot(b, ar)}
       ${fontSection(b, ar)}
     </div><div class="brandpreview" id="bpv">${brandPreview(b)}</div></div>
-    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button><button class="btn small secondary" id="bdefault">Apply default styling</button></div></section>`;
+    <div class="row"><button class="btn small" id="bapply">Apply brand to all Preserves</button>${inReview ? (changed ? '<button class="btn small secondary" id="breset">Reset defaults</button>' : '') : '<button class="btn small secondary" id="bdefault">Apply default styling</button>'}</div></section>`;
 }
 // A brand's fonts as they can be saved: a free font needs a name, the studio's own files its word on the rights.
 function brandFontProblem(f) {
@@ -1710,14 +1724,15 @@ async function saveBrandNow() {
 }
 const saveBrandSoon = () => { clearTimeout(brandTimer); brandTimer = setTimeout(() => { brandSaving = brandSaving.then(saveBrandNow, saveBrandNow); }, 500); };
 const saveBrandAll = () => { clearTimeout(brandTimer); return (brandSaving = brandSaving.then(saveBrandNow, saveBrandNow)); };
-function wireBrand() {
+function wireBrand(again = settingsPage) {
   const box = $('#brand'); if (!box) return;
   const cur = () => brandDraft || { ...BRAND_DEFAULT, ...(store.brand() || {}) };
   // A box's change lands as it loses focus, before the click that took the focus elsewhere has put it in the next box:
   // redrawn at once, that next box was gone and the click with it. Drawn a moment later, the next box keeps the cursor.
-  const redraw = () => setTimeout(() => { const y = scrollY; settingsPage(); scrollTo(0, y); });
+  const redraw = () => setTimeout(() => { const y = scrollY, py = $('#panel')?.scrollTop; again(); scrollTo(0, y); if (py != null && $('#panel')) $('#panel').scrollTop = py; });
   const set = (k, v, again) => {
     brandDraft = { ...cur(), [k]: v }; saveBrandSoon();
+    previewBrandInFrame(brandDraft);
     if (again) return redraw();
     $('#bpv').innerHTML = brandPreview(brandDraft);
   };
@@ -1790,6 +1805,7 @@ function wireBrand() {
     if (err) return toast(err);
     brandDraft = null; toast('Brand applied. Visitors see it on all your Preserves within a few minutes.'); redraw();
   };
+  if ($('#breset')) $('#breset').onclick = () => { brandDraft = { ...BRAND_DEFAULT, fonts: {}, icon: null }; saveBrandSoon(); previewBrandInFrame(brandDraft); redraw(); };
   if ($('#bdefault')) $('#bdefault').onclick = async () => {
     await saveBrandAll();
     const err = await store.applyBrand(false);
@@ -1816,21 +1832,21 @@ function brandLink(c) {
 }
 // One Tour CTA for the whole studio (Jeremy, 2026-12-15: a CTA set on one Preserve that outlived Settings changes was
 // too much to keep track of). The Tour tab of every Preserve shows the same fields and buttons as Settings.
-function ctaSection(inTour) {
+function ctaSection(inTour, asStep) {
   if (!store.studioCtaReady?.()) return '';
   const d = ctaSetDraft || store.studioCtaDraft?.() || { label: '', url: '' }, ap = store.studioCta();
   // On the Tour tab it starts folded to a preview of the button (Jeremy, 2026-12-17: less busy, but still noticeable).
   // A CTA saved but not yet applied stays open, so it isn't lost behind "Add".
-  if (inTour && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
+  if (inTour && !asStep && !view.ctaOpen && !ctaSetDraft && (ap || !(d.label || d.url))) return `<section class="ctabox sum" id="ctasum"><div class="row spread"><h3>Tour CTA <span class="opt">optional</span></h3><button class="btn small secondary" id="ctaedit">${ap ? 'Edit' : 'Add'}</button></div>
     <p class="fine">The button on the last stop of all your Tours${ap ? '' : ', such as “Book a call” linking to your contact page'}.</p>
     ${ap ? `<span class="ctaprev">${esc(ap.label || 'Get in touch')} ${ic('arrow', 12)}</span>${ap.url ? `<p class="fine ctalink">Links to <a href="${esc(ap.url)}" target="_blank" rel="noopener">${esc(ap.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a></p>` : ''}` : ''}</section>`;
-  const head = inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
-  return `<section class="${inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
+  const head = asStep ? '<h2>Tour CTA <span class="opt">optional</span></h2>' : inTour ? '<h3>Tour CTA <span class="opt">optional</span></h3>' : '<h2>Tour CTA</h2>';
+  return `<section class="${asStep ? 'ctastep' : inTour ? 'ctabox' : 'card setbox'}" id="cta">${head}
     <p class="${inTour ? 'fine' : 'sub'}">The last stop of your Tours can include a call to action, such as “Book a call” (linking to your contact page) or “See more work” (linking to your portfolio page).</p>
     <div class="ctaset"><input id="scl" maxlength="24" placeholder="Button text" value="${esc(d.label || '')}" aria-label="Button text">
       <input id="scu" placeholder="Link" value="${esc(d.url || '')}" aria-label="Link"></div>
     <div class="row"><button class="btn small" id="scapply">Apply CTA to all Preserves</button>${ap || d.label || d.url ? '<button class="btn small secondary" id="scclear">Clear</button>' : ''}</div>
-    ${inTour ? '<p class="fine">This CTA is the same on all your Preserves.</p>' : ''}</section>`;
+    ${inTour ? `<p class="fine">This CTA is the same on all your Preserves.${asStep ? ' Once it’s set, you can change it on the Tour tab or in Settings.' : ''}</p>` : ''}</section>`;
 }
 async function saveCtaSetNow() {
   const d = ctaSetDraft;
@@ -1938,8 +1954,8 @@ function boxKey(el) {
   const a = [...el.attributes].find((x) => x.name.startsWith('data-'));
   return a ? `${el.tagName.toLowerCase()}[${a.name}="${a.value.replace(/["\\]/g, '\\$&')}"]` : null;
 }
-// Opened from a Preserve's "Style the Tour with your brand" (#/settings/brand/<id>), or from the prompt before Accept
-// (#/settings/brand/<id> or #/settings/cta/<id>): it goes straight to that section, and Back returns to that Preserve.
+// Opened from a Preserve (#/settings/brand/<id>, #/settings/cta/<id>): it goes straight to that section, and Back
+// returns to that Preserve.
 let brandJumped = null;
 function drawSettings() {
   const jump = /^#\/settings\/(brand|cta)\/([a-z0-9]+)$/.exec(location.hash) || [], cur = store.plan(), from = jump[2];

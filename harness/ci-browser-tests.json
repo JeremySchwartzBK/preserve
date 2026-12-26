@@ -1,5 +1,5 @@
 [
-  {"name": "The prompt before Accept names a missing brand or Tour CTA, opens Settings, and stops after one skip", "file": "test-app-accept-prompt.mjs", "secs": 40},
+  {"name": "Brand and Tour CTA are review steps until the studio applies them, between Tour and Team", "file": "test-app-review-steps.mjs", "secs": 45},
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 90},
   {"name": "The press recorder gives up on a tab that stops answering, and the layout is taken again without presses", "file": "test-interact-frozen.mjs", "secs": 70},
   {"name": "A header that swaps one class for another on scroll gets both switches in the copy", "file": "test-header-scroll-swap.mjs", "secs": 5},

@@ -62,6 +62,9 @@ jobs:
       - name: Brand fonts
         working-directory: platform
         run: node test-brand-fonts.mjs
+      - name: Brand preview in review matches the Tour's brand
+        working-directory: platform
+        run: node test-brand-preview.mjs
       - name: How many runners to start
         working-directory: platform/host
         run: node test-scale.mjs

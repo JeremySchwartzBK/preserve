@@ -29,4 +29,3 @@ schema-email-start.sql
 schema-email-start-adobe.sql
 schema-refine-email.sql
 schema-embed-default.sql
-schema-accept-prompt.sql
