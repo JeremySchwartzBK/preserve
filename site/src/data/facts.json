@@ -1,9 +1,11 @@
 {
-  "_about": "Facts used across the website. Change one here and every page and article that uses it changes at the next build. In page text write {{name}}, for example {{priceOne}}. Prices set by Jeremy 2026-12-26: $25 for the first page, $5 per extra page. bundleOffered hides the bundle until he decides on packs.",
+  "_about": "Facts used across the website. Change one here and every page and article that uses it changes at the next build. In page text write {{name}}, for example {{priceOne}}. Prices and packs set by Jeremy 2026-12-26: one $25, five $100, 10 $150; extra pages $5 each, no pack discount.",
   "pricesAreDraft": false,
   "priceOne": "$25",
-  "bundleFiveCount": "five",
-  "priceBundleFive": "$200",
+  "packFiveCount": "five",
+  "pricePackFive": "$100",
+  "packTenCount": "10",
+  "pricePackTen": "$150",
   "priceExtraPage": "$5",
   "extraPagesMax": "five",
   "refinementsMax": "20",
@@ -11,6 +13,5 @@
   "captureTime": "30 to 90 minutes",
   "unacceptedKept": "six months",
   "appUrl": "https://app.preserve.studio",
-  "contactEmailShown": false,
-  "bundleOffered": false
+  "contactEmailShown": false
 }
