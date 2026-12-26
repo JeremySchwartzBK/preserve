@@ -2767,8 +2767,11 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
       if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
     if (!e) continue;
     // (At any depth: the start variant may hold the part at another depth than its own.)
-    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.split(/\s+/)[0];
-      const cls = k && up.find((c) => c.split(/\s+/)[0] === k); if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.trim().split(/\s+/)[0];
+      // (A class list written over several lines begins with white space, and its "first name" read as nothing:
+      // the holder was then given an empty class list. DLG International's dark banner was saved as its pale
+      // loading shimmer and Augustink's logo link lost its place in the header, Shopify round 5, 2026-12-26.)
+      const cls = k ? up.find((c) => c.trim().split(/\s+/)[0] === k) : null; if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
@@ -3830,7 +3833,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3911,6 +3914,12 @@ export async function scrollDirection(page) {
       const up2 = await during(() => go(D - 100, D - 400));
       const dn2 = await during(() => go(D - 400, D - 100));
       els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+      // The longer way ends a step short of where it began; the passes below take the page to stand where the first
+      // pass left it. From a step short their step up moved nothing, their step down hid the bar that the way back had
+      // just hidden, and every part read as unchanged both ways: Tote Label's phone top bar, which the first pass had
+      // read rightly, was dropped, and in the copy it stayed showing all the way down the page (round 5,
+      // 2026-12-25). The page is taken back down that last step. PRESERVE_OFF=dirBackToDepth
+      if (back) { await go(D - 100, D); await wait(350); }
     }
     // A part still as it was after the long way down that changed on the step down just made: the site did not take
     // the first run as "going down" (SoccerMaxx's header stays through a fast run of scroll steps and leaves on the
@@ -3987,7 +3996,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth')]);
   return r;
 }
 
@@ -4108,7 +4117,12 @@ export async function headerScroll(page) {
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
-  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`) };
+  // When nothing is kept, what was looked at is noted with the result, so a top bar lost in a copy can be traced from
+  // the capture's record alone (Kidznbaby's phone bar, twice running, kept by this recorder when run by itself).
+  let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
+    return { root: (h.tagName + '#' + h.id + '.' + String(h.className)).slice(0, 90), box: [Math.round(r.top), Math.round(r.width), Math.round(r.height)], parts: h.querySelectorAll('*').length, backDiffers: nb, gone: ng, found: nf, seen: nt, y: Math.round(scrollY), lock: getComputedStyle(document.documentElement).overflowY + '/' + getComputedStyle(document.body).overflowY }; },
+    [top.filter((c0, i) => c0 && back[i] && cls(back[i]) !== cls(c0)).length, top.filter((c0, i) => c0 && steps.some(([, st]) => !st[i])).length, found.length, tok.length]).catch(() => undefined);
+  return { header: true, marks: marks.map(([, c, y]) => `${c}@${y}`), ...(why ? { why } : {}) };
 }
 
 // Navigation that follows the scroll, and links within the page that glide rather than jump (ilovecreatives, manual
