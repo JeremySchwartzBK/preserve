@@ -2210,10 +2210,14 @@ addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(set)},{passiv
 })();</script>`;
 
 // Films a loader plays only while they are in the window (capture.mjs fillEmptiedVideos, data-pv-vio): each plays,
-// silently, while a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+// silently, once a quarter of it shows, and stops when it leaves. Not on Squarespace copies (capture marks none there).
+// "Leaves" is the whole of it: one that plays goes on while any of it shows. A first-screen film (airconhireaus.com.au,
+// Webflow clean test, 2026-12-26) stopped in the copy as soon as under a quarter of it was left in the window, while
+// the live one's last strip went on playing under the next part, and the copy was held as frozen there.
+// window.__pvVioQuarterStop = true: stops under a quarter, as before.
 export const VIO_SCRIPT = `<script id="preserve-vio">(function(){
 var v=[].slice.call(document.querySelectorAll('video[data-pv-vio]'));if(!v.length||!window.IntersectionObserver)return;
-var io=new IntersectionObserver(function(es){es.forEach(function(e){var x=e.target;try{if(e.isIntersecting){x.muted=true;var p=x.play();if(p&&p.catch)p.catch(function(){})}else x.pause()}catch(_){}})},{threshold:0.25});
+var old=!!window.__pvVioQuarterStop;var io=new IntersectionObserver(function(es){es.forEach(function(e){var x=e.target;try{if(old?e.isIntersecting:e.intersectionRatio>=0.25){x.muted=true;var p=x.play();if(p&&p.catch)p.catch(function(){})}else if(old||!e.isIntersecting)x.pause()}catch(_){}})},{threshold:old?0.25:[0,0.25]});
 v.forEach(function(x){x.muted=true;io.observe(x)});
 })();</script>`;
 
