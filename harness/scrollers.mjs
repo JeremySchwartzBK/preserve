@@ -189,8 +189,13 @@ export function pressSize({ dx, w, step, end }) {
 // a sign-up pop-up already marked as one still covered the whole window on Cranks & Coffee, Weingut Fuerst and
 // SoccerMaxx, every drag landed on it, and rows that drag with the mouse on the live store were saved as not draggable
 // (Shopify round 2, 2026-12-10). Hidden, not removed from the layout, so nothing on the page moves.
+// (And everything inside one, as for the recorded presses: an email app's pop-up writes "visibility: visible" on its own
+// parts, so with only its pinned holder marked and made unseen the form inside still filled the window and took the
+// mouse. Every drag try on Vino Disco's product pictures landed on it and the copy's pictures could not be dragged
+// where the live store's can (drag-lost, 2026-12-26; the holder alone is marked since the app's forms in the page stay).
+// Other platforms. PRESERVE_OFF=passHidesInside)
 export async function recordScrollers(page, opts = {}) {
-  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-scroll-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
+  await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-scroll-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, (otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(',')).catch(() => {});
   try { return await recordScrollersIn(page, opts); } finally { await page.evaluate(() => document.getElementById('pv-scroll-pass')?.remove()).catch(() => {}); }
 }
 // A row is left where the recorder found it. A theme that moves a product card's own picture row on by one as the
