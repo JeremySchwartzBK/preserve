@@ -483,7 +483,9 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
       // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
       const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
-      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir };
+      // (And whether it holds any part recorded as turning with the scroll's direction, wherever it sits.)
+      const dirAny = await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false);
+      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir, dirAny };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -635,7 +637,9 @@ export function compareBehavior(live, copy, layout) {
   // going up) reads as "any" above, so a copy that keeps it showing all the way down passed: Tote Label's phone copy,
   // whose recorder had dropped the bar's turn, showed its logo and menu over every screen and nothing was found
   // (Shopify round 5, seen by eye 2026-12-25). Two screens down, after the same jump on both sides, the live page
-  // holds no bar and the copy does. PRESERVE_OFF=topBarStaysDown
-  else if (otherPlatform() && !ruleOff('topBarStays') && !ruleOff('topBarStaysDown') && live.top && live.top.tall && live.top.any && live.top.down === false && copy.top?.held && copy.top.down && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window two screens down the copy, where the live page has taken its bar away` });
+  // holds no bar and the copy does. Not where the copy holds a part recorded as turning with the scroll's direction:
+  // such a bar answers the way the page is scrolled, and after this one jump the copy's can still show where the live
+  // one has gone, though under a wheel both hide alike (Hikeep, round 5). PRESERVE_OFF=topBarStaysDown
+  else if (otherPlatform() && !ruleOff('topBarStays') && !ruleOff('topBarStaysDown') && live.top && live.top.tall && live.top.any && live.top.down === false && copy.top?.held && copy.top.down && copy.top.tall && !copy.top.dirAny) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window two screens down the copy, where the live page has taken its bar away` });
   return lost;
 }
