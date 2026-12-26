@@ -59,8 +59,8 @@ export function auditEmail(row, { beta = PRIVATE_BETA } = {}) {
   const n = (k) => Number(c[k] || 0);
   const match = n('intact') + n('small_changes'), redesigned = n('redesigned'), gone = n('gone'), unclear = n('unclear');
   const total = match + redesigned + gone + unclear, compared = total - unclear, lost = redesigned + gone;
-  const subject = compared ? `Your portfolio audit: ${num(match)} of ${num(compared)} client sites still look like your work` : 'Your portfolio audit is ready';
-  const blocks = [`We checked the ${total === 1 ? 'one client site' : `${num(total)} client sites`} in your portfolio (${hostOf(row.portfolio)}) against the pictures in your case studies.`];
+  const subject = compared ? `Your portfolio audit: ${num(match)} of ${num(compared)} live sites still look like the screenshots of your work` : 'Your portfolio audit is ready';
+  const blocks = [`We compared the ${total === 1 ? 'one live client site' : `${num(total)} live client sites`} in your portfolio (${hostOf(row.portfolio)}) with the screenshots of your work.`];
   if (lost) {
     const parts = [];
     if (redesigned) parts.push(`${num(redesigned)} ${redesigned === 1 ? 'has' : 'have'} already been redesigned`);
@@ -72,7 +72,7 @@ export function auditEmail(row, { beta = PRIVATE_BETA } = {}) {
   if (row.other_platform) blocks.push('Preserve works with Squarespace today; Webflow and Shopify are next. We’ll tell you when yours is ready.');
   if (beta) blocks.push('Preserve is in private beta. You’re on the list, and we’re inviting designers in small groups. We’ll email you when your spot opens.');
   blocks.push('The report link works for 90 days.');
-  const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each site beside your portfolio picture.';
+  const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each live site beside your screenshot.';
   return { subject, ...emailPage({ preview, hi: 'Hi,', blocks, button: 'See your report', link: REPORT + row.secret,
     signoff: ['Jeremy Schwartz', 'Founder, Preserve'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
 }

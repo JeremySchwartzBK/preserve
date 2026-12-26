@@ -30,8 +30,8 @@ assert.equal(r.status, 503, 'off until its secrets are set');
 
 // The results email.
 let m = auditEmail({ secret: 'abc', portfolio: 'https://www.dee.studio/work', counts: { intact: 1, small_changes: 3, redesigned: 1, unclear: 2 }, other_platform: 0 });
-assert.equal(m.subject, 'Your portfolio audit: four of five client sites still look like your work');
-assert.match(m.text, /We checked the seven client sites in your portfolio \(dee\.studio\)/);
+assert.equal(m.subject, 'Your portfolio audit: four of five live sites still look like the screenshots of your work');
+assert.match(m.text, /We compared the seven live client sites in your portfolio \(dee\.studio\) with the screenshots of your work\./);
 assert.match(m.text, /One has already been redesigned, so the version in your case study no longer exists anywhere live\./);
 assert.match(m.text, /The four that still match can become Preserves/);
 assert.match(m.text, /private beta/); assert.doesNotMatch(m.text, /\$/, 'no price');
