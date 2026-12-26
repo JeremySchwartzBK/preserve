@@ -1,5 +1,5 @@
 {
-  "_about": "Facts used across the website. Change one here and every page and article that uses it changes at the next build. In page text write {{name}}, for example {{priceOne}}. Prices are drafts until Jeremy sets them. privateBeta swaps every Start a Preserve box for the waitlist.",
+  "_about": "Facts used across the website. Change one here and every page and article that uses it changes at the next build. In page text write {{name}}, for example {{priceOne}}. Prices are drafts until Jeremy sets them. privateBeta swaps every Start a Preserve box for the waitlist. auditEndpoint (the runner's /audit, PR 659) turns on the real audit request; empty saves sign-ups only.",
   "pricesAreDraft": true,
   "priceOne": "$50",
   "bundleFiveCount": "five",
@@ -12,5 +12,7 @@
   "unacceptedKept": "six months",
   "appUrl": "https://app.preserve.studio",
   "contactEmailShown": false,
-  "privateBeta": true
+  "privateBeta": true,
+  "auditEndpoint": "",
+  "turnstileKey": "0x4AAAAAAG8h6p9olJfkOm6f"
 }

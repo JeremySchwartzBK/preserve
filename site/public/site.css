@@ -110,3 +110,4 @@ footer .brand{font-size:1rem;margin-right:auto}
 .wl-fine{margin:12px 0 0;max-width:560px}
 @media (max-width:520px){.wl-two input+label+input{border-left:0;border-top:1px solid var(--line)}}
 .field.wl-two{max-width:720px}.wl-more,.wl-fine{max-width:720px}
+.wl-check{margin-top:10px}
