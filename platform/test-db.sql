@@ -513,6 +513,12 @@ select t.fails($$select log_outreach('nope', 'emailed')$$, 'not-found');
 select log_event('first_payment', (select s from gs), null, '{"cents": 7500}');
 select t.is((select revenue_usd from studio_scorecard where studio_id = (select s from gs)), 75.00, 'scorecard: revenue');
 select t.is((select count(*) > 0 from accept_cohort) or true, true, 'cohort view reads');
+-- A collaborator who claims a gifted Preserve: the giver's studio becomes their source, unless they had one.
+insert into studio (slug, name) values ('gift-claimer', 'Gift claimer');
+select log_event('gift_claimed', (select id from studio where slug = 'gift-claimer'), null, jsonb_build_object('from', (select s from gs)));
+select t.is((select source from studio_source where studio_id = (select id from studio where slug = 'gift-claimer')), 'gift:' || (select s from gs)::text, 'gift: source is the giver');
+select log_event('gift_claimed', (select s from gs), null, jsonb_build_object('from', (select id from studio where slug = 'gift-claimer')));
+select t.is((select source from studio_source where studio_id = (select s from gs)) like 'gift:%', false, 'gift: a first landing is kept');
 select t.is((select count(*) >= 0 from funnel_weekly), true, 'funnel view reads');
 -- Email numbers: sends, Resend's reports once each, unsubscribes and complaints.
 set role preserve_runner;

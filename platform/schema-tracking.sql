@@ -40,7 +40,7 @@ create table if not exists studio_source (
   campaign text,
   first_at timestamptz not null,
   recorded_at timestamptz not null default now(),
-  recorded_by text not null      -- start | sign-in | outreach | backfill
+  recorded_by text not null      -- start | sign-in | outreach | gift | backfill
 );
 create index if not exists studio_source_source on studio_source (source);
 alter table studio_source enable row level security;
@@ -71,7 +71,7 @@ create table if not exists funnel_event (
   id bigserial primary key,
   at timestamptz not null default now(),
   step text not null check (step in ('landing', 'enter_url', 'start', 'review', 'accept', 'signed_up',
-    'emailed', 'opened', 'claimed', 'first_payment', 'payment', 'unaccept', 'acquired')),
+    'emailed', 'opened', 'claimed', 'first_payment', 'payment', 'unaccept', 'acquired', 'gift_sent', 'gift_claimed')),
   visitor_id text,
   studio_id uuid references studio (id) on delete set null,
   copy_id text,
@@ -230,12 +230,21 @@ end $$;
 revoke execute on function log_outreach(text, text, text) from public, anon, authenticated;
 
 -- Steps from checkout (the payments code, with the service key): first_payment (a studio's first), payment (each later
--- one, packs included), unaccept (money back), acquired (first payment past its Unaccept window). detail carries the
+-- one, packs included), unaccept (money back), acquired (first payment past its Unaccept window). From collaborator
+-- gifts: gift_sent (on the giver's studio, detail {"to": <email>}) and gift_claimed (on the claimer's studio, detail
+-- {"from": <giver studio id>}); a gifted claimer counts as activated, not acquired. detail carries the
 -- amount in cents ({"cents": 7500}) so revenue adds up by studio and source.
 create or replace function log_event(step text, s uuid, cid text default null, detail jsonb default '{}') returns void language plpgsql security definer set search_path = public as $$
 begin
-  if step not in ('first_payment', 'payment', 'unaccept', 'acquired') then raise exception 'bad-step'; end if;
+  if step not in ('first_payment', 'payment', 'unaccept', 'acquired', 'gift_sent', 'gift_claimed') then raise exception 'bad-step'; end if;
   insert into funnel_event (step, studio_id, copy_id, detail) values (step, s, cid, coalesce(detail, '{}'));
+  -- A collaborator who claims a gifted Preserve came from the giver: gift:<giver studio>, unless the studio already
+  -- has a first landing of its own (that one is kept for good).
+  if step = 'gift_claimed' and s is not null and detail ->> 'from' ~ '^[0-9a-f-]{36}$' then
+    insert into studio_source (studio_id, source, first_at, recorded_by)
+    values (s, 'gift:' || (detail ->> 'from'), now(), 'gift')
+    on conflict (studio_id) do nothing;
+  end if;
 end $$;
 revoke execute on function log_event(text, uuid, text, jsonb) from public, anon, authenticated;
 
