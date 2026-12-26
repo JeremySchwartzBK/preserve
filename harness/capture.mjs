@@ -1235,7 +1235,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1730,6 +1730,29 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
         if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      // A row that plays by itself, as the site plays it for a visitor: forwards, from its first card. The recorder
+      // comes to it after other passes have dragged it and pressed its arrows, and a slider that keeps going the way
+      // it was last sent then plays backwards while we watch, from wherever it stood: Little Big Bikes' row of cards
+      // on a phone was recorded as second card, first, sixth, fifth, and the copy opened one card along and played
+      // backwards (Shopify round 5, 2026-12-26). Where the slides are moved together sideways (the same parent, the
+      // first of them further left at every step but the one that wraps), the round is put in that order and turned
+      // to start where the first slide stands at the row's left. Other platforms. PRESERVE_OFF=timerOrder
+      if (timerOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const n = states.length, byPar = new Map();
+        els.forEach((e, i) => { if (e.parentElement && geos.some((q) => Math.abs(q[i][0] - geos[0][i][0]) > 1)) { const l = byPar.get(e.parentElement) || []; l.push(i); byPar.set(e.parentElement, l); } });
+        let kids = []; for (const l of byPar.values()) if (l.length > kids.length) kids = l;
+        if (kids.length >= 2) {
+          // Every slide by the same amount at every step: a strip moved whole, not slides that trade places.
+          const whole = geos.every((q) => kids.every((i) => Math.abs((q[i][0] - geos[0][i][0]) - (q[kids[0]][0] - geos[0][kids[0]][0])) <= 2));
+          const x = geos.map((q) => q[kids[0]][0]);
+          let up = 0, down = 0; for (let k = 0; k < n; k++) { const d = x[(k + 1) % n] - x[k]; if (d > 1) up++; else if (d < -1) down++; }
+          if (whole && up + down === n && (up === 1 || down === 1)) {
+            if (down === 1) { for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(1).reverse()); res.reversed = true; }
+            const xs = geos.map((q) => q[kids[0]][0]), k0 = xs.indexOf(Math.max(...xs));
+            if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; }
+          }
+        }
+      }
       const curOk = !!cObs && swapsOnly();
       const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
@@ -2071,7 +2094,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays'), otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:

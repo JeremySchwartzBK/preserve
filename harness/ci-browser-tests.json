@@ -180,6 +180,7 @@
   {"name": "Pictures of a strip or row that are not all drawn yet are not a size difference", "file": "test-layout-strip-loads-late.mjs", "secs": 40},
   {"name": "Phone layouts on other platforms get the desktop time for trying controls", "file": "test-acts-phone-time.mjs", "secs": 20},
   {"name": "A film that arrives on the page after the visitor plays in view", "file": "test-capture-films-late.mjs", "secs": 60},
+  {"name": "A row left playing backwards is recorded forwards from its first card", "file": "test-gallery-timer-order.mjs", "secs": 90},
   {"name": "A carousel library whose carousels the copy plays is no frozen-animations note", "file": "test-detect-played-carousel.mjs", "secs": 3},
   {"name": "A menu heading that links to another page shows the snapshot note", "file": "test-replica-menu-link.mjs", "secs": 4},
   {"name": "A sideways list in a closed menu drawer is not dragged by the check", "file": "test-behavior-hidden-strip.mjs", "secs": 15},
