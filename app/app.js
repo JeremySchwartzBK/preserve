@@ -1681,7 +1681,7 @@ function brandSection(inReview) {
   // In review it is a step of its own (Jeremy, 2026-12-26), shown until a brand is applied, and plainly optional.
   const changed = !brandMatches(b, { ...BRAND_DEFAULT, fonts: {} });
   return `<section class="${inReview ? 'brandstep' : 'card setbox'}" id="brand"><h2>${inReview ? 'Tour Brand <span class="opt">optional</span>' : 'Branding'}</h2>
-    <p class="${inReview ? 'fgroup' : 'sub'}">${inReview ? 'Use your own colors, fonts, button shape and icon on your Tours. Colors and button shape show on this Preserve’s Tour as you pick them; fonts and icon show once you apply. Applying uses them on all your Preserves, and you can change them any time in Settings.' : 'Customize visitor Tours with your brand elements.'}</p>
+    <p class="${inReview ? 'fgroup' : 'sub'}">${inReview ? 'Match your Tour cards to your brand.' : 'Customize visitor Tours with your brand elements.'}</p>
     ${readerBox()}
     <div class="brandgrid"><div class="brandfields">
       ${BRAND_SLOTS.map(([k, label, hint]) => `<label class="bslot"><span><b>${label}</b><small>${hint}</small></span>
