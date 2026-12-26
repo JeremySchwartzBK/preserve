@@ -7042,6 +7042,14 @@ export async function capture(url, outDir) {
         Element.prototype.toggleAttribute = function (k, f) { if (k === 'open') say(this, 'toggle', f); return ta.apply(this, arguments); };
         const d = Object.getOwnPropertyDescriptor(HTMLDetailsElement.prototype, 'open'); Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get: d.get, set(v) { say(this, 'prop', v ? 1 : 0); return d.set.call(this, v); }, configurable: true }); });
     }
+    // PV_DEBUG_SCR=<selector>: every move of that box's own scrolling (once it rests 120 ms), with the seconds since
+    // the capture began and whether the pointer is on it.
+    if (process.env.PV_DEBUG_SCR) {
+      const t0 = Date.now();
+      ctx.on('console', (m) => { if (m.text().startsWith('PVSCR ')) console.error(`[${((Date.now() - t0) / 1000).toFixed(1)}s ${prof}] ${m.text()}`); });
+      await ctx.addInitScript((sel) => { addEventListener('load', () => setTimeout(() => { const e = document.querySelector(sel); if (!e) { console.log('PVSCR no such part'); return; } let last = [Math.round(e.scrollLeft), Math.round(e.scrollTop)], tm = 0;
+        console.log('PVSCR at ' + last); e.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const n = [Math.round(e.scrollLeft), Math.round(e.scrollTop)]; if (n + '' !== last + '') { console.log('PVSCR ' + last + ' -> ' + n + ' hover=' + e.matches(':hover') + ' y' + Math.round(scrollY)); last = n; } }, 120); }); }, 3000)); }, process.env.PV_DEBUG_SCR);
+    }
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);

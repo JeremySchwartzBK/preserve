@@ -39,7 +39,7 @@ export function findScrollers(arg) {
     // Not a gallery our own player already plays, not a table or code listing that is merely too wide, not a menu.
     if (e.closest('[data-pv-gal],nav,[role="menu"],pre,table') || e.querySelector('[data-pv-gal]') || e.matches('pre,table,textarea')) continue;
     if (e.querySelectorAll(':scope > *, :scope > * > *').length < 2) continue;
-    e.setAttribute('data-pv-scq', boxes.length); boxes.push(e);
+    e.setAttribute('data-pv-scq', boxes.length); boxes.push(e); e.__pvScq0 = e.scrollLeft;
     if (boxes.length >= max) break;
   }
   const HINT = /next|prev(?!iew)|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
@@ -193,7 +193,22 @@ export async function recordScrollers(page, opts = {}) {
   await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-scroll-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.join(',')).catch(() => {});
   try { return await recordScrollersIn(page, opts); } finally { await page.evaluate(() => document.getElementById('pv-scroll-pass')?.remove()).catch(() => {}); }
 }
+// A row is left where the recorder found it. A theme that moves a product card's own picture row on by one as the
+// pointer comes onto the card, and back by one as it leaves, counts from where the row stands: our drag put the row
+// back at its first picture while the pointer was still on the card, the pointer's leaving then took it "back" from
+// the first picture round to the last, and there it stayed. The hover recorded later began from the wrong picture,
+// and Vino Disco's copy showed a card's last picture under the pointer and its second after it left (Shopify round
+// 5, 2026-12-26). With the pointer away and the theme's own answer over, each row that is not on a timer goes back
+// to where it stood when the recorder began. PRESERVE_OFF=rowsBackHome
+async function rowsHome(page, autos = []) {
+  await sleep(450);
+  await page.evaluate((autos) => { for (const e of document.querySelectorAll('[data-pv-scq]')) {
+    if (e.__pvScq0 == null || autos.includes(+e.getAttribute('data-pv-scq')) || Math.abs(e.scrollLeft - e.__pvScq0) <= 4) continue;
+    const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = e.__pvScq0; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; } }, autos).catch(() => {});
+  await sleep(150);
+}
 async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, cur = false } = {}) {
+  const backHome = otherPlatform() && !ruleOff('rowsBackHome'); let autoIds = [];
   const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   try {
@@ -262,6 +277,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       await page.mouse.move(-1, -1).catch(() => {});
       if (!moved) a.hold = 1;
     }
+    autoIds = [...autos.keys()];
     const found = await pressArrows(page, [...autos.keys()], otherPlatform() && !ruleOff('rowsFromStart'));
     if (found.error) { res.error = found.error; }
     // Pulled along with the mouse held down (a real pointer: only the site's own code makes a mouse scroll a box).
@@ -288,6 +304,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       if (x - at.x > 20 && ++hits >= (autos.has(i) ? 2 : 1)) { drags.add(i); break; }
     }
     await page.mouse.move(0, 0);
+    if (backHome) await rowsHome(page, [...autos.keys()]);
     const arrows = Array.isArray(found) ? found : [];
     res.arrows = arrows.length; res.drag = drags.size; res.auto = autos.size;
     // The class name the site gives the item its row stands on (a slideshow whose slides sit side by side in a
@@ -337,6 +354,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       return out;
     }, [marks, [...drags], [...autos], curs]).catch(() => []);
   } finally {
+    if (backHome) { await page.mouse.move(0, 0).catch(() => {}); await rowsHome(page, autoIds); }
     await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } scrollTo(0, y); }, y0).catch(() => {});
   }
   return res;

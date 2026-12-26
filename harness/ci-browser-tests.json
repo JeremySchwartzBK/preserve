@@ -529,6 +529,7 @@
   {"name": "A row the browser scrolls sideways keeps its arrows, mouse drag and timer", "file": "test-scrollers.mjs", "secs": 85},
   {"name": "A self-moving row moves the name of the slide it stands on", "file": "test-scrollers-here.mjs", "secs": 35},
   {"name": "A self-moving row keeps its rhythm and waits under the pointer", "file": "test-scrollers-hold.mjs", "secs": 60},
+  {"name": "Rows are left where the row recorder found them", "file": "test-scrollers-back-home.mjs", "secs": 60},
   {"name": "A self-playing row first seen on its last slide is still recorded as playing", "file": "test-scrollers-wrap.mjs", "secs": 90},
   {"name": "Row arrows named by their holder element or their one word", "file": "test-scrollers-named-arrow.mjs", "secs": 70},
   {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
