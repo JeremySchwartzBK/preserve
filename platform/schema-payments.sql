@@ -22,7 +22,8 @@ create table if not exists payment_settings (
   home_cents        int not null default 2500 check (home_cents >= 0),
   page_cents        int not null default 500 check (page_cents >= 0),
   first_pages_free  boolean not null default false,           -- the launch special
-  packs             jsonb not null default '[]',              -- [{"preserves": 3, "cents": 6000}], biggest saving last
+  -- Packs (Jeremy, 2026-12-26): 1 for $25, 5 for $100, 10 for $150. Extra pages are never discounted.
+  packs             jsonb not null default '[{"preserves": 5, "cents": 10000}, {"preserves": 10, "cents": 15000}]',
   unaccept_hours    int not null default 24 check (unaccept_hours between 0 and 720),
   currency          text not null default 'usd'
 );

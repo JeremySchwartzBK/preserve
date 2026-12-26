@@ -172,13 +172,19 @@ function shell(body, { back } = {}) {
 
 // A confirmation card (instead of the browser's confirm box). Resolves true when the main button is pressed.
 // While it is open, background refreshes don't redraw the screen underneath it (see route()).
-function confirmCard({ title, warn, body, points, ok, cancel = 'Cancel', danger }) {
+// choices: [{ value, label, ok }], one picked (the first to start); the card then answers the picked value, or false.
+function confirmCard({ title, warn, body, points, choices, ok, cancel = 'Cancel', danger }) {
   return new Promise((done) => {
     const dlg = $('#cdlg');
     dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${warn ? `<p class="note">${esc(warn)}</p>` : ''}${body ? `<p class="sub">${esc(body)}</p>` : ''}${points ? `<ul class="sub points">${points.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-      <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok">${esc(ok)}</button></div></form>`;
+      ${choices ? `<div class="choices">${choices.map((c, i) => `<label class="choice"><input type="radio" name="pick" value="${esc(String(c.value))}"${i ? '' : ' checked'}> <span>${esc(c.label)}</span></label>`).join('')}</div>` : ''}
+      <div class="row end"><button class="btn secondary" value="cancel">${esc(cancel)}</button><button class="btn ${danger ? 'danger solid' : ''}" value="ok" id="cdok">${esc(choices?.[0]?.ok || ok)}</button></div></form>`;
+    if (choices) dlg.querySelectorAll('[name=pick]').forEach((r, i) => (r.onchange = () => { $('#cdok').textContent = choices[i].ok || ok; }));
     dlg.returnValue = '';
-    dlg.onclose = () => { done(dlg.returnValue === 'ok'); if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+    dlg.onclose = () => {
+      const yes = dlg.returnValue === 'ok';
+      done(yes && choices ? choices[[...dlg.querySelectorAll('[name=pick]')].findIndex((r) => r.checked)]?.value ?? false : yes);
+      if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
     dlg.showModal();
   });
 }
@@ -1311,15 +1317,21 @@ async function accept(id) {
     q.fromBalance ? `Home page: one of your ${num(pay().left)} Preserves` : `Home page: ${usd(q.home)}`,
     ...(q.pages ? [`${cap(count(q.pages, 'extra page'))}: ${q.free ? 'free with the launch special' : usd(q.pagesCents)}`] : []),
     `Total: ${usd(q.total)}. Sales tax, if any, is added on the next step.`] : q?.fromGift ? [`This uses one of your ${num(pay().gifts)} free Preserves, extra pages included.`] : q?.fromBalance ? [`This uses one of your ${num(pay().left)} Preserves.`] : null;
+  // Paying by card: just this one, or a pack with this one in it (the rest go on the balance). Pages cost the same either way.
+  const packs = q?.total && !q.fromBalance ? pay().packs : [];
+  const choices = packs.length ? [{ value: 0, label: `Just this one: ${usd(q.total)}`, ok: `Pay ${usd(q.total)} and accept` },
+    ...packs.map((k) => { const t = k.cents + q.pagesCents; return { value: k.preserves,
+      label: `${cap(num(k.preserves))} Preserves for ${usd(k.cents)}${q.pagesCents ? `, plus ${usd(q.pagesCents)} for extra pages` : ''}: this one now, ${num(k.preserves - 1)} for later`,
+      ok: `Pay ${usd(t)} and accept` }; })] : undefined;
   // Issues marked to fix but never refined get a clear warning of their own (user test, Jeremy 2026-12-07).
-  const yes = await confirmCard({ title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
+  const yes = await confirmCard({ choices, title: fix ? 'Accept without refining?' : 'Accept this Preserve?',
     warn: fix ? `You marked ${count(fix, 'issue')} to fix, but you haven’t refined this Preserve yet. Once you accept, it can’t be refined, so ${fix === 1 ? 'that issue stays' : 'those issues stay'} as ${fix === 1 ? 'it is' : 'they are'}.` : '',
     body: 'After you accept, you won’t be able to change the content or structure of this Preserve, but you will still be able to edit its Tour, Team, and custom link.',
     points: lines || undefined,
     ok: q?.total ? `Pay ${usd(q.total)} and accept` : fix ? 'Accept without refining' : 'Accept Preserve', cancel: fix ? 'Go back' : 'Review Preserve' });
-  if (!yes) { view.tab = 'check'; copyPage(id); return; }
+  if (yes === false) { view.tab = 'check'; copyPage(id); return; }
   if (q?.total) {
-    const err = await store.checkout(id);   // on to Stripe's page; back at ?paid= or ?unpaid= (paidArrival)
+    const err = await store.checkout(id, typeof yes === 'number' ? yes : 0);   // on to Stripe's page; back at ?paid= or ?unpaid= (paidArrival)
     if (err) alert(err);
     return;
   }
