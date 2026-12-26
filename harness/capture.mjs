@@ -5817,10 +5817,19 @@ export async function shadowStills(page, outDir, prof, info) {
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
   info.shadowStills = info.shadowStills || {};
+  // A part that never stands still (a player in a row that glides) is never "ready" for the browser's own photo of
+  // one element: bringing it into view waited its full half minute and the photo its quarter minute, for nothing, on
+  // each of fifteen video players in mikom.fr's gliding rows, eleven minutes of one layout's capture with no picture
+  // to show for it (second Webflow clean test, 2026-12-26). On other platforms the wait is short, a part that would
+  // not hold still is photographed as it stands in the window, and the step has two minutes in all.
+  // PRESERVE_OFF=stillsOnTheMove
+  const onTheMove = otherPlatform() && !ruleOff('stillsOnTheMove'), stillsT0 = Date.now();
   for (let i = 0; i < n; i++) {
     const el = await page.$(`[data-preserve-still="${i}"]`);
     if (!el) continue;
-    await el.scrollIntoViewIfNeeded().catch(() => {});
+    if (onTheMove && Date.now() - stillsT0 > 120000) { await el.evaluate((e) => e.removeAttribute('data-preserve-still')).catch(() => {}); info.shadowStillsLeft = (info.shadowStillsLeft || 0) + 1; continue; }
+    if (onTheMove) await el.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {}));
+    else await el.scrollIntoViewIfNeeded().catch(() => {});
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
     if (otherPlatform()) await parkPointer(page, 0, 0);
@@ -5854,11 +5863,31 @@ export async function shadowStills(page, outDir, prof, info) {
     }, [i, OVERLAY_SELECTORS.join(','), otherPlatform()]);
     const box = await el.boundingBox();
     const file = `${prof}-${i}.png`;
-    const ok = box && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: 15000 }).then(() => true, () => false);
+    // One that stands wholly off to the side of the window after being brought into view (a slide waiting its turn in
+    // a row that glides) cannot be photographed where it is; it is not waited for.
+    const vp0 = page.viewportSize(), aside = onTheMove && box && vp0 && (box.x + box.width <= 0 || box.x >= vp0.width);
+    let ok = box && !aside && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: onTheMove ? 5000 : 15000 }).then(() => true, () => false);
+    // As it stands in the window, at a moment when all of it is inside.
+    for (let t = 0; onTheMove && box && !aside && !ok && t < 6; t++) {
+      const b2 = await el.boundingBox().catch(() => null), vp = page.viewportSize();
+      if (b2 && vp && b2.width >= 8 && b2.height >= 8 && b2.x >= 0 && b2.y >= 0 && b2.x + b2.width <= vp.width + 0.5 && b2.y + b2.height <= vp.height + 0.5) {
+        ok = await page.screenshot({ path: path.join(outDir, 'stills', file), clip: { x: b2.x, y: b2.y, width: Math.min(b2.width, vp.width - b2.x), height: Math.min(b2.height, vp.height - b2.y) }, timeout: 8000 }).then(() => true, () => false);
+        if (ok) { box.width = b2.width; box.height = b2.height; (info.shadowStillsMoving ||= []).push(file); }
+        break;
+      }
+      await sleep(350);
+    }
     await page.evaluate(() => { for (const e of [...document.querySelectorAll('[data-preserve-hid]'), ...(window.__pvShadowHid || [])]) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } window.__pvShadowHid = []; });
-    await el.evaluate((e, f) => { if (f) e.setAttribute('data-preserve-still', f); else e.removeAttribute('data-preserve-still'); }, ok ? file : null);
+    await el.evaluate((e, [f, miss]) => { if (f) e.setAttribute('data-preserve-still', f); else { e.removeAttribute('data-preserve-still'); if (miss) e.setAttribute('data-pv-still-miss', '1'); } }, [ok ? file : null, onTheMove]);
     if (ok) info.shadowStills[file] = { tag: await el.evaluate((e) => e.tagName.toLowerCase()), w: Math.round(box.width), h: Math.round(box.height) };
   }
+  // One that got no picture takes the picture of its twin: the same element with the same attributes (what it plays)
+  // at the same size, as the copies a carousel makes of its slides to go round are. PRESERVE_OFF=stillsOnTheMove
+  if (onTheMove) { const tw = await page.evaluate(() => {
+    const sig = (e) => { const a = [...e.attributes].filter((x) => !/^(data-preserve-still|data-pv-still-miss|id|style|class)$/.test(x.name)).map((x) => x.name + '=' + x.value).sort(); if (!a.some((x) => x.length - x.indexOf('=') > 4)) return null; const r = e.getBoundingClientRect(); return e.tagName + '|' + a.join('|') + '|' + Math.round(r.width) + 'x' + Math.round(r.height); };
+    const have = new Map(); for (const e of document.querySelectorAll('[data-preserve-still$=".png"]')) { const k = sig(e); if (k && !have.has(k)) have.set(k, e.getAttribute('data-preserve-still')); }
+    let n = 0; for (const e of document.querySelectorAll('[data-pv-still-miss]')) { e.removeAttribute('data-pv-still-miss'); const k = sig(e), f = k && have.get(k); if (f) { e.setAttribute('data-preserve-still', f); n++; } }
+    return n; }).catch(() => 0); if (tw) info.shadowStillsTwins = (info.shadowStillsTwins || 0) + tw; }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(500);
 }
 

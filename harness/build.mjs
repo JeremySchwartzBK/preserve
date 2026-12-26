@@ -1661,6 +1661,9 @@ try{v.pause()}catch(x){}v.__pvSfilmAt=at;addEventListener('scroll',put,{passive:
 // length, not a fixed distance: Sapporo's row of photos, saved 14,976 px long on a desktop, is 12,374 px long in a
 // window 1024 wide, so run by the saved distance it jumped at the end of each round there, and after a resize it stood
 // 3,900 px from where the same copy opened at that width stands, which held the copy (Webflow held-back set,
+// A place saved in px is a share of the round as it was saved, so the strip starts at the same share at every width
+// (homeup.nl's row of cards opened on a phone 58 px from where the same copy stood after a resize, second Webflow
+// clean test; window.__pvTickPhaseOld = the old reading); a place saved in % already follows the strip.
 // 2026-12-26). Where the capture noted the strip's length (l), the distance is scaled by the strip's length now, and
 // again when the window is resized, keeping the place in the round and the round's own clock (so its start is the
 // same place whenever the window was resized). window.__pvNoTickFit = the old way.
@@ -1673,9 +1676,9 @@ if(c.w&&c.k!=='r'){wrap(e,c);return}
 var m=(getComputedStyle(e).transform.match(/-?[\\d.e-]+/g)||[]).map(Number),d=c.v<0?-1:1,f,S=1,P=c.p,an;
 function fit(){var l=c.k!=='r'&&c.l>0&&!window.__pvNoTickFit?(c.k==='x'?e.offsetWidth:e.offsetHeight)/c.l:1;return l>0&&Math.abs(l-1)>=0.01?l:1}
 if(c.k==='r'){var a=m.length===6?Math.atan2(m[1],m[0])*180/Math.PI:0;f=function(t){return'rotate('+(a+t)+'deg)'}}
-else{S=fit();P=c.p*S;var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,n=o%P;if(n>0)n-=P;
+else{S=fit();P=c.p*S;var o=m.length===6?(c.k==='x'?m[4]:m[5]):0,P0=window.__pvNoTickFit||window.__pvTickPhaseOld||/%/.test(e.style.transform||'')?P:c.p,n=o%P0;if(n>0)n-=P0;
 f=function(t){return(c.k==='x'?'translateX(':'translateY(')+((d<0?0:-P)+t)+'px)'}}
-e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/P:(n+P)/P));
+e.style.setProperty('animation','none','important');var ph=c.k==='r'?0:Math.min(0.9999,Math.max(0,d<0?-n/P0:(n+P0)/P0));
 function go(h){an=e.animate([{transform:f(0)},{transform:f(d*P)}],{duration:c.p/Math.abs(c.v)*1000,iterations:Infinity,easing:'linear',iterationStart:h})}go(ph);
 if(c.hp&&hov){e.addEventListener('mouseenter',function(){an.pause()});e.addEventListener('mouseleave',function(){an.play()})}
 if(c.k!=='r'&&c.l>0)window.addEventListener('resize',function(){var s=fit();if(Math.abs(s-S)<0.01*S)return;

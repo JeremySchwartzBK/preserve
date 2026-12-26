@@ -219,6 +219,7 @@
   {"name": "A picture whose address waits under another data name gets its file", "file": "test-capture-manual-src.mjs", "secs": 5},
   {"name": "Text a site sizes to fill its box keeps filling it at every width", "file": "test-fit-text.mjs", "secs": 6},
   {"name": "A component that only arranges the page's own content keeps its shadow tree instead of becoming a picture", "file": "test-capture-shadow-kept.mjs", "secs": 10},
+  {"name": "A web component that never holds still is photographed as it stands", "file": "test-capture-still-on-the-move.mjs", "secs": 90},
   {"name": "A copy saved locked at its first screen is not ready", "file": "test-check-locked-page.mjs", "secs": 5},
   {"name": "A store's own overhang on a phone is not a part cut off in the copy", "file": "test-layout-overhang-device.mjs", "secs": 20},
   {"name": "A phone page wider than the screen is captured and checked in the phone's own window", "file": "test-phone-root-clip.mjs", "secs": 5},
