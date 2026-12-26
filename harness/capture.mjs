@@ -2949,6 +2949,30 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   return n;
 }
 
+// A part written as hidden (opacity under 0.05 on its own style) that the page shows only by an animation of its own,
+// finished and holding its end, or still on its way to it, with no record of ours to play it: what is saved is the
+// written look, without the animation, so the part was saved out of sight. Framer's appear effects write 0.001 and
+// show the part by such an animation until the page's script takes over; in one capture in two Petra Labs' desktop
+// headline was saved that way and the copy's hero had no headline (missing-on-scroll; held-back custom sites,
+// 2026-12-26). Its end look is written on it. Other platforms. PRESERVE_OFF=animShownKept -> parts set
+export function animShownKept() {
+  let n = 0;
+  for (const e of document.body.getElementsByTagName('*')) {
+    const io = e.style.opacity; if (io === '' || !(parseFloat(io) < 0.05)) continue;
+    if (e.closest('[data-pv-reveal], [data-pv-scroll], [data-pv-in], [data-pv-hide]')) continue;
+    let as; try { as = e.getAnimations(); } catch { continue; }
+    const fin = as.filter((a) => { const t = a.effect && a.effect.getTiming(); return t && isFinite(t.iterations) && (a.playState === 'running' || (a.playState === 'finished' && /forwards|both/.test(t.fill))); });
+    if (!fin.length || parseFloat(getComputedStyle(e).opacity) < 0.5 && fin.every((a) => a.playState !== 'running')) continue;
+    let end = null;
+    for (const a of fin) { const k = a.effect.getKeyframes(); const last = k[k.length - 1]; if (last && last.opacity != null && last.opacity !== '') end = last; }
+    if (!end || !(parseFloat(end.opacity) >= 0.5)) continue;
+    e.style.setProperty('opacity', String(end.opacity));
+    if (end.transform != null && end.transform !== '' && e.style.transform !== '') e.style.setProperty('transform', end.transform);
+    n++;
+  }
+  return n;
+}
+
 // The first screen's opening animations as seen by INTRO_INIT, marked for the reveal script: played at once, after the
 // same delay. Each must end on the part's look as saved.
 export async function markIntros(page) {
@@ -7721,6 +7745,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
+    if (otherPlatform() && !ruleOff('animShownKept')) { const ak = await page.evaluate(animShownKept).catch(() => 0); if (ak) (info.animShownKept ||= {})[prof] = ak; }
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate((off) => { window.__pvNoOpenSameDepth = off; }, ruleOff('openingsSameDepth')).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
