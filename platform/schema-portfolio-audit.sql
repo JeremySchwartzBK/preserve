@@ -158,7 +158,7 @@ grant execute on function portfolio_audit_report(text) to anon, authenticated;
 -- runner writes the result, it calls make_audit_preserve: the first site still as built on Squarespace (then the first
 -- with only small changes), homepage only, made in the designer's studio, or a guest studio for the email until they
 -- sign in (schema-email-start.sql, the same way as starting a Preserve by email). The results email carries it, so
--- its own "ready" email is marked done at once. Nothing is made when no site fits, when it's switched off, or when a
+-- its own "ready" email is marked done at once (and re-stamped when the results email goes). Nothing is made when no site fits, when it's switched off, or when a
 -- studio cap refuses; the audit goes on without it.
 
 create or replace function make_audit_preserve(aid uuid) returns text language plpgsql security definer set search_path = public as $$
@@ -253,7 +253,12 @@ language sql stable security definer set search_path = public as $$
     and (c.id is null or c.status <> 'processing' or a.finished_at < now() - interval '1 hour')
   order by a.finished_at limit 20
 $$;
+-- The email carrying the Preserve is when the designer learns it's ready, so its 14 days to accept start then
+-- (Jeremy 2026-12-26: "Once a user is aware that a Preserve is ready, they have 14 days to accept"): copy.ready_emailed_at.
 create or replace function mark_portfolio_audit_sent(aid uuid) returns void language sql security definer set search_path = public as $$
+  update copy c set ready_emailed_at = now() from portfolio_audit a
+    where a.id = aid and a.state = 'ready' and c.id = a.preserve_copy and c.status = 'review' and c.manual_review_at is null
+      and a.review_outcome is distinct from 'no_preserve';
   update portfolio_audit set state = 'sent', sent_at = now() where id = aid and state = 'ready';
 $$;
 revoke execute on function portfolio_audit_outbox(), mark_portfolio_audit_sent(uuid) from public, anon, authenticated;

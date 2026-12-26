@@ -70,7 +70,7 @@ export function auditEmail(row, { beta = PRIVATE_BETA, preserveLink = null } = {
     blocks.push(`${cap(and(parts))}, so ${lost === 1 ? 'the version in your case study no longer exists' : 'the versions in your case studies no longer exist'} anywhere live.`);
   }
   const made = row.preserve_copy && preserveLink;
-  if (made) blocks.push(`We’ve already made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you: a lasting copy of the site as it looks today, ready for your portfolio. Take a look, and accept it if you like it.`);
+  if (made) blocks.push(`We’ve already made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you: a lasting copy of the site as it looks today, ready for your portfolio. Take a look, and accept it within 14 days if you like it.`);
   if (match > (made ? 1 : 0)) blocks.push(made ? `The ${match - 1 === 1 ? 'other one that still matches' : `other ${num(match - 1)} that still match`} can become Preserves before they change too.`
     : match === 1 ? 'The one that still matches can become a Preserve before it changes too.' : `The ${num(match)} that still match can become Preserves before they change too.`);
   if (unclear) blocks.push(`We couldn’t compare ${num(unclear)}${unclear === 1 ? '' : ' of them'}; the report says why.`);
