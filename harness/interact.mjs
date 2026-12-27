@@ -454,6 +454,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
+  if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
@@ -468,6 +469,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // the press is kept only if it leaves the scroll-tied parts themselves alone (below, "changes a part tied to the scroll").
     const TIED = '[data-pv-scroll],[data-pv-htrack]', REST = SKIP_IN.split(',').filter((q) => q !== '[data-pv-scroll]' && q !== '[data-pv-htrack]').join(',');
     const inTied = (e, k) => tied && k === 'c' && e.matches('button,[role="button"]') && !e.closest(REST) && !!e.closest(TIED);
+    // A country or language picker is a form, and forms are left alone so that nothing is ever sent; but its list only
+    // opens and closes. Steeltown Garage's opens as the pointer comes onto it, and did not in the copy; in some
+    // fourteen stores a press on one did nothing (Shopify, 2026-12-27). Only the part that opens the list is tried: a
+    // summary, a button that says what it opens, or what answers the pointer around one of these. The choices in it,
+    // which would send the form, are not. window.__pvNoPickers switches it off (PRESERVE_OFF=pickersOpen).
+    const NOFORM = SKIP_IN.split(',').filter((q) => q !== 'form').join(','), OPENS = 'summary,button[type="button"][aria-controls],button[type="button"][aria-expanded],button[aria-expanded][aria-controls]';
+    const picker = (e, k) => { if (!shop || window.__pvNoPickers) return false; const f = e.closest('form[action*="/localization"]'); if (!f || e === f || e.closest(NOFORM)) return false; return k === 'c' ? e.matches(OPENS) : e.matches(OPENS) || !!e.querySelector(OPENS); };
     // A play button on a slide of a recorded slideshow, where the slide holds no film of its own, opens a film
     // somewhere else (a window over the page): it is a press of its own, not a control of the slideshow. Little Big
     // Bikes' review cards (Judge.me) each carry one; the row of cards was recorded as a slideshow, so the buttons were
@@ -487,7 +495,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)
-      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k)) || !(vis(e) || (hovs.has(e) && visHov(e)))) return;
+      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k) && !picker(e, k)) || !(vis(e) || (hovs.has(e) && visHov(e)))) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the

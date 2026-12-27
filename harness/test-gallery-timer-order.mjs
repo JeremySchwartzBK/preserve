@@ -34,5 +34,28 @@ try {
   assert.ok(r.reversed, 'and says it was turned round: ' + JSON.stringify(r));
   const [, xs2] = await rec('timerOrder');
   assert.notDeepEqual(xs2, [0, -400, -800, -1200, -1600], 'with the rule off it is kept as found, backwards: ' + JSON.stringify(xs2));
+  // A ring of slides placed by their own shares of the row, the first carried round to the far end when the strip gets
+  // there, whose arrows answer the pointer going down and up and not a click made by script (Flickity 1; Hazlewood's
+  // opening pictures, Shopify held-back run 2, 2026-12-27). Playing by itself it is recorded from the first slide;
+  // not playing, by its arrows, pressed as a finger would.
+  const ring = (auto) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;height:3000px}
+.row{position:relative;width:400px;height:220px;margin:100px 0 0 40px;overflow:hidden}.track{position:absolute;width:100%;height:100%;transition:transform .2s}.card{position:absolute;width:400px;height:200px}button{position:absolute;top:80px;width:30px;height:30px;z-index:2}.next{right:0}
+</style></head><body><div class="row slideshow"><div class="track">${[0, 1, 2, 3].map((i) => `<div class="card" style="background:hsl(${i * 70},60%,60%);left:${i * 100}%">Card ${i + 1}</div>`).join('')}</div>
+<button class="prev" aria-label="Previous slide">‹</button><button class="next" aria-label="Next slide">›</button></div>
+<script>var i=0,t,tr=document.querySelector('.track'),K=[].slice.call(tr.children);function go(k){i=(k+4)%4;K[0].style.left=i===3?'400%':'0%';K.forEach(function(e,j){e.className='card'+(j===i?' is-selected':'')});tr.style.transform='translateX('+(-100*i)+'%)'}
+['prev','next'].forEach(function(n,k){var b=document.querySelector('.'+n),d=0;b.addEventListener('pointerdown',function(){d=1});b.addEventListener('pointerup',function(){if(d){d=0;go(i+(k?1:-1))}})});
+go(2);if(${auto})t=setInterval(function(){go(i+1)},1000)</script></body></html>`;
+  const ringRec = async (auto, off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(ring(auto)); await p.evaluate(SELF_ROWS_ARM);
+    await recordGalleries(p, { watchMs: 2500, maxSteps: 10, maxMs: 30000 });
+    const o = await p.evaluate(() => { const g = document.querySelector('[data-pv-gal]'), c = g && JSON.parse(g.getAttribute('data-pv-gal')); return c && { on: c.steps.map((st) => st.filter((s) => /^card/.test(s[0])).findIndex((s) => /is-selected/.test(s[0]))), whole: !!(c.sf || c.kc) }; });
+    await p.close(); return o;
+  };
+  assert.deepEqual(await ringRec(true), { on: [0, 1, 2, 3], whole: true }, 'a ring that plays by itself is recorded from its first slide, and its strip and slides are not both moved');
+  assert.notEqual((await ringRec(true, 'timerRing'))?.on[0], 0, 'with that rule off it opens where the recorder found it');
+  assert.equal((await ringRec(false))?.on.length, 4, 'one that only its arrows move, by a press and not a click, is recorded');
+  assert.ok(!((await ringRec(false, 'arrowsTapped'))?.on.length >= 4), 'with that rule off it is not');
   console.log('gallery timer order: ok');
 } finally { delete process.env.PRESERVE_OFF; await b.close(); }

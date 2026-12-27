@@ -1296,7 +1296,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1606,7 +1606,21 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // Squarespace's gallery object ignores "next" while a slide is still moving, so wait for it to stop first.
       const idle = async () => { for (let t = 0; t < 50 && inst.get('inMotion'); t++) await sleep(100); };
       const total = inst ? +(inst._getNumberOfSlides?.() || 0) : 0;
-      let step = inst && typeof inst.nextSlide === 'function' ? async () => { await idle(); const i0 = inst.get('currentIndex'); inst.nextSlide(); for (let t = 0; t < 40 && inst.get('currentIndex') === i0; t++) await sleep(100); await idle(); } : next ? async () => { next.click(); await sleep(700); } : null;
+      // Older slideshow code answers a finger or mouse going down and up on the arrow and takes no notice of a click
+      // made by script (Flickity 1's own "tap"): Hazlewood's phone slideshow was saved as one that never moves, its
+      // arrows and swipe dead in the copy (Shopify held-back run 2, 2026-12-27). The first press that changes nothing
+      // is made once more that way, and when it then moves, every press on this slideshow is. Other platforms only.
+      // PRESERVE_OFF=arrowsTapped
+      let taps = tapToo && !inst ? null : false;
+      const tap = (b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) { const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: /up$/.test(t) ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: window }; b.dispatchEvent(/^pointer/.test(t) ? new PointerEvent(t, o) : new MouseEvent(t, o)); } };
+      const pressOnce = async (b) => {
+        if (taps !== null) { b.click(); return; }
+        const a = snap(); b.click(); await sleep(400); if (!same(snap(), a)) { taps = false; return; }
+        if (!shown(b)) return;
+        tap(b); await sleep(400); if (same(snap(), a)) return;
+        taps = true; for (const e of new Set([...nexts, ...prevs, ...block.querySelectorAll('button,[role="button"],li')])) e.click = () => tap(e);
+      };
+      let step = inst && typeof inst.nextSlide === 'function' ? async () => { await idle(); const i0 = inst.get('currentIndex'); inst.nextSlide(); for (let t = 0; t < 40 && inst.get('currentIndex') === i0; t++) await sleep(100); await idle(); } : next ? async () => { await pressOnce(next); await sleep(700); } : null;
       // One that plays by itself is recorded by letting it play: clicking as well would mix its steps with ours.
       // Wait at least as long as the first watch did: a guessed interval can be too short, and stopping early ends the recording.
       if (auto && !inst) step = async () => { const a = snap(), t = performance.now(); while (performance.now() - t < Math.max(auto, watchMs) + 2500) { await sleep(200); if (!same(snap(), a)) return; } };
@@ -1816,6 +1830,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const fwd = auto && !inst ? (whole && dwell >= 4000 ? step : null) : step;
         if (trF.size && prev && fwd && at >= 0 && me !== at && (res.stop === 'back to the first slide' || res.join)) {
           if (inst) await idle();
+          if (taps === null && shown(prev)) { const s0 = snap(); await pressOnce(prev); await sleep(600); if (!same(snap(), s0) && next) { next.click(); await sleep(950); } }
           tArm(states[at]); prev.click(); await sleep(950); const sb = whole ? await calm(700) : await settle(); tOn = false; const log = tlog.slice();
           if (!same(sb, states[at])) { await fwd(); await sleep(250); const s3 = whole ? await calm(1100) : await settle();
             if (same(s3, states[at]) || classes(s3) === classes(states[at])) { tlog.length = 0; tlog.push(...log); tNote(states[at], states[me], trB, true); res.back = 'noted'; }
@@ -1844,6 +1859,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         if (kids.length >= 2) {
           // Every slide by the same amount at every step: a strip moved whole, not slides that trade places.
           const whole = geos.every((q) => kids.every((i) => Math.abs((q[i][0] - geos[0][i][0]) - (q[kids[0]][0] - geos[0][kids[0]][0])) <= 2));
+          // Or a ring: at each step every slide goes by the same amount but the ones that are carried round to the far end,
+          // a whole round away. Where the first slide stands then says little by itself; what counts is which slide
+          // stands where one stands at every step. Hazlewood's opening pictures (Flickity) were recorded from the third,
+          // where the walk had left them, and the copy opened there (2026-12-27). PRESERVE_OFF=timerRing
+          const xs0 = kids.map((i) => geos[0][i][0]).sort((a, b) => a - b), pit = xs0[1] - xs0[0], T = pit * kids.length, off = (v, m) => { const r = ((v % m) + m) % m; return Math.min(r, m - r); };
+          if (ringToo && !whole && kids.length === n && pit > 20 && xs0.every((v, k) => !k || Math.abs(v - xs0[k - 1] - pit) <= 3)
+            && geos.every((q) => kids.every((i) => off((q[i][0] - geos[0][i][0]) - (q[kids[0]][0] - geos[0][kids[0]][0]), T) <= 4))) {
+            const at = xs0.filter((v) => geos.every((q) => kids.some((i) => Math.abs(q[i][0] - v) <= 4))).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+            const on = at == null ? [] : geos.map((q) => kids.findIndex((i) => Math.abs(q[i][0] - at) <= 4));
+            const fwd = on.length === n && on.every((k, j) => on[(j + 1) % n] === (k + 1) % n), back = on.length === n && on.every((k, j) => on[(j + 1) % n] === (k + n - 1) % n);
+            if (fwd !== back) {
+              if (back) { for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(1).reverse()); on.push(...on.splice(1).reverse()); res.reversed = true; }
+              const k0 = on.indexOf(0);
+              if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; }
+            }
+          }
           const x = geos.map((q) => q[kids[0]][0]);
           let up = 0, down = 0; for (let k = 0; k < n; k++) { const d = x[(k + 1) % n] - x[k]; if (d > 1) up++; else if (d < -1) down++; }
           if (whole && up + down === n && (up === 1 || down === 1)) {
@@ -2147,7 +2178,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
       { const out = (tab) => [...tab.values()].filter((v) => moving.includes(v.i)).map((v) => ({ f: v.f, t: v.t, s: v.s }));
         if (res.join) timed.join = res.join;
-        const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; if (stagedFade) timed.sf = 1; } }   // sf: see build.mjs play(); not Squarespace until a site check. PRESERVE_OFF=stagedFade
+        const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; if (stagedFade) timed.sf = 1; }
+        // (With no path seen, a row and the slides in it that both changed place are still not both moved: Hazlewood's
+        // pictures started each turn a whole slide off, over bare background, 2026-12-27.)
+        if (stagedFade && !timed.sf && moving.some((i) => moving.some((j) => i !== j && els[i].contains(els[j])))) timed.kc = 1; }   // sf: see build.mjs play(); not Squarespace until a site check. PRESERVE_OFF=stagedFade
       // A written style that takes its sizes from the stylesheet's custom properties ("translate3d(calc(-5 *
       // (var(--slide-width) + var(--glob-gutter))), 0, 0)" on a Blaze slider's track) means nothing in the copy, whose
       // own stylesheet carries no custom properties: the track was given the style and stayed where it was, so
@@ -2206,7 +2240,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
