@@ -265,7 +265,12 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       r.blankSlides = await blank(g.i);
       if (h0 != null && !still) r.autoplay = true;
-      for (let t = 0; t < WATCH_MS && h0 != null && still; t += 500) {
+      // A slideshow of ours in the copy is watched for as long as its own longest hold, up to 20 s: Lucid Motors' hero
+      // shows each slide 15 s, live as in the copy; the live look caught a turn, the copy's seven seconds fell inside
+      // one hold, and the copy was held as not playing by itself (custom-built sites, round 12, 2026-12-27).
+      // PRESERVE_OFF=galWatchLongest
+      const longest = isCopy && !ruleOff('galWatchLongest') ? await page.evaluate((i) => { const e = document.querySelector(`[data-pv-g="${i}"]`); const q = e && (e.closest('[data-pv-gal]') || e.querySelector('[data-pv-gal]')); if (!q) return 0; try { const c = JSON.parse(q.getAttribute('data-pv-gal')); return c.auto ? Math.max(c.auto, ...(Array.isArray(c.dt) ? c.dt : [])) : 0; } catch { return 0; } }, g.i).catch(() => 0) : 0;
+      for (let t = 0; t < Math.max(WATCH_MS, Math.min(20000, longest + 1500)) && h0 != null && still; t += 500) {
         await sleep(500);
         const h1 = await state(g.i);
         if (h1 != null && h1 !== h0) { r.autoplay = true; break; }
