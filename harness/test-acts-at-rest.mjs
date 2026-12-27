@@ -27,5 +27,23 @@ try {
   assert.ok(on.atRest >= 1, 'leftovers are found: ' + JSON.stringify(on));
   assert.ok(on.fills.every((t) => !/\(0%\)/.test(t)), 'no tab is left with its fill in: ' + JSON.stringify(on));
   assert.ok(off.fills.some((t) => /\(0%\)/.test(t)), 'the rule off: one is, as before: ' + JSON.stringify(off));
+  // Hikeep's red sale labels: a quick view brings its product page's own <style> along and leaves it when it shuts.
+  const SHOP = `<!doctype html><style>body{margin:0;height:900px}.badge{background:rgb(255,219,0)}#w{position:fixed;inset:80px 200px;background:#fff;border:1px solid}</style>
+<p><span class="badge" id="b">Sale</span></p><button id="q" style="margin:40px;width:140px;height:44px" aria-expanded="false" aria-controls="w">Quick view</button><div id="w" role="dialog" hidden><button id="x" aria-label="Close">x</button><div id="in"></div></div>
+<script>var q=document.getElementById('q'),w=document.getElementById('w'),x=document.getElementById('x');q.addEventListener('click',function(){document.getElementById('in').innerHTML='<style>.badge, .none::after{background:rgb(255,42,0)}@media(min-width:1px){.badge{padding:3px}}</style><h2>Bike</h2><span class="badge" id="c">New</span>';w.hidden=false;q.setAttribute('aria-expanded','true')});
+var shut=function(){w.hidden=true;q.setAttribute('aria-expanded','false')};x.addEventListener('click',shut);document.addEventListener('keydown',function(e){if(e.key==='Escape')shut()});
+//# sourceURL=https://theme.example/quick.js
+</script>`;
+  const shop = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(SHOP); await sleep(300);
+    const r = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const seen = await page.evaluate(() => { const g = (i) => { const e = document.getElementById(i), s = e && getComputedStyle(e); return s && s.backgroundColor + ' ' + s.paddingLeft; }; return { page: g('b'), inside: g('c') }; }); await ctx.close();
+    return { late: r.lateStyles, ...seen };
+  };
+  const held = await shop(), loose = await shop('lateStylesHeld');
+  assert.deepEqual(held, { late: 1, page: 'rgb(255, 219, 0) 0px', inside: 'rgb(255, 42, 0) 3px' }, 'the window keeps its look, the page keeps its own: ' + JSON.stringify(held));
+  assert.equal(loose.page, 'rgb(255, 42, 0) 3px', 'the rule off: the page is recoloured, as before: ' + JSON.stringify(loose));
   console.log('acts at rest: ok');
 } finally { await b.close(); }

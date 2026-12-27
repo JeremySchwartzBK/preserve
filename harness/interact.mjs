@@ -229,6 +229,30 @@ const backToRest = (page) => page.evaluate(async () => {
 
 const restRule = () => otherPlatform() && !ruleOff('controlsAtRest');
 
+// Styles a press brought in for a window that is shut again dress that window only. Hikeep's quick view loads a
+// product page's own <style> (".badge { background: red }") into the home page, and it stayed after the window
+// closed: every sale label on the phone copy was saved red where the site opens with yellow (2026-12-26). The page's
+// <style> tags are noted before the first try; at the end, one that is new and lies in a box not showing has its rules
+// held to that box. One in a box that shows is left as it is. PRESERVE_OFF=lateStylesHeld
+const lateRule = () => otherPlatform() && !ruleOff('lateStylesHeld');
+const noteStyles = (page) => page.evaluate(() => { window.__pvStyles0 = new Set(document.querySelectorAll('style')); }).catch(() => {});
+const holdLateStyles = (page) => page.evaluate(() => {
+  const had = window.__pvStyles0; if (!had) return 0; window.__pvStyles0 = null; let n = 0;
+  const unseen = (e) => !e.getClientRects().length && getComputedStyle(e).display !== 'contents' || getComputedStyle(e).visibility === 'hidden';
+  const parts = (sel) => { const out = []; let d = 0, q = '', at = 0; for (let i = 0; i < sel.length; i++) { const c = sel[i]; if (c === '\\') { i++; continue; } if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(' || c === '[') d++; else if (c === ')' || c === ']') d--; else if (c === ',' && !d) { out.push(sel.slice(at, i)); at = i + 1; } } out.push(sel.slice(at)); return out.map((x) => x.trim()); };
+  const hold = (sel, w) => parts(sel).map((x) => { const m = /(::[\w-]+(\([^()]*\))?|:(before|after|first-line|first-letter))(:[\w-]+)*$/.exec(x), i = m ? m.index : x.length; return x.slice(0, i) + w + x.slice(i); }).join(', ');
+  const walk = (rules, w) => { for (const r of rules) { if (r.selectorText != null && r.style) { const was = r.selectorText; r.selectorText = hold(was, w); if (r.selectorText === was) return false; } else if (r.cssRules && !/keyframes/i.test(r.constructor.name) && !walk(r.cssRules, w)) return false; } return true; };
+  for (const st of document.querySelectorAll('body style')) {
+    if (had.has(st) || !st.sheet || st.closest('svg') || !st.parentElement) continue;
+    let box = null; for (let e = st.parentElement; e && e !== document.body; e = e.parentElement) if (unseen(e)) box = e;
+    if (!box) continue;
+    if (!box.hasAttribute('data-pv-late')) box.setAttribute('data-pv-late', String(document.querySelectorAll('[data-pv-late]').length + 1));
+    const id = box.getAttribute('data-pv-late'), text = st.textContent;
+    if (walk(st.sheet.cssRules, `:where([data-pv-late="${id}"], [data-pv-late="${id}"] *)`)) { st.textContent = [...st.sheet.cssRules].map((r) => r.cssText).join('\n'); n++; } else st.textContent = text;
+  }
+  return n;
+}).catch(() => 0);
+
 // Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
@@ -284,6 +308,7 @@ export async function recordInteractions(page, prof, opts = {}) {
   try {
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
+    if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
     return out;
   }
   finally { stop.done = true; await within(page.evaluate(() => document.getElementById('pv-acts-pass')?.remove()).catch(() => {}), 5000); }
@@ -651,6 +676,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);
+  if (lateRule()) await noteStyles(page);
   // Hovers only, no presses (PRESERVE_INTERACT=hover): for a page whose own code breaks when pressed.
   if (process.env.PRESERVE_INTERACT === 'hover') cands.splice(0, cands.length, ...cands.filter((c) => c.k === 'h'));
   // Presses a capture before this one found to lead to another page for good (capture.mjs leftSkipPress), left out.
