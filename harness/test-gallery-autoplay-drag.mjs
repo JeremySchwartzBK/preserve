@@ -17,7 +17,7 @@ var i = 0, s = document.querySelectorAll('.slide');
 setInterval(function () { s[i].style.opacity = 0; s[i].classList.remove('sqs-active-slide'); i = (i + 1) % s.length; s[i].style.opacity = 1; s[i].classList.add('sqs-active-slide'); }, ${every});
 ${drags ? "var x0; document.querySelector('.sqs-gallery-block-slideshow').onpointerdown = function (e) { x0 = e.clientX; }; onpointerup = function (e) { if (x0 != null && x0 - e.clientX > 50) { s[i].style.opacity = 0; s[i].classList.remove('sqs-active-slide'); i = (i + 1) % s.length; s[i].style.opacity = 1; s[i].classList.add('sqs-active-slide'); } x0 = null; };" : ''}
 </script></body>`;
-const server = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/drags' ? page(5000, true) : page(EVERY, false)); }).listen(0);
+const server = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/drags' ? page(5000, true) : q.url === '/slow' ? page(12000, false).replace('class="sqs-gallery-block-slideshow"', 'class="sqs-gallery-block-slideshow" data-pv-gal=\'{"id":0,"auto":12000,"dt":[12000,12000,12000,12000]}\'') : page(EVERY, false)); }).listen(0);
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 try {
   const seen = [];
@@ -31,5 +31,9 @@ try {
   // One that does drag still reads as dragging.
   const [d] = await probeGalleries(browser, `http://127.0.0.1:${server.address().port}/drags`, 'desktop');
   assert.equal(d.drag, 'pass', 'a slideshow that plays by itself and drags still reads as dragging');
+  // One of our own slideshows in the copy that holds each slide 12 s is watched for that long, and plays by itself
+  // (Lucid Motors' hero, 15 s a slide, custom-built sites round 12, 2026-12-27; PRESERVE_OFF=galWatchLongest).
+  const [w] = await probeGalleries(browser, `http://127.0.0.1:${server.address().port}/slow`, 'desktop', { isCopy: true });
+  assert.ok(w && w.autoplay, 'a slow slideshow of ours plays by itself: ' + JSON.stringify(w));
   console.log('ok');
 } finally { await browser.close(); server.close(); }
