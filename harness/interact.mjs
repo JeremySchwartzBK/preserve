@@ -221,8 +221,18 @@ const noteRest = (page) => page.evaluate(async () => {
   const row = (p) => [...p.children].map((e) => [e, e.getAttribute('aria-current'), e.getAttribute('class')]), rows = [];
   for (const e of document.querySelectorAll('[aria-current="true"]')) { const p = e.parentElement; if (rows.length < 40 && p && p.children.length > 1 && p.children.length <= 12 && !rows.some((r) => r[0][0].parentElement === p) && !e.closest('[data-pv-gal],[data-pv-swiper],[data-pv-gi],[data-pv-gal-pick],[data-pv-rdi],.swiper,.slick-slider,.flickity-enabled,.splide,.glide,.keen-slider,a')) rows.push(row(p)); }
   await new Promise((r) => setTimeout(r, 300));
+  window.__pvNums = [...document.querySelectorAll('input[type=number],input[name=quantity],input[name="updates[]"]')].slice(0, 60).map((e) => [e, e.value]);
   window.__pvAtRest = { at: one, state, rows: rows.filter((r) => r.every(([e, v, c]) => e.getAttribute('aria-current') === v && e.getAttribute('class') === c)) };
 }).catch(() => {});
+// A number a press of ours changed goes back to what it was, told to the page as a visitor's typing is, so what the
+// store writes from it goes back too: "+" beside the quantity was pressed, rightly not kept, and United Boxing's copy
+// said "Add to cart, $350.00" for a $175.00 bag (Shopify held-back run 2, 2026-12-27). PRESERVE_OFF=numbersBack
+const numbersBack = (page) => page.evaluate(async () => {
+  const N = (window.__pvNums || []).filter(([e, v]) => e.isConnected && e.value !== v); window.__pvNums = null;
+  for (const [e, v] of N) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }
+  if (N.length) await new Promise((r) => setTimeout(r, 1200));
+  return N.length;
+}).catch(() => 0);
 // Of parts side by side of which one is open (aria-current="true"), the one open at rest is open again at the end.
 // Sharge's four panels open the one under the pointer; the pointer's last pass left none open, and the copy showed four
 // shut panels where the site opens with the first (Shopify held-back run 2, 2026-12-27). Only where that attribute is
@@ -319,6 +329,7 @@ export async function recordInteractions(page, prof, opts = {}) {
   const cap = (async () => { for (const t = Date.now(); !stop.done && Date.now() - t < capMs;) await sleep(Math.min(1000, capMs)); if (!stop.done) throw new Error(STALLED); })();
   try {
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
+    if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
     if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
     return out;
