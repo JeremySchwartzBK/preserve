@@ -11,6 +11,7 @@ const { id = 'pf', button = 'Start a Preserve' } = Astro.props;
 </form>
 <p class="err" hidden></p>
 <script>
+  import { enteredUrl, startParam } from '../lib/track.js';
   document.querySelectorAll<HTMLFormElement>('.preserve-form').forEach((f) => {
     f.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -21,7 +22,8 @@ const { id = 'pf', button = 'Start a Preserve' } = Astro.props;
       try { const u = new URL(v); ok = /\./.test(u.hostname); } catch {}
       if (!ok) { err.textContent = 'Paste the full address of a page, like www.clientsite.com.'; err.hidden = false; input.focus(); return; }
       err.hidden = true;
-      location.href = `${f.dataset.app}/?start=${encodeURIComponent(v)}`;
+      enteredUrl();
+      location.href = `${f.dataset.app}/?start=${encodeURIComponent(v)}${startParam()}`;
     });
   });
 </script>

@@ -52,9 +52,10 @@ r = await readyLink(req('/ready-link', { token: 'bad' }), env, { sql: target({})
 assert.equal(r.status, 400);
 
 // The minute check: sends, then marks.
-const sent = [], marked = [];
-const outbox = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('ready_email_outbox')) return [{ copy_id: 'k7f2qx9m', studio_id: 's1', kind: 'ready', email: 'a@b.co', person_name: null, title: 'Minaab', url: 'https://minaab.com', needs_account: false }]; if (q.includes('accept_by')) throw new Error('no such function'); marked.push(vals[0]); return []; };
-await sendReadyEmails(env, outbox, async (u, o) => { sent.push({ u, b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+const sent = [], marked = [], logged = [];
+const outbox = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('record_email_send')) { logged.push(vals); return []; } if (q.includes('ready_email_outbox')) return [{ copy_id: 'k7f2qx9m', studio_id: 's1', kind: 'ready', email: 'a@b.co', person_name: null, title: 'Minaab', url: 'https://minaab.com', needs_account: false }]; if (q.includes('accept_by')) throw new Error('no such function'); marked.push(vals[0]); return []; };
+await sendReadyEmails(env, outbox, async (u, o) => { sent.push({ u, b: JSON.parse(o.body), h: o.headers }); return Response.json({ id: 're_9' }); });
+assert.deepEqual(logged.map((v) => [v[1], v[2], v[4]]), [['re_9', 'ready', 'a@b.co']], 'the send is logged with Resend\'s id');
 assert.equal(sent.length, 1); assert.equal(sent[0].b.to[0], 'a@b.co'); assert.match(sent[0].b.text, /\?ready=k7f2qx9m\./);
 assert.equal(sent[0].h['idempotency-key'], 'ready-k7f2qx9m'); assert.deepEqual(marked, ['k7f2qx9m']);
 marked.length = 0;
@@ -73,7 +74,7 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
   assert.equal(failed.subject, 'Your refinement of Minaab didn’t finish');
   assert.match(failed.text, /investigating/); assert.doesNotMatch(failed.html, /Review your Preserve/);
   const got = [], done = [];
-  const box = async (strings, ...vals) => (strings.join('?').includes('refine_email_outbox') ? [row] : (done.push(vals[0]), []));
+  const box = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('record_email_send')) return []; return q.includes('refine_email_outbox') ? [row] : (done.push(vals[0]), []); };
   await sendRefineEmails(env, box, async (u, o) => { got.push({ b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
   assert.equal(got.length, 1); assert.equal(got[0].h['idempotency-key'], 'refine-j-1'); assert.match(got[0].b.text, /\?ready=k7f2qx9m\./);
   assert.deepEqual(done, ['j-1']);
@@ -110,7 +111,7 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
   // Sending: one email for the set, every named Preserve marked with the same time, the still-being-made one not.
   const sent2 = [], marks = [];
   const box = async (strings, ...vals) => { const q = strings.join('?');
-    if (q.includes('ready_email_outbox')) return rows; if (q.includes('accept_by')) return [{ d: '2027-01-09T20:00:00Z' }];
+    if (q.includes('ready_email_outbox')) return rows; if (q.includes('accept_by')) return [{ d: '2027-01-09T20:00:00Z' }]; if (q.includes('record_email_send')) return [];
     marks.push([q.includes('failed') ? 'failed' : 'ready', vals[0], String(vals[1])]); return []; };
   await sendReadyEmails(env, box, async (u, o) => { sent2.push(JSON.parse(o.body)); return new Response('{}'); });
   assert.equal(sent2.length, 1); assert.equal(sent2[0].subject, '2 Preserves are ready to review');

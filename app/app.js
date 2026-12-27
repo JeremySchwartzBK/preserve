@@ -593,6 +593,7 @@ function copyPage(id) {
   // runs, Tour and Talent included (Jeremy, 2026-11-24). Their dashboard card says how it's going.
   if (c.status === 'processing' || c.status === 'failed') { view.frameKey = null; location.hash = '#/'; return; }
   const review = c.status === 'review';
+  if (review && view.trackedReview !== id) { view.trackedReview = id; store.trackReview?.(id); }
   // Brand and Tour CTA are studio settings, so they are steps only until the studio has applied them (Jeremy,
   // 2026-12-26): after the Tour, so the picks are seen on the Tour just made, and before Team. On the Preserve where they
   // are applied, they stay until it is left, so a step doesn't vanish while it is being used.

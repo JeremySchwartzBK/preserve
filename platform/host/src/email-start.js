@@ -10,6 +10,7 @@
 // Off until the secrets are set: TURNSTILE_SECRET for /start; RESEND_API_KEY, SUPABASE_SECRET_KEY and EMAIL_LINK_SECRET
 // for the ready email and its link.
 import { ORIGINS, OK_URL, LOCAL } from './page-check.js';
+import { logSend } from './email-track.js';
 
 export const APP = 'https://app.preserve.studio';
 export const FROM = 'Preserve <hello@mail.preserve.studio>';
@@ -221,10 +222,12 @@ export async function sendReadyEmails(env, sql, f = fetch) {
         body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [group[0].email], subject: m.subject, text: m.text, html: m.html }),
       });
       if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+      const rid = (await r.json().catch(() => ({}))).id;
       for (const x of named) {
         if (x.kind === 'ready') await sql`select mark_ready_emailed(${x.copy_id}, ${at})`;
         else await sql`select mark_failed_emailed(${x.copy_id}, ${at})`;
       }
+      await logSend(sql, { rid, kind: firstReady ? 'ready' : 'failed', to: group[0].email, copy: (firstReady || named[0] || group[0]).copy_id });
       console.log('ready email sent:', named.map((x) => `${x.copy_id}:${x.kind}`).join(' '));
     } catch (e) { console.error('ready email not sent:', named.map((x) => x.copy_id).join(' '), e.message); }
   }
@@ -285,6 +288,7 @@ export async function sendRefineEmails(env, sql, f = fetch) {
       });
       if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
       await sql`select mark_refine_emailed(${row.job_id})`;
+      await logSend(sql, { rid: (await r.json().catch(() => ({}))).id, kind: 'refine', to: row.email, copy: row.copy_id });
       console.log('refine email sent:', row.copy_id, row.round, row.kind);
     } catch (e) { console.error('refine email not sent:', row.copy_id, e.message); }
   }
