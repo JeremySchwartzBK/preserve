@@ -249,8 +249,29 @@ export async function markRestartedVideos(page) {
 // during capture and starts it again for a visitor; first Webflow round, 2026-12-10): the slides stay in the page,
 // but snapshotDom finds no Swiper to read the setup from, and the copy's row stood still. Its setup and arrows are
 // noted on the element while it runs, here and again every second, for snapshotDom to fall back on.
-export function noteSwipers() {
+// Its own timer too: a theme can leave Swiper's autoplay off and move the slides itself (Bumbédé's hero goes on when
+// its progress bar's animation has run out, every six and a half seconds). Saved by its settings alone, "autoplay
+// off", the copy stood still on whichever slide was up (2026-12-27). Each change to the next slide that no press,
+// key or touch of the last second and a half led to is timed; three or more rests, most of them alike, are its timer
+// (el.__pvSwSelf, the time from one change to the next). PRESERVE_OFF=swiperSelfTimed
+export function noteSwipers({ timed = true } = {}) {
+  if (timed && !window.__pvSwHand) { window.__pvSwHand = -1e9; for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'wheel']) addEventListener(t, () => { window.__pvSwHand = performance.now(); }, { capture: true, passive: true }); }
+  const time = (el, w) => {
+    const a = w.params.autoplay; if (el.__pvSwOn === w || typeof w.on !== 'function' || (a && (a === true || a.enabled !== false))) return;
+    el.__pvSwOn = w; const rests = []; let t0 = null, i0 = w.realIndex;
+    w.on('slideChange', () => {
+      const t = performance.now(), i = w.realIndex, own = t - window.__pvSwHand > 1500; if (i === i0) return;
+      const n = new Set(Array.from(w.slides || []).map((x, k) => (x.getAttribute && x.getAttribute('data-swiper-slide-index')) ?? k)).size, on = n > 1 && i === (i0 + 1) % n; i0 = i;
+      if (own && on && t0 != null) { rests.push(t - t0); if (rests.length > 40) rests.shift(); }
+      t0 = own && on ? t : null;
+      if (rests.length < 3) return;
+      const m = [...rests].sort((x, y) => x - y)[rests.length >> 1], like = rests.filter((x) => Math.abs(x - m) <= m * 0.12).length;
+      // (Once known it stays known: the capture's own drags and presses later on only muddle the rests.)
+      if (m >= 1500 && like >= 3 && like >= rests.length * 0.6) el.__pvSwSelf = Math.round(m / 50) * 50;
+    });
+  };
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
+    if (timed) try { time(el, w); } catch {}
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, slidesPerGroup: p.slidesPerGroup, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, slidesPerGroup: w.originalParams.slidesPerGroup, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
@@ -824,7 +845,7 @@ export function snapshotDom() {
     // slides the site sizes itself, each kept the width of the window it was saved in.)
     const spvN = typeof p.slidesPerView === 'number' ? p.slidesPerView : typeof p.slidesPerView === 'string' && /^\d+(\.\d+)?$/.test(p.slidesPerView.trim()) ? +p.slidesPerView : null;
     const flow = apOn && a !== true && !+a.delay && +p.speed > 0 && p.effect !== 'fade' && wr0 && getComputedStyle(wr0).transitionTimingFunction === 'linear' ? { rev: a.reverseDirection ? 1 : 0 } : null;
-    const ap = flow ? 0 : apOn && a !== true && !+a.delay ? Math.max(1, +p.speed || 0) : apOn && (+a.delay || a === true) ? +a.delay || 3000 : 0;
+    const ap = flow ? 0 : apOn && a !== true && !+a.delay ? Math.max(1, +p.speed || 0) : apOn && (+a.delay || a === true) ? +a.delay || 3000 : el.__pvSwSelf > 0 ? Math.max(1, el.__pvSwSelf - (+p.speed || 0)) : 0;
     // How many slides it shows, and the space between them, at each window width the site set it up for (Swiper's
     // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
     // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
@@ -7613,7 +7634,7 @@ export async function capture(url, outDir) {
     const pins = loadPins();
     if (pins.length && !ruleOff('pinsFocused')) (info.pinsFocused ||= {})[prof] = await focusPins(page, prof, pins);
     if (!ruleOff('placeholders')) (info.placeholders ||= {})[prof] = await loadPlaceholders(page);
-    if (otherPlatform()) await page.evaluate(noteSwipers).catch(() => {});
+    if (otherPlatform()) await page.evaluate(noteSwipers, { timed: !ruleOff('swiperSelfTimed') }).catch(() => {});
     if (otherPlatform() && !ruleOff('fitText')) (info.fitText ||= {})[prof] = await markFitText(page);
     if (otherPlatform() && !ruleOff('measuredVars')) (info.measuredVars ||= {})[prof] = await markMeasuredVars(page);
     if (otherPlatform() && !ruleOff('widthVars')) { const wv = await markWidthVars(page); if (wv) (info.widthVars ||= {})[prof] = wv; }
