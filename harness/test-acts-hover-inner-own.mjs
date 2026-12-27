@@ -76,6 +76,12 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
     `var m = document.getElementById('m1'), g = document.getElementById('film').getContext('2d'), n = 0; setInterval(function () { n++; for (var i = 0; i < 24; i++) { g.fillStyle = 'hsl(' + ((n * 47 + i * 83) % 360) + ',80%,' + (30 + (n * 13 + i * 7) % 50) + '%)'; g.fillRect((i % 6) * 200, Math.floor(i / 6) * 175, 200, 175); } }, 900);
       m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'hoverUndoneByPoints,openedOverMoving'];
   PAGES.busy = [PAGES.film[0], PAGES.film[1].replace('}, 900);', '}, 120);'), 'openedOverMoving'];
+  // A slideshow behind the menu that moves on once while the first menu stands open: that menu is tried again.
+  PAGES.once = [MENU(`<nav>${['m1', 'm2'].map((id) => `<div class="it" id="${id}"><a href="/shop/${id}">Menu ${id}</a></div>`).join('')}</nav>${['m1', 'm2'].map((id) => `<div class="sub" id="p${id}" data-open="0" style="z-index:2">Things in ${id}</div>`).join('')}`)
+    .replace('</header>', '</header><style>.sub[data-open="1"]{display:block}#hero{position:relative;height:600px}.slide{position:absolute;inset:0;visibility:hidden}.slide.on{visibility:visible}</style><div id="hero"><div class="slide on" style="background:#a33">One</div><div class="slide" style="background:#36c">Two</div></div>'),
+    `var h = document.querySelectorAll('.slide'), T = 0, moved = 0; ['m1', 'm2'].forEach(function (id) { var m = document.getElementById(id), p = document.getElementById('p' + id);
+      m.addEventListener('mouseenter', function () { p.setAttribute('data-open', '1'); clearTimeout(T); T = setTimeout(function () { if (moved++) return; h[0].classList.remove('on'); h[1].classList.add('on'); }, 250); });
+      m.addEventListener('mouseleave', function () { clearTimeout(T); p.setAttribute('data-open', '0'); }); });`, 'hoverTwice'];
   // Two menus in one panel: the header puts the hovered one's list in the place of the last (Primitive Skate).
   PAGES.shared = [MENU(`<nav>${[1, 2].map((i) => `<div class="it" id="m${i}"><a href="/shop/${i}">Menu ${i}</a></div>`).join('')}</nav><div id="hold"><div id="panel" class="sub"><div id="in"></div></div></div>`),
     `var P = document.getElementById('panel'), I = document.getElementById('in'), H = document.getElementById('hold');
@@ -109,6 +115,8 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
   // The same with a picture that turns without a pause, so that every look before the hover meets another one.
   assert.equal(await menus(PAGES.busy), '1 0', 'and over one that never rests');
   assert.notEqual(await menus(PAGES.busy, true), '1 0', 'switched off, it does not');
+  assert.equal(await menus(PAGES.once), '10 00 01 00', 'a menu whose background moved on while it stood open is tried again');
+  assert.notEqual(await menus(PAGES.once, true), '10 00 01 00', 'switched off, it opens nothing');
   assert.equal(s1, 'm1 - m2 -', 'two menus that share one panel each show their own list');
   assert.notEqual(s0, 'm1 - m2 -', 'switched off, the second is lost');
   console.log('acts hover inner own: ok');

@@ -1654,7 +1654,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (!undo.leave && !undo.close && c.row) {
           const back = await restRow(c); if (back && await closed()) undo.sib = back.rest;
         }
-        if (!undo.leave && !undo.close && undo.sib === undefined) { skip('hover that does not undo'); keep = false; }
+        if (!undo.leave && !undo.close && undo.sib === undefined) {
+          // A header menu gets a second try: where a slideshow behind it moved on by itself while the menu stood open,
+          // neither the picture nor the marks match again, though the menu shut. Little Big Bikes' first header menu
+          // opened nothing in the copy and its next two did (Shopify, 2026-12-27). PRESERVE_OFF=hoverTwice
+          keep = false;
+          if (SHOP && c.top && !c.twice && !ruleOff('hoverTwice')) { c.twice = 1; order.splice(order.indexOf(c) + 1, 0, c); }
+          else skip('hover that does not undo');
+        }
         // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
         // on the page changed on its own timer while the pointer rested here is not: hovering a product card on
         // Lachenaie was recorded as hiding a text panel, switching a tab and shifting a strip of logos two sections
