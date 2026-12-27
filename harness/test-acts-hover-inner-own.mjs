@@ -69,6 +69,17 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
     boxed: [MENU(`<nav id="box">${item('m1', 'aria-haspopup="true" aria-expanded="false"')}<a href="/about">About</a></nav>`), `var b = document.getElementById('box'), m = document.getElementById('m1');
       b.addEventListener('mouseenter', function () { b.setAttribute('data-near', '1'); }); b.addEventListener('mouseleave', function () { b.setAttribute('data-near', '0'); });
       m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'headerMenuLinks'] };
+  // A small panel over a picture that never holds still: the hover is undone when its marks are off, whatever the picture
+  // shows by then (Tote Label, Little Big Bikes).
+  PAGES.film = [MENU(`<nav style="position:relative;z-index:2">${item('m1', '').replace('class="sub"', 'class="sub" style="left:40px;width:150px;height:90px"')}</nav>`).replace('</header>', '</header><canvas id="film" width="1200" height="700" style="display:block"></canvas>'),
+    `var m = document.getElementById('m1'), g = document.getElementById('film').getContext('2d'), n = 0; setInterval(function () { n++; for (var i = 0; i < 24; i++) { g.fillStyle = 'hsl(' + ((n * 47 + i * 83) % 360) + ',80%,' + (30 + (n * 13 + i * 7) % 50) + '%)'; g.fillRect((i % 6) * 200, Math.floor(i / 6) * 175, 200, 175); } }, 900);
+      m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'hoverUndoneByPoints'];
+  // Two menus in one panel: the header puts the hovered one's list in the place of the last (Primitive Skate).
+  PAGES.shared = [MENU(`<nav>${[1, 2].map((i) => `<div class="it" id="m${i}"><a href="/shop/${i}">Menu ${i}</a></div>`).join('')}</nav><div id="hold"><div id="panel" class="sub"><div id="in"></div></div></div>`),
+    `var P = document.getElementById('panel'), I = document.getElementById('in'), H = document.getElementById('hold');
+      ['m1', 'm2'].forEach(function (id) { var m = document.getElementById(id);
+        m.addEventListener('mouseenter', function () { if (I.getAttribute('data-of') !== id) { var d = document.createElement('div'); d.className = 'sub list'; d.style.cssText = 'position:static;width:880px;height:240px'; d.textContent = 'A long enough list of the many things that are to be found in ' + id; I.appendChild(d); if (d.previousElementSibling) d.previousElementSibling.remove(); H.appendChild(P); I.setAttribute('data-of', id); } d = I.firstElementChild; d.style.display = 'block'; P.style.display = 'block'; });
+        m.addEventListener('mouseleave', function () { P.style.display = 'none'; }); });`, 'sharedMenuPanel'];
   const menus = async ([html, js, off], old) => {
     if (old) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
@@ -80,16 +91,20 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
     const out = (await page.content()).replace(/<script src="https:\/\/theme.test[^>]*><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
     const copy = await ctx.newPage(); await ctx.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: out }));
     await copy.goto('https://copy.test/'); await sleep(300);
-    const open = () => copy.evaluate(() => [...document.querySelectorAll('.sub')].map((e) => +(getComputedStyle(e).display !== 'none')).join(''));
+    const open = () => copy.evaluate(() => (document.getElementById('in') ? (document.elementFromPoint(300, 150)?.textContent.match(/found in (m\d)$/) || [0, '-'])[1] : [...document.querySelectorAll('.sub')].map((e) => +(getComputedStyle(e).display !== 'none')).join('')));
     const got = [];
     for (const id of ['m1', 'm2']) { const q = await copy.evaluate((id) => { const r = document.querySelector('#' + id + '>a')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + 20] : null; }, id); if (!q) continue; await copy.mouse.move(...q, { steps: 3 }); await sleep(500); got.push(await open()); await copy.mouse.move(600, 700); await sleep(500); got.push(await open()); }
     await ctx.close(); return got.join(' ');
   };
-  const [n1, n0, x1, x0] = [await menus(PAGES.named), await menus(PAGES.named, true), await menus(PAGES.boxed), await menus(PAGES.boxed, true)];
+  const [n1, n0, x1, x0, f1, f0, s1, s0] = await (async () => { const o = []; for (const k of ['named', 'boxed', 'film', 'shared']) o.push(await menus(PAGES[k]), await menus(PAGES[k], true)); return o; })();
   delete process.env.PRESERVE_OFF;
   assert.equal(n1, '10 00 01 00', 'both menus of a header the page listens for open and shut');
   assert.equal(n0, '00 00 00 00', 'switched off, neither opens');
   assert.equal(x1, '1 0', 'the one menu inside a header box that listens too opens and shuts');
   assert.notEqual(x0, '1 0', 'switched off, it does not');
+  assert.equal(f1, '1 0', 'a small menu over a moving picture opens and shuts');
+  assert.notEqual(f0, '1 0', 'switched off, it does not');
+  assert.equal(s1, 'm1 - m2 -', 'two menus that share one panel each show their own list');
+  assert.notEqual(s0, 'm1 - m2 -', 'switched off, the second is lost');
   console.log('acts hover inner own: ok');
 } finally { await browser.close(); }

@@ -53,6 +53,16 @@ try {
   process.env.PRESERVE_OFF = 'topBarHeld';
   const l2 = await probe('live', false); assert.equal(l2.top, undefined, 'rule off: not looked for');
   assert.deepEqual(compareBehavior(l2, lost, 'desktop')['top-bar-not-held'], []);
+  // Header menus (header-menus.mjs, 2026-12-27): hovered on both sides, and one that opens on the live page only is found.
+  const { probeHeaderMenus } = await import('./header-menus.mjs');
+  const menus = async (open) => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<style>body{margin:0;height:3000px}header{display:flex;gap:40px;height:70px;align-items:center;padding:0 40px}.sub{display:none;position:absolute;left:0;top:70px;width:1200px;height:300px;background:#cde}${open.map((i) => `#m${i}:hover .sub{display:block}`).join('')}</style><header>${[1, 2].map((i) => `<div id="m${i}"><a href="/${i}">Menu ${i}</a><div class="sub">Things</div></div>`).join('')}<a href="/about">About</a></header><main>Page</main>`);
+    const r = await probeHeaderMenus(p); await p.close(); return r; };
+  const both = await menus([1, 2]), one = await menus([1]);
+  assert.ok(both['menu 1'] >= 2 && both['menu 2'] >= 2 && both.about === 0, 'two menus open, a plain link does not: ' + JSON.stringify(both));
+  const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
+  assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
+  assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

@@ -17,5 +17,13 @@ try {
   assert.deepEqual(await saved(false, true), { at: 0, calls: [['loop', 0, 0]] }, 'a row with no timer goes back to its first slide, at once');
   assert.deepEqual((await saved(true, true)).at, 2, 'one that plays by itself is saved where it stands');
   assert.deepEqual((await saved(false, false)).at, 2, 'the rule off: saved where it stands');
+  // A row that stands on its first slide with the mark still on its third (an undone press put the class names back;
+  // Murs du Temps, 2026-12-27): it writes its marks again.
+  const marks = async (off) => { const page = await browser.newPage(); await page.setContent(html(false));
+    const r = await page.evaluate((off) => { window.__pvNoSwMarks = off; const el = document.getElementById('a'), w = el.swiper, sl = [...el.querySelectorAll('.swiper-slide')];
+      Object.assign(w, { realIndex: 0, activeIndex: 0, slides: sl, updateSlidesClasses() { sl.forEach((e, i) => e.classList.toggle('swiper-slide-active', i === this.activeIndex)); } }); sl[2].classList.add('swiper-slide-active'); return 0; }, off);
+    await page.evaluate(swipersToFirst); const on = await page.evaluate(() => [...document.querySelectorAll('.swiper-slide')].map((e) => +e.classList.contains('swiper-slide-active')).join('')); await page.close(); return on; };
+  assert.equal(await marks(false), '1000', 'the first slide carries the mark again');
+  assert.equal(await marks(true), '0010', 'switched off, the third keeps it');
   console.log('capture swiper first slide: ok');
 } finally { await browser.close(); }

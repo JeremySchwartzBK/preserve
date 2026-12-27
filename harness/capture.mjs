@@ -714,7 +714,16 @@ export async function swipersToFirst() {
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     const w = el.swiper; if (!w || !w.params || w.destroyed) continue;
     const p = w.params, a = p.autoplay, on = a && (a === true || a.enabled !== false), first = Number.isFinite(+p.initialSlide) ? +p.initialSlide : 0;
-    if (on || !Number.isFinite(w.realIndex) || w.realIndex === first) continue;
+    if (on || !Number.isFinite(w.realIndex)) continue;
+    // A row that stands on its first slide while another still carries the mark of the one that shows: undoing a press
+    // puts the page's class names back without the row's own code knowing. The copy opens on the marked slide, so Murs
+    // du Temps' collection row opened two items along, at its end, with nowhere to be dragged (Shopify, 2026-12-27).
+    // The row writes its marks again. window.__pvNoSwMarks switches it off (PRESERVE_OFF=swiperMarksAgree)
+    if (w.realIndex === first) {
+      const now = w.slides && w.slides[w.activeIndex];
+      if (!window.__pvNoSwMarks && now && !p.virtual?.enabled && typeof w.updateSlidesClasses === 'function' && !now.classList.contains('swiper-slide-active') && el.querySelector('.swiper-slide-active')) { try { w.updateSlidesClasses(); n++; } catch {} }
+      continue;
+    }
     try { if (p.loop && typeof w.slideToLoop === 'function') w.slideToLoop(first, 0, false); else w.slideTo(first, 0, false); } catch { continue; }
     for (let k = 0; k < 10 && w.realIndex !== first; k++) await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
     if (w.realIndex === first) n++;
@@ -7876,7 +7885,7 @@ export async function capture(url, outDir) {
     // left at its far end by a press on its arrow, was saved at its start with "-638px at 1024, -242px at 1488" beside
     // it, so the copy opened two items along at every width and a drag had nowhere to go (Shopify held-back set,
     // 2026-12-27). Other platforms. PRESERVE_OFF=swiperFirstBeforeWidths
-    if (otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperFirstBeforeWidths')) await page.evaluate(swipersToFirst).catch(() => 0);
+    if (otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperFirstBeforeWidths')) await page.evaluate((off) => { window.__pvNoSwMarks = off; }, ruleOff('swiperMarksAgree')).then(() => page.evaluate(swipersToFirst)).catch(() => 0);
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
