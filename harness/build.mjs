@@ -2974,7 +2974,9 @@ const GSAP_KEYS = [['scrollTrigger', 'ScrollTrigger'], ['scrollTo', 'ScrollToPlu
 // box's own code had drawn (the size it wrote on the box around its frame); one with no such box, or one held off the
 // page, goes as before. Switch: PRESERVE_OFF=captchaSpace.
 export function keepCaptchaSpace($) {
-  $('.grecaptcha-badge').remove();
+  // (Shopify's is "Protected by hCaptcha", put in once a form is touched and dressed by a style of its own that isn't kept:
+  // it stood as plain words at the foot of Mycurestore's phone copy, 2026-12-27.)
+  $('.grecaptcha-badge,#shop-hcaptcha-badge-container').remove();
   $('[class*="recaptcha"]').each((_, el) => {
     const $el = $(el); if (!$el.parent().length || $el.parents('[class*="recaptcha"]').length) return;
     let box = null;

@@ -447,7 +447,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // "header-menu" and "header-burger" are Squarespace's names for the phone menu our own script opens. Other platforms use
   // the same words for something else: Shopify's newest themes call the whole desktop menu <header-menu class="header-menu">,
   // so not one of its items was ever tried (Cranks and Coffee, 2026-12-27). PRESERVE_OFF=headerMenuName
-  const SKIP = (SHOP && !ruleOff('headerMenuName') ? SKIP_IN.replace(',.header-burger,.header-menu', '') : SKIP_IN) + ',' + OVERLAY_SELECTORS.join(',');
+  // A recorded slideshow's arrow or dot that stands outside the slideshow has its player already. Dorina's phone rows
+  // have theirs up beside the heading: the press was recorded as well, and the two players moved the row together, to
+  // the wrong place (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=galArrowsPlayed
+  const SKIP = (SHOP && !ruleOff('headerMenuName') ? SKIP_IN.replace(',.header-burger,.header-menu', '') : SKIP_IN) + (SHOP && !ruleOff('galArrowsPlayed') ? ',[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]' : '') + ',' + OVERLAY_SELECTORS.join(',');
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);

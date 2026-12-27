@@ -742,12 +742,30 @@ async function layoutCss(base, stage, layout, report) {
     // of this gallery and of the next: a text carousel's cards were written see-through for every slide of the
     // slideshow further down, and never appeared (spot check 4, 2026-12-18).
     const putBack = async (gi, ch) => { await startObs(); await show(gi, -1); const back = await endObs(); await revert(back); await revert(ch); };
+    // A slideshow whose step hands its place on in a style variable ("--slide-pos: -33.3%", Dorina's product rows, a
+    // Shopify theme): the row inside is keyed only on what changes on itself, "forwards" at every step, so each step's
+    // rule had the same selector with its own place written out, the last one won, and the first press of the arrow went
+    // to the last slide. Where a value differs from step to step and is the one a variable of that step holds, the rule
+    // names the variable, which the player sets (2026-12-27). Other platforms. PRESERVE_OFF=stepVarsKept
+    const stepVars = async (gi) => (!otherPlatform() || ruleOff('stepVarsKept') ? [] : page.evaluate((gi) => { const g = document.querySelectorAll('[data-pv-gal]')[gi];
+      return [g, ...g.querySelectorAll('[data-pv-gi]')].filter((e, k, l) => l.indexOf(e) === k && e.style.length).flatMap((e) => [...e.style].filter((n) => n.startsWith('--')).map((n) => [e === g ? 'g' : e.getAttribute('data-pv-gi'), n, e.style.getPropertyValue(n).trim()])); }, gi));
+    const varsInSteps = async (gi, runs) => {
+      const vals = new Map(); for (const r of runs) for (const [o, n, v] of r.v || []) { const k = o + ' ' + n; if (!vals.has(k)) vals.set(k, new Set()); vals.get(k).add(v); }
+      const moving = [...vals].filter(([, v]) => v.size > 1).map(([k]) => k); if (!moving.length) return 0;
+      const under = await page.evaluate(([gi, os]) => { const g = document.querySelectorAll('[data-pv-gal]')[gi]; return Object.fromEntries(os.map((o) => { const e = o === 'g' ? g : g.querySelector(`[data-pv-gi="${o}"]`); return [o, e ? [e, ...e.querySelectorAll('[data-pz]')].map((x) => x.getAttribute('data-pz')) : []]; })); }, [gi, [...new Set(moving.map((k) => k.split(' ')[0]))]]);
+      const inside = Object.fromEntries(Object.entries(under).map(([o, l]) => [o, new Set(l)]));
+      const seen = {}; for (const r of runs) for (const E in r.d) for (const ps in r.d[E]) for (const [pk, pv] of r.d[E][ps]) (seen[E + ps + pk] ||= new Set()).add(pv);
+      let n = 0;
+      for (const r of runs) { const have = (r.v || []).filter(([o, k]) => moving.includes(o + ' ' + k)); if (!have.length) continue;
+        for (const E in r.d) { const mine = have.filter(([o]) => inside[o].has(String(E))); if (!mine.length) continue;
+          for (const ps in r.d[E]) r.d[E][ps] = r.d[E][ps].map(([pk, pv, im]) => { if (seen[E + ps + pk].size < 2) return [pk, pv, im]; const w = asStepVar(pv, mine); if (w !== pv) n++; return [pk, w, im]; }); } }
+      return n; };
     for (let gi = 0; gi < gals.length; gi++) {
       const runs = [];
       for (const i of gals[gi]) {
         await startObs(); await show(gi, i);
         const ch = await endObs();
-        if (Object.keys(ch).length) runs.push({ i, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
+        if (Object.keys(ch).length) runs.push({ i, ch, d: (await holdVars(gi), diffAll(rest, await capture())), v: await stepVars(gi) });
         await putBack(gi, ch);
       }
       // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
@@ -760,6 +778,7 @@ async function layoutCss(base, stage, layout, report) {
           await putBack(gi, ch);
         } }
       if (!runs.length) continue;
+      const kept = await varsInSteps(gi, runs); if (kept) report.stepVarsKept = (report.stepVarsKept || 0) + kept;
       // Per element: its attributes and class names that change in any step, and what they are at rest.
       const all = {};
       for (const r of runs) for (const k in r.ch) {
@@ -1603,4 +1622,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const r = await ownCss(process.argv[2]);
   console.log(JSON.stringify(r, null, 1));
   process.exit(0);
+}
+
+// A written value with the length or share that one of these variables holds named instead: "translate(-33.33%)" and
+// --slide-pos: -33.33333333333333% give "translate(var(--slide-pos))". Left as it is where two variables hold it.
+export function asStepVar(value, vars) {
+  if (typeof value !== 'string' || value.startsWith('--') || value.includes('var(')) return value;
+  const num = (t) => /^(-?\d*\.?\d+)(px|%|em|rem|vh|vw|deg)$/.exec(t);
+  const held = vars.map(([, n, v]) => [n, num(v)]).filter(([, m]) => m && +m[1] !== 0);
+  return value.replace(/(?<![\w.#-])-?\d*\.?\d+(?:px|%|em|rem|vh|vw|deg)(?![\w%])/g, (t) => {
+    const a = num(t); const hit = [...new Set(held.filter(([, m]) => m[2] === a[2] && Math.abs(m[1] - a[1]) < 1e-4).map(([n]) => n))];
+    return hit.length === 1 ? `var(${hit[0]})` : t; });
 }
