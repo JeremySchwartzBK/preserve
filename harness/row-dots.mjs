@@ -13,7 +13,7 @@ import { ruleOff } from './rules.mjs';
 
 const LOOKS = ['backgroundColor', 'width', 'height', 'opacity', 'transform', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'color', 'scale'];
 
-export async function recordRowDots(page, { touch = false, maxRows = 6, budgetMs = 60000 } = {}) {
+export async function recordRowDots(page, { touch = false, maxRows = 40, budgetMs = 60000 } = {}) {
   const out = { rows: 0, kept: 0, presses: 0 };
   if (!otherPlatform() || ruleOff('rowDots')) return out;
   const t0 = Date.now();
@@ -41,12 +41,23 @@ export async function recordRowDots(page, { touch = false, maxRows = 6, budgetMs
         }
         if (!p) continue;
         used.add(p); const id = got.length; row.setAttribute('data-preserve-rd', id); p.setAttribute('data-preserve-rdp', id);
-        got.push(p.children.length); if (window.__pvDebug) console.log('RDDBG ' + [row.className, p.outerHTML.slice(0, 160)].join(' >> ')); if (got.length >= max) break;
+        got.push([p.children.length, [row, p].map((e) => (e.getAttribute('class') || e.tagName) + ':' + e.querySelectorAll('*').length * (e === p)).join('|')]); if (window.__pvDebug) console.log('RDDBG ' + [row.className, p.outerHTML.slice(0, 160)].join(' >> ')); if (got.length >= max) break;
       }
       return got;
     }, maxRows);
     out.rows = list.length;
+    // The marks for one row. Rows of one kind (a product grid's cards, each with its own few photos and dots) are the same
+    // part over again: the first is pressed, the others with as many dots take its record.
+    const mark = (i, rec) => page.evaluate(([i, rec]) => {
+      const r = document.querySelector(`[data-preserve-rd="${i}"]`), p = document.querySelector(`[data-preserve-rdp="${i}"]`); if (!r || !p) return; const parts = p.querySelectorAll('*');
+      [...p.children].forEach((d, k) => d.setAttribute('data-pv-rdk', `${i}:${k}`)); for (const [q] of rec.e) parts[q]?.setAttribute('data-pv-rdi', `${i}:${q}`);
+      r.setAttribute('data-pv-rd', JSON.stringify({ id: i, ...rec }));
+    }, [i, rec]);
+    const kinds = new Map();
     for (let i = 0; i < list.length && Date.now() - t0 < budgetMs; i++) {
+      const kind = `${list[i][0]}|${list[i][1]}`;
+      if (kinds.has(kind)) { const rec = kinds.get(kind); if (rec) { await mark(i, rec); out.kept++; } continue; }
+      kinds.set(kind, null);
       const read = () => page.evaluate(([i, L]) => { const r = document.querySelector(`[data-preserve-rd="${i}"]`), p = document.querySelector(`[data-preserve-rdp="${i}"]`); if (!r || !p) return null; return { x: r.scrollLeft, max: r.scrollWidth - r.clientWidth, e: [...p.querySelectorAll('*')].slice(0, 80).map((e) => { const s = getComputedStyle(e); return L.map((k) => s[k]); }) }; }, [i, LOOKS]);
       const settled = async () => { await sleep(250); let a = JSON.stringify(await read()); for (const end = Date.now() + 2500; Date.now() < end;) { await sleep(200); const b = JSON.stringify(await read()); if (a === b) break; a = b; } return JSON.parse(a); };
       const toRow = (f) => page.evaluate(([i, f]) => { const r = document.querySelector(`[data-preserve-rd="${i}"]`); r.scrollTo({ left: f * (r.scrollWidth - r.clientWidth), behavior: 'instant' }); }, [i, f]);
@@ -60,7 +71,7 @@ export async function recordRowDots(page, { touch = false, maxRows = 6, budgetMs
         out.presses++; if (touch) await page.touchscreen.tap(...at); else await page.mouse.click(...at); return true;
       };
       const rest = await page.evaluate((i) => document.querySelector(`[data-preserve-rd="${i}"]`).scrollLeft, i), url = page.url();
-      const n = list[i]; await toRow(0); const first = await settled(); if (!first || first.max < 20) continue;
+      const n = list[i][0]; await toRow(0); const first = await settled(); if (!first || first.max < 20) continue;
       const hit = await press(1), then = hit ? await settled().catch(() => null) : first;
       // (A press that leaves the page: whatever these are, they are not this row's dots, and the marks are gone with it.)
       if (page.url() !== url || !then) { out.left = true; break; }
@@ -74,11 +85,7 @@ export async function recordRowDots(page, { touch = false, maxRows = 6, budgetMs
       if (x.some((v, k) => k && v < x[k - 1] - 0.01) || x[n - 1] - x[0] < 0.2) continue;
       const e = []; looks[0].e.forEach((_, q) => LOOKS.forEach((p, j) => { const v = looks.map((l) => l.e[q]?.[j]); if (v.every((s) => typeof s === 'string') && v.some((s) => s !== v[0])) e.push([q, p, v]); }));
       if (!works && !e.length) continue;
-      await page.evaluate(([i, rec]) => {
-        const r = document.querySelector(`[data-preserve-rd="${i}"]`), p = document.querySelector(`[data-preserve-rdp="${i}"]`), parts = p.querySelectorAll('*');
-        [...p.children].forEach((d, k) => d.setAttribute('data-pv-rdk', `${i}:${k}`)); for (const [q] of rec.e) parts[q].setAttribute('data-pv-rdi', `${i}:${q}`);
-        r.setAttribute('data-pv-rd', JSON.stringify({ id: i, ...rec }));
-      }, [i, { x, ...(works ? { p: 1 } : {}), e }]);
+      const rec = { x, ...(works ? { p: 1 } : {}), e }; kinds.set(kind, rec); await mark(i, rec);
       out.kept++;
     }
   } catch (e) { out.error = String(e.message).split('\n')[0].slice(0, 160); } finally {

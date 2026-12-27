@@ -48,6 +48,16 @@ try {
     assert.equal((await state(c))[1], '0001', 'a swipe to the end lights the last');
     await c2.close();
   }
+  // Cards that each hold a few photos and dots that only show the place (Spence's product cards): the second card takes
+  // the first one's record, a card with fewer photos gets its own, and nothing that isn't a dot's work is pressed on.
+  const card = (n) => `<div class="card"><div class="track">${'<i></i>'.repeat(n)}</div><div class="pips">${Array.from({ length: n }, (_, k) => `<span${k ? '' : ' class="on"'}></span>`).join('')}</div></div>`;
+  const cards = `<!doctype html><style>.card{width:260px;margin:20px}.track{display:flex;overflow-x:auto;height:200px}.track i{flex:0 0 100%}.pips{display:flex}.pips span{width:8px;height:8px;background:#ccc}.pips .on{background:#111}</style><body>${card(3)}${card(3)}${card(2)}`;
+  const q = await b.newPage(); await q.setContent(cards + `<script>document.querySelectorAll('.card').forEach(function(c){var t=c.firstChild,d=c.lastChild.children;t.addEventListener('scroll',function(){var k=Math.round(t.scrollLeft/t.clientWidth);[].forEach.call(d,function(e,i){e.className=i===k?'on':''})})})</script>`);
+  const o = await recordRowDots(q); assert.deepEqual([o.rows, o.kept], [3, 3], JSON.stringify(o));
+  assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll('.track')].map((t) => { const r = JSON.parse(t.getAttribute('data-pv-rd')); return [r.id, r.x.length, r.p || 0]; })), [[0, 3, 0], [1, 3, 0], [2, 2, 0]]);
+  await q.setContent((await q.content()).replace(/<script>[\s\S]*?<\/script>/, '') + ROW_DOTS_SCRIPT);
+  await q.evaluate(() => { document.querySelectorAll('.track')[1].scrollLeft = 520; }); await sleep(300);
+  assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll('.pips')].map((p) => [...p.children].map((e) => (getComputedStyle(e).backgroundColor === 'rgb(17, 17, 17)' ? 1 : 0)).join(''))), ['100', '001', '10'], 'only the second card\'s dots move');
   process.env.PRESERVE_OFF = 'rowDots';
   const p = await b.newPage(); await p.setContent(html(js)); assert.equal((await recordRowDots(p)).rows, 0, 'switched off, nothing is looked for');
   console.log('row dots ok');
