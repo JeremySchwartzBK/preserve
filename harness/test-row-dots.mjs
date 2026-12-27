@@ -28,7 +28,10 @@ try {
   for (const touch of [false, true]) {
     const cx = await b.newContext(touch ? phone : { viewport: { width: 1200, height: 900 } }), p = await cx.newPage();
     await p.setContent(html(js)); await sleep(200);
+    // Taken for arrows by the arrows' recorder, by their words: the dots' own record is the one that stands.
+    await p.evaluate(() => document.querySelectorAll('.dot').forEach((e, k) => e.setAttribute('data-pv-scr-by', '0:n:' + (k ? 2 : -2))));
     const out = await recordRowDots(p, { touch });
+    assert.equal(await p.evaluate(() => document.querySelectorAll('[data-pv-scr-by]').length), 0, 'one player for a dot');
     assert.equal(out.kept, 1, 'the dots are kept: ' + JSON.stringify(out));
     const rec = await p.evaluate(() => JSON.parse(document.querySelector('.row').getAttribute('data-pv-rd')));
     assert.ok(rec.p === 1 && rec.x.length === 4 && rec.x[0] === 0 && rec.x[3] > 0.98, JSON.stringify(rec.x));

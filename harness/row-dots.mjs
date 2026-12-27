@@ -51,6 +51,10 @@ export async function recordRowDots(page, { touch = false, maxRows = 40, budgetM
     const mark = (i, rec) => page.evaluate(([i, rec]) => {
       const r = document.querySelector(`[data-preserve-rd="${i}"]`), p = document.querySelector(`[data-preserve-rdp="${i}"]`); if (!r || !p) return; const parts = p.querySelectorAll('*');
       [...p.children].forEach((d, k) => d.setAttribute('data-pv-rdk', `${i}:${k}`)); for (const [q] of rec.e) parts[q]?.setAttribute('data-pv-rdi', `${i}:${q}`);
+      // One player for a dot: the arrows' recorder (scrollers.mjs, which comes first) takes a dot for an arrow by its words
+      // ("Scroll to page 2 of 5") and wrote down "two items on", and in Steeltown Garage's copy a press on the first dot went
+      // to the start and then two back from where it was (2026-12-27). The press recorder passes them over (interact.mjs).
+      if (rec.p) for (const d of [...p.children]) for (const e of [d, ...d.querySelectorAll('[data-pv-scr-by]')]) { e.removeAttribute('data-pv-scr-by'); e.removeAttribute('data-pv-scr-st'); }
       r.setAttribute('data-pv-rd', JSON.stringify({ id: i, ...rec }));
     }, [i, rec]);
     const kinds = new Map();
