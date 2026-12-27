@@ -52,7 +52,7 @@ try {
     const f = await page.evaluate(() => [...document.querySelectorAll('.t[data-pv-reveal]')].map((e) => JSON.parse(e.getAttribute('data-pv-reveal')).f));
     await page.close(); delete process.env.PRESERVE_OFF; return f;
   };
-  const at = await edge(), was = await edge('revealJustBelow');
+  const at = await edge(), was = await edge('revealFootZero');
   assert.ok(at.length >= 14 && at.every((f) => f === 0), 'tiles set off just below the edge start at the edge: ' + at.join());
   assert.ok(was.length >= 14 && was.some((f) => f < 0 && f > -0.05), 'the rule off: below it, as before: ' + was.join());
   console.log('reveal delay top: ok');

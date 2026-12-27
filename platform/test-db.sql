@@ -312,6 +312,16 @@ select apply_studio_brand(false);
 select t.is((select (applied is null)::text || is_on::text || panel from studio_brand), 'truefalse#fff8f0', 'brand: default styling applied, picks kept');
 reset role;
 select t.is((select count(*) from serving_outbox) > 0, true, 'brand: default styling queues the studio''s Preserves');
+-- The studio's default embed frame (schema-embed-default.sql): checked values, one row per studio, members read their own.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_embed('laptop', '#1d1a24', 'subtle')$$, 'bad-frame');
+select t.fails($$select set_studio_embed('line', 'red', 'subtle')$$, 'bad-frame');
+select set_studio_embed('line', 'brand', 'square');
+select set_studio_embed('line', '#6B4E7D', 'subtle');
+select t.is((select kind || ' ' || color || ' ' || corners from studio_embed), 'line #6b4e7d subtle', 'embed frame: saved, one row');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from studio_embed), 0::bigint, 'embed frame: another studio can''t read it');
+reset role;
 -- The brand icon on the Tour pill (schema-brand-icon.sql): web addresses only, carried by Apply, cleared with ''.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails($$select set_studio_brand_icon('javascript:alert(1)')$$, 'bad-url');
