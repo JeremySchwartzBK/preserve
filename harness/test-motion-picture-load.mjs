@@ -26,7 +26,9 @@ fs.writeFileSync(path.join(root, 'q', 'desktop.html'), page(false));
 // grid, Shopify, 2026-12-27): the picture is never seen, so nothing comes in.
 fs.mkdirSync(path.join(root, 'r'));
 fs.writeFileSync(path.join(root, 'r', 'desktop.html'), `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px;padding:40px;box-sizing:border-box}img{opacity:0;width:400px;height:300px}</style>
-<section>Top<div style="background:#36c;width:400px;height:300px"><a><img alt=""></a></div></section><section>More</section><section>End</section><script>document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){document.querySelector('img').src='data:image/png;base64,${PNG.toString('base64')}'},150)})</script>`);
+<section>Top</section><section>More<div style="background:#36c;width:400px;height:300px"><a><img alt=""></a></div></section><section>End</section><script>addEventListener('scroll',function f(){if(scrollY<300)return;removeEventListener('scroll',f);var i=document.querySelector('img');
+// (As if it had arrived well before the next look, as on a page slow enough for that.)
+i.onload=function(){i.__pvLd=-9999};i.src='data:image/png;base64,${PNG.toString('base64')}'})</script>`);
 const srv = await serve(root), real = await launch();
 // The picture takes a moment to come, as over a network.
 const slow = { newContext: async (o) => { const ctx = await real.newContext(o); await ctx.route('**/slow.png', async (r) => { await sleep(400); await r.fulfill({ contentType: 'image/png', body: PNG }); }); return ctx; } };
