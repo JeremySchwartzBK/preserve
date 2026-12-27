@@ -448,7 +448,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, ownMenu]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -474,7 +474,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
       // Goondiwindi Cotton's phone menu was never tried (Shopify measuring batch e, 2026-12-10).
-      if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand) || !e.isConnected || e === document.body || e === document.documentElement) return;
+      if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand + (why === 'own-menu' ? 2 : 0)) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)
       if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k)) || !(vis(e) || (hovs.has(e) && visHov(e)))) return;
@@ -562,6 +562,22 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // block set to show only a button, the form in a panel once it is pressed: the copy kept a button that did
     // nothing; first-copy cause list, 2026-12-23). A few real buttons with words on them, pressed last and kept only if
     // a window then lies over most of the page (below, "not a control that opens a window"). PRESERVE_OFF=pressOwnOpens
+    // A third kind: the builder's own button that opens the site's menu, on a template whose menu our stand-in does
+    // not know (MENU_SCRIPT knows the current header's). An older template keeps its phone menu button in a bar at the
+    // bottom of the screen; nothing of ours answered it, and the menu did not open in the copy (60-site test,
+    // Jeremy's review, 2026-12-27). Up to two small, visible controls that the builder's code listens on and whose
+    // name says menu, pressed and recorded like any other press. PRESERVE_OFF=pressOwnMenu
+    if (ownMenu) {
+      const SAYS = /nav-?toggle|menu-?toggle|toggle-?(nav|menu)|burger|hamburger|mobile-?nav|menu-?(btn|button|icon|trigger)|nav-?(btn|button|icon|trigger)/i; let n = 0;
+      for (const e of L.own || []) {
+        if (n >= 2) break;
+        if (!e.isConnected || e.closest('.header-burger-btn')) continue;
+        const says = [e.className && e.className.toString(), e.id, e.getAttribute('aria-label')].join(' ');
+        const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        if (!SAYS.test(says) || r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.05 || cs.visibility === 'hidden' || cs.display === 'none' || r.bottom < 0 || r.top > innerHeight) continue;
+        const was = list.length; add(e, 'c', 'own-menu'); if (list.length > was) n++;
+      }
+    }
     if (opens) {
       const NOT = /prev|next|slide|carousel|gallery|drop|menu|nav|play|pause|mute|close|cart|search|accordion|toggle|burger|scroll|zoom|share|copy|add|quantity|variant/i; let n = 0;
       for (const e of L.own || []) {
@@ -646,6 +662,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // nothing in the copy (third Webflow clean test, 2026-12-26). A control in the page's header or navigation that
     // lies in the upper half of the first window is at the top too. PRESERVE_OFF=pressHeadTop)
     const atTop = (e) => { const y = e.getBoundingClientRect().top + scrollY; return y < 200 || (headTop && y < innerHeight * 0.5 && !!e.closest('header, nav, [role="banner"], [role="navigation"]')); };
+    // A menu button found by its name (own-menu, above) is tried first: the limit below must not drop it, nor the time run out before it.
+    if (keep.some((x) => x.why === 'own-menu')) { const o0 = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => (x.why === 'own-menu' ? 0 : 1) - (y.why === 'own-menu' ? 0 : 1) || o0.get(x) - o0.get(y)); }
     if (shop) { const top = (x) => (atTop(x.e) ? 0 : 1); const o = new Map(keep.map((x, i) => [x, i])); keep.sort((x, y) => top(x) - top(y) || o.get(x) - o.get(y));
       // The limit takes the first three of each kind (same gesture, tag and class names) before any fourth: a page of
       // product cards that each listen for the pointer filled the list with 21 hovers of one kind, and a floating
@@ -674,7 +692,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hov: hovs.has(x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), !ruleOff('pressOwnMenu')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);
@@ -1401,13 +1419,34 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       return L.fresh.every((n) => !n.isConnected || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     }).catch(() => false);
     const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && c.k === 'c' && await undone()) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
-    const findClose = () => page.evaluate(([i, shop]) => {
+    const findClose = () => page.evaluate(([i, shop, menu, px, py]) => {
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
             // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
             // phone menu, closed by an "x" at its top; first Shopify round, 2026-12-09). Every platform but Squarespace for now.
             if (shop) { let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay); }
             const opener = document.querySelector(`[data-preserve-ic~="${i}"]`);
+            // A menu button of the builder's own (own-menu): its menu opens by a class on the page, so nothing that
+            // opened is a part to look in, and its close button can sit beside it in the same pinned bar. That bar and
+            // what now lies over the middle of the window are looked through.
+            if (menu && opener) {
+              // First of all a close button of the menu's own, wherever it is in the page: a template can hide its
+              // menu button while the menu is open and show a close button beside where it was, outside the menu.
+              // One that names itself both "close" and a menu ("nav-toggle-close-label"), small, and on top where it
+              // is drawn; the nearest to the press when there are several.
+              let best = null;
+              for (const e of document.querySelectorAll('[id*="close" i],[class*="close" i],[aria-label*="close" i]')) {
+                if (e === opener || opener.contains(e)) continue;
+                const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.id || '') + ' ' + ((e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className) || '')).toLowerCase();
+                if (!/close/.test(lab) || !/nav|menu|toggle|burger/.test(lab)) continue;
+                const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6 || b.width * b.height > innerWidth * innerHeight * 0.05) continue;
+                const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y); if (!top || !(top === e || e.contains(top))) continue;
+                const d = Math.hypot(x - px, y - py); if (!best || d < best.d) best = { e, x, y, d };
+              }
+              if (best) { best.e.setAttribute('data-preserve-close', ''); return { x: best.x, y: best.y }; }
+              for (let e = opener.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) { if (!roots.some((r) => r.contains(e))) roots.push(e); break; }
+              let lay = null; for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) lay = e; if (lay && !roots.some((r) => r.contains(lay))) roots.push(lay);
+            }
             const kin = new Set(opener && opener.className ? opener.className.toString().split(/\s+/).filter((c) => c && !/^(preserve|pv-|data-pv)/.test(c)) : []);
             const same = (e) => e !== opener && (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && !!e.className && e.className.toString().split(/\s+/).some((c) => kin.has(c));
             // One that says "close" wins over one that only says "toggle", wherever each sits (every platform but
@@ -1424,7 +1463,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             }
             if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
             return null;
-    }, [c.i, SHOP]).catch(() => null);
+    }, [c.i, SHOP, c.why === 'own-menu', p.x, p.y]).catch(() => null);
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
