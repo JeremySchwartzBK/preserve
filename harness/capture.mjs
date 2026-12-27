@@ -1626,7 +1626,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // still stood as the first drag had left it, and that was noted as its first slide: The Essential's
           // Bestsellers opened two products along with no way back to them, Shopify working set, 2026-12-26. Dragged
           // back again while it stands exactly there. PRESERVE_OFF=dragBackAgain)
-          for (let k = 0, now = await settle(); dragAgain && k < 3 && same(now, f); k++) { await sleep(500); await dragBy(-1); await sleep(900); now = await settle(); } } }
+          // Nor does one drag back always undo one drag on: its New Arrivals row went on by five and came back by two, and
+          // opened three products along (2026-12-27). Also dragged again while the strip stands between the two.
+          const at = (st) => { for (const x of st) { const m = /translate(?:X|3d)?\(\s*(-?[\d.]+)(px|%)/.exec(x[1] || ''); if (m) return +m[1]; } return null; }, a0 = at(a), f0 = at(f);
+          const between = (st) => { const n = at(st); return n != null && a0 != null && f0 != null && Math.abs(f0 - a0) > 1 && (n - a0) / (f0 - a0) > 0.02 && (n - a0) / (f0 - a0) < 1; };
+          for (let k = 0, now = await settle(); dragAgain && k < 5 && ((k < 3 && same(now, f)) || between(now)); k++) { await sleep(500); await dragBy(-1); await sleep(900); now = await settle(); } } }
         if (!drags && scrollY !== y0) scrollTo(0, y0);
       }
       if (drags) step = async () => { await dragBy(1); await sleep(700); };

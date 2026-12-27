@@ -46,5 +46,8 @@ try {
   process.env.PRESERVE_OFF = 'dragBackAgain';
   const [q0, q0At] = await rec(true, busy); delete process.env.PRESERVE_OFF;
   assert.ok(q0.steps === 3 && q0At !== 'translateX(0px)', 'without the rule it is recorded from its second slide: ' + JSON.stringify([q0, q0At]));
+  // The first drag on goes two slides and the drag back only one (its New Arrivals row, 2026-12-27).
+  const [u, uAt] = await rec(true, html.replace('function go(n){', 'var far=0;function go(n){if(n>i&&!far){far=1;n++}'));
+  assert.equal(u.steps, 4, `a drag back that falls short: steps ${u.steps}`); assert.equal(uAt, 'translateX(0px)', 'and it still stands on its first slide');
   console.log('carousel drag: ok');
 } finally { await b.close(); }
