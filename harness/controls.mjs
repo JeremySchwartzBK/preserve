@@ -28,6 +28,13 @@ const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
 const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
+// Run in the page: of these dots (their data-pv-ctl), the one whose class is unlike all the others', which agree.
+const oddDot = (ns) => {
+  const l = ns.map((n) => [n, document.querySelector(`[data-pv-ctl="${n}"]`)]).filter((x) => x[1]).map(([n, e]) => [n, String(e.className.baseVal ?? e.className).split(/\s+/).filter(Boolean).sort().join(' ')]);
+  if (l.length < 3) return null;
+  const odd = l.filter((x) => l.filter((y) => y[1] === x[1]).length === 1), rest = new Set(l.filter((x) => x !== odd[0]).map((x) => x[1]));
+  return odd.length === 1 && rest.size === 1 ? odd[0][0] : null;
+};
 const shot = async (page) => PNG.sync.read(await page.screenshot({ scale: 'css' }));
 function changed(a, b, r) {
   let n = 0, c = 0;
@@ -255,6 +262,12 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     // on its first: the first dot then moved the live page and, rightly, nothing in the copy, and the copy was held
     // for a dot that works (WePropel, a never-seen Webflow site, 2026-12-22). The result is kept under the part's
     // first dot on both pages, so the two are compared whichever dot each page had lit. PRESERVE_OFF=dotNotLit
+    // A theme can mark its lit dot with a word of its own (Little Big Bikes: "is-primary"): where no dot of a part says it
+    // is lit, the one whose class differs while all the others' agree is (2026-12-27). PRESERVE_OFF=dotOddOne
+    if (!ruleOff('dotOddOne')) for (const pk of new Set(found.filter((c) => c.kind === 'dot').map((c) => `${c.fkey}|${c.part}`))) {
+      const l = found.filter((c) => c.kind === 'dot' && `${c.fkey}|${c.part}` === pk); if (l.some((c) => c.on)) continue;
+      const odd = await l[0].frame.evaluate(oddDot, l.map((c) => c.n)).catch(() => null), c = l.find((x) => x.n === odd); if (c) c.on = 1;
+    }
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
@@ -339,9 +352,10 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // a dot that works (WePropel again, 2026-12-23, once its dots were lit right). PRESERVE_OFF=dotLitNow
       if (c.kind === 'dot' && dotOf[pk] && !ruleOff('dotLitNow')) {
         const ns = found.filter((x) => x.kind === 'dot' && x.frame === c.frame && `${x.fkey}|${x.part}|dot` === pk).map((x) => x.n);
-        const n = await c.frame.evaluate((ns) => { for (const n of ns) { const e = document.querySelector(`[data-pv-ctl="${n}"]`); if (!e) continue;
+        const lit = ruleOff('dotOddOne') ? null : await c.frame.evaluate(oddDot, ns).catch(() => null);
+        const n = await c.frame.evaluate(([ns, lit]) => { for (const n of ns) { if (n === lit) continue; const e = document.querySelector(`[data-pv-ctl="${n}"]`); if (!e) continue;
           const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
-          if (!on) return n; } return null; }, ns).catch(() => null);
+          if (!on) return n; } return null; }, [ns, lit]).catch(() => null);
         if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
       }
       // Whether the control stands out of sight even so: on a slide its slideshow has shifted past the opening's edge, where
@@ -370,6 +384,8 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
+      // (PV_DEBUG_PRESS=<part of a control's key or words>: the pictures before and after its press, to /tmp.)
+      if (process.env.PV_DEBUG_PRESS && `${c.key} ${c.label}`.includes(process.env.PV_DEBUG_PRESS)) { const { writeFileSync } = await import('node:fs'); [b, ...pics].forEach((x, i) => writeFileSync(`/tmp/pvpress-${isCopy ? 'copy' : 'live'}-${i}.png`, PNG.sync.write(x))); console.log('PVPRESS', c.key, c.label, JSON.stringify(box)); }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
       // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in

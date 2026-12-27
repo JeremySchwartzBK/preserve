@@ -229,6 +229,11 @@ export const OVERLAY_SELECTORS = [
   // rounds 5 and 6, 2026-12-24).
   '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
+  // GetSiteControl's widget (sign-up sheets, bars), sealed in a component of its own at the end of the page: it opens
+  // only once a visitor has scrolled, long after the pop-ups were marked, and covered a third of Little Big Bikes' live
+  // phone page while the check looked: its film read as changing with the scroll, and a press on a dot under it landed
+  // on the sheet (Shopify working set, 2026-12-27). One placed inside the page is the site's own and stays.
+  'body > getsitecontrol-widget',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
   // as a promo (markPromos below).
@@ -1025,7 +1030,10 @@ export function markPromos() {
     // (Only the pinned parts that take up room are weighed: Usersnap's tab also keeps an empty pinned holder, nothing by
     // nothing, and with it counted the tab was never marked; New York Cares, round 6, 2026-12-24.)
     const shown = pinned.filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-    if (shown.length && shown.every(at)) { h.setAttribute('data-preserve-promo', ''); n++; }
+    // (Or a sheet along the window's edge that asks for an address: larger than a tab, and no less a pop-up.)
+    const asks = !window.__pvNoSealedSheet && !!h.shadowRoot.querySelector('input[type="email"],input[name*="email" i],input[placeholder*="email" i]');
+    const sheet = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.6 && (r.top < 4 || innerHeight - r.bottom < 24 || r.left < 4 || innerWidth - r.right < 4); };
+    if (shown.length && shown.every((x) => at(x) || (asks && sheet(x)))) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and

@@ -578,6 +578,8 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       const top = Math.max(0, Math.round(r1.top), -dy), bottom = Math.min(vh, Math.round(r1.top + r1.h), vh - dy);
       const rect = { x: Math.max(0, Math.round(r1.left)), y: top, w: Math.min(vw, Math.round(r1.w)), h: bottom - top };
       if (rect.h < 60 || rect.w < 60) continue;
+      // (PV_DEBUG_SCROLL=<part of the section's key>: the pictures compared, to /tmp.)
+      if (process.env.PV_DEBUG_SCROLL && k.includes(process.env.PV_DEBUG_SCROLL)) { const { writeFileSync } = await import('node:fs'); [a, a2, b].forEach((x, i) => writeFileSync(`/tmp/pvscroll-${isCopy ? 'copy' : 'live'}-${i}.png`, PNG.sync.write(x))); console.log('PVSCROLL', JSON.stringify({ k, r1, r2, y1, d, rect, dx, dy, back })); }
       out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)), ...(back != null ? { back } : {}) };
     }
     // A before-and-after picture, dragged on both sides with the recorder's own gesture: Little Big Bikes' stood still in
