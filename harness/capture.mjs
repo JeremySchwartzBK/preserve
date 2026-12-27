@@ -3700,7 +3700,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll, ownTurns]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3757,6 +3757,14 @@ export async function scrollLinked(page) {
         // Other platforms only. PRESERVE_OFF=scrollInSlides)
         const inSlide = inSlides && own && own.hasAttribute('data-pv-gal') && !e.hasAttribute('data-pv-gi') && !e.hasAttribute('data-pv-gal') && (() => { const gi = e.parentElement && e.parentElement.closest('[data-pv-gi]'); return !!gi && own.contains(gi) && !gi.contains(e.querySelector('[data-pv-gi]')) && !e.querySelector('[data-pv-gi]') && !e.closest('[data-pv-dir], header, [data-pv-pointer], [data-pv-scrollshow], [class*="marquee"], [class*="scrolling"]'); })();
         if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide) continue; }
+      // Nor the row or a slide of a Swiper slideshow that plays by itself: its turns fall in with the walk down the page
+      // and read as a look that comes and goes with the scroll. Bumbede's last slide was kept shown that way, lying over
+      // the others, so its opening slideshow turned underneath and stood still to see (Shopify held-back run 2,
+      // 2026-12-27). Parts inside a slide are still looked at. Other platforms only. PRESERVE_OFF=scrollNotSwiperTurns
+      if (ownTurns) {
+        const box = e.closest('.swiper-initialized, .swiper-container-initialized'), row = box && box.querySelector('.swiper-wrapper'), ap = box && box.swiper && box.swiper.params && box.swiper.params.autoplay;
+        if (row && (e === row || e.parentElement === row) && (box.swiper?.autoplay?.running || (ap && ap.enabled !== false))) continue;
+      }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width) && !(alikeAll && alikeMore && r.width >= 1 && (wide.get(kind) || 0) >= 2 && !e.childElementCount && (e.textContent || '').trim())) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
       if (inner.has(e)) kin++;
@@ -3765,7 +3773,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll')]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll'), otherPlatform() && !ruleOff('scrollNotSwiperTurns')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
