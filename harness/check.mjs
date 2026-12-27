@@ -496,9 +496,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // moment the picture arrived, since it is passed over while loading, and two Instagram tiles read as "drawn
         // in": Little Cup Coffee, Shopify working set, 2026-12-23. PRESERVE_OFF=replacedNoEdge)
         const noEdge = replaced && /^(IMG|VIDEO|IFRAME|CANVAS)$/.test(e.tagName);
-        let pa = '', paStill = true; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
+        let pa = '', paStill = true, paWait = false; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
           // (Nor one that turns for ever, whatever its size: a loader's spinner.)
-          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) continue;
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) { if (loading && q.content && q.content !== 'none') paWait = true; continue; }
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
@@ -516,7 +516,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
         m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + (zeroAuto && c.top === '0px' ? 'auto' : c.top) + (zeroAuto && c.left === '0px' ? 'auto' : c.left) + c.clipPath, paStill,
           // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
-          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
+          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length)),
+          // Whether an edge was passed over because the photo inside had yet to come.
+          paWait]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -777,7 +779,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const placed = otherPlatform() && !ruleOff('edgePlaced');
       const edgeSame = (x, y) => { if (x === y) return true; if (ruleOff('edgeWidthNoise')) return false; const A = x.split(';'), B = y.split(';'); if (A.length !== B.length) return false;
         return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length === 4 && v.length === 4 && placed && (u[1] === 'auto') !== (v[1] === 'auto') && u[2] === v[2] && u[3] === v[3]) return true; if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
-      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || !edgeSame(a[3], b[3]) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+      // And an edge passed over in one look, because the photo in its frame was still loading, is not new in the next:
+      // Occam's product cards lay a tint over each photo, and on a slow phone load the tint read as "drawn in" once
+      // the photo had come (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=edgeWaitsPhoto
+      const waited = otherPlatform() && !ruleOff('edgeWaitsPhoto'), waits = (a, b) => waited && ((a[9] && !a[3]) || (b[9] && !b[3]));
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || (!edgeSame(a[3], b[3]) && !waits(a, b)) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
       // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
