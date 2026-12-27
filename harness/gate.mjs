@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, menuLostLinks, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -468,6 +468,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         if (live === 'fail') { if (c.spots) delete c.spots['phone-menu-broken']; }
         else fail('phone-menu-broken', L('burger menu does not open'));
       }
+      // The menu opens: it must hold the links the live one shows (other platforms). PRESERVE_OFF=menuHoldsItsLinks
+      if (c.menuItems) {
+        const live = await withBrowser((b) => probePhoneMenu(b, url, { list: true })).catch(() => null);
+        const lost = menuLostLinks(live?.items, c.menuItems);
+        info.phoneMenu = { copy: 'pass', live: live?.state ?? null, items: [live?.items?.length ?? null, c.menuItems.length], lost: lost.slice(0, 6) };
+        if (lost.length) fail('phone-menu-broken', L(`the menu opens without its links (${lost.slice(0, 3).join(', ')})`));
+      }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
       // Each gallery against the same one on the live page (by block): an arrow that moves it there must move it here,
@@ -536,6 +543,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
                 lost = besideSelf(lost, self);
                 if (lost.length) { const more = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 8))); lost = lost.filter((k) => !more.has(k)); }
               } }
+          }
+          // Still lost: up to two more looks at the copy alone. An entrance the copy showed in any look is there: Guests
+          // on Earth's logo fades in within the first second, and a busy machine began both looks at the copy after
+          // that (Shopify working set, 2026-12-27). Other platforms. PRESERVE_OFF=entranceAsked
+          for (let n = 0; n < 2 && lost.length && otherPlatform() && !ruleOff('entranceAsked'); n++) {
+            const more = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true })).catch(() => null);
+            if (more?.__entrances) lost = lost.filter((k) => !entranceNear(more.__entrances, k));
           }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.

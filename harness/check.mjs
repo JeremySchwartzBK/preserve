@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, markPromos, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
@@ -1011,7 +1011,7 @@ export function blankImages() {
 // on the live page too (probePhoneMenu): a button named for a menu that shows nothing when tapped on the live page
 // either is the page as it stands, not a miss of ours (a Webflow site whose labelled button at the foot of the
 // screen opens nothing; held as "burger menu does not open", never-seen round, 2026-12-22).
-async function tapPhoneMenu(page) {
+async function tapPhoneMenu(page, list = false) {
   const out = {};
   // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
   // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
@@ -1033,6 +1033,8 @@ async function tapPhoneMenu(page) {
     // First, the heading of a fold named for a menu (Shopify's own themes: <summary aria-label="Menu">), and a header
     // button that opens a drawer and shows a hamburger or says it has a menu (Dorina's "Toggle drawer").
     if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('summary,button[aria-haspopup="menu"],button[class*="drawer" i],[class*="hamburger" i]')].map((e) => e.closest('summary,button') || e).filter((e, i, l) => l.indexOf(e) === i && e.getBoundingClientRect().top < innerHeight * 0.25 && !/cart|bag|search|account|filter|sort|close/i.test([e.getAttribute('aria-label'), typeof e.className === 'string' ? e.className : ''].join(' ')) && (named(e) || (/drawer|hamburger/i.test(e.outerHTML.slice(0, 400)) && !!e.closest('header,[class*="header" i]')))));
+    // Then whatever holds a menu icon in the top bar (Tenn Travel's is a <modal-trigger> around an icon called "svg-icon-menu").
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('svg use, svg')].filter((e) => /(^|[-_# ])(menu|burger|hamburger)([-_ ]|$)/i.test(e.localName === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') || '' : e.getAttribute('class') || '')).map((e) => e.closest('svg').parentElement).filter((e) => e && (getComputedStyle(e).cursor === 'pointer' || e.localName.includes('-')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('[aria-controls]')].filter((e) => /(^|[-_ ])(nav|navigation|menu|drawer-?menu|burger)([-_ ]|$)/i.test(e.getAttribute('aria-controls')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
     // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
@@ -1055,6 +1057,7 @@ async function tapPhoneMenu(page) {
   // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
   // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
   await page.evaluate(shown, true);
+  const before = list ? new Set(await page.evaluate(menuWords)) : null;
   // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
   // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
   // fine for a visitor, 2026-11-18).
@@ -1075,18 +1078,24 @@ async function tapPhoneMenu(page) {
     // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
     if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
   }
-  return { state: out.mobileMenu, btn, markMenuButton, tap };
+  let items;
+  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); }
+  return { state: out.mobileMenu, items, btn, markMenuButton, tap };
 }
 
-export async function probePhoneMenu(browser, url) {
+export async function probePhoneMenu(browser, url, { list = false } = {}) {
   const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true });
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
     await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await hideOverlays(page).catch(() => {});
-    return (await tapPhoneMenu(page)).state;
+    // To read what the menu holds, the pop-ups are marked once and not again: the marking that runs on for twenty
+    // seconds took Tenn Travel's own opened drawer for one.
+    if (list) { await sleep(3000); await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {}); }
+    else await hideOverlays(page).catch(() => {});
+    const r = await tapPhoneMenu(page, list);
+    return list ? { state: r.state, items: r.items } : r.state;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }
@@ -1253,8 +1262,9 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    const { state, btn, markMenuButton, tap } = await tapPhoneMenu(page);
+    const { state, items, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
     out.mobileMenu = state;
+    if (items) out.menuItems = items;
     if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
@@ -1350,4 +1360,25 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   }
   delete out.blockRects; delete out.pageSize;
   return out;
+}
+
+// The words of the links, buttons and fold headings a visitor could press on the screen right now.
+function menuWords() {
+  const out = [];
+  for (const e of document.querySelectorAll('a, button, summary, [role="button"], [data-pv-at], [aria-expanded]')) {
+    const t = (e.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (t.length < 2 || t.length > 60) continue;
+    const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (r.width < 8 || r.height < 8 || x <= 0 || x >= innerWidth || y <= 0 || y >= innerHeight) continue;
+    const h = document.elementFromPoint(x, y); if (h && (h === e || e.contains(h) || h.contains(e))) out.push(t);
+  }
+  return [...new Set(out)];
+}
+
+// A menu that opens without its links: the live one shows three or more words to press that the copy's lacks, and
+// the copy shows less than a third of them. Tenn Travel's drawer is shared by its menu, search and cart, and the copy's
+// opened empty while the check passed it (Shopify, 2026-12-27).
+export function menuLostLinks(live, copy) {
+  if (!Array.isArray(live) || !Array.isArray(copy) || live.length < 3) return [];
+  const have = new Set(copy); const lost = live.filter((t) => !have.has(t));
+  return lost.length >= 3 && lost.length > live.length * 2 / 3 ? lost : [];
 }
