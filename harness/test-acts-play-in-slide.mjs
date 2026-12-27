@@ -45,6 +45,12 @@ try {
   const brought = await run(false, aside), left = await run(false, aside, true);
   assert.ok(brought.some((w) => /opens/.test(w)), 'brought into view and kept: ' + JSON.stringify(brought));
   assert.ok(!left.some((w) => /opens/.test(w)), 'without the rule it is passed over: ' + JSON.stringify(left));
+  // Off to the right, in an opening the site keeps from being scrolled: scrolled by us, it goes back as the press lands.
+  const right = SITE.replace(`<div class="row" data-pv-gal='{"auto":3000}'>`, `<div data-pv-gal='{"auto":3000}'><div class="view" style="overflow:hidden;width:320px"><div class="row" style="width:930px;flex-direction:row-reverse">`).replace('<div class="win">', '</div></div><div class="win">')
+    .replace('<script>', `<script>addEventListener('pointerdown',function(){document.querySelector('.view').scrollLeft=0},true);`);
+  const inView = await run(false, right), slid = await run(false, right, true);
+  assert.ok(inView.some((w) => /opens/.test(w)), 'the opening is left where it stands and the slide brought in: ' + JSON.stringify(inView));
+  assert.ok(!slid.some((w) => /opens/.test(w)), 'without the rule the slide goes from under the press: ' + JSON.stringify(slid));
   // The film window covers its button and is a dialog over a dimmed page with the film's frame in it: it is the press's
   // own, not a late pop-up. Hidden as one, the site took it for still open and the other films opened nothing (Little
   // Big Bikes, 2026-12-27).

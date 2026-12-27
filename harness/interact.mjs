@@ -920,9 +920,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
   }), 4000);
   const hovIds = cands.filter((c) => c.hov).map((c) => c.i);
-  const whereNow = (i) => page.evaluate(([i, hovs]) => {
+  // (Bringing a control into view also scrolls the clipped opening of a slideshow sideways when the control is on a slide
+  // beside it. The site puts that back as the finger lands, the slide goes from under it, and the press opens nothing:
+  // the last four of Little Big Bikes' six review films on a phone, 2026-12-27. The opening is put back where it stood,
+  // and the slide is brought in by slideIn, below. PRESERVE_OFF=pressSlideAside)
+  const whereNow = (i) => page.evaluate(([i, hovs, back]) => {
     const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null;
+    const g = back && e.closest('[data-pv-gal]'), views = [];
+    for (let a = g ? e.parentElement : null; a; a = a === g ? null : a.parentElement) if (/hidden|clip/.test(getComputedStyle(a).overflowX)) views.push([a, a.scrollLeft]);
     e.scrollIntoView({ block: 'center', behavior: 'instant' });
+    for (const [a, x] of views) if (a.scrollLeft !== x) a.scrollTo({ left: x, behavior: 'instant' });
     const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return null;
     // (One shown only while the part around it is pointed at takes the pointer once it is there: its middle.)
     if (hovs.includes(i)) { const x = r.left + r.width / 2, y = r.top + r.height / 2; return x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : { x, y }; }
@@ -936,7 +943,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     { const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)), t = document.elementFromPoint(x, y);
       window.__pvCoveredBy = (window.__pvCoveredBy || []).concat([t ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') + '.' + String(t.className).trim().split(/\s+/).slice(0, 2).join('.') : 'nothing']).slice(-5); }
     return null;
-  }, [i, hovIds]);
+  }, [i, hovIds, SHOP && !ruleOff('pressSlideAside')]);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
   // Every platform but Squarespace: a control still covered may be under a pop-up that opened after the pass began.
   // Yellowbox Shoes' chat window (Re:amaze) opened over the whole phone page part way through: ten controls were
