@@ -737,6 +737,23 @@ export async function swipersToFirst() {
 // next 2 weeks)" and "Referral" as if someone had answered (spot check 4 rerun, 2026-12-23). The entry showing as the
 // page opens is noted here, before our presses, and snapshotDom writes it on the saved page; a drop-down that appears
 // later is saved as it shows then. PRESERVE_OFF=selectShown
+// A CSS animation that the part's own styles hold paused, but that a script of the page has set going
+// (Animation.play() when the part comes into view): the copy keeps the styles and not the script, so the part stayed
+// at the animation's first frame. A site with 14 hand-drawn animated drawings in Code blocks, each with a line of
+// script that plays its animations once a quarter of it is in view, had its lettering and headings unseen or still on
+// the copy (60-site test, 2026-12-27). Such parts are marked, and the copy plays them when they come into view
+// (build.mjs RUN_SCRIPT). Noted as the page opens and again as it is saved. PRESERVE_OFF=scriptRunAnims
+export function noteScriptRun() {
+  try {
+    for (const a of document.getAnimations()) {
+      const e = a.effect && a.effect.target;
+      if (!e || e.nodeType !== 1 || !a.animationName || a.effect.pseudoElement || e.hasAttribute('data-pv-run')) continue;
+      if (a.playState !== 'running' && a.playState !== 'finished') continue;
+      if (!getComputedStyle(e).animationPlayState.split(',').every((x) => x.trim() === 'paused')) continue;
+      e.setAttribute('data-pv-run', '1');
+    }
+  } catch {}
+}
 export function noteSelects() {
   const m = (window.__pvSel ||= new WeakMap());
   for (const s of document.querySelectorAll('select')) if (!m.has(s)) m.set(s, [...s.options].map((o) => o.selected));
@@ -7761,6 +7778,8 @@ export async function capture(url, outDir) {
     if (ruleOff('appButtonsUnseen')) await page.evaluate(() => { window.__pvNoAppBtnUnseen = 1; }).catch(() => {});   // …or only those still hidden   // PRESERVE_OFF=appButtons: the copy keeps add-ons' floating buttons
     // What each drop-down shows as the page opens, before any of our presses: noteSelects below, used by snapshotDom.
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
+    // …and every half second from here on: one that loops is running only until our own steps hold the page still.
+    if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
     if (ruleOff('formSheets')) await page.evaluate(() => { window.__pvNoFormSheets = 1; }).catch(() => {});   // PRESERVE_OFF=formSheets: a closable sheet with a form needs seven spots, as before
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
@@ -8069,7 +8088,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate((off) => { window.__pvNoOpenSameDepth = off; }, ruleOff('openingsSameDepth')).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

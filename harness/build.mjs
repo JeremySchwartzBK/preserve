@@ -96,10 +96,14 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 // into view as you scrolled and vanished again the moment their entrance ended, and most of the desktop copy stood
 // empty (custom-built sites, every round, 2026-12-24). The end look is written on the part where the saved look
 // differs; a move a scroll effect of ours drives is left to it. PRESERVE_OFF=revealEndKept
+// On Squarespace too since 2026-12-27: a portrait block saved at its entrance's start faded in and snapped back to
+// unseen (first copies of the 60-site test). Where the saved look is the entrance's end, as it nearly always is,
+// nothing is written. An entrance that plays backwards ends at its first keyframe and is left as before.
+// PRESERVE_OFF=revealEndKeptAll
 function revealScript() {
   let s = REVEAL_SCRIPT;
-  if (otherPlatform() && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
-    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
+  if ((otherPlatform() || !ruleOff('revealEndKeptAll')) && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
+    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{if(/reverse/.test(b.effect.getTiming().direction))return;var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
   // A lazy picture that is, or is inside, a part held at its entrance's start waits wherever that start pose puts it,
   // and one held off to the side, outside the window, is never loaded by the browser: Branchspace's three pictures
   // slide in from the sides at the foot of its phone page, two popped in late and the third, held left of the window,
@@ -1012,12 +1016,25 @@ addEventListener('resize',function(){if(on)paint()})});
 // Dec 7: refinement's own fix, folded into the first copy).
 // A picture in an image block (b: 1 in its settings) is measured from its entry at the window's bottom wherever it
 // sits: live does so, and with the section's start a block near the top of the page opened shifted (2026-12-22).
+// A picture whose parent box has no height (the picture is placed from another box) is measured from its own size
+// with our move taken off: from the empty box its progress, zoom and drift were all wrong (first copies of the
+// 60-site test, 2026-12-26). PRESERVE_OFF=parallaxOwnBox (the build then sets window.__pvPxBox0).
+// CSS animations the part's styles hold paused and a script of the page had set going (capture.mjs noteScriptRun):
+// played when the drawing they are in, or the part itself, comes into view, as such a script does.
+const RUN_SCRIPT = `<script id="preserve-run">(function(){
+if(window.__pvStill||!('IntersectionObserver' in window))return;var G=[];
+[].forEach.call(document.querySelectorAll('[data-pv-run]'),function(e){var h=e.closest('svg')||e,g=null;G.forEach(function(x){if(x.h===h)g=x});if(!g)G.push(g={h:h,l:[]});g.l.push(e)});
+G.forEach(function(g){var io=new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting)return;io.disconnect();
+g.l.forEach(function(e){try{e.getAnimations().forEach(function(a){if(a.animationName&&a.playState!=='running'&&a.playState!=='finished')a.play()})}catch(z){}})})},{threshold:.2});io.observe(g.h)});
+})();</script>`;
+
 const PARALLAX_SCRIPT = `<script id="preserve-parallax">(function(){
 var L=[].slice.call(document.querySelectorAll('img[data-pv-parallax]')).map(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-parallax'))}catch(e){}
 var fx=c.fx==null?0.5:c.fx,fy=c.fy==null?0.5:c.fy;im.style.transformOrigin=(fx*100)+'% '+(fy*100)+'%';im.style.willChange='transform';
 var box=im.parentElement;if(box)box.style.overflow='hidden';return{im:im,c:c,fx:fx,fy:fy,box:box||im}});
 if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var r=o.box.getBoundingClientRect();
+if(r.height<1&&o.box!==o.im&&!window.__pvPxBox0){var t=o.im.style.transform;o.im.style.transform='none';r=o.im.getBoundingClientRect();o.im.style.transform=t}
 var sy=scrollY||pageYOffset||0,s0=o.c.b?r.top+sy-vh:Math.max(0,r.top+sy-vh),s1=r.top+sy+r.height;
 var p=Math.min(1,Math.max(0,s1>s0?(sy-s0)/(s1-s0):0)),c=o.c,a=(c.a||0)*0.005,z0=(c.z0||0)*0.01,z1=(c.z1||0)*0.01;
 var k=Math.max(0.05,1-a-(z0+(z1-z0)*p)),t=(c.r||0)*Math.PI/180,ox=o.fx,oy=1-o.fy;
@@ -3147,7 +3164,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, SFILM_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { RUN_SCRIPT, DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, SFILM_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -3406,7 +3423,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // photo and not the other (Air Skydiving Club, 2026-12-03).
       if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
       if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
-      if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
+      // Their recorded entrance was a stretch of the same animation: the animation itself now plays.
+      if ($('[data-pv-run]').length) { if (ruleOff('scriptRunAnims')) $('[data-pv-run]').removeAttr('data-pv-run'); else { $('[data-pv-run]').removeAttr('data-pv-reveal'); $('body').append(RUN_SCRIPT); } }
+      if ($('img[data-pv-parallax]').length) $('body').append((ruleOff('parallaxOwnBox') ? '<script>window.__pvPxBox0=1</script>' : '') + PARALLAX_SCRIPT);
       // Image blocks set to open in a lightbox: marked with our own name (the site's own names don't survive the clean-up).
       const lbs = $('[data-sqsp-image-block-lightbox-button]');
       if (lbs.length) { lbs.each((_, el) => $(el).attr('data-pv-lightbox-btn', $(el).attr('data-lightbox-theme') === 'light' ? 'light' : 'dark')); $('body').append(LIGHTBOX_SCRIPT); }

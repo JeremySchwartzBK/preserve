@@ -45,6 +45,10 @@ const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you desi
     </footer>
   )}
   <script>
+    import { start } from '../lib/track.js';
+    start();
+  </script>
+  <script>
     const top = document.getElementById('top');
     const b = top?.querySelector('.menu');
     b?.addEventListener('click', () => { const open = top.classList.toggle('open'); b.setAttribute('aria-expanded', String(open)); });

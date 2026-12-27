@@ -1255,6 +1255,12 @@ async function layoutCss(base, stage, layout, report) {
     // Animations still in use, under our own names. (A name written with !important right after it, as plugins do,
     // counts too: not crispy enough's bobbing "Take the quiz" sign lost its keyframes, 2026-11-13.)
     const used = [...new Set([...css.matchAll(/animation(?:-name)?:([^;}]*)/g)].flatMap((m) => m[1].replace(/!\s*important/g, ' ').split(/[\s,]+/)).filter((x) => /^[a-zA-Z_][\w-]*$/.test(x)))];
+    // And animations a part names in its own style attribute (a drawing whose paths carry style="animation: …" beside a
+    // <style> of @keyframes inside the same <svg>): our rules never name them, so their keyframes went with the page's
+    // stylesheets and the parts stood still (first copies, 2026-12-26). Those keyframes stay, under the names the
+    // attributes use. PRESERVE_OFF=inlineAnimKeyframes
+    const inlineAnim = ruleOff('inlineAnimKeyframes') ? [] : [...new Set([...src.matchAll(/\sstyle="([^"]*)"/g)].flatMap((m) => [...m[1].replace(/&quot;/g, '"').matchAll(/(?:^|;)\s*animation(?:-name)?\s*:([^;]*)/g)]).flatMap((m) => m[1].replace(/!\s*important/g, ' ').split(/[\s,]+/)).filter((x) => /^[a-zA-Z_][\w-]*$/.test(x)))];
+    for (const n of inlineAnim) if (!used.includes(n)) used.push(n);
     const kf = await page.evaluate((u) => window.__oc.keyframes(u), used);
     // Keyframes that use var() take their values from the element playing them (a logo or project strip moves by its
     // own --animation-distance), which our classes don't carry: chelsey arce's project strip stood still, 2026-11-17.
@@ -1289,6 +1295,9 @@ async function layoutCss(base, stage, layout, report) {
       // The name can come first, right after the colon ("animation:logos-scrolling 36s"): that one was missed until 2026-11-17.
       css = css.replace(new RegExp(`(animation(?:-name)?:(?:[^;}]*?[\\s,])?)${name.replace(/[-]/g, '\\-')}(?=[\\s,;}!]|$)`, 'g'), `$1${nn}`);
     }
+    { const ours = new Set(Object.values(names)); let n = 0;
+      for (const name of inlineAnim) if (kf[name] && !ours.has(name)) { kfCss += kf[name].replace(/^@(-webkit-)?keyframes\s+\S+/, `@keyframes ${name}`) + '\n'; n++; }
+      if (n) report.inlineAnimKeyframes = n; }
     // Fonts the exported page couldn't load either (a file the capture never got) are left out: same look, no address.
     const loadable = (f) => [...f.matchAll(/url\(\s*["']?([^"')]+)/g)].some((m) => m[1].startsWith('data:') || (m[1].startsWith(base + '/') && fs.existsSync(path.join(stage, decodeURIComponent(m[1].slice(base.length + 1).split(/[?#]/)[0])))));
     report.fontFacesDropped = fontFaces.filter((f) => !loadable(f)).length;

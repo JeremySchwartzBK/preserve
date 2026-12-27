@@ -1451,6 +1451,17 @@ export function wbandCss(bands) {
 // Stylesheets the copy loads after its first screen (export-static.mjs): the ones our first-screen step set to load
 // late (atf.mjs, they carry its onload) become stylesheets that switch on once fetched. With `ours`, a fetch-ahead
 // hint the site wrote itself, still not applied to the page when it was saved, is taken out instead of switched on.
+// What is left of a data- attribute's words once the addresses of captured files are taken out (export-static.mjs).
+// An attribute that only held addresses (a loader's data-src, a list of picture sizes) comes back empty, as it always
+// has. One that holds settings as well keeps them: a section's data-current-styles names its background picture, and
+// with the whole attribute emptied, a rule of the site's own keyed on another setting in it (content in the right-hand
+// half of the section) stopped matching, and a newsletter section was laid out full width (60-site test, 2026-12-27).
+export function withoutAddresses(v, marker, keepRest = true) {
+  if (!keepRest) return '';
+  const rest = String(v).replace(new RegExp('[^\\s"\'(),]*' + marker.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[^\\s"\'(),]*', 'g'), '');
+  return /[a-zA-Z]{3}/.test(rest.replace(/\b\d+(\.\d+)?[wx]\b/g, '')) ? rest : '';
+}
+
 export function lateStyles($, ours) {
   $('link[rel=preload][as=style]').each((_, el) => {
     if (ours && !/this\.rel\s*=\s*['"]stylesheet/.test($(el).attr('onload') || '')) { $(el).remove(); return; }
