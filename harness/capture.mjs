@@ -2522,7 +2522,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2534,7 +2534,11 @@ export async function scrollReveals(page) {
     // or something in the part runs without end. Not Squarespace until a site check. PRESERVE_OFF=marqueeNamed
     const ownOf = (e, sel) => { const m = e.closest(sel); if (!m || !marqNamed) return m;
       if (m.matches(sel.replace(', [class*="marquee"]', ''))) return m;
-      if ((m.getAttribute('class') || '').split(/\s+/).some((c) => /^marquee|marquee$/i.test(c))) return m;
+      // (And of one so named, only when something in it is wider than the box it stands in, as a running band is: Dawn-
+      // based themes put "marquee-scrolling__option" on the box of a plain product grid with its band switched off, and
+      // Ecostrong's six cards were simply there in the copy, 2026-12-27. PRESERVE_OFF=marqueeWide)
+      const wide = () => [m, ...m.querySelectorAll('*')].some((x) => x.clientWidth > innerWidth * 0.4 && x.scrollWidth > x.clientWidth * 1.2);
+      if ((m.getAttribute('class') || '').split(/\s+/).some((c) => /^marquee|marquee$/i.test(c)) && (!marqWide || wide())) return m;
       let run = false; try { run = m.getAnimations({ subtree: true }).some((a) => a.effect && a.effect.getComputedTiming().iterations === Infinity); } catch {}
       return run ? m : (m.parentElement ? ownOf(m.parentElement, sel) : null); };
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
@@ -2589,7 +2593,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
