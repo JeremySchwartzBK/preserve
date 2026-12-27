@@ -3384,7 +3384,7 @@ export function putRest() {
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
   const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
-  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*')]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
+  if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*'), ...(window.__pvHdrOuts || [])]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
     if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
     else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
   // Squarespace's fixed header "shrink": our header script puts it on as the page scrolls, so the copy is saved without
@@ -4326,11 +4326,11 @@ export async function headerScroll(page) {
   // working set, 2026-12-25). Noted "~height=value", and "~height=" where the part carries none.
   // PRESERVE_OFF=headerScrollHeight)
   const hgt = sty && !ruleOff('headerScrollHeight');
-  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const all = [h, ...h.querySelectorAll('*')];
+  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const outs = window.__pvHdrOuts || [], all = [h, ...h.querySelectorAll('*'), ...outs];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
-    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = look(e); } return out; }, [attrs, same, sty, hgt]);
-  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; }).catch(() => {});
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = outs.includes(e) ? look(e).filter((c) => c[0] === '@' || c.startsWith('~height=')) : look(e); } return out; }, [attrs, same, sty, hgt]);
+  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; delete window.__pvHdrOuts; }).catch(() => {});
   // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
   // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
   // held at the top of the window; nothing of it was watched (Shopify working set, 2026-12-25). Other platforms.
@@ -4348,6 +4348,17 @@ export async function headerScroll(page) {
       if (!best || best.contains(e) === false && !e.contains(best)) { if (!best) best = e; } else if (e.contains(best)) best = e;
     }
     if (best) window.__pvHdrRoot = best;
+  }).catch(() => {});
+  // A box around the header that holds nothing else can carry the state: B2B Lifelikes' theme writes
+  // data-revealed="true" and the bar's height on its <sticky-block>, whose rule then fixes the header inside it to the
+  // window; only the header and its own parts were watched, and the copy's bar scrolled away on both layouts (Shopify
+  // held-back set, 2026-12-27). Up to four such boxes are watched too, for their settings and their height only
+  // (their class names are the scroll spy's). Other platforms. PRESERVE_OFF=headerOuterBoxes
+  if (hgt && !ruleOff('headerOuterBoxes')) await page.evaluate(() => {
+    scrollTo(0, 0); const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return;
+    const r = h.getBoundingClientRect(), outs = []; if (r.height < 20) return;
+    for (let p = h.parentElement; p && p !== document.body && outs.length < 4; p = p.parentElement) { const q = p.getBoundingClientRect(); if (Math.abs(q.height - r.height) > 2 || Math.abs(q.width - r.width) > 2) break; outs.push(p); }
+    window.__pvHdrOuts = outs;
   }).catch(() => {});
   // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
   // a height read half way, "34.7px", is no state of the header.)
@@ -4411,7 +4422,7 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*')], by = new Map();
+    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*'), ...(window.__pvHdrOuts || [])], by = new Map();
     const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
