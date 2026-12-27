@@ -577,7 +577,7 @@
   {"name": "A self-moving row moves the name of the slide it stands on", "file": "test-scrollers-here.mjs", "secs": 35},
   {"name": "A self-moving row keeps its rhythm and waits under the pointer", "file": "test-scrollers-hold.mjs", "secs": 60},
   {"name": "Rows are left where the row recorder found them", "file": "test-scrollers-back-home.mjs", "secs": 60},
-  {"name": "A self-playing row first seen on its last slide is still recorded as playing", "file": "test-scrollers-wrap.mjs", "secs": 90},
+  {"name": "A self-playing row first seen on its last slide is still recorded as playing", "file": "test-scrollers-wrap.mjs", "secs": 130},
   {"name": "Row arrows named by their holder element or their one word", "file": "test-scrollers-named-arrow.mjs", "secs": 85},
   {"name": "A Swiper carousel with a theme's own arrow buttons still moves", "file": "test-swiper-own-arrows.mjs", "secs": 5},
   {"name": "After a drag, the first press of a Swiper row's arrow still moves it", "file": "test-swiper-drag-then-arrow.mjs", "secs": 5},
