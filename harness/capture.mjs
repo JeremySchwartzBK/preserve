@@ -6430,7 +6430,23 @@ export function wsTable(S) {
 // for no end); a child of this width that is gone at other widths gets the range it stays at. Each edge of a range is
 // found to within a few pixels. build.mjs WBAND_CSS shows each where it belongs.
 const WV_PROBES = [1024, 1152, 1280, 1360, 1536, 1728, 1920];
-export async function widthVariants(page, prof, { beforePut = null } = {}) {
+// The tour of widths leaves the sizes as they stood, as the one before it does (widthSizes: "put back"). A slideshow
+// can size itself a step behind the window: Grundig's (Flickity) reads its slides before they have taken the new width,
+// so back at 1440 it kept the 750 px of 1920, and the copy's opening slideshow stood 187 px too tall over a white gap
+// (Shopify held-back run 2, 2026-12-27). A size written on a part that read the same twice before the tour and reads
+// otherwise after it is put back. Not Squarespace until a site check there. PRESERVE_OFF=variantsPutBack
+export async function widthVariants(page, prof, opts = {}) {
+  const keep = prof !== 'mobile' && otherPlatform() && !ruleOff('variantsPutBack');
+  const note = () => page.evaluate(() => { const M = window.__pvVSz, now = new Map(), P = ['width', 'height', 'min-height', 'max-height', 'min-width', 'max-width', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom'];
+    for (const e of document.body.querySelectorAll('[style*="px"]')) { const o = {}; for (const p of P) { const v = e.style.getPropertyValue(p); if (/px$/.test(v)) o[p] = v; } if (Object.keys(o).length) now.set(e, o); }
+    if (M) for (const [e, o] of M) for (const p in o) if ((now.get(e) || {})[p] !== o[p]) delete o[p];
+    if (!M) window.__pvVSz = now; }).catch(() => {});
+  if (keep) { await page.evaluate(() => { delete window.__pvVSz; }).catch(() => {}); await note(); await sleep(400); await note(); }
+  try { return await variantsTour(page, prof, opts); } finally {
+    if (keep) await page.evaluate(() => { for (const [e, o] of window.__pvVSz || []) { if (!e.isConnected) continue; for (const p in o) { const v = e.style.getPropertyValue(p); if (v && v !== o[p] && Math.abs(parseFloat(v) - parseFloat(o[p])) > 1) { e.style.setProperty(p, o[p], e.style.getPropertyPriority(p)); window.__pvVBack = (window.__pvVBack || 0) + 1; } } } delete window.__pvVSz; }).catch(() => {});
+  }
+}
+async function variantsTour(page, prof, { beforePut = null } = {}) {
   const vp = page.viewportSize(); if (!vp || prof === 'mobile') return 0;
   const W = vp.width, H = vp.height;
   // The kinds of children each parent holds, by tag and class names.
