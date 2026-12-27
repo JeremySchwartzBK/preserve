@@ -706,6 +706,10 @@ export function markPromos() {
   const holdsSiteWays = (e) => !!(e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }));
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
+  // A part of a menu written with a role in place of the element: Buzzclear's phone menu is a pinned box, as large as the
+  // window, inside <div role="navigation">. It stood open while pop-ups were looked for, was marked as one, and the copy's
+  // menu button led to an empty page (Shopify, 2026-12-27). Not on Squarespace until a site check. window.__pvNoRoleMenu
+  const inMenu = (e) => !window.__pvNoRoleMenu && !(window.Static && window.Static.SQUARESPACE_CONTEXT) && !!e.closest('[role="navigation"]');
   let n = 0;
   // A Klaviyo form pinned over the page (a flyout in a corner, a bar along an edge, its teaser) is a pop-up; one in the
   // page's flow is the store's own sign-up form and stays. Not on Squarespace, where they were never named.
@@ -790,7 +794,7 @@ export function markPromos() {
       // round 4, 2026-12-23). Not on Squarespace until a site check there. PRESERVE_OFF=formSheets (the capture
       // sets window.__pvNoFormSheets)
       const sheet = !sqs && !window.__pvNoFormSheets && !!e.querySelector('input:not([type="hidden"]):not([type="search"]),textarea') && closer(e);
-      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
+      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || inMenu(e) || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       // Nor the site's header with its phone menu open over the window: Primitive Skate's, built from plain boxes with
       // no <nav>, took every tap while its menu stood open, was marked here, and the phone copy had no header at all
@@ -817,7 +821,9 @@ export function markPromos() {
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++; if (overDrop(e)) dialogs++;
     }
-    if (dialogs && !drop.closest('[data-preserve-promo]')) { drop.setAttribute('data-preserve-promo', ''); n++; }
+    // (Not the veil of the page's own menu or cart, open at that moment: LeTAO's "NavDrawerOverlay" went with a sign-up
+    // sheet, and the page beside the copy's open phone menu was not veiled, 2026-12-27.)
+    if (dialogs && !drop.closest('[data-preserve-promo]') && (window.__pvNoRoleMenu || !/nav|menu|drawer|cart/i.test(`${drop.id} ${drop.getAttribute('class') || ''}`))) { drop.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A notice bar across the very top of the page that visitors can close (Lantern's "It's official" bar with its "Close
   // Notification" button, 2026-12-09, gap 158: kept in the Preserve, page pushed down by its height). Squarespace's own
@@ -849,7 +855,7 @@ export function markPromos() {
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage|akzeptier|ablehn|zustimm|einverstanden|datenschutz|refuser|aceptar|rechazar|accetta|rifiuta|weiger|akkoord|toestaan|godkänn|afvis|tillad/i;
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
-    if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]')) continue;
+    if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     // A layer over the whole window that dims the page behind it is a modal someone has to dismiss: a signup or
@@ -942,7 +948,7 @@ export function markPromos() {
   if (!SQS && !window.__pvNoChat) for (const f of document.querySelectorAll('iframe')) {
     let e = null; for (let a = f.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
     if (!e && getComputedStyle(f).position === 'fixed') e = f;
-    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || inMenu(e)) continue;
     const s = getComputedStyle(e), r = e.getBoundingClientRect(), area = r.width * r.height;
     if (s.display === 'none' || s.visibility === 'hidden' || area < 900 || area > innerWidth * innerHeight * 0.2 || !(+s.zIndex >= 10000)) continue;
     // In a lower corner: its middle in the lower part of the window, one side near a side of the window and the
@@ -988,7 +994,7 @@ export function markPromos() {
       // set, 2026-12-25) counts only by the name of an outside script, below. window.__pvNoAppBtnUnseen
       const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
-      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
+      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && (e.closest('header,#header,nav,main,footer') || inMenu(e)))) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
@@ -1015,7 +1021,7 @@ export function markPromos() {
   // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
   if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
     let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
-    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || inMenu(e)) continue;
     const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
     if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
     const r = e.getBoundingClientRect(), area = r.width * r.height;

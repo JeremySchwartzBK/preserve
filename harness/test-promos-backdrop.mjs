@@ -25,5 +25,7 @@ try {
   assert.deepEqual(await marks(page('color(srgb 0 0 0 / 0.3)')), ['div.body-overlay', 'popup-promo'], 'a dimming backdrop in the newer colour notation, and the pop-up above it');
   assert.deepEqual(await marks(page('transparent')), ['div.body-overlay', 'popup-promo'], 'a see-through backdrop goes with its pop-up');
   assert.deepEqual(await marks(page('transparent', false)), [], 'an empty see-through layer with no pop-up above it is left alone');
+  // The veil of the page's own menu, open under the sheet, stays with the menu (LeTAO, 2026-12-27).
+  assert.deepEqual(await marks(page('transparent').replace('<div class="body-overlay">', '<div class="body-overlay" id="NavDrawerOverlay">')), ['popup-promo'], "the menu's own veil stays");
   console.log('promos backdrop: ok');
 } finally { await b.close(); }
