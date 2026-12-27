@@ -44,12 +44,21 @@ fs.writeFileSync(path.join(dir, 'wf.html'), wf("document.querySelector('.overlay
 // An accessibility widget's button, labelled as a menu and first in the page, is not the site's menu button.
 fs.writeFileSync(path.join(dir, 'wf-widget.html'), wf("document.querySelector('.overlay').style.display='block'").replace('<div class="bar"', '<div role="button" aria-label="Accessibility menu" style="position:fixed;right:10px;bottom:10px;width:44px;height:44px;background:#40c;z-index:9"></div><div class="bar"'));
 fs.writeFileSync(path.join(dir, 'wf-broken.html'), wf("document.querySelector('.slide.a').style.display='none';document.querySelector('.slide.b').style.display='block'"));
+// A bare link home that only says which part it opens (Studio Swaai, 2026-12-27; other platforms).
+const tied = (works) => `${head}<header><a href="/" aria-controls="nav" class="open"${works ? ` onclick="event.preventDefault();document.body.classList.add('on')"` : ' onclick="event.preventDefault()"'}></a><div class="panel" id="nav"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`;
+fs.writeFileSync(path.join(dir, 'tied.html'), tied(true)); fs.writeFileSync(path.join(dir, 'tied-broken.html'), tied(false));
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
   for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail'], ['wf', 'pass'], ['wf-broken', 'fail'], ['wf-widget', 'pass']]) {
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
+  }
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const [name, want, off] of [['tied', 'pass'], ['tied-broken', 'fail'], ['tied-broken', 'n/a', 'menuByWhatItOpens']]) {
+    if (off) process.env.PRESERVE_OFF = off;
+    const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
+    assert.equal(r.mobileMenu, want, `${name}${off ? ' switched off' : ''}: the phone menu test says ${want}`);
   }
 } finally { srv.close(); }
 console.log('check phone menu: ok');

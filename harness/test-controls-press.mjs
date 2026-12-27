@@ -29,8 +29,10 @@ ${dead ? '' : "[1,2,3].forEach(function(k){document.getElementById('t'+k).addEve
 
 const menuPage = page().replace('<section data-section-id="s1">', `<section data-section-id="s0"><div id="bar" style="position:relative;z-index:9;height:60px;background:#fff"><div id="shop" style="width:120px;height:60px;cursor:pointer">Shop</div><div id="drop" style="display:none;position:absolute;top:60px;left:0;right:0;height:900px;background:#fc9">All we sell</div></div>
 <script>shop.onmouseenter=function(){drop.style.display='block'};bar.onmouseleave=function(){drop.style.display='none'}</script></section><section data-section-id="s1">`);
+// A footer heading over a shut list, holding a link, no hand cursor (Studio Swaai, 2026-12-27).
+const foldPage = (dead) => page().replace('</main></section>', `</main></section><footer><h4 id="fh" style="margin:20px;width:300px;height:30px"><a href="/help" style="cursor:inherit">Help pages</a></h4><ul id="fl" style="display:none;height:120px"><li><a href="/a">Delivery</a></li></ul></footer>${dead ? '' : "<script>fh.onclick=function(e){e.preventDefault();fl.style.display='block'}</script>"}`);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, fold: foldPage(), foldDead: foldPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -57,6 +59,14 @@ try {
   const [kept, corner] = [await menu(), await menu('pointerOffPage')];
   ok('a part under a menu is reached once the menu has shut', kept?.reacted >= 0.05);
   ok('with the pointer left in the corner the menu is in the way', !(corner?.reacted >= 0.05));
+  const fold = (n, copy) => probeControls(b, `${base}/${n}/desktop`, 'desktop', { isCopy: copy });
+  const fl = await fold('fold'), fd = await fold('foldDead', true), fs2 = await fold('fold', true);
+  const said = (r) => compareControls(fl, r, 'desktop')['control-does-nothing'].filter((x) => /Help pages/.test(x.detail)).length;
+  ok('a folded footer heading that is dead in the copy is caught', said(fd) === 1);
+  ok('one that opens there too is not', said(fs2) === 0);
+  process.env.PRESERVE_OFF = 'foldedCheck';
+  ok('the switch leaves it out', !Object.values((await fold('fold')).controls).some((c) => /Help pages/.test(c.label)));
+  delete process.env.PRESERVE_OFF;
 } finally { await b.close(); srv.close(); }
 console.log(failed ? `${failed} FAILED` : 'ok');
 process.exit(failed ? 1 : 0);

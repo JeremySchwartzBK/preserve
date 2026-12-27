@@ -1018,7 +1018,7 @@ async function tapPhoneMenu(page) {
   // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
   // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
   // counts, after any that can be tapped: a layer left over the button is a real break.
-  const markMenuButton = (closing) => page.evaluate((closing) => {
+  const markMenuButton = (closing) => page.evaluate(([closing, tied]) => {
     // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
     const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
       || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
@@ -1027,6 +1027,10 @@ async function tapPhoneMenu(page) {
     const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
     const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
     const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
+    // Where no button is named for a menu, one that says which part it opens, when that part is ("nav", "menu-drawer"):
+    // Studio Swaai's is a bare link home with aria-controls="nav", dead in the copy while the check found no menu
+    // button to try (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=menuByWhatItOpens
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('[aria-controls]')].filter((e) => /(^|[-_ ])(nav|navigation|menu|drawer-?menu|burger)([-_ ]|$)/i.test(e.getAttribute('aria-controls')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
     // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
     // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
@@ -1037,7 +1041,7 @@ async function tapPhoneMenu(page) {
     document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
     if (!e) return false;
     e.setAttribute('data-pv-menu-btn', '1'); return true;
-  }, closing);
+  }, [closing, otherPlatform() && !ruleOff('menuByWhatItOpens')]);
   const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
   if (!(await markMenuButton(false))) return { state: 'n/a', markMenuButton, tap };
   const btn = page.locator('[data-pv-menu-btn]').first();

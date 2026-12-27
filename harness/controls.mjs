@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer } from './lib.mjs';
+import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -163,14 +163,21 @@ const FIND = (start) => {
     const A11Y = /\b(enable|open|show|turn on)\s+(the\s+)?accessibility\b|\baccessibility\s+(menu|tools?|options|widget|settings|mode|adjustments)\b|^\s*accessibility\s*$/i;
     const RISKY = /\b(submit|send|subscribe|sign ?(up|in)|log ?(in|out)|order|pay|delete|remove|download|share|print|call|email|accept|agree)\b/i;
     const vw = innerWidth, vh = innerHeight;
+    // A heading over a shut part, which many themes open on a phone (a footer's "Shop", "Help"): the theme need not
+    // give it a hand cursor, and it can hold a link. Three at most, in the footer too, and judged by whether the part
+    // under it opens. Studio Swaai's three were dead in the copy and nothing said so (Shopify, 2026-12-27). Other
+    // platforms. PRESERVE_OFF=foldedCheck
+    const shut = (x) => { if (!x || !(x.textContent || '').trim()) return false; const c = getComputedStyle(x), r = x.getBoundingClientRect(); return c.display === 'none' || c.visibility === 'hidden' || r.height < 2; };
+    let folds = 0;
     for (const e of document.querySelectorAll('body *')) {
       if (e.dataset.pvCtl != null || /^(INPUT|SELECT|TEXTAREA|LABEL|VIDEO|AUDIO|IFRAME|OPTION|SVG|PATH)$/i.test(e.tagName)) continue;
       if (!window.__pvMapCtl && e.closest('.gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container')) continue;   // a map's own buttons (see above)
       // Pressable by what it is (a button, a tab, a link to a place on this page) or by the hand cursor the page gives
       // it. A site that draws its own cursor shows none at all, so the cursor can't be the only sign.
       const named = e.matches('button, [role="button"], [role="tab"], summary, a[href^="#"]');
-      const s = getComputedStyle(e); if (!named && s.cursor !== 'pointer') continue;
-      if (!named && e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // the whole pressable part, once
+      const s = getComputedStyle(e), fold = !!window.__pvFold && folds < 3 && /^H[2-6]$/.test(e.tagName) && shut(e.nextElementSibling);
+      if (!named && !fold && s.cursor !== 'pointer') continue;
+      if (!named && !fold && e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // the whole pressable part, once
       if (!named && e.closest('button, [role="button"], [role="tab"], summary, a[href^="#"]')) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 20 || r.height < 16 || r.width * r.height > 0.35 * vw * vh) continue;
@@ -179,8 +186,8 @@ const FIND = (start) => {
       // jump there, and a press that moves the page is left out of the comparison when it is made.
       const leaves = (a) => { const h = a.getAttribute('href') || ''; return !(/^javascript/i.test(h) || h === '' || h[0] === '#'); };
       const a = e.closest('a[href]'); if (a && leaves(a)) continue;
-      if ([...e.querySelectorAll('a[href]')].some(leaves)) continue;
-      if (e.closest('header, #header, .header, nav, footer, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
+      if (!fold && [...e.querySelectorAll('a[href]')].some(leaves)) continue;
+      if (e.closest((fold ? '' : 'footer, ') + 'header, #header, .header, nav, form, [class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo], [data-pv-ctl]') || e.querySelector('[data-pv-ctl], video, iframe, input, select, textarea')) continue;
       const text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), w = words(e);
       if (BUYX.test(text) || RISKY.test(text) || RISKY.test(e.getAttribute('aria-label') || '') || ARROW.test(w) || DOT.test(w) || PLAY.test(w)) continue;
       // An accessibility tool's own switch ("Enable Accessibility" at the top of Sweetgreen's page, outside its header,
@@ -192,8 +199,8 @@ const FIND = (start) => {
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
       const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
-      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null });
-      n++;
+      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null, ...(fold ? { fold: 1 } : {}) });
+      n++; if (fold) folds++;
     }
   }
   return out;
@@ -239,6 +246,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       if (ruleOff('a11yToolControls')) await f.evaluate(() => { window.__pvA11yCtl = 1; }).catch(() => {});   // PRESERVE_OFF=a11yToolControls
+      if (otherPlatform() && !ruleOff('foldedCheck')) await f.evaluate(() => { window.__pvFold = 1; }).catch(() => {});   // PRESERVE_OFF=foldedCheck
       const list = await f.evaluate(FIND, found.length).catch(() => []);
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
@@ -331,7 +339,8 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         await sleep(TIMES.at(-1));
         const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
-        const after = left ? 0 : changed(b, await shot(page), box);
+        const opened = c.fold && !left && await h.evaluate((e) => { const x = e.nextElementSibling; return !!x && getComputedStyle(x).visibility !== 'hidden' && x.getBoundingClientRect().height > 8; }).catch(() => false);
+        const after = left ? 0 : c.fold ? +opened : changed(b, await shot(page), box);
         Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(after), left });
         // The pointer then leaves the page, not for the window's corner, which is still the site's top bar: a menu the
         // press opened stays open in a copy while the pointer is anywhere in its bar, lay over the hero, and the
