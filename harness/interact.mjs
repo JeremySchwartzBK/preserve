@@ -807,7 +807,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // code can still think it is on the slide our tap took it to after revert, and put itself back there later on its
   // own (Breathpod's credentials carousel moved to its second card again on the next resize, and the copy was saved
   // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
-  const revert = (selfClosed = false) => page.evaluate((selfClosed) => {
+  const revert = (selfClosed = false) => page.evaluate(([selfClosed, sameSlot]) => {
     const B = window.__pvTapBase ||= new Map();
     const O = window.__pvOrig;
     const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
@@ -830,8 +830,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // Nor one the framework has already drawn again in the same place (same kind of element, the framework's own):
       // a framework wipes its notes off an element it takes out, so an icon it traded on a press looked like ours to put
       // back, and eNavvi's menu button showed two sets of lines in the copy (custom-site round 0, 2026-12-21).
-      const redrawn = (n, p) => [...p.children].some((x) => x !== n && x.tagName === n.tagName && (x.getAttribute('class') || '') === (n.getAttribute('class') || '') && owned(x));
-      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n) && !redrawn(n, p)) {
+      // (Nor one whose place the framework has filled with its own part of the same kind, whatever its classes: a
+      // film's play / pause button whose two icons differ in class, traded by the site itself as its film paused
+      // while a link press took the page away and back, and our undo put the old icon back beside the new one; Altos
+      // Labs' phone hero showed both, round 12, 2026-12-27. Other platforms only. PRESERVE_OFF=redrawnSameSlot)
+      const inSlot = (n, p, next) => sameSlot && owned(p) && [...p.children].some((x) => x !== n && x.tagName === n.tagName && owned(x) && (next && next.parentNode === p ? x.nextElementSibling === next || x.nextSibling === next : !x.nextElementSibling));
+      const redrawn = (n, p, next) => inSlot(n, p, next) || [...p.children].some((x) => x !== n && x.tagName === n.tagName && (x.getAttribute('class') || '') === (n.getAttribute('class') || '') && owned(x));
+      for (const g of groups.reverse()) for (const [n, p, next] of g) if (!n.isConnected && p.isConnected && !owned(n) && !redrawn(n, p, next)) {
         // An empty part the page has since made anew stays out; one put back is remembered, to go again should the page
         // make its own a moment later (see __pvUntwin).
         const empty = !n.firstElementChild && !(n.textContent || '').trim();
@@ -857,7 +862,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // that the next hover taking it out is not "replacing part of the page".
     for (const n of L.added) if (n.isConnected) { if ((selfClosed && !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) || owned(n)) n.__pvKept = 1; else n.remove(); }
     back(L.removed || []);
-  }, selfClosed);
+  }, [selfClosed, otherPlatform() && !ruleOff('redrawnSameSlot')]);
   const settle = () => within(page.evaluate(async () => {
     const t = performance.now();
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
