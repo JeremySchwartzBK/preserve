@@ -10,8 +10,15 @@ const { recordCompareDrag, compareTable, COMPARE_DRAG_SCRIPT } = await import('.
 assert.deepEqual(compareTable('left', ['80px', '180px', '280px', '380px', '480px'], [0.1, 0.3, 0.5, 0.7, 0.9], 500), [['', 'px'], [{ s: [0.1, 0.3, 0.5, 0.7, 0.9], c: 30 }]]);
 assert.equal(compareTable('left', ['5px', '5px', '5px', '5px', '5px'], [0.1, 0.3, 0.5, 0.7, 0.9], 500), null);
 
+// The check drags them on both sides: a section whose line works on the live page and not in the copy is a lost drag.
+const { compareBehavior } = await import('./behavior.mjs');
+const side = (n) => ({ at: { s1: { blockId: 's1' } }, compare: { s1: n } });
+assert.equal(compareBehavior(side(1), side(0), 'desktop')['drag-lost'].length, 1);
+assert.equal(compareBehavior(side(1), side(1), 'desktop')['drag-lost'].length + compareBehavior(side(0), side(0), 'desktop')['drag-lost'].length, 0);
+assert.equal(compareBehavior(side(1), { at: {}, compare: {} }, 'desktop')['drag-lost'].length, 0, 'a section the copy lacks is told elsewhere');
+
 const pic = (c) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="${c}"/></svg>`);
-const box = (id, upper) => `<div class="cmp" id="${id}"><img class="a" src="${pic('teal')}"><div class="upper" style="${upper}"><img class="b" src="${pic('tomato')}"></div>${id === 'plain' ? '' : '<div class="line"><button class="knob" aria-label="Compare">||</button></div>'}</div>`;
+const box = (id, upper) => `<div class="cmp" id="${id}" data-pv-unit="${id}"><img class="a" src="${pic('teal')}"><div class="upper" style="${upper}"><img class="b" src="${pic('tomato')}"></div>${id === 'plain' ? '' : '<div class="line"><button class="knob" aria-label="Compare">||</button></div>'}</div>`;
 const css = '<style>body{margin:0;height:3400px}.cmp{position:relative;width:60vw;height:300px;margin:700px 10vw 0}.cmp img{position:absolute;left:0;top:0;width:60vw;height:300px;display:block}.upper{position:absolute;left:0;top:0;width:100%;height:100%}#held .upper{overflow:hidden}.line{position:absolute;top:0;left:50%;width:4px;margin-left:-2px;height:100%;background:#fff}.knob{position:absolute;left:-18px;top:130px;width:40px;height:40px}</style>';
 const js = `<script>document.querySelectorAll('.cmp').forEach(function(b){var u=b.querySelector('.upper'),l=b.querySelector('.line'),on=false;if(!l)return;
 function go(x){var r=b.getBoundingClientRect(),f=Math.max(0,Math.min(1,(x-r.left)/r.width));l.style.left=f*100+'%';if(b.id==='cut')u.style.clipPath='inset(0px '+(1-f)*100+'% 0px 0px)';else u.style.width=f*r.width+'px'}
@@ -29,6 +36,7 @@ try {
     const before = await p.evaluate(() => document.body.innerHTML);
     const out = await recordCompareDrag(p, { touch });
     assert.equal(out.kept, 2, 'both sliders are kept: ' + JSON.stringify(out));
+    assert.deepEqual(out.units, { cut: 1, held: 1 });
     assert.equal(await p.evaluate(() => { const d = document.body.cloneNode(true); for (const e of d.querySelectorAll('*')) { e.removeAttribute('data-pv-cmp'); e.removeAttribute('data-pv-cmpi'); } return d.innerHTML; }), before, 'the page is left as it was');
     assert.equal(await p.evaluate(() => document.getElementById('plain').hasAttribute('data-pv-cmp')), false, 'pictures that are not cut are left alone');
     const copy = (await p.content()).replace(js, '').replace('</body>', COMPARE_DRAG_SCRIPT + '</body>'); await cx.close();
@@ -50,6 +58,9 @@ try {
       await drag(0.75, 0.3); l = (await looks(c))[i]; assert.ok(l.every((v) => Math.abs(v - 30) <= 1), `${id}: and taken hold of again: ${l}`);
       if (!touch) { await c.focus(`#${id} .knob`); await c.keyboard.press('ArrowRight'); l = (await looks(c))[i]; assert.ok(l.every((v) => Math.abs(v - 35) <= 1), `${id}: an arrow key moves it a step: ${l}`); }
     }
+    assert.deepEqual((await recordCompareDrag(c, { touch })).units, { cut: 1, held: 1 }, 'the check finds the copy\'s lines working');
+    await c.setContent(copy.replace(COMPARE_DRAG_SCRIPT, '')); await sleep(200);
+    assert.deepEqual((await recordCompareDrag(c, { touch })).units, { cut: 0, held: 0 }, 'and dead without the player');
     await c2.close();
   }
   process.env.PRESERVE_OFF = 'compareDrag';

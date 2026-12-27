@@ -40,7 +40,7 @@ export function compareTable(prop, vals, places, size) {
 }
 
 export async function recordCompareDrag(page, { touch = false, maxBoxes = 6, budgetMs = 60000 } = {}) {
-  const out = { boxes: 0, kept: 0 };
+  const out = { boxes: 0, kept: 0, units: {} };
   if (!otherPlatform() || ruleOff('compareDrag')) return out;
   const t0 = Date.now();
   let cdp = null;
@@ -123,6 +123,9 @@ export async function recordCompareDrag(page, { touch = false, maxBoxes = 6, bud
         b.setAttribute('data-pv-cmp', JSON.stringify(rec));
       }, [i, rec]);
       if (rec) out.kept++;
+      // (For the check, which numbers the page's sections: how many work in each. See behavior.mjs.)
+      const unit = await page.evaluate((i) => document.querySelector(`[data-preserve-cmp="${i}"]`)?.closest('[data-pv-unit]')?.getAttribute('data-pv-unit'), i);
+      if (unit) out.units[unit] = (out.units[unit] || 0) + (rec ? 1 : 0);
     }
   } catch (e) { out.error = String(e.message).split('\n')[0].slice(0, 160); } finally {
     if (!touch) await page.mouse.move(0, 0).catch(() => {});

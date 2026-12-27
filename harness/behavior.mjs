@@ -20,6 +20,7 @@ import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, OVERLAY_HIDE_CSS, hideO
 import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
+import { recordCompareDrag } from './compare-drag.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
 export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
@@ -579,6 +580,10 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (rect.h < 60 || rect.w < 60) continue;
       out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)), ...(back != null ? { back } : {}) };
     }
+    // A before-and-after picture, dragged on both sides with the recorder's own gesture: Little Big Bikes' stood still in
+    // a copy that passed, its section being mostly still when dragged from side to side (Shopify working set,
+    // 2026-12-27). Platforms other than Squarespace. PRESERVE_OFF=compareDragCheck
+    if (otherPlatform() && !ruleOff('compareDragCheck')) out.compare = (await recordCompareDrag(page, { touch: profileName === 'mobile' })).units;
     await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
@@ -618,6 +623,7 @@ export function compareBehavior(live, copy, layout) {
     const c = copy.drag?.[k];
     if (!g.pan && g.idle < 0.01 && g.dragged >= DRAG_REACT && c && c.dragged < g.dragged / 3) lost['drag-lost'].push({ at: at(k), detail: `${k} moves when dragged on the live page, not in the copy` });
   }
+  for (const [k, n] of Object.entries(live.compare || {})) if (n && copy.compare?.[k] < n && !lost['drag-lost'].some((x) => x.detail.startsWith(k + ' '))) lost['drag-lost'].push({ at: at(k), detail: `${k} has a before-and-after picture whose line can be dragged on the live page, not in the copy` });
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
     const c = copy.scroll?.[k];
