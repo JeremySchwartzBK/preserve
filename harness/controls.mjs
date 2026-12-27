@@ -344,6 +344,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           if (!on) return n; } return null; }, ns).catch(() => null);
         if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
       }
+      // Whether the control stands out of sight even so: on a slide its slideshow has shifted past the opening's edge, where
+      // no visitor can press it before the arrow brings it back. Little Big Bikes' looping review row holds each film
+      // twice; the live row and the copy's stood at different turns, three "Play" buttons to the left of the opening
+      // read as dead in the copy, and each opens its film once it is brought round (Shopify working set, 2026-12-27).
+      // Compared below. PRESERVE_OFF=controlAway
+      const away = !ruleOff('controlAway') && await h.evaluate((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return true;
+        for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) { if (!/hidden|clip/.test(getComputedStyle(a).overflowX)) continue; const q = a.getBoundingClientRect(); if (q.width && (x < q.left || x > q.right)) return true; } return false; }).catch(() => false);
       const bb = await p.boundingBox().catch(() => null), vp = page.viewportSize();
       if (!bb) continue;
       const box = { x: Math.max(0, Math.round(bb.x)), y: Math.max(0, Math.round(bb.y)), w: Math.round(Math.min(bb.width, vp.width - Math.max(0, bb.x))), h: Math.round(Math.min(bb.height, vp.height - Math.max(0, bb.y))) };
@@ -377,7 +384,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // live page (100%), not in the copy (0%)" for buttons that stop and start their films (Shopify round 5,
       // 2026-12-26). PRESERVE_OFF=filmStopCounts
       const stopped = pl1 < pl0 && !ruleOff('filmStopCounts') && /\b(play|pause)/i.test(c.label || '');
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
@@ -416,6 +423,10 @@ export function compareControls(live, copy, prof) {
         lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
       continue;
     }
+    // Out of sight in the copy when it was pressed, and another of the same kind in the same part answers there: the
+    // press reached nothing, which says nothing about the control (see "away" above).
+    const part = (key) => key.split('|').slice(0, 3).join('|');
+    if (c.away && c.reacted < CONTROL_REACT && Object.entries(copy.controls).some(([q, o]) => q !== k && part(q) === part(k) && !o.away && o.reacted >= CONTROL_REACT)) continue;
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
     // Where the live part itself shows bare background mid-move (a row of product cards on a plain backdrop), the

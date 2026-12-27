@@ -1,0 +1,51 @@
+// The dots under a row the browser scrolls (row-dots.mjs): the recorder waits for dots that slide into place, presses
+// each, notes where the row goes and how the dots look, passes over a line of icons, and leaves the page as it was; in
+// the copy (no page script, our player) a press scrolls the row, a scroll lights the right dot, at another width too.
+// Usage: node test-row-dots.mjs
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'shopify';
+const { launch, sleep } = await import('./lib.mjs');
+const { recordRowDots, ROW_DOTS_SCRIPT } = await import('./row-dots.mjs');
+// The check: a control out of sight in the copy is not dead when another of its kind in the part answers there.
+const { compareControls } = await import('./controls.mjs');
+const ctl = (r, more = {}) => ({ kind: 'play', label: 'Play', at: { blockId: 's' }, idle: 0, reacted: r, gap: 0, style: {}, ...more });
+const lost = (copy) => compareControls({ controls: { 'g|s|play|0': ctl(1), 'g|s|play|1': ctl(1) } }, { controls: copy }, 'desktop')['control-does-nothing'].length;
+assert.equal(lost({ 'g|s|play|0': ctl(0, { away: true }), 'g|s|play|1': ctl(1) }), 0);
+assert.equal(lost({ 'g|s|play|0': ctl(0), 'g|s|play|1': ctl(1) }), 1, 'one in sight that does nothing still counts');
+assert.equal(lost({ 'g|s|play|0': ctl(0, { away: true }), 'g|s|play|1': ctl(0, { away: true }) }), 2, 'and so do they all when none answers');
+
+const css = '<style>body{margin:0;height:3200px}section{margin-top:900px}.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:260px}.row a{flex:0 0 80%;scroll-snap-align:start;background:#cde;height:240px;margin-right:10px}.dots{display:flex;justify-content:center;transform:translateY(-90px);transition:transform .6s}.dots.in{transform:none}.dot{width:24px;height:24px;display:flex;align-items:center;justify-content:center}.dot i{width:6px;height:6px;border-radius:50%;background:rgb(200,200,200)}.dot.on i{width:10px;background:rgb(10,10,10)}.icons{display:flex}.icons a{width:24px;height:24px}</style>';
+const dots = [0, 1, 2, 3].map((k) => `<div class="dot${k ? '' : ' on'}"><i></i></div>`).join('');
+const js = `<script>(function(){var r=document.querySelector('.row'),d=[].slice.call(document.querySelectorAll('.dot')),b=document.querySelector('.dots');
+function lit(){var k=Math.round(r.scrollLeft/(r.scrollWidth-r.clientWidth)*3);d.forEach(function(e,i){e.className='dot'+(i===k?' on':'')})}
+r.addEventListener('scroll',lit);d.forEach(function(e,i){e.addEventListener('click',function(){r.scrollTo({left:i/3*(r.scrollWidth-r.clientWidth),behavior:'smooth'})})});
+new IntersectionObserver(function(l){if(l[0].isIntersecting)setTimeout(function(){b.classList.add('in')},200)}).observe(b)})()</script>`;
+const html = (tail) => `<!doctype html><html><head><meta name="viewport" content="width=device-width">${css}</head><body><section><div class="icons"><a href="/a"></a><a href="/b"></a><a href="/c"></a></div><div class="row">${'<a href="/post"></a>'.repeat(5)}</div><div class="dots">${dots}</div></section>${tail}</body></html>`;
+const phone = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true };
+const state = (p) => p.evaluate(() => { const r = document.querySelector('.row'); return [+(r.scrollLeft / (r.scrollWidth - r.clientWidth)).toFixed(2), [...document.querySelectorAll('.dot i')].map((e) => (e.getBoundingClientRect().width > 8 ? 1 : 0)).join('')]; });
+const b = await launch();
+try {
+  for (const touch of [false, true]) {
+    const cx = await b.newContext(touch ? phone : { viewport: { width: 1200, height: 900 } }), p = await cx.newPage();
+    await p.setContent(html(js)); await sleep(200);
+    const out = await recordRowDots(p, { touch });
+    assert.equal(out.kept, 1, 'the dots are kept: ' + JSON.stringify(out));
+    const rec = await p.evaluate(() => JSON.parse(document.querySelector('.row').getAttribute('data-pv-rd')));
+    assert.ok(rec.p === 1 && rec.x.length === 4 && rec.x[0] === 0 && rec.x[3] > 0.98, JSON.stringify(rec.x));
+    assert.deepEqual(await state(p), [0, '1000'], 'the row is put back');
+    assert.equal(await p.evaluate(() => document.querySelectorAll('.icons [data-pv-rdk],[data-preserve-rd],[data-preserve-rdp],#pv-rd-pass').length), 0);
+    const copy = (await p.content()).replace(js, '').replace('</body>', ROW_DOTS_SCRIPT + '</body>'); await cx.close();
+    const c2 = await b.newContext(touch ? { ...phone, viewport: { width: 430, height: 800 } } : { viewport: { width: 1000, height: 900 } }), c = await c2.newPage();
+    await c.setContent(copy); await sleep(200);
+    assert.deepEqual(await state(c), [0, '1000'], 'the copy opens on the first');
+    const press = async (k) => { const l = c.locator('.dot').nth(k); if (touch) await l.tap(); else await l.click(); await sleep(1100); return state(c); };
+    const two = await press(2); assert.ok(Math.abs(two[0] - rec.x[2]) < 0.12 && two[1] === '0010', 'a press on the third dot: ' + two);
+    assert.equal((await press(0)).join(), '0,1000', 'and back to the first');
+    await c.evaluate(() => { const r = document.querySelector('.row'); r.scrollLeft = r.scrollWidth; }); await sleep(400);
+    assert.equal((await state(c))[1], '0001', 'a swipe to the end lights the last');
+    await c2.close();
+  }
+  process.env.PRESERVE_OFF = 'rowDots';
+  const p = await b.newPage(); await p.setContent(html(js)); assert.equal((await recordRowDots(p)).rows, 0, 'switched off, nothing is looked for');
+  console.log('row dots ok');
+} finally { await b.close(); }
