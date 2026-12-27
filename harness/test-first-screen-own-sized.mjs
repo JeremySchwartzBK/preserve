@@ -40,6 +40,20 @@ try {
   body = page('', '');
   await p.goto(url, { waitUntil: 'load' });
   assert.deepEqual(await widths(), [500, 300], 'without the note it fills its box (what the copy did)');
+  // Offered by sharpness: an 800 px file marked 2x is 400 px wide (Occam's logo, 2026-12-27).
+  const X = 'srcset="/a/s.png 1x, /a/l.png 2x"';
+  body = page(X, X);
+  const sharpPage = await (await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 2 })).newPage();
+  await sharpPage.goto(url, { waitUntil: 'load' });
+  const xs = () => sharpPage.evaluate(() => ['own', 'ruled'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)));
+  assert.deepEqual(await xs(), [400, 300], 'the made-up page: half the file');
+  const xl = await sharpPage.evaluate(firstScreenImages);
+  assert.deepEqual(xl.map((f) => [f.current, f.w, f.x]), [['/a/l.png', 0, 2], ['/a/l.png', 0, 2]]);
+  assert.deepEqual(await sharpPage.evaluate(ownSizedPictures, xl), [0], 'only the picture sized by itself');
+  body = page('srcset="/a/l.png 2x"', ''); await sharpPage.goto(url, { waitUntil: 'load' });
+  assert.deepEqual(await xs(), [400, 300], 'the copy, one file with its sharpness kept');
+  body = page('', ''); await sharpPage.goto(url, { waitUntil: 'load' });
+  assert.deepEqual(await xs(), [800, 300], 'without it, as wide as the file (what the copy did)');
 } finally { await browser.close(); srv.close(); }
 console.log('first screen, own-sized picture: ok');
 process.exit(0);

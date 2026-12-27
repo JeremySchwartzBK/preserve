@@ -242,6 +242,8 @@ async function embedStills(layout, pageUrl) {
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
   const firstScreen = await page.evaluate(firstScreenImages);
+  // (Those offered by sharpness: other platforms only, until a site check on Squarespace. PRESERVE_OFF=sharpnessSized)
+  if (!otherPlatform() || ruleOff('sharpnessSized')) for (const f of firstScreen) f.x = 0;
   // The ones sized by the picture itself keep the note that sizes them (first-screen.mjs ownSizedPictures).
   if (!ruleOff('ownSizedPictures')) { const own = new Set(await page.evaluate(ownSizedPictures, firstScreen).catch(() => [])); for (const f of firstScreen) if (own.has(f.i)) f.own = true; }
   const out = [];
@@ -451,7 +453,7 @@ for (const layout of ['desktop', 'mobile']) {
     el.attr('src', `${base}${f.current}`).removeAttr('srcset').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
     // A picture sized by itself keeps its note, with the one file listed at the width the page gave for it: the
     // browser then counts it as wide as the note says, as on the live page, at any window width.
-    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else el.removeAttr('sizes');
+    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else if (f.own && f.x) el.attr('srcset', `${base}${f.current} ${f.x}x`).removeAttr('sizes'); else el.removeAttr('sizes');
     if (f === hero) el.attr('fetchpriority', 'high');
   }
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);
