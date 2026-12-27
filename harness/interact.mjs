@@ -1070,8 +1070,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   const { vw, vh } = await page.evaluate(() => ({ vw: innerWidth, vh: innerHeight }));
   // What the page writes into the styles a hover changed, frame by frame, as the pointer arrives ([1]) and leaves ([0]):
   // { id: [leaving, arriving] }, each { d: ms, k: [property], f: [[ms, [value]]] } or null when it changes in one go.
-  const movement = async (trig, p, away) => {
-    const watch = (phase) => page.evaluate(([trig, phase]) => {
+  const movement = async (trig, p, away, byPress = null) => {
+    const watch = (phase) => page.evaluate(([trig, phase, byPress]) => {
       const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return false;
       const probe = document.createElement('i');
       const decl = (txt) => { probe.style.cssText = txt || ''; const o = {}; for (const k of probe.style) o[k] = probe.style.getPropertyValue(k); return o; };
@@ -1080,19 +1080,23 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (!d.style || !e.isConnected || !e.hasAttribute('data-pv-at')) continue;
         const x = decl(d.style[0]), y = decl(d.style[1]);
         const k = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((n) => x[n] !== y[n] && !/^(transition|animation|will-change|pointer-events|display|visibility|z-index)/.test(n) && !/url\(/.test((x[n] || '') + (y[n] || '')));
+        // A press that shows a part by sliding it open (a script takes "display: none" off and writes the part's
+        // height, padding and margins frame by frame, then takes them off again): none of those is in the change
+        // the press ends with, so they are watched by name.
+        if (byPress && (x.display || '') !== (y.display || '')) for (const n of ['height', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'opacity', 'overflow']) if (!k.includes(n)) k.push(n);
         if (k.length) els.push([e, k.slice(0, 12), []]);
       }
       if (!els.length) return false;
       const R = window.__pvHm = { els: els.slice(0, 40), t0: null, last: performance.now(), on: true };
       const mark = () => { if (R.t0 === null) R.t0 = performance.now(); };
-      t.addEventListener(phase ? 'mouseenter' : 'mouseleave', mark, { once: true });
+      t.addEventListener(byPress ? 'click' : phase ? 'mouseenter' : 'mouseleave', mark, { once: true });
       const read = () => {
         if (!R.on) return; const now = performance.now();
         for (const [e, k, f] of R.els) { const v = k.map((n) => e.style.getPropertyValue(n)); const l = f[f.length - 1]; if (!l || l[1].join('\u0001') !== v.join('\u0001')) { f.push([now, v]); if (l) R.last = now; } }
         requestAnimationFrame(read);
       };
       read(); return true;
-    }, [trig, phase]);
+    }, [trig, phase, !!byPress]);
     const done = () => within(page.evaluate(async () => {
       const R = window.__pvHm, s = performance.now();
       while (performance.now() - Math.max(R.last, s) < 300 && performance.now() - s < 3000) await new Promise((r) => requestAnimationFrame(r));
@@ -1108,6 +1112,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       return o;
     }), 5000, {});
     if (!(await watch(1))) return null;
+    // By a press: the opening is kept, pressed once more to see it; the second press, which closed it before, closes
+    // it again (the copy takes the part away at once on closing, as it did before).
+    if (byPress) {
+      await byPress(p); const open = await done(); await sleep(150); await settle(); await byPress(p); await sleep(700); await settle();
+      const mv = {}; for (const id in open) if (open[id].f.some(([, v]) => v.some((w, j) => w && open[id].k[j] !== 'overflow'))) mv[id] = [null, open[id]];
+      return mv;
+    }
     await page.mouse.move(p.x, p.y, { steps: 4 }); const inn = await done();
     await watch(0);
     await page.mouse.move(away.x, away.y, { steps: 3 }); const out = await done();
@@ -1660,6 +1671,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         await page.mouse.move(p.x, p.y, { steps: 4 }); await sleep(1200); await settle();
         await page.mouse.move(away.x, away.y, { steps: 3 }); out.releave = (out.releave || 0) + ((await closed()) ? 1 : 100);
       }
+    }
+    // The same for a press that a second press undoes, where the press shows a part by taking "display: none" off
+    // it: an answer under a question slid open over 0.4 s on the live page and appeared at once in the copy
+    // (60-site test, Jeremy's review, 2026-12-27). PRESERVE_OFF=pressMovement
+    if (keep && st && c.k === 'c' && undo.again && !ruleOff('pressMovement') && Date.now() - t0 < budgetMs) {
+      const mv = await movement(c.i, p, away, press).catch(() => null);
+      if (mv && Object.keys(mv).length) st.mv = mv;
     }
     if (keep) {
       if (undo.close && st.close) undo.close = st.close; else delete undo.close;
