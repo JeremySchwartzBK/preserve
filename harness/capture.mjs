@@ -731,6 +731,21 @@ export async function swipersToFirst() {
   }
   return n;
 }
+// The same once more in the instant the page is saved: putting pressed parts back home comes after the step above and
+// can bring the old marks back. Murs du Temps' row stood on its first item, drawn at its start, and was saved with the
+// third still marked as the one showing, twice (Shopify working set, 2026-12-27). A row at the very start of its track,
+// by the position its own code holds, shows its first item. Nothing is moved and no event of the page's is set off.
+// PRESERVE_OFF=swiperMarksAgree
+export function swiperMarksAtStart() {
+  let n = 0;
+  for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
+    const w = el.swiper, p = w && w.params; if (!p || w.destroyed || p.loop || p.centeredSlides || p.virtual?.enabled || (p.autoplay && (p.autoplay === true || p.autoplay.enabled !== false))) continue;
+    const sl = w.slides && [...w.slides], on = sl ? sl.findIndex((e) => e.classList.contains('swiper-slide-active')) : -1;
+    if (on < 1 || +p.initialSlide > 0 || Math.abs(+w.translate || 0) > 1 || Math.abs((w.snapGrid && +w.snapGrid[0]) || 0) > 1 || typeof w.updateSlidesClasses !== 'function') continue;
+    try { w.activeIndex = 0; w.updateSlidesClasses(); n++; } catch {}
+  }
+  return n;
+}
 // What a drop-down shows is the page's state, not its markup: a form whose code picks "Select an option" (an entry
 // that is disabled and hidden, so the list itself never offers it) was saved without any entry marked as picked, and
 // the browser opening the copy picked the first one it may: the copy's form read "Very Urgent (start design in the
@@ -2574,7 +2589,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2635,7 +2650,14 @@ export async function scrollReveals(page) {
       // <motion-list>, each card hidden until its row is in view, then faded up one after another) were simply there
       // in the copy, thirteen entrances the check held as lost (Shopify working set, 2026-12-22). Whether it ever
       // changes is for the watch below to say. Not Squarespace until a site check there. PRESERVE_OFF=revealHiddenToo
-      const vis0 = cs.visibility === 'hidden' && !(hidToo && parseFloat(cs.opacity) <= 0.02 && r.width >= 40 && r.height >= 16 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
+      // And one inside a part that is watched already and hidden the same way, when a start pose of its own is written on
+      // it: Murs du Temps' photo beside its questions eases out of a slight zoom and the heading, text and button over
+      // it rise one after another, once the box round them has come in. Only the box was watched, since what it holds
+      // is hidden with it, and the rest was simply there (Shopify working set, 2026-12-27). PRESERVE_OFF=revealHeldInside
+      const heldIn = () => { if (!heldToo || r.width < 40 || r.height < 16 || r.top + scrollY < vh || cs.position === 'fixed') return false;
+        const h = e.parentElement && e.parentElement.closest('[data-preserve-rv]'); if (!h || getComputedStyle(h).visibility !== 'hidden') return false;
+        return (e.style.opacity !== '' && parseFloat(e.style.opacity) <= 0.02) || (!!e.style.transform && e.style.transform !== 'none' && cs.transform !== 'none'); };
+      const vis0 = cs.visibility === 'hidden' && !heldIn() && !(hidToo && parseFloat(cs.opacity) <= 0.02 && r.width >= 40 && r.height >= 16 && r.top + scrollY >= vh && cs.position !== 'fixed' && (!e.parentElement || getComputedStyle(e.parentElement).visibility !== 'hidden'));
       // And one inside a carousel of ours that stands in the window's width and does not play by itself: such a
       // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
       const g = e.closest('[data-pv-gal]'); let inRow = false;
@@ -2645,7 +2667,7 @@ export async function scrollReveals(page) {
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
@@ -8073,7 +8095,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

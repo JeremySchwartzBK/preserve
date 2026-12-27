@@ -5,7 +5,7 @@
 // Made-up page with a stand-in Swiper. Usage: node test-capture-swiper-first-slide.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { swipersToFirst } from './capture.mjs';
+import { swipersToFirst, swiperMarksAtStart } from './capture.mjs';
 const html = (auto) => `<!doctype html><body style="margin:0"><div class="swiper swiper-initialized" id="a"><div class="swiper-wrapper">${[0, 1, 2, 3].map((j) => `<div class="swiper-slide">${j}</div>`).join('')}</div></div>
 <script>var el = document.getElementById('a'); el.swiper = { params: { effect: 'slide', speed: 500, loop: true, slidesPerView: 1, spaceBetween: 0, autoplay: ${auto ? '{ enabled: true, delay: 5000 }' : 'false'} }, realIndex: 2, calls: [],
   slideToLoop: function (i, ms) { this.calls.push(['loop', i, ms]); this.realIndex = i; }, slideTo: function (i, ms) { this.calls.push(['to', i, ms]); this.realIndex = i; }, update: function () {} };</script></body>`;
@@ -25,5 +25,14 @@ try {
     await page.evaluate(swipersToFirst); const on = await page.evaluate(() => [...document.querySelectorAll('.swiper-slide')].map((e) => +e.classList.contains('swiper-slide-active')).join('')); await page.close(); return on; };
   assert.equal(await marks(false), '1000', 'the first slide carries the mark again');
   assert.equal(await marks(true), '0010', 'switched off, the third keeps it');
+  // In the instant of saving: a row standing at its start shows its first item, whichever slide the undone presses left
+  // marked and whatever its own count says; one standing further along, or a looping one, is left alone.
+  const atSave = async (o) => { const page = await browser.newPage(); await page.setContent(html(false));
+    await page.evaluate((o) => { const el = document.getElementById('a'), w = el.swiper, sl = [...el.querySelectorAll('.swiper-slide')]; Object.assign(w.params, { loop: !!o.loop });
+      Object.assign(w, { activeIndex: 2, translate: o.at, snapGrid: [0, 100, 200], slides: sl, updateSlidesClasses() { sl.forEach((e, i) => e.classList.toggle('swiper-slide-active', i === this.activeIndex)); } }); sl[2].classList.add('swiper-slide-active'); }, o);
+    await page.evaluate(swiperMarksAtStart); const on = await page.evaluate(() => [...document.querySelectorAll('.swiper-slide')].map((e) => +e.classList.contains('swiper-slide-active')).join('')); await page.close(); return on; };
+  assert.equal(await atSave({ at: 0 }), '1000', 'at its start: the first is marked');
+  assert.equal(await atSave({ at: -200 }), '0010', 'further along: left alone');
+  assert.equal(await atSave({ at: 0, loop: true }), '0010', 'a looping row: left alone');
   console.log('capture swiper first slide: ok');
 } finally { await browser.close(); }
