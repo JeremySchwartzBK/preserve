@@ -49,5 +49,16 @@ try {
   // The first drag on goes two slides and the drag back only one (its New Arrivals row, 2026-12-27).
   const [u, uAt] = await rec(true, html.replace('function go(n){', 'var far=0;function go(n){if(n>i&&!far){far=1;n++}'));
   assert.equal(u.steps, 4, `a drag back that falls short: steps ${u.steps}`); assert.equal(uAt, 'translateX(0px)', 'and it still stands on its first slide');
+  // A plain grid of cards, each with a small carousel of its own (SoccerMaxx's Latest Drops, 2026-12-27): the grid is
+  // no slideshow, and every card is saved on its first picture.
+  const card = '<div class="c"><div class="track" style="transform:translateX(0px)">' + '<div class="slide"><div class="card">Photo</div></div>'.repeat(3) + '</div></div>';
+  const grid = `<!doctype html><html><head><style>body{margin:0;height:3000px}.product-slider{margin:600px 40px;width:1200px;display:grid;grid-template-columns:repeat(4,1fr)}.c{overflow:hidden}.track{display:flex}.slide{flex:0 0 100%}.card{height:200px}</style></head><body>
+<section class="shopify-section" id="shopify-section-grid"><div class="product-slider reviews-slider">${card.repeat(4)}</div></section><script>
+document.querySelectorAll('.c').forEach(function(v){var t=v.firstChild,i=0,x0=null;v.addEventListener('pointerdown',function(e){x0=e.clientX});addEventListener('pointerup',function(e){if(x0!==null&&Math.abs(e.clientX-x0)>40){i=(i+(e.clientX<x0?1:2))%3;t.style.transform='translateX('+(-300*i)+'px)'}x0=null})});
+</script></body></html>`;
+  const cards = async (off) => { if (off) process.env.PRESERVE_OFF = off; const p = await b.newPage({ viewport: { width: 1440, height: 900 } }); await p.setContent(grid); await recordGalleries(p, { watchMs: 1500 }); const t = await p.evaluate(() => [...document.querySelectorAll('.track')].map((e) => e.style.transform)); await p.close(); delete process.env.PRESERVE_OFF; return t; };
+  const own = await cards(), was = await cards('dragOwnRow');
+  assert.ok(own.every((t) => t === 'translateX(0px)'), 'every card on its first picture: ' + own.join());
+  assert.ok(was.some((t) => t !== 'translateX(0px)'), 'without the rule some card is left on another picture: ' + was.join());
   console.log('carousel drag: ok');
 } finally { await b.close(); }

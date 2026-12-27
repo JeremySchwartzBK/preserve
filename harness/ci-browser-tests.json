@@ -197,7 +197,7 @@
   {"name": "A box that only holds a film is not dragged as a strip by the check", "file": "test-behavior-drag-film-box.mjs", "secs": 90},
   {"name": "Check: what a part does under a resting pointer is not taken for a drag", "file": "test-behavior-drag-rests.mjs", "secs": 240},
   {"name": "Check: what follows the mouse is told by the part itself, not its place in the list", "file": "test-behavior-followers-self.mjs", "secs": 300},
-  {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 60},
+  {"name": "A carousel that is only dragged is recorded by dragging it", "file": "test-carousel-drag.mjs", "secs": 140},
   {"name": "A carousel that only its arrows name is found and stepped", "file": "test-carousel-by-arrows.mjs", "secs": 30},
   {"name": "An arrow whose shared class names both sides goes to the side its label says", "file": "test-gallery-arrow-both-sides.mjs", "secs": 60},
   {"name": "A slideshow that plays by itself starts on the slide its first dot names; a pause button in the dots row is left out", "file": "test-gallery-first-slide.mjs", "secs": 90},
