@@ -1023,7 +1023,7 @@ async function tapPhoneMenu(page) {
     const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
       || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
     const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
-    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
+    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2, min = tied && Math.max(r.width, r.height) >= 14 ? 4 : 8; return r.width >= min && r.height >= min && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
     const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
     const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
     const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
