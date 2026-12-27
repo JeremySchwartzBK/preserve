@@ -67,5 +67,14 @@ try {
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 3, 'the row of two dots and the dot with a pointer are controls, the ornament is not');
   await v.setContent(dots); await v.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvLoneDot = 1');
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 4, 'with the rule off the ornament is pressed as a dot again');
+  // The slides beside the one that shows are named "swiper-slide-prev" and "swiper-slide-next": pictures, not arrows
+  // (Sharge's press logos, 2026-12-27). The row's own arrow still is one. PRESERVE_OFF=slidesNotArrows.
+  const sl = `<!doctype html><body><main><div class="swiper-slide item swiper-slide-prev" style="width:170px;height:54px">A</div>
+    <div class="swiper-slide item swiper-slide-duplicate-next" style="width:170px;height:104px">B</div><div class="swiper-button-next" style="width:40px;height:40px"></div></main></body>`;
+  const y = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await y.setContent(sl); await y.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await y.evaluate(FIND, 0)).map((c) => c.kind), ['next'], 'only the arrow is an arrow, not the slides beside the current one');
+  await y.setContent(sl); await y.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvSlideNames = 1');
+  assert.equal((await y.evaluate(FIND, 0)).length, 3, 'with the rule off the two slides are taken for arrows again');
   console.log('ok');
 } finally { await b.close(); }

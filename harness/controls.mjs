@@ -99,7 +99,10 @@ const FIND = (start) => {
       const say = (e.textContent || '').trim().replace(/\s+/g, ' ');
       if (/[a-z]{3}/i.test(say) && !/^(next|prev(ious)?|forward|back(ward)?)\b/i.test(say)) continue;
     }
-    const w = words(e), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    // A slide is not an arrow for standing beside the one that shows: Swiper names the two next to it
+    // "swiper-slide-prev" and "swiper-slide-next", and which picture that is depends on the moment. Sharge's row of press
+    // logos was held for "arrows of another size" (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=slidesNotArrows
+    const w = window.__pvSlideNames ? words(e) : words(e).replace(/(^|\s)(swiper-slide|splide__slide|glide__slide|slick-slide)[\w-]*/g, ' '), text = (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     // "prev" is also short for "preview": a review app's stars badge (jdgm-prev-badge, which opens the product's
     // reviews) and a "frame-preview-link" were read as previous-slide arrows, and the copy, where they show the
     // snapshot note or open their window as recorded, was held for an arrow that does nothing (Landmark Project,
@@ -241,6 +244,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       } else await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
+      if (!otherPlatform() || ruleOff('slidesNotArrows')) await f.evaluate(() => { window.__pvSlideNames = 1; }).catch(() => {});
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
       if (ruleOff('loneDot')) await f.evaluate(() => { window.__pvLoneDot = 1; }).catch(() => {});   // PRESERVE_OFF=loneDot
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
