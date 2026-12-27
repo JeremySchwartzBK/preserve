@@ -6234,10 +6234,22 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns]) => {
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
+  // (The same for a Swiper slideshow that plays by itself: which slide shows, and where its row stands, is its turn's
+  // doing. Bumbede's last slide was written down as shown at one width and not at the next, the copy held it at the
+  // capture width's value, and it lay over the slides turning underneath. A slide's own width and place in the row do
+  // follow the window and are kept. Other platforms only. PRESERVE_OFF=swiperTurnsNotWidths)
+  const swMoves = (e) => {
+    if (!ownTurns || !e.parentElement) return null;
+    const box = e.closest('.swiper-initialized, .swiper-container-initialized'), row = box && box.querySelector('.swiper-wrapper');
+    if (!row || (e !== row && e.parentElement !== row)) return null;
+    const sw = box.swiper, ap = sw && sw.params && sw.params.autoplay;
+    if (!(sw && ((sw.autoplay && sw.autoplay.running) || (ap && ap.enabled !== false)))) return null;
+    return e === row ? /^(transform|translate|transition.*)$/ : /^(opacity|visibility|transition.*)$/;
+  };
   // A part the site draws afresh whenever the window changes size (an Instagram grid whose app replaces its whole
   // holder, the px sizes written on it worked out anew each time) is another element at every width, and no element
   // was seen at more than one: the grid kept the 1270 px it had at the capture width in a window 1024 wide, where the
@@ -6287,8 +6299,8 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars]) => {
     // running off its edge (found by the go-live check and on a second site, 2026-12-16).
     if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
     const o = {};
-    const gm = e.style && e.style.length ? galMoves(e) : false;
-    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    const gm = e.style && e.style.length ? galMoves(e) : false, sm = e.style && e.style.length ? swMoves(e) : null;
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p)) || (sm && sm.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
     // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
     // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
@@ -6565,7 +6577,7 @@ export async function widthSizes(page, prof) {
   // on every five seconds, so each width visited found it somewhere else, "translateX(-2790px)" was written down for
   // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
   // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars')]);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths')]);
   // A layout script can glide its parts to their new places (Masonry waits a tenth of a second after the window
   // changes, then moves each photo over 0.4 s): read at 450 ms they were still on the way, twice looked at was twice
   // different, and no place was kept, so Outpace's collage stood at the 1440 places in every window and ran off a

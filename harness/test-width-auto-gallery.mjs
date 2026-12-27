@@ -42,5 +42,17 @@ e.ontransitionend=function(){e.style.transitionProperty='';e.style.transitionDur
   assert.deepEqual(moved[1].left, [[1024, '256px'], [2560, '640px']], 'the second photo stands a quarter of the window along: ' + JSON.stringify(moved[1]));
   assert.ok(!moved.some((o) => 'transition-property' in o), 'and nothing of the glide itself is written down');
   assert.ok((await collage('widthsWaitGlide')).some((o) => 'transition-property' in o), 'with the rule off the glide is, as before');
+  // A Swiper slideshow that plays by itself: which slide is shown is its turn's, a slide's width is the window's
+  // (Bumbede, 2026-12-27).
+  const SW = `<!doctype html><body style="margin:0"><div id="b" class="swiper-initialized"><div class="swiper-wrapper" style="transform:translate3d(0px,0px,0px)"><div id="s" style="height:200px;width:1440px;opacity:1">One</div></div></div>
+<script>document.getElementById('b').swiper={params:{autoplay:{delay:5000}},autoplay:{running:true}};var n=0;addEventListener('resize',function(){var e=document.getElementById('s');e.style.width=innerWidth+'px';e.style.opacity=innerWidth===1440?1:0})</script></body>`;
+  const slide = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await pg.setContent(SW); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const r = await pg.evaluate(() => JSON.parse(document.getElementById('s').getAttribute('data-pv-ws') || '{}')); await pg.close(); return r;
+  };
+  const [on, was] = [await slide(), await slide('swiperTurnsNotWidths')];
+  assert.ok(on.width && !on.opacity, "a slide's width is kept and whether it is shown is not: " + JSON.stringify(on));
+  assert.ok(was.opacity, 'with the rule off it is, as before');
   console.log('width auto gallery: ok');
 } finally { await browser.close(); }
