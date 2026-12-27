@@ -71,9 +71,11 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
       m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'headerMenuLinks'] };
   // A small panel over a picture that never holds still: the hover is undone when its marks are off, whatever the picture
   // shows by then (Tote Label, Little Big Bikes).
+  // (Which of the two rules it takes hangs on when the picture turned: both are switched off for the old way.)
   PAGES.film = [MENU(`<nav style="position:relative;z-index:2">${item('m1', '').replace('class="sub"', 'class="sub" style="left:40px;width:150px;height:90px"')}</nav>`).replace('</header>', '</header><canvas id="film" width="1200" height="700" style="display:block"></canvas>'),
     `var m = document.getElementById('m1'), g = document.getElementById('film').getContext('2d'), n = 0; setInterval(function () { n++; for (var i = 0; i < 24; i++) { g.fillStyle = 'hsl(' + ((n * 47 + i * 83) % 360) + ',80%,' + (30 + (n * 13 + i * 7) % 50) + '%)'; g.fillRect((i % 6) * 200, Math.floor(i / 6) * 175, 200, 175); } }, 900);
-      m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'hoverUndoneByPoints'];
+      m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'hoverUndoneByPoints,openedOverMoving'];
+  PAGES.busy = [PAGES.film[0], PAGES.film[1].replace('}, 900);', '}, 120);'), 'openedOverMoving'];
   // Two menus in one panel: the header puts the hovered one's list in the place of the last (Primitive Skate).
   PAGES.shared = [MENU(`<nav>${[1, 2].map((i) => `<div class="it" id="m${i}"><a href="/shop/${i}">Menu ${i}</a></div>`).join('')}</nav><div id="hold"><div id="panel" class="sub"><div id="in"></div></div></div>`),
     `var P = document.getElementById('panel'), I = document.getElementById('in'), H = document.getElementById('hold');
@@ -104,6 +106,9 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
   assert.notEqual(x0, '1 0', 'switched off, it does not');
   assert.equal(f1, '1 0', 'a small menu over a moving picture opens and shuts');
   assert.notEqual(f0, '1 0', 'switched off, it does not');
+  // The same with a picture that turns without a pause, so that every look before the hover meets another one.
+  assert.equal(await menus(PAGES.busy), '1 0', 'and over one that never rests');
+  assert.notEqual(await menus(PAGES.busy, true), '1 0', 'switched off, it does not');
   assert.equal(s1, 'm1 - m2 -', 'two menus that share one panel each show their own list');
   assert.notEqual(s0, 'm1 - m2 -', 'switched off, the second is lost');
   console.log('acts hover inner own: ok');

@@ -693,7 +693,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // of a cell of even sky stood out there and was lost in the whole, so the copy alone read as empty (Air
       // Skydiving Club, 2026-12-13).
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
-      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      // The picture is read at every third pixel, so a line one pixel thick is met or missed by where it falls: the small
+      // arrows in United Boxing's phone footer stood one pixel lower in the copy and read as gone (Shopify, 2026-12-27).
+      // A cell of the copy that looks empty is read again in between. Other platforms. PRESERVE_OFF=thinLinesRead
+      const between = (bl) => isCopy && otherPlatform() && !ruleOff('thinLinesRead') && [[1, 1], [2, 2]].some(([x, y]) => shown(shots[2], { ...bl, x: bl.x + x, y: bl.y + y }) || shown(shots[2], { ...mid(bl), x: mid(bl).x + x, y: mid(bl).y + y }));
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))) || between(bl); out.__shownAt[bl.key] ||= bl.at; }
       // A line of the copy that holds a stand-in for a contact detail (scrub.py: an address becomes "123 Main Street",
       // a phone number "(555) 555-0100", an email "name@yourcompany.com") is as long as the stand-in, not as the
       // owner's words: DGDM's footer address reached the right edge on the live phone page and stopped at two thirds
@@ -854,7 +858,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         await page.mouse.wheel(0, -q); await reach(y0 - q); const D = await looks(0.3);
         await page.mouse.wheel(0, q); await reach(y0); const E = await looks(0.3);
         const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
-        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+        // Nor is it one when the page itself grew meanwhile: Sharge's footer rises with the scroll on both sides, the live
+        // page became 30 px longer between two looks, so the footer came back 30 px lower and read as sliding in
+        // (Shopify, 2026-12-27). The part's own shift says the same thing wherever the page put it: another a quarter
+        // screen up, the same again on the way back. Other platforms. PRESERVE_OFF=linkedByShift
+        const byShift = otherPlatform() && !ruleOff('linkedByShift');
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && ((off(d, b) > 2 && off(e, b) <= 2) || (byShift && d[6] !== b[6] && e[6] === b[6]))) linked.add(k); }
       }
       // A part that changes again while the page stands still moves by itself: a slide of a strip that steps along on
       // a timer, a logo that fades in when its turn comes. Whether one read as an entrance depended on the moment the

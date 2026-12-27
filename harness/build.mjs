@@ -2163,14 +2163,14 @@ function other(d){var h=document.querySelectorAll(':hover'),n=h[h.length-1],l=n&
 return !parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!wraps(d,e)&&(e.contains(l)||l.contains(e))})}
 D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
-t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&!holds(o,t))set(j,0)});set(i,1)});
+t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
 t.addEventListener('click',function(e){e.preventDefault();if(d.own)return;if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1);theirs(i)}else if(u.again)set(i,0,1)})}})});
 // Pick one of several (tabs; interact.mjs): a press on the set's resting control puts every state of the set away.
 var rests={};D.forEach(function(d){var u=d.u||{};if(u.set!=null&&u.rest!=null)rests[u.rest]=u.set});
-Object.keys(rests).forEach(function(id){var r=at(id);if(r){r.style.cursor='pointer';r.addEventListener('click',function(e){e.preventDefault();D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0,1)})})}});
+Object.keys(rests).forEach(function(id){var r=at(id);if(r&&D.some(function(o){return o.k==='h'&&(o.u||{}).set===rests[id]})){if(hov)r.addEventListener('mouseenter',function(){D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0)})})}else if(r){r.style.cursor='pointer';r.addEventListener('click',function(e){e.preventDefault();D.forEach(function(o,j){if(on[j]&&(o.u||{}).set===rests[id])set(j,0,1)})})}});
 // (What was found to close only by a second press on its control, or in no way, and lies over that control, closes on Escape too:
 // nobody can press a control under a window. Tilezone's "Quick look" product window had no way out by the keyboard,
 // and the check's next presses landed on the window, 2026-12-24. window.__pvNoEscAgain switches it off.)

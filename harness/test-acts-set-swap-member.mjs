@@ -5,7 +5,7 @@
 // list are a set, on sites that are not Squarespace. Usage: node test-acts-set-swap-member.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-const { launch, sleep } = await import('./lib.mjs');
+const { launch, sleep, PROFILES } = await import('./lib.mjs');
 const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
 const { ACT_SCRIPT } = await import('./build.mjs');
 
@@ -53,5 +53,32 @@ try {
   await copy.keyboard.press('Escape'); await copy.mouse.click(600, 700); await sleep(80); assert.equal(await shown(), 'p2/Three', 'Escape or a press elsewhere changes nothing');
   await copy.click('button[data-i="0"]'); await sleep(80); assert.equal(await shown(), 'p0/One', 'the first tab brings the page back to how it was saved');
   await copy.click('button[data-i="2"]'); await sleep(80); assert.equal(await shown(), 'p2/Three');
+
+  // A row of panels of which one always stands open: pointing at another opens that one and shuts the first, and it
+  // stays so when the pointer leaves; on a phone a tap does the same (Sharge's "Why SHARGE?", 2026-12-27). PRESERVE_OFF=pointedRows
+  const ROW = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;height:1200px;font:16px sans-serif}#r{padding-top:300px}#r div{height:50px;margin:10px 20px;background:#eee}#r div[aria-current=true]{height:150px;background:#9cf}</style></head><body>
+<div id="r"><div aria-current="true">A</div><div>B</div><div>C</div><div>D</div></div>
+<script src="https://plugin.test/r.js"></script></body></html>`;
+  const ROWJS = `const P=[...document.querySelectorAll('#r div')],on=(k)=>P.forEach((p,i)=>{if(i===k)p.setAttribute('aria-current','true');else p.removeAttribute('aria-current')});
+P.forEach((p,i)=>{p.addEventListener('mouseenter',()=>{if(innerWidth>600)on(i)});p.addEventListener('click',()=>{if(innerWidth<=600)on(i)})});`;
+  for (const [prof, off] of [['desktop'], ['mobile'], ['desktop', 'pointedRows']]) {
+    const cx = await browser.newContext({ ...PROFILES[prof].context });
+    await cx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROW }));
+    await cx.route('https://plugin.test/r.js', (r) => r.fulfill({ contentType: 'text/javascript', body: ROWJS }));
+    await cx.addInitScript(LISTEN_INIT);
+    const pg = await cx.newPage(); await pg.goto('https://site.test/'); await sleep(200);
+    if (off) process.env.PRESERVE_OFF = off;
+    const got = await recordInteractions(pg, prof); delete process.env.PRESERVE_OFF;
+    if (off) { assert.ok(got.kept < 3 && got.states.every((x) => x.u.set == null), 'rule off: the panels are not a set, as before: ' + JSON.stringify(got)); await cx.close(); continue; }
+    assert.equal(got.kept, 3, prof + ': the three shut panels are kept: ' + JSON.stringify(got));
+    const body = (await pg.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML)).replace(/<script src="https:\/\/plugin\.test\/r\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
+    await cx.close();
+    const cy = await browser.newContext({ ...PROFILES[prof].context }), cp = await cy.newPage(); await cp.setContent(body);
+    const open = () => cp.evaluate(() => [...document.querySelectorAll('#r div')].filter((e) => e.getBoundingClientRect().height > 100).map((e) => e.textContent).join(''));
+    const at = (t) => (prof === 'desktop' ? cp.hover(`#r div:text-is("${t}")`) : cp.tap(`#r div:text-is("${t}")`));
+    assert.equal(await open(), 'A', prof + ': at rest');
+    for (const t of ['B', 'D', 'C', 'A', 'D']) { await at(t); await sleep(250); assert.equal(await open(), t, `${prof}: ${t} opens and the others are shut`); if (prof === 'desktop') { await cp.mouse.move(600, 100); await sleep(300); assert.equal(await open(), t, t + ' stays open once the pointer has left'); } }
+    await cy.close();
+  }
   console.log('acts set swap member: ok', JSON.stringify(rec.skipped));
 } finally { await browser.close(); }

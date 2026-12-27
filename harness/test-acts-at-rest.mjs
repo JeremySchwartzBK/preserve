@@ -60,7 +60,8 @@ P.forEach(function(p,i){p.addEventListener('mouseenter',function(){on(i)});p.add
     const open = await page.evaluate(() => [...document.querySelectorAll('#r div')].map((e) => e.getAttribute('aria-current'))); await ctx.close(); return open;
   };
   assert.deepEqual(await panels(), ['true', null, null], 'the first panel is open again');
-  assert.deepEqual(await panels('currentAtRest'), [null, null, null], 'the rule off: none is, as before');
+  // (Switched off with it: the rule that reads such a row as a set, which leaves the open panel alone.)
+  assert.deepEqual(await panels('currentAtRest,pointedRows'), [null, null, null], 'the rule off: none is, as before');
   // A quantity goes back to one, and the price the store writes from it with it (United Boxing, 2026-12-27).
   const BAG = `<!doctype html><style>body{margin:0;height:900px}button{width:44px;height:44px;margin:40px 0}</style><button type="button" id="m">-</button><input id="q" type="number" name="quantity" value="1"><button type="button" id="p">+</button><p>Add to cart <b id="price">$175.00</b></p>
 <script>var q=document.getElementById('q'),w=function(){document.getElementById('price').textContent='$'+(175*q.value).toFixed(2)};q.addEventListener('change',w);
