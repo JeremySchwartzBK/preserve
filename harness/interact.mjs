@@ -1068,6 +1068,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   const ownWin = SHOP && !ruleOff('coveredOwnWindow'); let ownTries = 0;
   if (ruleOff('ownWindowInside')) await page.evaluate(() => { window.__pvNoDeepPin = 1; }).catch(() => {});
   if (ownWin) await page.evaluate(pinnedOver, [null, true]).catch(() => {});
+  // A <dialog> the site opens as a modal stands over the page because the browser lifts it there, not by any style or
+  // mark: only its "open" was kept, and the copy's opened as a plain box where it stands in the page, thousands of
+  // pixels down. Shopify's newest themes open their search window, cart drawer and quick-add this way (Cranks and
+  // Coffee, Vino Disco, 2026-12-27). Which dialogs were opened so, and the dimmer behind each, are noted for the
+  // stand-in ("data-pv-modal"). Other platforms. PRESERVE_OFF=modalDialogs
+  if (SHOP && !ruleOff('modalDialogs')) await page.evaluate(() => {
+    if (window.__pvModalOn) return; window.__pvModalOn = 1;
+    const note = (d) => { d.__pvModal = d.__pvModal || {}; setTimeout(() => { try { if (!d.matches(':modal')) return; const c = getComputedStyle(d, '::backdrop'); const o = +c.opacity; if (c.display !== 'none') d.__pvModal = { b: c.backgroundColor, ...(o < 1 ? { o } : {}), ...(c.backdropFilter && c.backdropFilter !== 'none' ? { f: c.backdropFilter } : {}) }; } catch {} }, 600); };
+    const show = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { const r = show.apply(this, arguments); note(this); return r; };
+    document.addEventListener('toggle', (e) => { const d = e.target; try { if (d && d.tagName === 'DIALOG' && d.matches(':modal') && !d.__pvModal) note(d); } catch {} }, true);
+  }).catch(() => {});
   const ownWindow = async (i) => {
     if (!ownWin || ownTries >= 8) return false;
     let w = await page.evaluate(pinnedOver, [i, false]).catch(() => false);
@@ -1669,6 +1680,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
         const ch = window.__pvLast.ch.map(([e, d]) => [id(e), d]);
+        for (const [e, d] of window.__pvLast.ch) if (e.tagName === 'DIALOG' && e.__pvModal && d.open && d.open[1] != null) e.setAttribute('data-pv-modal', JSON.stringify(e.__pvModal));
         // The icon a press traded inside its control (see stop): the one showing now, while closed, is hidden while open.
         for (const [tag, p] of window.__pvLast.swap || []) if (p.isConnected) for (const x of p.children) if (x.tagName === tag && !window.__pvLast.fresh.includes(x)) { const s0 = x.getAttribute('style'); ch.push([id(x), { style: [s0, (s0 ? s0.replace(/;?\s*$/, '; ') : '') + 'display: none !important'] }]); }
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));
