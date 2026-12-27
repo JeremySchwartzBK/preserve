@@ -755,4 +755,34 @@ select t.fails(format('select gift_preview(%L)', (select v from gf where k = 'to
 delete from copy where id = (select v from gf where k = 'src');
 select t.is((select count(*)::int from gift), 0, 'gifts go with the giver''s Preserve');
 select t.is((select count(*)::int from copy where id = (select v from gf where k = 'new')), 1, 'the claimed copy stays');
+-- Made for you (kind 'outreach'): our accepted Preserve, a 14-day link, their copy lands in review, Accept is free.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000009a3', 'sara@designer.co', '{"name":"Sara"}');
+insert into gf values ('osrc', new_copy_id());
+insert into copy (id, studio_id, source_url, title, status, live_version, accepted_at, paid_with)
+  values ((select v from gf where k = 'osrc'), (select v::uuid from gf where k = 'studio'), 'https://bakery.com/', 'Coastline Bakery', 'ready', 1, now(), 'unlimited');
+insert into copy_name (studio_id, name, copy_id) values ((select v::uuid from gf where k = 'studio'), 'bakery', (select v from gf where k = 'osrc'));
+insert into copy_version (copy_id, version, verdict, approved_at) values ((select v from gf where k = 'osrc'), 1, 'pass', now());
+insert into copy_pin (copy_id, kind, body, meta) values ((select v from gf where k = 'osrc'), 'credit', 'Jeremy', '{"role":"Copy"}');
+insert into gf values ('otok', make_outreach_gift((select v from gf where k = 'osrc'), 'Harbor & Pine Studio'));
+select t.is(make_outreach_gift((select v from gf where k = 'osrc'), 'Harbor & Pine Studio'), (select v from gf where k = 'otok'), 'outreach: the same open link again');
+select t.is((select expires_at between now() + interval '13 days' and now() + interval '15 days' from gift where token = (select v from gf where k = 'otok')), true, 'outreach: 14 days');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000009a1');
+select t.fails($$select make_outreach_gift('x', 'y')$$, 'permission denied');
+select t.is((select count(*)::int from jsonb_array_elements(team_gifts((select v from gf where k = 'osrc'))) e where e->'gift' <> 'null'::jsonb), 0, 'outreach: not on the Team list');
+reset role; set role anon;
+select t.is(gift_preview((select v from gf where k = 'otok'))->>'kind', 'outreach', 'outreach: preview says made for you');
+select t.is(gift_preview((select v from gf where k = 'otok'))->>'for', 'Harbor & Pine Studio', 'outreach: preview names them');
+reset role;
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000009a3');
+insert into gf values ('onew', claim_gift((select v from gf where k = 'otok')));
+reset role;
+select t.is((select paid_with || '/' || coalesce(accepted_at::text, 'none') from copy where id = (select v from gf where k = 'onew')), 'claim/none', 'outreach: not accepted yet');
+select t.is((select count(*)::int from copy_pin where copy_id = (select v from gf where k = 'onew')), 0, 'outreach: no Tour or Team carried');
+select finish_clone((select v from gf where k = 'onew'));
+select t.is((select status || '/' || coalesce(live_version::text, 'none') from copy where id = (select v from gf where k = 'onew')), 'review/none', 'outreach: lands in review');
+select t.is((select count(*)::int from copy_version where copy_id = (select v from gf where k = 'onew') and approved_at is null), 1, 'outreach: version waits for Accept');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000009a3');
+select approve_copy((select v from gf where k = 'onew'), 1);
+reset role;
+select t.is((select status || '/' || paid_with from copy where id = (select v from gf where k = 'onew')), 'ready/claim', 'outreach: Accept is free');
 \echo database rules: all checks pass

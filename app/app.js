@@ -58,8 +58,10 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const usd = (cents) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const pay = () => store.pay?.() || { on: false };
 // What the Accept button says once Accept is paid for (checkout sketches, 2026-12-16).
+// A Preserve claimed from a made-for-you link (schema-gifts.sql) is accepted free.
+const claimFree = (c) => c?.paidWith === 'claim';
 function acceptLabel(c) {
-  if (!pay().on) return 'Accept Preserve';
+  if (!pay().on || claimFree(c)) return 'Accept Preserve';
   const q = store.acceptPrice(c), left = pay().left;
   if (q.fromGift) return `Accept, using one of your ${num(pay().gifts)} free Preserves`;
   if (q.fromBalance) return q.total ? `Accept for ${usd(q.total)}, using one of your ${num(left)} Preserves` : `Accept, using one of your ${num(left)} Preserves`;
@@ -109,7 +111,7 @@ const demoSpeed = () => (store.real ? 1 : 60);   // the demo runs a minute of th
 const etaSeen = {};                              // copy id -> highest progress shown, so the bar never goes backwards
 function eta(c) {
   // A gift being claimed (schema-gifts.sql): nothing to make, only files to copy.
-  if (c.paidWith === 'claim') return { pct: 50, long: false, general: 'Setting up your gift. It’ll be Live in a minute.', words: null };
+  if (c.paidWith === 'claim') return { pct: 50, long: false, general: 'Setting up your Preserve. It’ll be ready in a minute.', words: null };
   // With inner pages each page is made in turn (Jeremy, 2026-12-07), so the time is per page, and the steps repeat:
   // the estimate goes by time spent instead of the step.
   const j = c.job || {}, refine = (j.attempt || 1) > 1, pages = Math.max(1, c.pages?.length || 1), total = (COPY_S + (refine ? REFINE_EXTRA_S : 0)) * pages;
@@ -1359,7 +1361,7 @@ async function accept(id) {
   const fix = toFix(store.copy(id));
   // Paid for at Accept (platform/schema-payments.sql): the same card lists the price, and its button goes to Stripe's
   // page. With a Preserve left from a pack and no pages to pay for, Accept takes one off the balance, no payment.
-  const q = pay().on ? store.acceptPrice(store.copy(id)) : null;
+  const q = pay().on && !claimFree(store.copy(id)) ? store.acceptPrice(store.copy(id)) : null;
   const lines = q && q.total ? [
     q.fromBalance ? `Home page: one of your ${num(pay().left)} Preserves` : `Home page: ${usd(q.home)}`,
     ...(q.pages ? [`${cap(count(q.pages, 'extra page'))}: ${q.free ? 'free with the launch special' : usd(q.pagesCents)}`] : []),
@@ -1480,36 +1482,76 @@ const claimWaiting = () => { try { const c = JSON.parse(localStorage.getItem(CLA
 const claimKeep = (token, go) => { try { localStorage.setItem(CLAIM_KEY, JSON.stringify({ token, go, t: Date.now() })); } catch {} };
 const claimDone = () => { try { localStorage.removeItem(CLAIM_KEY); } catch {} };
 let claimShown = null;  // the claim page on screen: background redraws leave it be
-async function claimPage(token) {
+// Two layouts from the outreach mockups Jeremy picked (2026-12-27, https://claude.ai/artifact/VpdBBTftio2QDWj2dVw7Q7):
+// a short claim page first (words and "Claim it free" on the left, the Preserve on the right), and "Look first", which
+// opens the Preserve itself with a dark claim bar along the bottom. Made-for-you links (kind 'outreach') and gifts from
+// a Team owner share both; only the words differ.
+function claimWords(g) {
+  const site = (() => { try { return new URL(g.site).hostname.replace(/^www\./, ''); } catch { return g.site || ''; } })();
+  const title = g.title || site;
+  const left = Math.max(1, Math.ceil((new Date(g.expires_at) - Date.now()) / 864e5));
+  const when = left <= 31 ? `in the next ${left === 1 ? 'day' : `${left < 10 ? ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][left] : left} days`}`
+    : `by ${new Date(g.expires_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;
+  if (g.kind === 'outreach') return { title, when,
+    head: `${g.for}, we preserved ${title} for you.`,
+    lede: 'Client sites change after handoff. This one is saved exactly as you launched it, so it stays in your portfolio the way you designed it.',
+    deadline: `Claim it ${when}. After that the offer ends.`,
+    bar: `This is the site as you launched it, saved for good. Yours free if you claim it ${when}.` };
+  return { title, when,
+    head: `${g.from} gave you a Preserve of ${title}.`,
+    lede: 'A Preserve is a live, interactive copy of a site, made for your portfolio. This one is yours to keep, with its own link and embed code.',
+    deadline: `Claim it ${when}.`,
+    bar: `A gift from ${g.from}, yours to keep. Free if you claim it ${when}.` };
+}
+async function claimPage(token, look) {
   if (!store.giftPreview) { location.hash = '#/'; return; }
-  if (claimShown === token && app.querySelector('.claim, .spin')) return;
-  claimShown = token;
+  const key = token + (look ? '/look' : '');
+  if (claimShown === key && app.querySelector('.claim, .claimlook, .spin')) return;
+  claimShown = key;
   app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
   const g = await store.giftPreview(token);
-  if (location.hash !== `#/claim/${token}`) { claimShown = null; return; }
+  if (location.hash !== `#/claim/${key}`) { claimShown = null; return; }
   const card = (body) => { app.innerHTML = `<div class="signin claim"><div class="card">${body}</div></div>`; };
   if (!g || g.error) return card('<h1>This link doesn’t work</h1><p class="lede">It may have been taken back, or the Preserve it was for has been deleted. Ask the person who sent it for a new link.</p>');
   if (g.state === 'claimed' && g.mine && g.copy) { claimDone(); location.hash = `#/copy/${g.copy}`; return; }
   if (g.state === 'claimed') return card('<h1>Already claimed</h1><p class="lede">Someone has already claimed this Preserve. If that wasn’t you, ask the person who sent the link.</p>');
-  if (g.state === 'expired') return card(`<h1>This link has expired</h1><p class="lede">Ask ${esc(g.from)} for a new link.</p>`);
-  const site = (() => { try { return new URL(g.site).hostname.replace(/^www\./, ''); } catch { return g.site || ''; } })();
-  card(`<p class="fine">For ${esc(g.for)}</p><h1>${esc(g.from)} gave you a Preserve of ${esc(g.title || site)}</h1>
-    <p class="lede">A Preserve is a live, interactive copy of a site, made for your portfolio. This one is yours to keep, with its own link and embed code. It’s free.</p>
-    ${g.view ? `<div class="claimframe"><iframe src="${esc(g.view)}" title="${esc(g.title || site)}" loading="lazy"></iframe></div><p class="fine"><a href="${esc(g.view)}" target="_blank" rel="noopener">Open it full size</a></p>` : ''}
-    <button class="btn wide" id="claim">Claim your Preserve</button>
-    <p class="fine">${store.me() ? `It goes into the account you’re signed in to (${esc(store.me().email)}).` : 'Already on Preserve? Sign in with the email you use there. New here? You’ll make your account in the next step.'}</p>
-    <p class="err" id="err" hidden></p>`);
-  $('#claim').onclick = async () => {
-    if (!store.me()) { claimKeep(token, true); claimShown = null; return signIn({ note: `Sign in or create your account to claim your Preserve of ${g.title || site}.` }); }
+  if (g.state === 'expired') return card(`<h1>This offer has ended</h1><p class="lede">${g.kind === 'outreach' ? 'The days to claim this Preserve are over. Reply to the email it came with if you’d still like it.' : `Ask ${esc(g.from)} for a new link.`}</p>`);
+  const w = claimWords(g);
+  const claim = () => {
+    if (!store.me()) { claimKeep(token, true); claimShown = null; return signIn({ note: `Sign in or create your account to claim your Preserve of ${w.title}.` }); }
     claimNow(token);
   };
+  const into = store.me() ? `It goes into the account you’re signed in to (${esc(store.me().email)}).` : 'Sign in with Google or an email link. No password.';
+  if (look && g.view) {
+    app.innerHTML = `<div class="claimlook"><iframe src="${esc(g.view)}" title="${esc(w.title)}"></iframe>
+      <div class="claimbar" id="cbar"><div class="cbtext"><b>${esc(w.head)}</b><span>${esc(w.bar)}</span></div>
+        <button class="cbclaim" id="claim">Claim it free</button><button class="cbhide" id="cbhide" aria-label="Hide this bar">×</button></div>
+      <button class="cbclaim cbfloat" id="claim2" hidden>Claim it free</button>
+      <p class="err claimerr" id="err" hidden></p></div>`;
+    $('#claim').onclick = claim; $('#claim2').onclick = claim;
+    $('#cbhide').onclick = () => { $('#cbar').hidden = true; $('#claim2').hidden = false; };
+    return;
+  }
+  app.innerHTML = `<div class="claim claimsplit">
+    <div class="cpitch"><div class="cbrand">Preserve</div>
+      <h1>${esc(w.head)}</h1>
+      <p class="clede">${esc(w.lede)}</p>
+      <ul class="cpoints"><li>Free, no card needed.</li><li>${esc(w.deadline)}</li><li>Share it as a link or embed it on your portfolio.</li></ul>
+      <div class="cacts"><button class="cbclaim" id="claim">Claim it free</button>${g.view ? `<a href="#/claim/${esc(token)}/look" class="clook">Look first</a>` : ''}</div>
+      <p class="cfine">${into}</p>
+      <p class="err" id="err" hidden></p></div>
+    <div class="cshow">${g.view ? `<div class="cframe"><div class="cdots"><span></span><span></span><span></span></div><div class="cwin"><iframe src="${esc(g.view)}" title="${esc(w.title)}" loading="lazy" tabindex="-1"></iframe></div></div>` : `<div class="cframe cnone">${esc(w.title)}</div>`}</div>
+  </div>`;
+  $('#claim').onclick = claim;
+  const win = app.querySelector('.cwin');   // the Preserve is drawn at desktop width and scaled to fit its window
+  if (win && window.ResizeObserver) new ResizeObserver(() => win.style.setProperty('--k', win.clientWidth / 1280)).observe(win);
 }
 async function claimNow(token) {
   claimShown = null;
   app.innerHTML = '<div class="signin"><div class="spin big"></div></div>';
   const r = await store.claimGift(token);
   claimDone();
-  if (r.copy) { location.hash = `#/copy/${r.copy}`; toast('It’s yours. Your Preserve will be Live in a minute.'); route(); return; }
+  if (r.copy) { location.hash = `#/copy/${r.copy}`; toast('It’s yours. Your Preserve will be ready in a minute.'); route(); return; }
   location.hash = `#/claim/${token}`;
   setTimeout(() => { if ($('#err')) { $('#err').textContent = r.say; $('#err').hidden = false; } }, 600);
 }
@@ -2418,7 +2460,7 @@ function route() {
     if (!store.me() || !store.copy?.(id)) return readyArrival(t);
     location.hash = `#/copy/${id}`;
   }
-  if (location.hash.startsWith('#/claim/')) return claimPage(location.hash.slice(8).slice(0, 64));
+  if (location.hash.startsWith('#/claim/')) { const [tk, look] = location.hash.slice(8).split('/'); return claimPage(tk.slice(0, 64), look === 'look'); }
   if (!store.me()) {
     if (location.hash.startsWith('#/started/')) return waitingPage(location.hash.slice(10));
     if (store.guestStart && !guestLeft) { const w = startWaiting(); if (w !== null) { if (!newFrom) newFrom = { url: w }; if (location.hash !== '#/new') history.replaceState(null, '', location.pathname + '#/new'); return newCopy(); } }

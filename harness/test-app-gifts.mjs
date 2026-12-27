@@ -51,9 +51,10 @@ assert.match(await page.locator('.gift').first().innerText(), /Link ready/, 'the
 await page.evaluate(() => window.__store.signOut()); await sleep(300);
 await page.goto(link, { waitUntil: 'load' }); await sleep(1000);
 assert.match(await text(), /gave you a Preserve of/, 'claim page shows the gift');
-assert.match(await text(), /For Pat Rivera/, 'and who it is for');
+assert.match(await text(), /Free, no card needed/, 'and that it is free');
+assert.match(await text(), /Claim it in the next|Claim it by/, 'and until when');
 await shot('gifts-claim-page.png');
-await page.getByText('Claim your Preserve').click(); await sleep(600);
+await page.getByRole('button', { name: 'Claim it free' }).click(); await sleep(600);
 assert.match(await text(), /Sign in or create your account to claim/, 'claiming signed out asks to sign in');
 assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('preserve.claim')).go), 'the link is kept through sign-in');
 await page.getByText('Continue with Google').click(); await sleep(1500);
@@ -62,6 +63,24 @@ assert.match(await page.evaluate(() => location.hash), /^#\/copy\//, 'lands on t
 // The same link again: already theirs, straight to it.
 await page.goto(link, { waitUntil: 'load' }); await sleep(1000);
 assert.match(await page.evaluate(() => location.hash), /^#\/copy\//, 'claimed link opens their Preserve');
+// Made for you (outreach): the short claim page, then Look first with the claim bar, then claiming from the bar.
+await page.goto(base + '/?demo#/claim/madeforyou', { waitUntil: 'load' }); await sleep(1000);
+assert.match(await text(), /Harbor & Pine Studio, we preserved Minaa B\. for you\./, 'made-for-you heading');
+assert.match(await text(), /Claim it in the next 14 days\. After that the offer ends\./, '14 days to claim');
+await shot('claim-made-for-you.png');
+await page.getByText('Look first').click(); await sleep(800);
+assert.ok(await page.locator('.claimlook iframe').isVisible(), 'Look first shows the Preserve');
+assert.match(await page.locator('#cbar').innerText(), /Yours free if you claim it in the next 14 days/, 'the claim bar');
+await shot('claim-look-first.png');
+await page.locator('#cbhide').click(); await sleep(200);
+assert.ok(await page.locator('#claim2').isVisible(), 'hiding the bar leaves a Claim button');
+await page.locator('#claim2').click(); await sleep(1200);
+assert.match(await page.evaluate(() => location.hash), /^#\/copy\//, 'claimed from Look first');
+await page.setViewportSize({ width: 390, height: 844 });
+await page.evaluate(() => localStorage.removeItem('preserve.demo.gifts'));
+await page.goto(base + '/?demo#/claim/madeforyou', { waitUntil: 'load' }); await sleep(1000);
+await shot('claim-made-for-you-phone.png');
+await page.setViewportSize({ width: 1280, height: 900 });
 // A link that doesn't work.
 await page.goto(base + '/?demo#/claim/nope', { waitUntil: 'load' }); await sleep(800);
 assert.ok(errors.length === 0, `no page errors: ${errors.join(' | ')}`);

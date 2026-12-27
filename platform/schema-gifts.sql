@@ -10,6 +10,12 @@
 --     version, so the serving sync leaves it alone and the Dashboard shows it as being made.
 --   - Deleting the giver's Preserve takes its unclaimed gifts with it; copies already claimed stay.
 --   - Funnel steps (schema-tracking.sql's log_event, when it's there): gift_sent and gift_claimed.
+--
+-- Made-for-you claims (kind 'outreach'; Jeremy, 2026-12-27, first test: three Circle partners). We make a Preserve of a
+-- designer's site in one of our own studios and accept it, then make_outreach_gift (team only, run from SQL) gives one
+-- claim link for 14 days (Jeremy, 2026-12-21: outreach offers last 14 days; storage stays six months). The claim page
+-- says "<name>, we preserved <title> for you." Their copy carries no Tour or Team and lands in review in their studio,
+-- where Accept is free (approve_copy below); after that it is like any accepted Preserve.
 -- Undo: drop function team_gifts, make_gift, withdraw_gift, gift_preview, claim_gift, clones_due, finish_clone,
 --   fail_clone; drop table copy_clone, gift cascade; alter table copy drop column gift_id, drop column cloned_from.
 -- Safe to run again.
@@ -31,8 +37,13 @@ create table if not exists gift (
   claimed_by       uuid references person (id) on delete set null,
   claimed_copy_id  text references copy (id) on delete set null
 );
+alter table gift add column if not exists kind text not null default 'team';
+alter table gift drop constraint if exists gift_kind_ok;
+alter table gift add constraint gift_kind_ok check (kind in ('team', 'outreach'));
 -- One open gift per Team member (Jeremy, 2026-12-12: one link per person).
 create unique index if not exists gift_one_per_person on gift (source_copy_id, credit_pin_id) where withdrawn_at is null;
+-- One open made-for-you link per Preserve.
+create unique index if not exists gift_one_outreach on gift (source_copy_id) where kind = 'outreach' and withdrawn_at is null;
 alter table gift enable row level security;
 revoke all on gift from anon, authenticated;
 
@@ -56,6 +67,7 @@ create table if not exists copy_clone (
   done_at      timestamptz,
   error        text
 );
+alter table copy_clone add column if not exists to_review boolean not null default false;   -- made-for-you claims
 alter table copy_clone enable row level security;
 revoke all on copy_clone from anon, authenticated;
 
@@ -139,7 +151,7 @@ begin
   select * into c from copy where id = g.source_copy_id;
   select * into s from studio where id = c.studio_id;
   select name into nm from copy_name where copy_id = c.id and is_current;
-  return jsonb_build_object('state', gift_state(g), 'for', g.person_name, 'from', s.name, 'title', c.title,
+  return jsonb_build_object('kind', g.kind, 'state', gift_state(g), 'for', g.person_name, 'from', s.name, 'title', c.title,
     'site', c.source_url, 'pages', (select count(*) from copy_page where copy_id = c.id and left_out_at is null),
     'expires_at', g.expires_at,
     -- The giver's link while it is Live; their own copy once claimed (only to the person who claimed it).
@@ -169,7 +181,9 @@ begin
   insert into copy (id, studio_id, source_url, title, status, created_by, page_count, next_version, tour_start,
       ready_emailed_at, accepted_at, paid_with, gift_id, cloned_from)
     values (cid, s, c.source_url, c.title, 'processing', auth.uid(), c.page_count, c.next_version,
-      case when g.carry_tour then c.tour_start end, now(), now(), 'claim', g.id, c.id);
+      case when g.carry_tour then c.tour_start end, now(),
+      case when g.kind = 'team' then now() end,   -- a made-for-you copy is accepted by its new owner, in review
+      'claim', g.id, c.id);
   -- The same pages under the same ids (the files are kept under them); the entry page the insert trigger made goes.
   delete from copy_page where copy_id = cid;
   insert into copy_page select (jsonb_populate_record(null::copy_page, to_jsonb(p) || jsonb_build_object('copy_id', cid))).*
@@ -184,8 +198,8 @@ begin
   base := coalesce(base, 'preserve'); nm := base;
   while exists (select 1 from copy_name where studio_id = s and name = nm) loop n := n + 1; nm := base || '-' || n; end loop;
   insert into copy_name (studio_id, name, copy_id) values (s, nm, cid);
-  insert into copy_clone (copy_id, src, version, version_row)
-    select cid, c.id, v.version, to_jsonb(v) from copy_version v where v.copy_id = c.id and v.version = c.live_version;
+  insert into copy_clone (copy_id, src, version, version_row, to_review)
+    select cid, c.id, v.version, to_jsonb(v), g.kind = 'outreach' from copy_version v where v.copy_id = c.id and v.version = c.live_version;
   update gift set claimed_at = now(), claimed_by = auth.uid(), claimed_copy_id = cid where id = g.id;
   insert into serving_outbox (copy_id) values (cid) on conflict (copy_id) do nothing;  -- wakes the runner
   perform gift_event('gift_claimed', s, cid, jsonb_build_object('from', c.studio_id));
@@ -206,11 +220,18 @@ begin
   select * into k from copy_clone where copy_id = cid and done_at is null for update;
   if k.copy_id is null then return; end if;
   insert into copy_version select (jsonb_populate_record(null::copy_version, k.version_row
-      || jsonb_build_object('copy_id', cid, 'job_id', null))).*
+      || jsonb_build_object('copy_id', cid, 'job_id', null, 'approved_at', null))).*
     on conflict do nothing;
-  update copy set live_version = k.version, status = 'ready', updated_at = now() where id = cid;
+  if k.to_review then
+    -- Made for you: the new owner looks it over and accepts it (free), like any Preserve in review.
+    update copy set status = 'review', updated_at = now() where id = cid;
+    update copy_version set approved_at = null where copy_id = cid;
+  else
+    update copy_version set approved_at = now() where copy_id = cid and version = k.version;
+    update copy set live_version = k.version, status = 'ready', updated_at = now() where id = cid;
+    insert into serving_outbox (copy_id) values (cid) on conflict (copy_id) do update set queued_at = now();
+  end if;
   update copy_clone set done_at = now() where copy_id = cid;
-  insert into serving_outbox (copy_id) values (cid) on conflict (copy_id) do update set queued_at = now();
 end $$;
 
 -- Three tries, then the copy is marked failed and the team looks.
@@ -221,3 +242,59 @@ begin
 end $$;
 revoke execute on function clones_due(), finish_clone(text), fail_clone(text, text) from public, anon, authenticated;
 grant execute on function clones_due(), finish_clone(text), fail_clone(text, text) to preserve_runner;
+
+-- Made-for-you claim links (team only: run as the database owner, e.g. from the SQL editor). The Preserve must be
+-- accepted in one of our studios so the claim page can show it. Gives the link token; the claim page is
+-- https://app.preserve.studio/#/claim/<token>. Running it again for the same Preserve gives the same open link.
+--   select make_outreach_gift('<copy id>', 'Harbor & Pine Studio');
+create or replace function make_outreach_gift(cid text, for_name text, days int default 14, mail text default null) returns text language plpgsql security definer set search_path = public as $$
+declare c copy; t text;
+begin
+  select * into c from copy where id = cid;
+  if c.id is null or c.live_version is null or c.status not in ('ready', 'paused', 'archived') then raise exception 'not-giftable'; end if;
+  if coalesce(trim(for_name), '') = '' then raise exception 'no-name'; end if;
+  select token into t from gift where source_copy_id = cid and kind = 'outreach' and withdrawn_at is null
+    and claimed_at is null and expires_at > now();
+  if t is not null then return t; end if;
+  update gift set withdrawn_at = now() where source_copy_id = cid and kind = 'outreach' and withdrawn_at is null and claimed_at is null;
+  insert into gift (source_copy_id, person_name, email, carry_tour, carry_team, kind, expires_at)
+    values (cid, trim(for_name), mail, false, false, 'outreach', now() + make_interval(days => greatest(days, 1)))
+    returning token into t;
+  perform gift_event('gift_sent', c.studio_id, cid, jsonb_build_object('to', trim(for_name), 'kind', 'outreach'));
+  return t;
+end $$;
+revoke execute on function make_outreach_gift(text, text, int, text) from public, anon, authenticated;
+
+-- Accept for a made-for-you copy is free. This is schema-payments.sql's approve_copy with one line added (marked);
+-- keep the two the same when either changes. Loaded only once payments is in (schema-order.txt puts this file after).
+do $do$ begin
+  if to_regprocedure('accept_now(text, integer, text, uuid)') is null then return; end if;
+  execute $f$
+create or replace function approve_copy(cid text, ver int) returns void language plpgsql security definer set search_path = public as $$
+declare c copy; s studio; q jsonb;
+begin
+  select * into c from copy where id = cid and is_member(studio_id);
+  if c.id is null then raise exception 'not-found'; end if;
+  select * into s from studio where id = c.studio_id for update;
+  select * into c from copy where id = cid for update;
+  if c.status <> 'review' then raise exception 'not-ready'; end if;
+  if c.manual_review_at is not null then raise exception 'with-our-team'; end if;
+  if not offer_open(cid) then raise exception 'offer-ended'; end if;
+  if c.paid_with = 'claim' then perform accept_now(cid, ver, 'claim', null); return; end if;   -- schema-gifts.sql: made for you, free
+  if s.plan = 'unlimited' then perform accept_now(cid, ver, 'unlimited', null); return; end if;
+  if not paying() then perform accept_now(cid, ver, 'free', null); return; end if;
+  if s.gift_preserves_left > 0 then
+    update studio set gift_preserves_left = gift_preserves_left - 1 where id = s.id;
+    perform accept_now(cid, ver, 'gift', null);
+    return;
+  end if;
+  q := accept_quote(cid);
+  if s.preserves_left > 0 and (q->>'pages_cents')::int = 0 then
+    update studio set preserves_left = preserves_left - 1 where id = s.id;
+    perform accept_now(cid, ver, 'balance', null);
+    return;
+  end if;
+  raise exception 'payment-needed';
+end $$;
+  $f$;
+end $do$;

@@ -211,12 +211,14 @@ export const store = {
   },
   makeGift(id, pin) { const g = demoGifts(); g[pin] ||= { token: `demo${id}${pin}`.replace(/[^a-z0-9]/gi, '').slice(0, 32), copy: id, name: this.copy(id).pins.find((p) => p.id === pin)?.body }; saveGifts(g); return Promise.resolve({ token: g[pin].token, state: 'open' }); },
   giftPreview(tok) {
+    // A made-for-you link to try the outreach claim page: ?demo#/claim/madeforyou
+    if (tok === 'madeforyou') return Promise.resolve({ kind: 'outreach', state: demoGifts().madeforyou?.claimed ? 'claimed' : 'open', for: 'Harbor & Pine Studio', from: 'Preserve', title: 'Minaa B.', site: 'https://www.minaab.com/', view: new URL('thumbs/minaab.webp', location.href).href, expires_at: new Date(Date.now() + 14 * 864e5).toISOString(), mine: !!demoGifts().madeforyou?.claimed, copy: demoGifts().madeforyou?.claimed ? 'q9398e5j' : null });
     const g = Object.values(demoGifts()).find((x) => x.token === tok);
     const c = g ? SEED_COPIES.find((x) => x.id === g.copy) || db?.copies?.find((x) => x.id === g.copy) : db?.copies?.find((x) => x.status === 'ready');
     if (!c) return Promise.resolve({ error: 'not-found' });
-    return Promise.resolve({ state: g?.claimed ? 'claimed' : 'open', for: g?.name || 'Pat Rivera', from: db?.studio?.name || 'Northlight Studio', title: c.title, site: c.url, view: null, mine: !!g?.claimed, copy: g?.claimed ? c.id : null });
+    return Promise.resolve({ kind: 'team', expires_at: new Date(Date.now() + 182 * 864e5).toISOString(), state: g?.claimed ? 'claimed' : 'open', for: g?.name || 'Pat Rivera', from: db?.studio?.name || 'Northlight Studio', title: c.title, site: c.url, view: new URL(`thumbs/${c.name}.webp`, location.href).href, mine: !!g?.claimed, copy: g?.claimed ? c.id : null });
   },
-  claimGift(tok) { const all = demoGifts(); const g = Object.values(all).find((x) => x.token === tok); if (g) { g.claimed = true; saveGifts(all); } return Promise.resolve({ copy: g?.copy || db.copies.find((x) => x.status === 'ready').id }); },
+  claimGift(tok) { if (tok === 'madeforyou') { const all = demoGifts(); all.madeforyou = { claimed: true }; saveGifts(all); return Promise.resolve({ copy: 'q9398e5j' }); } const all = demoGifts(); const g = Object.values(all).find((x) => x.token === tok); if (g) { g.claimed = true; saveGifts(all); } return Promise.resolve({ copy: g?.copy || db.copies.find((x) => x.status === 'ready').id }); },
   remove(id) { this.copy(id).status = 'deleted'; emit(); },
   notifications() { return db.notifications; },
   markRead() { db.notifications.forEach((n) => (n.read = true)); emit(); },
