@@ -448,7 +448,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -469,6 +469,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       const sl = e.closest('[data-pv-gi]'); return !!sl && !sl.querySelector('video') && !e.closest('[data-pv-gal]').querySelector(':scope > video'); };
     // Shown only while the part it sits in is pointed at (see hoverShown below): drawn and of a size, whatever its
     // opacity and whether it takes the pointer at rest.
+    let nNamed = 0;
     const hovs = new WeakSet(), visHov = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none'; };
     const add = (e, k, why) => {
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
@@ -482,7 +483,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the
       // way (a booking popup, say); hovering it can still open a plugin's menu.
-      if ((k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
+      // (But a link that names a part of this page as the one it controls is that part's opener, whatever address it
+      // carries for a browser without script: Studio Swaai's phone menu button is a link home that says aria-controls
+      // "nav", it was never tried, and the copy answered it with the note about links; Shopify, 2026-12-27. A few of
+      // them; not a cart's or an account's, whose link is a page of the shop. Other platforms. PRESERVE_OFF=namedPanelLinks)
+      const ctls = named && k === 'c' && e.matches('a[href][aria-controls]') && !/cart|checkout|account|login|customer/i.test((e.getAttribute('href') || '') + ' ' + e.getAttribute('aria-controls'));
+      const panel = ctls && nNamed < 6 && document.getElementById(e.getAttribute('aria-controls')), opener = !!panel && !panel.contains(e) && !/^https?:/i.test(e.getAttribute('href').replace(location.origin, ''));
+      if (!opener && (k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
+      if (opener) nNamed++;
       seen[k].add(e); list.push({ e, k, why });
     };
     // A listener on a box that holds most of the page is the page listening (React and others put theirs on the box
@@ -544,6 +552,20 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // did anything in the copy, 2026-12-21.)
     const holder = (e) => !e.matches('button,[role=button],summary,a') && (!e.matches('[aria-expanded],[aria-controls]') || e.querySelectorAll('button,[role=button],[role=tab]').length >= 2);
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && holder(e)) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
+    // And headings with a closed part right under them, where the box around them or the page listens for presses: a
+    // footer's columns folded shut on a phone, each heading holding a link for a browser without script. The footer was
+    // pressed once in its middle and its headings did nothing in the copy (Studio Swaai, Shopify, 2026-12-27). A few of
+    // them. Other platforms. PRESERVE_OFF=foldedHeadings
+    if (folds) {
+      const shut = (x) => { if (!x || !(x.textContent || '').trim()) return false; const c = getComputedStyle(x), r = x.getBoundingClientRect(); return c.display === 'none' || c.visibility === 'hidden' || r.height < 2; };
+      const boxes = [...L.reg].filter(([e, r]) => r.c && e !== document.body && e !== document.documentElement).map(([e]) => e); let n = 0;
+      for (const e of document.querySelectorAll('h2,h3,h4,h5,h6')) {
+        if (n >= 6) break;
+        const r = e.getBoundingClientRect(); if (r.width < 60 || r.height < 12 || r.height > 120 || !shut(e.nextElementSibling)) continue;
+        if (!L.deleg.c && !boxes.some((b) => b.contains(e))) continue;
+        const was = list.length; add(e, 'c', 'fold'); if (list.length > was) n++;
+      }
+    }
     // Controls the site builder's own code listens on have stand-ins of ours, each for its kind, and are not pressed
     // here. One kind had none: a control that takes the visitor elsewhere on the page (a banner's "scroll down" arrow).
     // A few small ones that name themselves that way are pressed last, and kept only if the page moves (pressScroll).
@@ -581,9 +603,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // On every platform when the box holds two or more such controls: a row of tabs whose holder takes the clicks was
     // pressed once, in its middle, "nothing changed", and no tab did anything in the copy (Highgear's services tabs,
     // a Will Myers plugin, 2026-12-15). Those controls are a set (data-preserve-grp): see "pick one of several" below.
-    const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && x.e.matches(CTRL));
+    const inBox = (y) => list.filter((x) => x !== y && x.k === 'c' && x.e !== y.e && y.e.contains(x.e) && (x.e.matches(CTRL) || x.why === 'fold'));
     const boxOnly = new Set(list.filter((y) => y.k === 'c' && (shop ? holder(y.e) : !y.e.matches(CTRL + ',a')) && inBox(y).length >= (shop ? 1 : sets ? 2 : Infinity)));
-    if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
+    if (sets) { let g = 0; for (const y of boxOnly) { const m = inBox(y).filter((x) => x.why !== 'fold' && !x.e.hasAttribute('data-preserve-grp') && ![...boxOnly].some((z) => z !== y && y.e.contains(z.e) && z.e.contains(x.e))); if (m.length >= 2) { for (const x of m) x.e.setAttribute('data-preserve-grp', String(g)); g++; } } }
     // Tabs that are not side by side in the markup: links within the page that name nothing (a script's own
     // controls), or parts marked as tabs, that share one class name. Each sat in its own panel on a doctor's practice
     // site (side tabs, gap row 232): a press on one slid its panel over the page, nothing closed it but a press on
@@ -674,7 +696,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hov: hovs.has(x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);
@@ -737,7 +759,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
   // Attribute changes and added elements under the whole page, from start() to stop().
-  const start = () => page.evaluate((scr) => {
+  const start = () => page.evaluate(([scr, trimmed]) => {
     window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
     // Where every box that can be scrolled inside itself stands (found once, read at each start): pointing at a part
     // can move such a box along, which no attribute records (see "sc" in stop). Not on Squarespace until a site check.
@@ -752,7 +774,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // (2026-12-15). Such a pair is left out of what was added and what was taken out: -> [added, removed].
     window.__pvUntwin = (added, removed) => {
       const tw = new Set();
+      // Nor is what the press takes out of a part it has itself just brought in: Studio Swaai's theme puts its own copy
+      // of the header's links into the phone menu as it opens and drops the account link from that copy, and the menu was
+      // left out as "replaces part of the page" (Shopify, 2026-12-27). Only a part that was not in the page before.
+      // Other platforms. PRESERVE_OFF=pressOwnPartsTrimmed
+      const born = (t) => { const M = window.__pvM; for (let a = t; a && a !== document.body; a = a.parentElement) if (M.first.get(a) === 'a') return true; return false; };
       const rem = removed.filter(([n, t]) => {
+        if (trimmed && !n.isConnected && t && t.isConnected && born(t)) return false;
         if (n.isConnected || n.firstElementChild || (n.textContent || '').trim()) return true;
         const x = added.find((x) => !tw.has(x) && x.isConnected && x.parentElement === t && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim());
         if (!x) return true; tw.add(x); return false;
@@ -777,7 +805,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-  }, SHOP && !ruleOff('hoverScrolls'));
+  }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed')]);
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
   const stop = (noise) => page.evaluate(([noise, other, icons]) => {
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
