@@ -1007,6 +1007,15 @@ addEventListener('resize',function(){if(on)paint()})});
 // A picture whose parent box has no height (the picture is placed from another box) is measured from its own size
 // with our move taken off: from the empty box its progress, zoom and drift were all wrong (first copies of the
 // 60-site test, 2026-12-26). PRESERVE_OFF=parallaxOwnBox (the build then sets window.__pvPxBox0).
+// CSS animations the part's styles hold paused and a script of the page had set going (capture.mjs noteScriptRun):
+// played when the drawing they are in, or the part itself, comes into view, as such a script does.
+const RUN_SCRIPT = `<script id="preserve-run">(function(){
+if(window.__pvStill||!('IntersectionObserver' in window))return;var G=[];
+[].forEach.call(document.querySelectorAll('[data-pv-run]'),function(e){var h=e.closest('svg')||e,g=null;G.forEach(function(x){if(x.h===h)g=x});if(!g)G.push(g={h:h,l:[]});g.l.push(e)});
+G.forEach(function(g){var io=new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting)return;io.disconnect();
+g.l.forEach(function(e){try{e.getAnimations().forEach(function(a){if(a.animationName&&a.playState!=='running'&&a.playState!=='finished')a.play()})}catch(z){}})})},{threshold:.2});io.observe(g.h)});
+})();</script>`;
+
 const PARALLAX_SCRIPT = `<script id="preserve-parallax">(function(){
 var L=[].slice.call(document.querySelectorAll('img[data-pv-parallax]')).map(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-parallax'))}catch(e){}
 var fx=c.fx==null?0.5:c.fx,fy=c.fy==null?0.5:c.fy;im.style.transformOrigin=(fx*100)+'% '+(fy*100)+'%';im.style.willChange='transform';
@@ -3121,7 +3130,7 @@ var n=Object.keys(F).find(function(k){return new URL(k,document.baseURI).href===
 return new Promise(function(ok,no){(W[n]=W[n]||[]).push(function(b){var s=atob(b),a=new Uint8Array(s.length);for(var j=0;j<s.length;j++)a[j]=s.charCodeAt(j);ok(new Response(a,{status:200,headers:{'content-type':F[n]}}))});
 var e=document.createElement('script');e.src=n+'.b64.js';e.onerror=function(){no(new TypeError('Failed to fetch'))};document.head.appendChild(e)})};window.fetch=window.__pvFetch})();</script>`;
 
-export { DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, SFILM_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
+export { RUN_SCRIPT, DISMISS_SCRIPT, settleTimedParts, drivesTimedParts, revealScript, loopInOrder, openOnFirst, DIR_SCRIPT, SCENE_SCRIPT, HEADER_SCRIPT, HEADER_SCROLL_SCRIPT, PARALLAX_SCRIPT, LIGHTBOX_SCRIPT, FLUID_IMAGE_SCRIPT, fitScript, MOTION_SCRIPT, CARD_REVEAL_SCRIPT, MEGAMENU_SCRIPT, SUMMARY_PAGER_SCRIPT, MENU_SCRIPT, SLIDER_SCRIPT, DIMS_CSS, GALLERY_SCRIPT, SHAPES_SCRIPT, FOLLOW_SCRIPT, POINTER_SCRIPT, SCROLL_SHOW_SCRIPT, SPY_SCRIPT, GLIDE_SCRIPT, SCROLL_FX_SCRIPT, SETTINGS_FX_SCRIPT, HTRACK_SCRIPT, VIEW_FX_SCRIPT, NEWSLETTER_FIT_SCRIPT, HOVER_FX_CSS, APPEAR_SCRIPT, REVEAL_SCRIPT, TRAIL_SCRIPT, PARALLAX7_SCRIPT, TICKER_SCRIPT, SFILM_SCRIPT, CYCLE_SCRIPT, TCYC_SCRIPT, ADAPTIVE_BG_SCRIPT, ACT_SCRIPT, fixSharedAdds, GRAIN_SCRIPT, LIQUID_SCRIPT, REFRACT_SCRIPT, FAINT_TAP_SCRIPT, isOwnerScript, ownerScriptKind, initGuards, dropInitGuards, ownerWrap, ownerLate, OWNER_LOC, OWNER_FETCH };
 
 export function buildVariant(siteDir, name, { hosts, siteHost }) {
   if (!VARIANTS[name]) throw new Error('unknown copy kind: ' + name);
@@ -3377,6 +3386,8 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // photo and not the other (Air Skydiving Club, 2026-12-03).
       if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
       if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
+      // Their recorded entrance was a stretch of the same animation: the animation itself now plays.
+      if ($('[data-pv-run]').length) { if (ruleOff('scriptRunAnims')) $('[data-pv-run]').removeAttr('data-pv-run'); else { $('[data-pv-run]').removeAttr('data-pv-reveal'); $('body').append(RUN_SCRIPT); } }
       if ($('img[data-pv-parallax]').length) $('body').append((ruleOff('parallaxOwnBox') ? '<script>window.__pvPxBox0=1</script>' : '') + PARALLAX_SCRIPT);
       // Image blocks set to open in a lightbox: marked with our own name (the site's own names don't survive the clean-up).
       const lbs = $('[data-sqsp-image-block-lightbox-button]');

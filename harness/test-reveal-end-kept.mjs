@@ -51,5 +51,19 @@ try {
   process.env.PRESERVE_OFF = 'revealEndKeptAll';
   assert.equal(await watch(revealScript()), '0', 'its switch off: back to the saved hidden look');
   delete process.env.PRESERVE_OFF; process.env.PRESERVE_PLATFORM = 'any';
+  // An animation the part's styles hold paused and a script of the page sets going when it is seen (capture.mjs
+  // noteScriptRun, build.mjs RUN_SCRIPT, 2026-12-27): marked at capture, and played in the copy once it is in view.
+  { const { noteScriptRun } = await import('./capture.mjs'); const { RUN_SCRIPT } = await import('./build.mjs');
+    const KF = '<style>@keyframes fd{0%{opacity:0}to{opacity:1}}</style>', part = (id, x) => `<svg id="${id}" width="100" height="100"${x || ''}><path d="M0 0h50v50z" style="animation: fd .2s linear both; animation-play-state: paused"></path></svg>`;
+    const lp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await lp.setContent(`<body style="margin:0">${KF}${part('played')}${part('held')}<script>document.querySelector('#played path').getAnimations()[0].play()</script></body>`); await sleep(400);
+    await lp.evaluate(noteScriptRun);
+    assert.deepEqual(await lp.evaluate(() => ['played', 'held'].map((i) => document.querySelector('#' + i + ' path').hasAttribute('data-pv-run'))), [true, false], 'only the animation a script set going is marked'); await lp.close();
+    const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await cp.setContent(`<body style="margin:0">${KF}<div style="height:1400px"></div>${part('a').replace('<path', '<path data-pv-run="1"')}<div style="height:1400px"></div>${RUN_SCRIPT}</body>`); await sleep(400);
+    const op = () => cp.evaluate(() => getComputedStyle(document.querySelector('#a path')).opacity);
+    assert.equal(await op(), '0', 'held at its first frame until it is seen');
+    await cp.evaluate(() => scrollTo(0, 1000)); await sleep(900);
+    assert.equal(await op(), '1', 'played once it is in view'); await cp.close(); }
   console.log('reveal end kept: ok');
 } finally { await browser.close(); }
