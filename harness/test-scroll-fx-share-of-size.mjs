@@ -29,6 +29,13 @@ try {
   await copy.setContent(live.replace(/<script>[\s\S]*<\/script>/, '').replace('<div id="pic">', `<div id="pic" data-pv-scroll='${marks.s}' data-pv-scroll-pc="${marks.pc}">`) + SCROLL_FX_SCRIPT); await sleep(300);
   const box = await copy.evaluate(() => { const r = pic.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; });
   assert.equal(box[1], 600); assert.ok(Math.abs(box[0] - 200) <= 2, 'centred in the narrower window (left 200 of 1000), not 120 px to the left of that: ' + box[0]);
+  // Past the end of its stretch, repainting (a scroll that changes nothing, a resize) leaves the part where it is:
+  // the shift is not added to the record again each time.
+  await copy.evaluate(() => scrollTo(0, 1e6)); await sleep(300);
+  const at = () => copy.evaluate(() => { const r = pic.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; });
+  const before = await at();
+  for (let i = 0; i < 6; i++) { await copy.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(60); }
+  assert.deepEqual(await at(), before, 'six repaints at the end of the stretch move nothing');
   await copy.evaluate(() => pic.removeAttribute('data-pv-scroll-pc'));
   console.log('scroll fx share of size: ok');
 } finally { await browser.close(); srv.close(); }

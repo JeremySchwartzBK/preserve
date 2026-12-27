@@ -108,6 +108,8 @@ await setCopy(store, { id: id2, version: 2, status: 'review', studio: 'acme', na
 r = await get(`/c/${id2}/work/kosa/desktop?review=1`); let rv = await r.text(); ok('review frame: pin bridge, no visitor Tour', rv.includes('preserve-review') && !rv.includes('preserve-tour-data'));
 r = await get(`/c/${id2}/work/kosa/desktop?review=1&visitor`); rv = await r.text();
 ok('review full size: visitor Tour, no pin bridge, not cached', r.status === 200 && rv.includes('preserve-tour-data') && rv.includes('Kosa stop') && !rv.includes('id="preserve-review"') && r.headers.get('cache-control') === 'no-store');
+ok('review full size: takes brand picks to try from the review panel', rv.includes('id="preserve-brand-preview"'));
+r = await get(`/c/${id2}/work/kosa/desktop?review=1`); ok('review frame: no brand preview script', !(await r.text()).includes('preserve-brand-preview'));
 r = await get(`/c/${id2}/work/kosa/desktop?visitor`); ok('review full size needs the review link', (await r.text()).includes('paused'));
 await setCopy(store, { id: id2, version: 2, studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
 await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', import.meta.url)), 'text/javascript');
@@ -220,7 +222,7 @@ for (const prof of ['desktop', 'mobile']) {
     ok('tour across pages: Next names the page it goes to', next === 'Next: Kosa page \u2192', next);
     await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
-    ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && card.includes('2 of 2'), page.url() + ' ' + card);
+    ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && !card.includes(' of 2') && (await page.locator('.pt-card .pt-title .pt-num').textContent()) === '2', page.url() + ' ' + card);
     await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);
     ok('tour across pages: it ends back home, on the Talent', page.url() === `${base}/acme/paged/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
     await ctx.close(); }

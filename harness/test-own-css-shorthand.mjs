@@ -12,6 +12,8 @@
 // stroke-width:var(--w); stroke:currentColor lost the width, and the icons came out a fifth as heavy).
 // And a hint that names a stylesheet file under a made-up kind (rel=preload as="stylesheet", Ciele Athletics) goes
 // with the stylesheets, and its file with it.
+// And a block shorthand (padding-block) that changes at another width keeps the sides a later rule sets at every
+// width (datagoat.io's hero, 41 px taller than live at 1024, 2026-12-25).
 // Usage: node test-own-css-shorthand.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,16 +33,20 @@ const page = `<!doctype html><html><head><meta name="viewport" content="width=de
 @media (min-width:380px){.menu{column-gap:40px}}
 .ico path{fill-opacity:.5;stroke-width:var(--w);stroke:currentColor;fill:none}:root{--w:5px}
 :root{--d:.01s;--e:linear;--pad:12px;--t:.4s}
+.lead{padding-block:40px 60px;background:#cc9}
+@media (max-width:363px){.lead{padding-block:20px 30px}}
+.lead{padding-top:13px;padding-bottom:17px}
 .hero{transition:opacity var(--t) linear;transition-delay:0s}
 .hero{width:100px;height:60px;background:#693;transform:scale(1.2);animation:var(--d) var(--e) zoomOut;animation-fill-mode:forwards;padding:var(--pad);padding-top:0}
 @keyframes zoomOut{0%{transform:scale(1.2)}to{transform:scale(1)}}</style></head><body>
-<div class="note"><p>one</p><p>two</p></div><div class="box">x</div><p>after</p>
+<div class="lead">lead</div><div class="note"><p>one</p><p>two</p></div><div class="box">x</div><p>after</p>
 <nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div><svg class="ico" width="30" height="30" viewBox="0 0 64 64"><path d="M7 15h51M7 32h43"></path></svg>
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
 fs.writeFileSync(path.join(stage, 'a', 't.css'), '.unused{color:red}');
 const orig = path.join(stage, 'orig.html'); fs.writeFileSync(orig, page);
 const look = (p) => p.evaluate(() => { const s = (e) => getComputedStyle(e); const ps = document.querySelectorAll('.note p'); return { sw: s(document.querySelector('.ico path')).strokeWidth, fo: s(document.querySelector('.ico path')).fillOpacity, mt: s(ps[1]).marginTop, mb: s(ps[1]).marginBottom, mb0: s(ps[0]).marginBottom, bb: s(document.querySelector('.box')).borderBottomWidth, gap: s(document.querySelector('.menu')).columnGap, hero: s(document.querySelector('.hero')).transform, tr: s(document.querySelector('.hero')).transitionDuration, pad: s(document.querySelector('.hero')).paddingLeft + ' ' + s(document.querySelector('.hero')).paddingTop }; });
+const lead = (p) => p.evaluate(() => { const c = getComputedStyle(document.querySelector('.lead')); return [c.paddingTop, c.paddingBottom]; });
 const b = await launch();
 const want = {};
 for (const w of [340, 390]) { const p = await b.newPage({ viewport: { width: w, height: 600 } }); await p.goto('file://' + orig); await p.waitForTimeout(300); want[w] = await look(p); await p.close(); }
@@ -51,6 +57,7 @@ for (const w of [340, 390]) {
   const p = await b.newPage({ viewport: { width: w, height: 600 } });
   await p.goto('file://' + path.join(stage, 'mobile.html')); await p.waitForTimeout(300);
   assert.deepEqual(await look(p), want[w], `at ${w} wide`);
+  assert.deepEqual(await lead(p), ['13px', '17px'], `at ${w} wide the sides written after a block shorthand still stand`);
   await p.close();
 }
 assert.ok(!/<link\b/.test(fs.readFileSync(path.join(stage, 'mobile.html'), 'utf8')), 'no hint to a stylesheet is left');

@@ -19,6 +19,11 @@ export async function providerStill(request, embed, w, h, { play: withPlay = tru
         const r = await request.get(`https://i.ytimg.com/vi/${v.id}/${n}.jpg`, { timeout: 20000 });
         if (r.ok()) { body = await r.body(); break; }
       }
+    } else if (v.p === 'wistia') {
+      // Wistia's own still for the film, named by its public oEmbed answer.
+      const r = await request.get(`https://fast.wistia.com/oembed?url=${encodeURIComponent(`https://fast.wistia.net/embed/iframe/${v.id}`)}&width=1920`, { timeout: 20000 });
+      const u = r.ok() ? (await r.json()).thumbnail_url : null;
+      if (u) { const q = await request.get(u, { timeout: 20000 }); if (q.ok()) body = await q.body(); }
     } else if (v.p === 'vimeo') {
       const r = await request.get(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${v.id}${v.h ? `/${v.h}` : ''}`)}&width=1920`, { timeout: 20000, ...(referer ? { headers: { referer } } : {}) });
       const u = r.ok() ? (await r.json()).thumbnail_url : null;
@@ -68,5 +73,6 @@ export function stillHtml(s) {
   const over = 'position:absolute;left:0;top:0;width:100%;height:100%';
   if (!s.file && s.h && s.pin && !s.fill) return `<div class="preserve-embed-blank" style="position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;pointer-events:none"></div>`;
   if (!s.file) return s.h ? `<div class="preserve-embed-blank" style="${s.fill ? over : `width:100%;max-width:${s.w}px;height:${s.h}px`}"></div>` : '';
-  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${s.fill ? `${over};object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
+  const place = s.fill ? `${over};object-fit:cover` : s.pin ? `position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`;
+  return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${place}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
 }

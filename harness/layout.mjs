@@ -19,8 +19,9 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, addStyle } from './lib.mjs';
+import { PROFILES, sleep, otherPlatform, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, addStyle, gotoSteady } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
+import { ruleOff } from './rules.mjs';
 
 // Widths compared: the two layouts a Preserve keeps, a laptop-sized window (Minaa B's color block only came apart
 // there) and a tablet-sized one (Gather's overlap only showed there).
@@ -160,14 +161,19 @@ const measure = () => {
         // A drawing (svg) has no offset size; its worked-out width and height are the same thing.
         const laid = turned ? (p.offsetWidth > 0 ? [p.offsetWidth, p.offsetHeight] : [parseFloat(getComputedStyle(p).width), parseFloat(getComputedStyle(p).height)]) : null;
         if (onPage(q) && !p.classList.contains('preserve-embed-still')) full.push([Math.round(q0.width), Math.round(q0.height)]);
-        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push(laid && laid[0] > 0 && laid[1] > 0 ? [Math.round(laid[0]), Math.round(laid[1])] : [Math.round(q.width), Math.round(q.height)]);
+        // (Third and fourth: its whole size. Fifth: 1 where a side edge of the window cuts it; see compareLayout.)
+        if (onPage(q) && !p.classList.contains('preserve-embed-still')) pics.push([...(laid && laid[0] > 0 && laid[1] > 0 ? [Math.round(laid[0]), Math.round(laid[1])] : [Math.round(q.width), Math.round(q.height)]), Math.round(q0.width), Math.round(q0.height), q0.left < -1 || q0.right > document.documentElement.clientWidth + 1 ? 1 : 0]);
         paint.push(box(q));
       }
+      b.picsN = pics.length;
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
       // Each picture's whole size too, before the window's or a holder's edge cuts it: a strip that glides shows a
       // different slice of its pictures at every moment (see compareLayout).
       if (full.length) b.picsFull = full.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
       if (glide.length) b.picsGlide = glide.sort((a, c) => c[0] * c[1] - a[0] * a[1] || c[0] - a[0]).slice(0, 4);
+      // Every size among the strip's pictures, too: its pictures may load only as they come into the window, and the
+      // largest one loaded on one side is then not the largest on the other (see compareLayout).
+      if (glide.length) { const seen = new Set(); b.picsGlideAll = glide.filter((x) => !seen.has(x.join('x')) && seen.add(x.join('x'))).slice(0, 24); }
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
@@ -224,7 +230,8 @@ const measure = () => {
     const share = u.both / Math.max(1, Math.min(u.a, u.c));
     if (share >= 0.02) overlaps[[ka, kb].sort().join('|')] = +Math.min(1, share).toFixed(3);
   }
-  for (const b of Object.values(blocks)) { if (b.paint) b.ink = b.paint.length; delete b.paint; }
+  // (Debug knob PV_DEBUG_LAYOUT_PAINT=1: the drawn boxes are kept in the result, to see what an overlap is made of.)
+  for (const b of Object.values(blocks)) { if (b.paint) b.ink = b.paint.length; if (!window.__pvKeepPaint) delete b.paint; }
   return { width: vw, height: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, blocks, overlaps };
 };
 
@@ -281,6 +288,31 @@ export function settleScaledText() {
   return n;
 }
 
+// Rows whose items run past their holder's edge (products side by side, moved by arrows or a swipe): the items in order
+// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out. The Essential's
+// Bestsellers and then its New Arrivals opened two and three products along in the Preserve and nothing said so
+// (Shopify working set, 2026-12-27).
+export const rowStarts = () => {
+  const out = [], count = new Map();
+  for (const strip of document.querySelectorAll('body *')) {
+    const kids = [...strip.children]; if (kids.length < 4 || kids.length > 80) continue;
+    const rs = kids.map((k) => k.getBoundingClientRect()), on = kids.map((k, i) => i).filter((i) => rs[i].width >= 80 && rs[i].height >= 80);
+    if (on.length < 4) continue;
+    const a = rs[on[0]]; if (!on.every((i) => Math.abs(rs[i].top - a.top) < 6 && Math.abs(rs[i].width - a.width) < 6)) continue;
+    let l = 0, r = innerWidth;
+    for (let e = strip; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden') { r = l; break; } if (c.overflowX !== 'visible') { const q = e.getBoundingClientRect(); l = Math.max(l, q.left); r = Math.min(r, q.right); } }
+    if (r - l < a.width * 0.6) continue;
+    on.sort((i, j) => rs[i].left - rs[j].left);
+    if (rs[on[on.length - 1]].right <= r + 20 && rs[on[0]].left >= l - 20) continue; // all of it shows
+    const names = on.map((i) => (kids[i].textContent || '').toLowerCase().replace(/[^\p{L}]+/gu, '').slice(0, 80));
+    if (new Set(names.filter(Boolean)).size < 4) continue;
+    const first = on.findIndex((i) => rs[i].left >= l - a.width * 0.25 && rs[i].left < r); if (first < 0) continue;
+    const at = window.__preserveAnchor(strip).blockId, n = count.get(at) || 0; count.set(at, n + 1);
+    out.push({ key: n ? `${at}#${n}` : at, names, first: names[first], y: Math.round(a.top + scrollY), label: (kids[on[first]].innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40) });
+  }
+  return out;
+};
+
 export async function probeLayout(browser, url, { prof = 'desktop', width, isCopy = false, fontSwaps = {} } = {}) {
   const base = PROFILES[prof].context;
   const ctx = await browser.newContext({ ...base, viewport: { width: width || base.viewport.width, height: base.viewport.height }, ignoreHTTPSErrors: true });
@@ -291,7 +323,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await addStyle(page, 'html,body{scroll-behavior:auto!important}');
     // Through the page once so lazy pictures load and entrance animations finish, then back to the top (sticky headers
@@ -306,7 +338,13 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
       await page.evaluate(settleScaledText).catch(() => 0);
       await sleep(300);
     }
+    if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);
+    if (otherPlatform() && !ruleOff('rowStarts')) {
+      const one = await page.evaluate(rowStarts).catch(() => []); await sleep(2500);
+      const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
+      m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);
+    }
     if (!isCopy) {
       const drawn = await framesDrawn(page); let i = 0;
       for (const b of Object.values(m.blocks)) for (const f of b.frames || []) f.drawn = drawn[i++] ?? null;
@@ -328,7 +366,7 @@ export const LIMITS = {
   minBlock: 40,                  // blocks smaller than this (either side) are not size-checked
 };
 
-export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs'];
+export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs', 'row-starts-elsewhere'];
 
 
 export function compareLayout(live, copy, { label = '', codes = null } = {}) {
@@ -339,6 +377,15 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
   const at = (k, b) => ({ blockId: k.replace(/#\d+$/, ''), label: b?.label || '', pageY: b?.box?.y });
   const where = label ? `${label}: ` : '';
   const secs = (m, k) => m.blocks[k];
+  // Only where the same items stand in both rows and each row holds the other's first one once: a list the store
+  // shuffles or has changed since has no first item to compare.
+  const once = (r, n) => r.names.filter((x) => x === n).length === 1;
+  for (const l of live.rows || []) {
+    const c = (copy.rows || []).find((x) => x.key === l.key); if (!c || c.first === l.first || !once(c, l.first) || !once(l, c.first)) continue;
+    const li = l.names.filter((x) => c.names.includes(x)), ci = c.names.filter((x) => l.names.includes(x));
+    if (li.length < l.names.length * 0.8 || li.join('|') !== ci.join('|')) continue;
+    out['row-starts-elsewhere'].push({ at: { blockId: l.key.replace(/#\d+$/, ''), label: l.label, pageY: l.y }, detail: `${where}a row starts at “${c.label}” in the Preserve and at “${l.label}” on the live page` });
+  }
   // Sections where some words differ (contact details we replace, live edits): rows there size around other words.
   const reworded = new Set();
   for (const [k, lb] of Object.entries(live.blocks)) { const cb = copy.blocks[k]; if (cb && lb.leaf && lb.th !== cb.th) { reworded.add(lb.sec); } }
@@ -365,7 +412,30 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const ar = (x) => (x ? x[0] * x[1] : 0), inner = (b) => b.picsGlide && ar(b.picsGlide[0]) >= ar(b.picsFull?.[0]);
     const gi = !gl && inner(lb) && inner(cb);
     const lp = gi ? lb.picsGlide[0] : gl ? lb.picsFull[0] : lb.pics?.[0], cp = gi ? cb.picsGlide[0] : gl ? cb.picsFull[0] : cb.pics?.[0];
-    if (lp && cp && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
+    // A strip whose pictures load only as they glide into the window has, at any moment, some of them not drawn yet:
+    // the largest one drawn on the live page was a 370 px word mark while the copy, every picture in it loaded, had a
+    // 150 px badge that is larger by area, and the same strip read as "150×150 px, 370×42 on the live page" (Hikeep's
+    // scrolling text strip, four copies running, Shopify round 5, 2026-12-26). In a gliding strip the largest picture
+    // of one side only has to be among the other side's.
+    const same = (a, c) => !off(a[0], c[0], L.pic, L.picPx) && !off(a[1], c[1], L.pic, L.picPx);
+    // PRESERVE_OFF=picGlideAmong
+    const among = !ruleOff('picGlideAmong') && gi && lp && cp && ((cb.picsGlideAll || []).some((x) => same(lp, x)) || (lb.picsGlideAll || []).some((x) => same(cp, x)));
+    // The strip may also be standing still on one side at the moment it is read (a store's strip that only runs while
+    // it is in the window; ours runs always): that side then has no strip sizes at all and its largest picture is the
+    // one that happens to be drawn. Its whole size only has to be among the running side's (the same strip, a copy
+    // later: every picture of it loaded in the copy, two of four on the live page). PRESERVE_OFF=picGlideOneSide
+    const whole = (a) => [a[2] ?? a[0], a[3] ?? a[1]];
+    const oneSide = !ruleOff('picGlideOneSide') && !gl && !gi && lp && cp && ((inner(cb) && !lb.picsGlide && cb.picsGlideAll.some((x) => same(whole(lp), x))) || (inner(lb) && !cb.picsGlide && lb.picsGlideAll.some((x) => same(whole(cp), x))));
+    // A picture in a row that runs past the side of the window is cut there, and how much of it shows depends on
+    // where the row stands and which of its pictures are drawn: Hikeep's blog row on a phone had its first picture
+    // not yet drawn on the live page, the next one showed 65 px at the window's edge, and the row read as "289×216
+    // px, 65×216 on the live page" for pictures that are 289×216 on both (the same copy). Where the window's side
+    // cuts the picture compared on the side that shows fewer pictures, the two are compared whole. (A row with the
+    // same pictures showing that stands at another place is still compared as it shows.)
+    // PRESERVE_OFF=picEdgeWhole
+    const fewer = lp && cp && ((lp[4] && !cp[4] && lb.picsN < cb.picsN) || (cp[4] && !lp[4] && cb.picsN < lb.picsN));
+    const edge = !ruleOff('picEdgeWhole') && !gi && !gl && fewer && lp[2] && cp[2] && same([lp[2], lp[3]], [cp[2], cp[3]]);
+    if (lp && cp && !among && !oneSide && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
       out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });

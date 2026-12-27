@@ -1,7 +1,9 @@
 // A part given its opening stands at that opening's end when the page is saved: Hadrian's two buttons under the hero
 // were drawn again by the site in their start look (unseen, moved down) and saved so; the copy's reveal script passes
 // over a part that is unseen, and the hero had no buttons (custom-built sites, round 4, 2026-12-23). A part at its end
-// already, a scroll entrance (not an opening) and a pseudo-element's opening are left as they are.
+// already, a scroll entrance (not an opening) and a pseudo-element's opening are left as they are. A part held at its
+// end only by an animation of the page's own, over a look written as hidden (Framer's appear effects at 0.001; Petra
+// Labs' headline, 2026-12-25), gets the end written too; with PRESERVE_OFF=openingsInlineEnd it does not.
 // Usage: node test-openings-at-end.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
@@ -17,8 +19,15 @@ await p.setContent(`<!doctype html>
 <div id="b" style="opacity:0;transform:translateY(10px)" data-pv-reveal="${rv(-3, rise)}">b</div>
 <div id="c" data-pv-reveal="${rv(-3, fade)}">c</div>
 <div id="d" style="opacity:0" data-pv-reveal="${rv(0.2, fade)}">d</div>
-<div id="e" style="opacity:0" data-pv-reveal="${rv(-3, fade, '::before')}">e</div>`);
-assert.equal(await p.evaluate(openingsAtEnd), 2, 'two openings were saved away from their end');
+<div id="e" style="opacity:0" data-pv-reveal="${rv(-3, fade, '::before')}">e</div>
+<div id="f" style="opacity:0.001" data-pv-reveal="${rv(-3, fade)}">f</div>
+<script>document.getElementById('f').animate([{opacity:0.001},{opacity:1}],{duration:1,fill:'forwards'})</script>`);
+await p.waitForTimeout(100);
+assert.equal(await p.evaluate(() => document.getElementById('f').style.opacity), '0.001');
+assert.equal(await p.evaluate(openingsAtEnd, [false, false]), 2, 'with the switch off, two openings were saved away from their end');
+assert.equal(await p.evaluate(() => document.getElementById('f').style.opacity), '0.001', 'and the one held by its own animation is left');
+assert.equal(await p.evaluate(openingsAtEnd), 1, 'with it on, the one held by its own animation is written too');
+assert.equal(await p.evaluate(() => document.getElementById('f').style.opacity), '1', 'at its end');
 const look = await p.evaluate(() => Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((i) => { const s = getComputedStyle(document.getElementById(i)); return [i, s.opacity + ' ' + s.transform]; })));
 assert.equal(look.a, '1 matrix(1, 0, 0, 1, 0, 10)', 'what the opening names is put at its end, the rest is left: ' + look.a);
 assert.equal(look.b, '1 none', 'all it names: ' + look.b);

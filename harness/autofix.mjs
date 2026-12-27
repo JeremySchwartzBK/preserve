@@ -16,6 +16,7 @@
 // every attempt (what, kept or not, time, cost), so we can count how many fixes a Preserve typically gets.
 // Off unless PRESERVE_AUTOFIX=on (and the fix step itself is on: fix-pins.mjs fixEnabled). Never throws.
 import { fixPins, fixEnabled, usdOf } from './fix-pins.mjs';
+import { substituteFonts } from './ai-vet.mjs';
 import { ruleOff } from './rules.mjs';
 
 // Tried first: the kinds people have always confirmed.
@@ -35,15 +36,17 @@ export { usdOf }; // list prices, kept with the fix step (fix-pins.mjs), which s
 // try with spot null. Confident kinds go first, then other findings on a block, then page-wide ones, so the limits cut
 // the least sure tries.
 const layoutOf = (r) => /^\s*(mobile|phone)\b/i.test(r.detail || '') ? 'mobile' : 'desktop';
-export function pickSpots(verdict, max = LIMITS.findings) {
-  const sure = [], onBlock = [], wide = [];
+// On a refinement (make-copy.mjs) `pinned` holds the blocks the person's pins are on: those have had their own fix step
+// (fix-pins.mjs) and are left out here, so only what the check found elsewhere gets a try.
+export function pickSpots(verdict, max = LIMITS.findings, pinned = []) {
+  const sure = [], onBlock = [], wide = [], pins = new Set(pinned.filter(Boolean));
   for (const r of verdict?.reasons || []) {
     if (SELF_KINDS.has(r.code) || r.quiet) continue;
     const spots = r.spots || [], live = spots.filter((s) => s.vet?.verdict !== 'false-alarm');
     if (spots.length && !live.length) continue;
     const list = CONFIDENT.has(r.code) ? sure : onBlock;
     for (const s of live) {
-      if (!s.blockId) continue;
+      if (!s.blockId || pins.has(s.blockId)) continue;
       if ([...sure, ...onBlock].some(([rr, o]) => rr.code === r.code && o.blockId === s.blockId)) continue;
       list.push([r, s]);
     }
@@ -52,11 +55,12 @@ export function pickSpots(verdict, max = LIMITS.findings) {
   return [...sure, ...onBlock, ...wide].slice(0, max);
 }
 
-export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false, savedPages = [] }) {
+export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, limits = LIMITS, fixer = fixPins, client = null, force = false, savedPages = [], pinned = [] }) {
   if (!force && !autoFixOn()) return verdict;
   if (!verdict?.reasons?.length) return verdict;
-  const todo = pickSpots(verdict, limits.findings);
+  const todo = pickSpots(verdict, limits.findings, pinned);
   if (!todo.length) return verdict;
+  const subs = substituteFonts(verdict);
   // The fixer's own deadline leaves room for its closing comparison of a fix the model says matches (about 30 s), so
   // the whole step stays within the time limit.
   const t0 = Date.now(), deadline = t0 + limits.ms, fixBy = deadline - Math.min(30e3, limits.ms / 4), record = { tried: 0, fixed: 0, notFixed: 0, skipped: 0, ms: 0, usd: 0, attempts: [] };
@@ -65,7 +69,7 @@ export async function autoFix(verdict, { liveUrl, copyDir, dir, log = () => {}, 
     record.tried++;
     // Each try gets its share of the time left (MIN_TRY_MS at least), so one hard finding doesn't use up every other's.
     const tryBy = Math.min(fixBy, Date.now() + Math.round(Math.max(MIN_TRY_MS, (fixBy - Date.now()) / (todo.length - i))));
-    const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check' };
+    const pin = { block_id: s?.blockId || null, layout: s?.layout || (r.spots || [])[0]?.layout || layoutOf(r), body: s?.vet?.say || r.detail || r.code, code: r.code, from: 'check', ...(subs.length ? { substitutes: subs } : {}) };
     let res;
     try { [res] = await fixer([pin], { liveUrl, copyDir, dir: `${dir}/${record.tried}`, log: (m) => log(`autofix ${record.tried}: ${m}`), deadline: tryBy, client, savedPages, ...(ruleOff('autoFixTryUsd') ? {} : { maxUsd: limits.usd - record.usd }) }); }
     catch (e) { res = { fixed: { error: String(e.message || e).split('\n')[0].slice(0, 200) } }; }

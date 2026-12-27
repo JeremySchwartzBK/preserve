@@ -12,6 +12,21 @@ import { launch } from './lib.mjs';
 import { frames, sheet, aiEnabled, AI_MODEL } from './ai-pins.mjs';
 import { MOVE_FAMILY } from './fix-menu.mjs';
 import { spotMessage, HIDDEN } from '../app/review-messages.js';
+import { ruleOff } from './rules.mjs';
+
+// Fonts the Preserve shows in a free substitute on purpose, until the owner supplies the files or keeps the substitute
+// in the Fonts step (verdict.info.fonts, written by the check). The AI's look and the first-copy fixer are told of
+// them: a headline in such a font was called "a plainer, wider typeface than on your site" in the review, and the
+// fixer spent a try concluding the saved font file was the wrong one and logged that as a cause to fix for every
+// site (spot check 4 rerun, 2026-12-23). Which font shows is the owner's choice, never a finding.
+// PRESERVE_OFF=substituteFontsSaid
+export function substituteFonts(verdict) {
+  if (ruleOff('substituteFontsSaid')) return [];
+  const seen = new Map();
+  for (const f of verdict?.info?.fonts || []) if (f && f.action === 'lookalike' && f.family && f.served_as && !seen.has(f.family)) seen.set(f.family, f.served_as);
+  return [...seen].slice(0, 12).map(([family, as]) => ({ family, as }));
+}
+export const substitutesLine = (subs) => subs?.length ? `Fonts this Preserve shows in a free substitute on purpose (the owner picks fonts in a later step): ${subs.map((f) => `${f.family} shown as ${f.as}`).join('; ')}. A different typeface, or the small change in size and line breaks it brings, in text set in one of these is not a difference: leave it out of your answer and judge everything else.` : '';
 
 const MAX_SPOTS = 12;   // per copy; the rest go out as before
 
@@ -35,14 +50,14 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-async function ask(client, r, spot, facts, picture) {
+async function ask(client, r, spot, facts, picture, subs = []) {
   const res = await client.beta.messages.create({
     model: AI_MODEL, max_tokens: 2000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
     system: SYSTEM,
     messages: [{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: fs.readFileSync(picture).toString('base64') } },
-      { type: 'text', text: `Layout: ${spot.layout}\nOur check says: ${JSON.stringify(spotMessage(r.code, 'part'))}\nCheck detail (for you): ${JSON.stringify(String(r.detail || '').slice(0, 400))}\nMeasurements of the spot: ${JSON.stringify(facts)}` },
+      { type: 'text', text: `Layout: ${spot.layout}\nOur check says: ${JSON.stringify(spotMessage(r.code, 'part'))}\nCheck detail (for you): ${JSON.stringify(String(r.detail || '').slice(0, 400))}\nMeasurements of the spot: ${JSON.stringify(facts)}${subs.length ? '\n' + substitutesLine(subs) + ' If that is the only difference you see, answer "false-alarm".' : ''}` },
     ] }],
   });
   if (res.stop_reason === 'refusal') throw new Error('declined');
@@ -60,6 +75,7 @@ export async function vetFindings(verdict, { liveUrl, copyBase, dir, dry = false
   client ||= dry ? null : new (await import('@anthropic-ai/sdk')).default({ timeout: 90_000, maxRetries: 2 });
   fs.mkdirSync(dir, { recursive: true });
   const stats = { looked: 0, real: 0, falseAlarm: 0, unsure: 0, errors: 0, tokens: 0 };
+  const subs = substituteFonts(verdict);
   const browser = await launch();
   try {
     for (const [i, [r, s]] of todo.entries()) {
@@ -79,7 +95,7 @@ export async function vetFindings(verdict, { liveUrl, copyBase, dir, dry = false
           s.vet = { verdict: 'false-alarm', say: '', reason: `held still in all ${live.files.length} frames of the live site`, model: 'measured' };
           continue;
         }
-        const v = await ask(client, r, s, { liveSite: live.facts, preserve: copy.facts }, picture);
+        const v = await ask(client, r, s, { liveSite: live.facts, preserve: copy.facts }, picture, subs);
         stats.looked++; stats.tokens += (v.tokens.in || 0) + (v.tokens.out || 0);
         // Movement doesn't show in frames: never dropped from pictures alone, only described.
         if (v.verdict === 'false-alarm' && MOVE_FAMILY[r.code]) v.verdict = 'unsure';

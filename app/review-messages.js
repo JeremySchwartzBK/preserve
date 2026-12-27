@@ -28,6 +28,7 @@ export const SPOT_MESSAGES = {
   'parts-overlap-differently': (n) => `The ${n} overlaps other parts differently here than on your site.`,
   'part-size-differs': (n) => `The ${n} is a different size here than on your site.`,
   'part-moved': (n) => `The ${n} sits in a different place here than on your site.`,
+  'row-starts-elsewhere': () => 'A row starts at a different item here than on your site.',
   'picture-size-differs': () => 'The image is a different size here than on your site.',
   'text-wraps-differently': () => 'The text breaks onto a different number of lines here than on your site, often a sign the font is slightly different.',
   'part-cut-off': (n) => `The ${n} runs off the edge of the screen here, but fits on your site.`,

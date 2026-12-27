@@ -17,9 +17,15 @@ try {
   await p.setContent(`<!doctype html><body style="margin:0"><div id="s" style="position:relative;height:600px;overflow:hidden"><img id="c" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="${style}${fill};object-fit:fill"></div></body>`);
   const copy = await p.evaluate(() => { const r = document.getElementById('c').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
   assert.deepEqual(copy, live.box, 'the picture stands where the canvas stood');
+  // The site's limits on pictures ("img { max-width: 100% }") do not hold the picture to less than the canvas's box:
+  // squeezed to its section's width it stood off the left edge and, loaded only when near the window, never loaded.
+  await p.setContent(`<!doctype html><body style="margin:0"><style>img{max-width:100%;height:auto}</style><div id="s" style="position:relative;height:600px;overflow:hidden"><img id="c" loading="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="${style}${fill};object-fit:fill"></div></body>`);
+  const held = await p.evaluate(() => { const r = document.getElementById('c').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
+  assert.deepEqual(held, live.box, "the site's rules for pictures do not squeeze the canvas's picture");
+  assert.ok(fill.endsWith(';max-width:none;max-height:none'));
   // Any other transform stays, and so does the picture's place when there is no measured box or the canvas follows the pointer.
   assert.ok(!/transform:none/.test(canvasStillFill('position:absolute;transform:rotate(10deg)', '0,0,100,100', null)), 'a turn is kept');
-  assert.equal(canvasStillFill('position:absolute;inset:0', '', null), ';left:0;top:0;width:100%;height:100%');
+  assert.equal(canvasStillFill('position:absolute;inset:0', '', null), ';left:0;top:0;width:100%;height:100%;max-width:none;max-height:none');
   assert.equal(canvasStillFill('position:absolute', '0,0,100,100', '{"x":1}'), '');
   assert.equal(canvasStillFill('position:relative', '0,0,100,100', null), '');
   console.log('canvas still centred: ok');

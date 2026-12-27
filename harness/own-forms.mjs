@@ -145,7 +145,14 @@ function parse(toks) {
 // 2026-12-22) got 0.5208vw for 0.5208333vw, a root size of 15.4995px for 15.5px, a few boxes a pixel shorter, a page
 // 4px shorter over 14,000, and 2.8% of it "looked different"; at six the 1920-wide window, where the size is a whole
 // 18px, still came out a hair under and 3px shorter. Lengths in px keep four: nothing multiplies them.
-const fmt = (c, u) => String(+c.toFixed(u && u !== 'px' ? 10 : 4)).replace(/^(-?)0\./, '$10.');
+// "As much as there can be" (calc(infinity * 1px), how Tailwind 4 writes every fully round corner) comes out as the
+// largest length or number the browsers keep: written as a number it read "Infinitypx", which no browser takes, and the
+// dots, pills and round buttons of SoccerMaxx, Hikeep and The Essential stood square (Shopify working set, 2026-12-26).
+const fmt = (c, u) => {
+  if (Number.isNaN(c)) throw new Unreadable('not a number');
+  if (!Number.isFinite(c)) return (c < 0 ? '-' : '') + (u ? '33554400' : '2147483647');
+  return String(+c.toFixed(u && u !== 'px' ? 10 : 4)).replace(/^(-?)0\./, '$10.');
+};
 function terms(a) {
   const ts = [...a.lin].filter(([u, c]) => Math.abs(c) > (u === 'px' ? 5e-5 : 5e-11));
   ts.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0]));
@@ -226,6 +233,10 @@ export function sampleMotions({ names, sizes, steps, prefix }) {
   const probes = sizes.map((z) => {
     const d = document.createElement('div');
     d.style.cssText = `position:fixed;left:0;top:0;width:${z}px;height:${z}px;visibility:hidden;pointer-events:none;font-size:16px`;
+    // The page may hide every empty box (div:empty{display:none}, as Shopify's Dawn themes do), and a box that is not
+    // drawn plays nothing: every motion read as standing still, ours matched it, and the copy's motions were written
+    // out flat (Glacier's swaying decorations, 2026-12-25).
+    d.style.setProperty('display', 'block', 'important');
     document.body.appendChild(d); return d;
   });
   const out = {};
@@ -274,6 +285,10 @@ export function sampleOwn({ jobs, sizes }) {
   const probes = sizes.map((z) => {
     const d = document.createElement('div');
     d.style.cssText = `position:fixed;left:0;top:0;width:${z}px;height:${z}px;visibility:hidden;pointer-events:none;font-size:16px`;
+    // The page may hide every empty box (div:empty{display:none}, as Shopify's Dawn themes do), and a box that is not
+    // drawn plays nothing: every motion read as standing still, ours matched it, and the copy's motions were written
+    // out flat (Glacier's swaying decorations, 2026-12-25).
+    d.style.setProperty('display', 'block', 'important');
     document.body.appendChild(d); return d;
   });
   try {

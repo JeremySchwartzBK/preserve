@@ -40,7 +40,7 @@ assert.ok(note.l <= 14 && note.b <= 900 - 8 && note.b >= 900 - 20, 'the note has
 assert.equal(await desk.locator('.pt-card .pt-cbar').count(), 1, 'the note and the Tour controls are one card');
 assert.ok(!(await desk.locator('.pt-ctl').isVisible()) && !(await desk.locator('.pt-pill:not(.pt-ctl)').isVisible()), 'so no separate bar or pill shows the title and count again');
 assert.equal(await desk.locator('.pt-card .pt-x').count(), 0, 'no close button: a click outside closes it');
-assert.match(await desk.locator('.pt-cbar').textContent(), /1 of 2/, 'the count along the foot of the note');
+assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '1', 'the stop number sits in the title, no N of M (Jeremy, 2026-12-24)');
 assert.equal(await desk.locator('.pt-cbar [aria-label=Back]').isDisabled(), true, 'with no Back on the first stop');
 const before = note.h;
 await desk.getByText('Read more').click(); await desk.waitForTimeout(300);
@@ -48,7 +48,7 @@ assert.ok((await box(desk, '.pt-card')).h > before + 40, 'Read more opens the wh
 assert.ok(!meets(await box(desk, '.pt-card'), title), 'and the longer note still keeps off the stop');
 await desk.locator('.pt-next').click(); await desk.waitForTimeout(1200);
 assert.equal(await desk.locator('.pt-stop.pt-fits').count(), 1, 'a note that fits in three lines has no Read more');
-assert.match(await desk.locator('.pt-cbar').textContent(), /2 of 2/, 'the next stop');
+assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '2', 'the stop number sits in the title, no N of M (Jeremy, 2026-12-24)');
 assert.ok(!(await desk.locator('.pt-cbar [aria-label=Back]').isDisabled()) && await desk.locator('.pt-cbar .pt-next').isDisabled(), 'Back on later stops; nothing after the last with no Team (✕ ends the Tour)');
 await desk.mouse.click(1400, 880); await desk.waitForTimeout(300);
 assert.equal(await desk.locator('.pt-card').count(), 0, 'a click outside closes the note');

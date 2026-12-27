@@ -539,7 +539,9 @@ for family in sorted({v['family'] for v in result['fonts'].values()} | {r['alt']
     if not result['licenses'][family]:
         # The license text normally comes from Google's font repository; failing that, the font's own copyright and
         # license lines, which name the license and where to read it.
-        any_file = next(v['file'] for v in result['fonts'].values() if v['family'] == family)
+        # A family that is only someone's substitute is not among the copy's own fonts: its file is on its record. (With
+        # the repository out of reach this line stopped the whole step, and one test with it, 2026-12-25.)
+        any_file = next((v['file'] for v in result['fonts'].values() if v['family'] == family), None) or next(r['alt']['file'] for r in result['record'] if r.get('alt') and r['alt']['family'] == family)
         n = TTFont(os.path.join(OUT, any_file))['name']
         result['licenses'][family] = {'kind': 'name-table', 'text': '\n'.join(x for x in (n.getDebugName(0), n.getDebugName(13), n.getDebugName(14)) if x)}
 

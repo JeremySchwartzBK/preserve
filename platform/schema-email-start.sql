@@ -257,6 +257,8 @@ end $$;
 -- Ready emails to send: a new Preserve that has reached review for the first time, not with our team, made after the
 -- ready email was turned on. email is the owner's, or the guest studio's address (needs_account: make the account
 -- first, so the link can sign them in).
+-- (schema-ready-batch.sql replaces it, with other columns: dropped first so this file can run again.)
+drop function if exists ready_email_outbox();
 create or replace function ready_email_outbox() returns table (copy_id text, email text, person_name text, title text, url text, pages int, needs_account boolean)
 language sql stable security definer set search_path = public as $$
   select c.id, coalesce(p.email, s.pending_email), p.name, c.title, c.source_url, coalesce(c.page_count, 1), p.id is null

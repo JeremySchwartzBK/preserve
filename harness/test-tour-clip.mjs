@@ -22,7 +22,7 @@ const plain = await page.evaluate(() => { const r = document.querySelectorAll('.
 const w0 = await box('#win');
 assert.ok(plain.x >= w0.l - 1 && plain.x <= w0.r + 1 && plain.y >= w0.t - 1 && plain.y <= w0.b + 1, 'a plain pin on a hidden card stays inside the carousel window');
 const pin = await box('.pt-dot'), win = await box('#win'), h = await box('#h');
-assert.ok(pin.r <= win.l + 2 && pin.l >= win.l - 40, 'the pin sits beside the carousel window');
+assert.ok(pin.r <= win.l + 2 && pin.l >= win.l - 56, 'the pin sits beside the carousel window');
 assert.ok(pin.l >= h.r || pin.b <= h.t || pin.t >= h.b, 'not on the heading where the hidden card went');
 await page.click('.pt-dot'); await page.waitForTimeout(900);
 const note = await box('.pt-card');

@@ -89,7 +89,22 @@ const IGNORE_ATTR = new Set(['style', 'startoffset', 'stroke-dashoffset', 'data-
 // formulas and @keyframes are carried over as written (renamed), as before 2026-10-20.
 const OWN_FORMS = process.env.PRESERVE_OWN_FORMS !== '0';
 const MATH = {};
-const val = (k, v) => (OWN_FORMS ? mathForm(k, v, MATH) : v);
+const PAIRS = new Map();   // every formula we rewrote: "property:ours" -> [property, ours, the site's]
+const val = (k, v) => { if (!OWN_FORMS) return v; const w = mathForm(k, v, MATH); if (w !== null && w !== v) PAIRS.set(`${k}:${w}`, [k, w, v]); return w; };
+// A formula in our form that the browser refuses, where it takes the site's own, goes back to the site's. A value the
+// browser refuses is dropped without a word: "Infinitypx" left every fully round corner of three stores square, and
+// the check, which looks for differences bigger than a dot or a pill, called two of them ready (Shopify working set,
+// 2026-12-26). PRESERVE_OFF=ownCssRefused
+export async function keepAccepted(page, css, pairs = PAIRS, report = {}) {
+  if (!pairs.size || ruleOff('ownCssRefused')) return css;
+  const bad = await page.evaluate((L) => L.filter(([k, w, v]) => !CSS.supports(k, w) && CSS.supports(k, v)), [...pairs.values()]).catch(() => []);
+  for (const [k, w, v] of bad) {
+    const parts = css.split(`${k}:${w}`);
+    css = parts.reduce((t, x, i) => t + (/^\s*([;}!]|$)/.test(x) && /(^|[;{\s])$/.test(parts[i - 1] || '') ? `${k}:${v}` : `${k}:${w}`) + x);
+  }
+  if (bad.length) report.refused = bad.slice(0, 20).map(([k, w, v]) => `${k}: ${w} (kept ${v})`);
+  return css;
+}
 const ser = (d) => d.map(([k, v, im]) => { const w = val(k, v); return w === null ? null : `${k}:${w}${im ? '!important' : ''}`; }).filter(Boolean).join(';');
 // A style attribute with its formulas in our own form.
 const serStyle = (t) => t.split(';').map((x) => { const i = x.indexOf(':'); if (i < 0) return x; const w = val(x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim()); return w === null ? null : `${x.slice(0, i).trim()}:${w}`; }).filter((x) => x !== null && x.trim()).join(';');
@@ -126,9 +141,21 @@ function covers(a, b) {
   const m = /^border-(width|style|color)$/.exec(a); if (m) return new RegExp(`^border-(top|right|bottom|left|block|inline)(-start|-end)?-${m[1]}$`).test(b);
   if (a === 'border-radius') return /^border-.+-radius$/.test(b);
   if (a === 'inset') return SIDES.test(b);
+  if (LOGICAL[a] && !ruleOff('logicalCovers') && LOGICAL[a].some((x) => b === x || b.startsWith(x + '-'))) return true;
   return (ALSO_SETS[a] || []).includes(b);
 }
 // Shorthands whose longhands don't start with their name.
+// (The block and inline shorthands also set the sides: "padding-block" resets padding-top and padding-bottom. A hero
+// with padding-block at every width, padding-top and padding-bottom written after it, and another padding-block under
+// 1150 px wide: our width rule wrote the changed shorthand alone, the two sides the site keeps at every width were
+// lost under it, and the section stood 41 px taller than live at 1024 (datagoat.io, Webflow held-back set,
+// 2026-12-25: own-stylesheet-mismatch 15%). Pages written top to bottom, as nearly all are. PRESERVE_OFF=logicalCovers)
+const LOGICAL = {
+  'padding-block': ['padding-top', 'padding-bottom'], 'padding-inline': ['padding-left', 'padding-right'],
+  'margin-block': ['margin-top', 'margin-bottom'], 'margin-inline': ['margin-left', 'margin-right'],
+  'inset-block': ['top', 'bottom'], 'inset-inline': ['left', 'right'],
+  'border-block': ['border-top', 'border-bottom'], 'border-inline': ['border-left', 'border-right'],
+};
 const ALSO_SETS = {
   gap: ['row-gap', 'column-gap'], 'grid-gap': ['row-gap', 'column-gap', 'grid-row-gap', 'grid-column-gap'], 'flex-flow': ['flex-direction', 'flex-wrap'],
   'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
@@ -142,15 +169,20 @@ function diffDecls(a = [], z = []) {
   // column-gap: 40px from 1150 px up), takes the shorthand's value again: reverting it would wipe that out, and
   // Element Matcha's menu links ran together under 1150 px wide (first Shopify round, 2026-12-09). The shorthand is
   // written again, and the longhands the new state keeps under it after it.
-  const again = new Set();
+  // Where that longhand was !important at rest, the shorthand written again has to be too, or the rest rule's
+  // longhand still wins over it; and so do the longhands the new state keeps under it, written after it. A sale
+  // label with margin:0 at every width and margin-top:-3px !important from 370 px up kept the -3 px under 370: our
+  // width rule said margin:0 without the mark (Yellowbox, every copy held by 5.5% of the page at 360; Shopify round
+  // 5, 2026-12-26). PRESERVE_OFF=againImportant
+  const again = new Set(), strong = new Set();
   for (const [k, y] of am) if (!zm.has(k)) {
     const sh = [...zm.keys()].filter((s) => covers(s, k));
-    if (sh.length) { for (const s of sh) again.add(s); continue; }
+    if (sh.length) { for (const s of sh) { again.add(s); if (y[2] && !ruleOff('againImportant')) strong.add(s); } continue; }
     out.push([k, 'revert', y[2]]), put.push(k);
   }
   for (const [k, x] of zm) {
-    const y = am.get(k);
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2])]), put.push(k);
+    const y = am.get(k), under = strong.size > 0 && [...strong].some((p) => covers(p, k));
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
   }
   return out;
 }
@@ -165,6 +197,27 @@ function diffAll(rest, now, only) {
   }
   return out;
 }
+
+// A picture's address held in a custom property that a stylesheet FILE declares ("[data-swatch=tan]{--swatch-image:
+// url(x.png)}", the file sitting in a/ beside x.png) and that a rule in the PAGE's own <style> uses: the browser looks
+// it up from the page's folder, not the file's, and does not find it. Read that way, the look we wrote for the part
+// named a picture that is not there (url(x.png) in our stylesheet, which sits in the page): Yellowbox's colour
+// swatches were empty circles at the widths where the file's rule wins, 5.5% of the page at 360 on three copies
+// running, and 47 addresses in its stylesheet led nowhere (Shopify working set, 2026-12-25). While looks are read and
+// while the two photos are taken, such an address in a stylesheet file is written whole, so it is found from
+// wherever it is used and our stylesheet names the file where it is. Not Squarespace until a site check there.
+// PRESERVE_OFF=ownCssVarUrlsFile
+const wholeVarUrls = async (ctx) => {
+  if (!otherPlatform() || ruleOff('ownCssVarUrlsFile')) return;
+  await ctx.route(/\.css(\?|$)/, async (route) => {
+    try {
+      const res = await route.fetch(); const at = route.request().url();
+      const body = (await res.text()).replace(/(--[\w-]+\s*:\s*url\(\s*["']?)([^)"'\s]+)/g, (m, a, u) => (/^(data:|blob:|#|[a-z][\w+.-]*:|\/\/)/i.test(u) ? m : `${a}${new URL(u, at).href}`));
+      await route.fulfill({ response: res, body });
+    } catch { await route.continue().catch(() => {}); }
+  });
+};
+
 
 // Text the site's code split into lines, set back by the build to how the page was sent for the kept code to split
 // again (build.mjs splitText): the page is opened once, and a text nobody has split by the time it has settled gets
@@ -182,6 +235,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   try {
     const ctx = await browser.newContext({ ...PROFILES[layout].context });
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await wholeVarUrls(ctx);
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
     await stayPut(page);
@@ -218,41 +272,69 @@ const LINE_CLASS = /(^|[\s_-])line(s|\d+)?([\s_-]|$)/i;
 const INLINE_IN_LINE = new Set(['span', 'div', 'a', 'em', 'strong', 'b', 'i', 'u', 'mark', 'small', 'sup', 'sub', 'br', 'wbr', 'code', 'abbr']);
 export const RELINE_SCRIPT = `<script id="preserve-reline">(function(){
 if(window.__pvNoReline)return;
+// A mark that touches the word before it (\"Asia\" in a link, then a comma) stays touching: window.__pvRelineGaps = as before.
+var NG=!!window.__pvRelineGaps;
 var LN=/(^|[\\s_-])line(s|\\d+)?([\\s_-]|$)/i;
 function cn(e){var c=e.className;return String(c&&c.baseVal!=null?c.baseVal:c||'')}
 function ownText(e){for(var n=e.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&n.nodeValue.trim())return true;return false}
 function leaf(b){while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0])))b=b.children[0];return b}
-function boxes(p){return [].slice.call(p.children)}
+function boxes(p){return [].filter.call(p.children,function(b){return !b.hasAttribute('data-pv-lines-x')})}
 function chain(b){var l=[b];while(b.children.length===1&&!ownText(b)&&LN.test(cn(b.children[0]))){b=b.children[0];l.push(b)}return l}
-function units(p){var per=[],u=[],at=[];boxes(p).forEach(function(b){var k=0;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);k++}});per.push(k)});return{u:u,per:per,at:at}}
+function units(p){var per=[],u=[],at=[],gl=[];boxes(p).forEach(function(b){var k=0,pv=null;[].forEach.call(leaf(b).childNodes,function(n){if(n.nodeType===3){var re=/\\S+/g,m;while((m=re.exec(n.nodeValue))){u.push(m[0]);at.push([n,m.index,m.index+m[0].length]);gl.push(!NG&&k>0&&m.index===0&&!!pv&&pv.nodeType===1);k++}}else if(n.nodeType===1&&n.tagName!=='BR'){u.push(n);at.push(n);gl.push(!NG&&k>0&&!!pv&&pv.nodeType===3&&/\\S$/.test(pv.nodeValue));k++}pv=n.nodeType===1&&n.tagName==='BR'?null:n});per.push(k)});return{u:u,per:per,at:at,gl:gl}}
 // Where the words break when nothing holds them in lines: the line boxes are laid out as plain running text for a
 // moment, in the text's own place (so its width is whatever the page gives it there), and each word's line is read.
 function breaks(p,x){var B=boxes(p),was=[],sp=[];
 B.forEach(function(b,i){chain(b).forEach(function(e){was.push([e,e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);e.style.setProperty('display','inline','important')});if(i){var t=document.createTextNode(' ');p.insertBefore(t,b);sp.push(t)}});
 var g=[],last=null,r=document.createRange();
-try{x.at.forEach(function(a){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
-var m=(q.top+q.bottom)/2;if(last===null||Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2)){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
+try{x.at.forEach(function(a,i){var q;if(a.nodeType===1)q=a.getBoundingClientRect();else{r.setStart(a[0],a[1]);r.setEnd(a[0],a[2]);q=r.getClientRects()[0]||r.getBoundingClientRect()}
+var m=(q.top+q.bottom)/2;if(last===null||(!x.gl[i]&&Math.abs(m-last)>Math.max(3,(q.bottom-q.top)/2))){g.push(0);last=m}g[g.length-1]++})}catch(e){g=null}
 sp.forEach(function(t){t.remove()});was.forEach(function(w){if(w[1])w[0].style.setProperty('display',w[1],w[2]);else w[0].style.removeProperty('display')});return g}
-function lay(p){if(!p.offsetWidth)return;var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
+function lay(p){if(!p.offsetWidth)return;[].forEach.call(p.children,function(b){if(b.hasAttribute('data-pv-lines-x'))b.style.setProperty('display','none','important')});var x=units(p),u=x.u;if(!u.length)return;var g=breaks(p,x);if(!g||!g.length)return;
 if(g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]}))return;
 var B=boxes(p);while(B.length<g.length){var c=B[B.length-1].cloneNode(true);c.removeAttribute('id');c.removeAttribute('data-pv-at');[].forEach.call(c.querySelectorAll('[id],[data-pv-at]'),function(e){e.removeAttribute('id');e.removeAttribute('data-pv-at')});p.appendChild(c);B.push(c)}
 while(B.length>g.length)B.pop().remove();
 var k=0;B.forEach(function(b,i){var l=leaf(b);while(l.firstChild)l.removeChild(l.firstChild);var t='';
-for(var j=0;j<g[i];j++,k++){var y=u[k];if(typeof y==='string')t+=(t?' ':'')+y;else{if(t){l.appendChild(document.createTextNode(t+' '));t=''}else if(l.firstChild)l.appendChild(document.createTextNode(' '));l.appendChild(y)}}
-if(t)l.appendChild(document.createTextNode((l.firstChild?' ':'')+t))});p.__pvRelined=1}
+for(var j=0;j<g[i];j++,k++){var y=u[k],s=j&&!x.gl[k]?' ':'';if(typeof y==='string')t+=s+y;else{if(t||s){l.appendChild(document.createTextNode(t+s));t=''}l.appendChild(y)}}
+if(t)l.appendChild(document.createTextNode(t))});p.__pvRelined=1}
 var P=[].slice.call(document.querySelectorAll('[data-pv-lines]'));if(!P.length)return;
-function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
+// For the build (own-css.mjs relineVerify), at the width the copy was made at: does laying a text out again give back its saved lines?
+window.__pvRelineCheck=function(){return P.map(function(p){try{if(!p.offsetWidth)return true;var x=units(p);if(!x.u.length)return true;var g=breaks(p,x);return !!g&&g.length===x.per.length&&g.every(function(n,i){return n===x.per[i]})}catch(e){return true}})};
+function run(){var cw=document.documentElement.clientWidth;P.forEach(function(p){if(!p.hasAttribute('data-pv-lines'))return;var w0=+p.getAttribute('data-pv-lines')||0;if(!p.__pvRelined&&w0&&Math.abs(cw-w0)<=20)return;try{lay(p)}catch(e){}})}
 run();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(run);
 var tm,lw=innerWidth;addEventListener('resize',function(){if(innerWidth===lw)return;lw=innerWidth;clearTimeout(tm);tm=setTimeout(run,120)});
 })();</script>`;
 // -> how many texts were marked; the script is put in once, ahead of the copy's entrance player where there is one.
+// A text whose lines the owner broke by hand is left as saved: a list written one item a line ("3 product categories /
+// 300+ ingredients available / FSSC 22000 ...", hubcycle.com, held-back set 2026-12-25: laid out again it ran
+// together as one paragraph, 12 to 14% different at other widths). The splitting code leaves the whole text on the
+// part as its spoken name, and there a line the owner ended has no space after it ("categories300+"), where a
+// line the window ended has one. PRESERVE_OFF=relineForced
+export function forcedBreak(label, lines) {
+  if (!label || lines.length < 2) return false;
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const a = (lines[i].trim().split(/\s+/).pop() || ''), b = (lines[i + 1].trim().split(/\s+/)[0] || '');
+    if (!a || !b) continue;
+    if (label.includes(a + b) && !new RegExp(esc(a) + '\\s+' + esc(b)).test(label)) return true;
+  }
+  return false;
+}
 export function relineMark($, width) {
   if (ruleOff('reline')) return 0;
   let n = 0;
   const isLine = (el) => el.type === 'tag' && /^(span|div)$/.test(el.name) && LINE_CLASS.test($(el).attr('class') || '') && $(el).text().trim();
+  // A line box that does not show at the width the copy was made at is not one of the text's lines: a line the site
+  // made when the window was narrower, kept for those widths ("... processing and trading. / trading.", Gylden
+  // Resources' heading under 1072 wide), or another state's text kept hidden beside the lines ("been missing.The
+  // certified s", hubcycle.com's phone heading, its words laid into the lines that show). It is named
+  // (data-pv-lines-x) and the script keeps it hidden and out of the count. PRESERVE_OFF=relineExtras
+  const band = (k) => { const b = $(k).attr('data-pv-wband'); if (b == null) return 0; const [lo, hi] = b.split(',').map(Number); return width < (lo || 0) || (hi && width > hi) ? 1 : 2; };
+  const extra = (k) => !ruleOff('relineExtras') && (band(k) === 1 || $(k).attr('data-pv-hide') != null || /display:\s*none/i.test($(k).attr('style') || ''));
   $('body *').each((_, el) => {
     const e = $(el); if (e.attr('data-pv-lines') != null) return;
-    const kids = e.children().toArray(); if (!kids.length || !kids.every(isLine)) return;
+    const all = e.children().toArray(); if (!all.length || !all.every(isLine)) return;
+    const kids = all.filter((k) => !extra(k)); if (!kids.length) return;
+    if (!ruleOff('relineExtras') && kids.some((k) => band(k) === 2)) return;   // a line that shows only around this width: the site's own lines differ by width in ways we have part of
     // One line alone only where its name also says it is split text ("gsap_split_line", "split-line"): a single box
     // with "line" in its name is too often something else (a reviews add-on's "line-shortener", an icon).
     if (kids.length === 1 && !/split/i.test($(kids[0]).attr('class') || '')) return;
@@ -261,7 +343,9 @@ export function relineMark($, width) {
     // Words only: nothing in a line that is laid out as its own block, no pictures, no controls.
     if (kids.some((k) => $(k).find('*').toArray().some((d) => !INLINE_IN_LINE.has(d.name)))) return;
     if (e.closest('[data-pv-lines],[data-pv-split],[data-pv-swiper],[data-pv-gal]').length) return;
+    if (!ruleOff('relineForced') && forcedBreak(e.attr('aria-label'), kids.map((k) => $(k).text()))) return;
     e.attr('data-pv-lines', String(width)); n++;
+    for (const k of all) if (extra(k)) $(k).attr('data-pv-lines-x', '');
   });
   if (n && !$('#preserve-reline').length) { const rv = $('#preserve-reveal'); if (rv.length) rv.first().before(RELINE_SCRIPT); else $('body').append(RELINE_SCRIPT); }
   return n;
@@ -274,12 +358,45 @@ export function relineFile(file, layout, report) {
   return n;
 }
 
+// Only a text that comes out as saved when laid out again at the width the copy was made at is laid out again at
+// other widths. Lines the owner ended by hand with a space before the break ("More competitive. More resilient. /
+// More sustainable.", hubcycle.com) look like lines the window ended; laid out again they ran on ("... More
+// resilient. More / sustainable."), which the live page never shows. The marked page is opened at that width and
+// each marked text is asked; a text that would change loses its mark and stands as saved. PRESERVE_OFF=relineVerify
+export async function relineVerify(url, file, layout) {
+  if (ruleOff('reline') || ruleOff('relineVerify') || !fs.existsSync(file)) return 0;
+  if (!/data-pv-lines=/.test(fs.readFileSync(file, 'utf8'))) return 0;
+  const browser = await launch();
+  let ok = null;
+  try {
+    const ctx = await browser.newContext({ ...PROFILES[layout].context, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    // As in the photos (shots): the owner's own code off, where the page comes from our server.
+    if (/^http/.test(url)) await ctx.route(/\.html(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '') });
+    });
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready);
+    await sleep(400);
+    ok = await page.evaluate(() => (window.__pvRelineCheck ? window.__pvRelineCheck() : null));
+    if (process.env.PV_DEBUG_RELINE) console.error('relineVerify', layout, JSON.stringify(await page.evaluate((ok) => [...document.querySelectorAll('[data-pv-lines]')].map((p, i) => [ok && ok[i], p.tagName, Math.round(p.getBoundingClientRect().width), getComputedStyle(p).fontFamily.slice(0, 24), [...p.children].map((c) => c.textContent.trim().slice(0, 40) + '|' + Math.round(c.getBoundingClientRect().width) + 'x' + Math.round(c.getBoundingClientRect().height))]), ok)).slice(0, 3000));
+  } catch { ok = null; } finally { await browser.close(); }
+  if (!ok || ok.every(Boolean)) return 0;
+  const $ = cheerio.load(fs.readFileSync(file, 'utf8')); const P = $('[data-pv-lines]').toArray();
+  if (P.length !== ok.length) return 0;
+  let n = 0; P.forEach((el, i) => { if (!ok[i]) { $(el).removeAttr('data-pv-lines'); $(el).children('[data-pv-lines-x]').removeAttr('data-pv-lines-x'); n++; } });
+  if (n) fs.writeFileSync(file, $.html());
+  return n;
+}
+
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
+  PAIRS.clear();
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
-  relineFile(file, layout, report);
+  if (relineFile(file, layout, report)) { const un = await relineVerify(`${base}/${layout}.html`, file, layout); if (un) { report.relined -= un; report.relineLeft = un; } }
   const src = fs.readFileSync(file, 'utf8');
   const $m = cheerio.load(src);
   const els = elements($m);
@@ -295,6 +412,7 @@ async function layoutCss(base, stage, layout, report) {
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
     await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await wholeVarUrls(ctx);
     // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
     // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read
     // with the name already on another word than the saved page marks, and the rules written for one class switched
@@ -311,9 +429,12 @@ async function layoutCss(base, stage, layout, report) {
     // tiles: the copies carry a class of their own that hides them for visitors who ask for less motion, and our
     // stylesheet hid every tile for those visitors; the two photos that judge our stylesheet are taken that way,
     // the page came out 288px shorter and a copy that was right otherwise was held (Webflow clean test, 2026-12-23).
-    // Copies now come without the number, like any part the code builds. Not Squarespace until a site check.
+    // Copies now come without the number, like any part the code builds.
+    // On every platform since 2026-12-25: a Squarespace site's own carousel (Swiper in a code block) builds its loop
+    // copies the same way, and the cards beside the middle one lost their own layer and shadow rules to their copies'
+    // (gap row 294). PRESERVE_OFF=pzNotCopiedAll puts Squarespace back as it was.
     // PRESERVE_OFF=pzNotCopied
-    if (otherPlatform() && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
+    if ((otherPlatform() || !ruleOff('pzNotCopiedAll')) && !ruleOff('pzNotCopied')) await ctx.addInitScript(() => {
       const strip = (n) => { try { if (n && n.nodeType === 1) { n.removeAttribute('data-pz'); for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } else if (n && n.nodeType === 11) for (const e of n.querySelectorAll('[data-pz]')) e.removeAttribute('data-pz'); } catch {} return n; };
       const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
       const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
@@ -331,6 +452,12 @@ async function layoutCss(base, stage, layout, report) {
     const IN = { preFade: 'fadeIn', preSlide: 'slideIn', preScale: 'scaleIn', preClip: 'clipIn', preFlex: 'flexIn' };
     await page.evaluate((IN) => { for (const k in IN) document.querySelectorAll('.' + k).forEach((e) => e.classList.add(IN[k])); }, IN);
     if (ruleOff('exactNumbers')) await page.evaluate(() => { window.__ocNoExact = true; });
+    // PRESERVE_OFF=deviceWidthSwitch
+    if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
+    // PRESERVE_OFF=sidesOverLogical (see cascade in the engine)
+    if (otherPlatform() && !ruleOff('sidesOverLogical')) await page.evaluate(() => { window.__ocSidesOver = true; });
+    // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
+    if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });
     // An element the owner's code has already replaced with a new one of its own (Fondation Rilke's quote: the code
     // writes the quote's span again, so the saved span was gone and the new one, which visitors see, carried no mark and
@@ -368,10 +495,11 @@ async function layoutCss(base, stage, layout, report) {
     // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
     // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
     // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
-    const [rest, liveCls] = await page.evaluate((ids) => {
-      const r = window.__oc.capture(), c = {};
+    const [rest, liveCls, restVars] = await page.evaluate((ids) => {
+      const r = window.__oc.capture(), c = {}, v = {};
+      try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) v[b.n] = (b.o === 'b' ? document.body : document.documentElement).style.getPropertyValue(b.n); } catch { /* none measured */ }
       for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
-      return [r, c];
+      return [r, c, v];
     }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
     for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
@@ -578,6 +706,28 @@ async function layoutCss(base, stage, layout, report) {
       s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
       return list.slice(0, 40);
     }));
+    // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
+    // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
+    // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
+    // Aruwant's page starts under its header, margin -104px, and one step of its slideshow said -83.7px, the step its
+    // phone page opens on, so everything sat 20 px too low (Shopify working set, 2026-12-26). While steps are read the
+    // variables keep the values the page at rest was read with; not where the measured part holds the slideshow or
+    // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
+    // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
+    // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
+    const holdVars = async (gi) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
+      // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
+      // would stand in the reading.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+      if (ruleOff('stepVarsHeld')) return;
+      const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
+        const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
+        for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
+          if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
+          const t = b.o === 'b' ? document.body : document.documentElement;
+          if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
+        return n; }, [gi, restVars]);
+      if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
     // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ
@@ -591,7 +741,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const i of gals[gi]) {
         await startObs(); await show(gi, i);
         const ch = await endObs();
-        if (Object.keys(ch).length) runs.push({ i, ch, d: diffAll(rest, await capture()) });
+        if (Object.keys(ch).length) runs.push({ i, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
         await putBack(gi, ch);
       }
       // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
@@ -600,7 +750,7 @@ async function layoutCss(base, stage, layout, report) {
         for (let k = 0; k < Math.min(tn, 12); k++) {
           await startObs(); await page.evaluate(([gi, k]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShowT(k), [gi, k]);
           const ch = await endObs();
-          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: diffAll(rest, await capture()) });
+          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
           await putBack(gi, ch);
         } }
       if (!runs.length) continue;
@@ -688,7 +838,7 @@ async function layoutCss(base, stage, layout, report) {
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate(([C, NO_PLAIN_KIND]) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP]) => {
           const out = new Set();
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
@@ -713,9 +863,29 @@ async function layoutCss(base, stage, layout, report) {
               let n = 0; for (const t of twins) { const xs = t.querySelectorAll(sel); if (xs.length !== 1) continue; if (xs[0].hasAttribute('data-pz')) { out.add(+xs[0].getAttribute('data-pz')); n++; } }
               if (n) break;
             }
+            // And further up, by place: a list of courses keeps each trigger link four boxes inside its item (item >
+            // content > excerpt > paragraph > link) with another link in the paragraph beside it. The look above
+            // stopped at that neighbour, so only the course lit when the page was saved had its look written, and
+            // the section's background colour, which the site's stylesheet sets by the lit link, never changed in
+            // the copy when another course was pressed (Jeremy's review of spot check 4, 2026-12-24, gap row 288).
+            // Up to six boxes up, the part in the same place (the nth of its tag at each step) of each box of the
+            // same tag beside its own, until a level gives two or more. PRESERVE_OFF=ownerTwinsDeep
+            if (TWINS_DEEP) {
+              const nth = (x) => { let k = 1; for (let y = x.previousElementSibling; y; y = y.previousElementSibling) if (y.tagName === x.tagName) k++; return x.tagName.toLowerCase() + ':nth-of-type(' + k + ')'; };
+              const place = [];
+              for (let b = e, up = 0; b.parentElement && b !== document.body && up < 6; b = b.parentElement, up++) {
+                place.unshift(nth(b));
+                if (up === 0) continue;
+                const twins = [...b.parentElement.children].filter((x) => x !== b && x.tagName === b.tagName);
+                if (twins.length < 2) continue;
+                const sel = ':scope > ' + place.slice(1).join(' > ');
+                let n = 0; for (const t of twins.slice(0, 16)) { const x = t.querySelector(sel); if (x && x.tagName === e.tagName && x.hasAttribute('data-pz') && !x.classList.contains(C)) { out.add(+x.getAttribute('data-pz')); n++; } }
+                if (n >= 2) break;
+              }
+            }
           }
           return [...out].slice(0, 40);
-        }, [C, ruleOff('plainKind')]);
+        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);
@@ -782,6 +952,7 @@ async function layoutCss(base, stage, layout, report) {
         await sleep(60);
         const ch = await endObs();
         if (Object.keys(ch).length) {
+          await holdVars(null);
           const d = diffAll(rest, await capture());
           const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
           for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
@@ -1050,6 +1221,7 @@ async function layoutCss(base, stage, layout, report) {
     const loadable = (f) => [...f.matchAll(/url\(\s*["']?([^"')]+)/g)].some((m) => m[1].startsWith('data:') || (m[1].startsWith(base + '/') && fs.existsSync(path.join(stage, decodeURIComponent(m[1].slice(base.length + 1).split(/[?#]/)[0])))));
     report.fontFacesDropped = fontFaces.filter((f) => !loadable(f)).length;
     css = fontFaces.filter(loadable).join('\n') + '\n' + kfCss + css;
+    { const blank = await browser.newPage(); css = await keepAccepted(blank, css, PAIRS, report); await blank.close().catch(() => {}); }
     // Addresses: everything the stylesheet points at sits beside the page.
     css = css.split(base + '/').join('');
     css = iconFont(css, stage, report);
@@ -1182,6 +1354,7 @@ export async function shots(base, layout, name) {
     // parts when the page opens would build them again here, and those new parts carry none of our stylesheet's classes,
     // so the two photos would differ over parts no visitor sees (Samuel Sparrow's phone-menu links, which the copy keeps
     // and steady.mjs then freezes; 58-site re-run 2026-11-28). steady.mjs looks after code that builds parts.
+    await wholeVarUrls(ctx);
     await ctx.route(/\.html(\?|$)/, async (route) => {
       const res = await route.fetch();
       let body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
@@ -1284,7 +1457,21 @@ export function pctDiff(a, b, masks = []) {
     const k = m.vw ? A.width / m.vw : 1, x0 = Math.max(0, Math.floor(m.x * k)), x1 = Math.min(w, Math.ceil((m.x + m.w) * k)), y0 = Math.max(0, Math.floor(m.y * k)), y1 = Math.min(h, Math.ceil((m.y + m.h) * k));
     for (let y = y0; y < y1; y++) { ca.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); cb.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); }
   }
-  return +(100 * pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 }) / (w * h)).toFixed(2);
+  const whole = pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 });
+  if (!whole || !otherPlatform() || ruleOff('onePixelShift')) return +(100 * whole / (w * h)).toFixed(2);
+  // A strip of the page that stands one line of pixels higher or lower is the same strip: heights that end in part
+  // of a pixel add up a hair differently and the browser rounds the other way. Little Big Bikes' four blog photos,
+  // one pixel up, read as 1.28% of the page different and held the copy (Shopify working set, 2026-12-26). Each strip
+  // of 40 lines is therefore also compared one line up and one down, and the closest counts. A part that moved by
+  // more, or changed, still differs.
+  const S = 40; let n = 0;
+  const at = (I, y, k) => I.data.subarray(y * w * 4, (y + k) * w * 4);
+  for (let y = 0; y < h; y += S) {
+    const k = Math.min(S, h - y); let best = pixelmatch(at(ca, y, k), at(cb, y, k), null, w, k, { threshold: 0.1 });
+    for (const d of [-1, 1]) if (best && y + d >= 0 && y + d + k <= h) best = Math.min(best, pixelmatch(at(ca, y, k), at(cb, y + d, k), null, w, k, { threshold: 0.1 }));
+    n += best;
+  }
+  return +(100 * Math.min(n, whole) / (w * h)).toFixed(2);
 }
 
 export async function ownCss(stage) {
@@ -1297,6 +1484,17 @@ export async function ownCss(stage) {
       const r = report.layouts[layout] = {};
       const orig = path.join(stage, `.orig-${layout}.html`);
       fs.copyFileSync(path.join(stage, `${layout}.html`), orig);
+      // Text that is already in lines in the first photo is laid out again there as it will be in the copy: the two
+      // photos then differ by the stylesheet alone (hubcycle.com's phone page read 9% different at 360 for a
+      // paragraph the copy lays out as the live page does and the first photo showed as saved).
+      // And text the build set back to how the page was sent, which nothing in the copy splits again, has its saved
+      // lines back in the first photo too, as it will in the copy (splitBack, first thing in layoutCss): a heading
+      // the site's code had split while its typeface was still arriving stood on three lines as saved and on two as
+      // sent, so the first photo was a line (96 px) shorter than the copy and the live page alike, and 17% of
+      // Sapporo's desktop page read as changed by our stylesheet (Webflow held-back set, 2026-12-26).
+      // PRESERVE_OFF=origSplitBack
+      if (!ruleOff('origSplitBack')) await splitBack(orig, layout, null).catch(() => 0);
+      if (!ruleOff('relineVerify') && relineFile(orig, layout, null)) await relineVerify(`${base}/.orig-${layout}.html`, orig, layout);
       try {
         let before = await shots(base, layout, `.orig-${layout}.html`);
         await layoutCss(base, stage, layout, r);

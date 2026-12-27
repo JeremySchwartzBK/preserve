@@ -26,6 +26,11 @@ const cases = [
   ['width', 'calc(100% - env(safe-area-inset-left))', 'calc(100% - env(safe-area-inset-left))'],
   // A leftover from a variable the page never set: invalid in the browser too, so the declaration goes.
   ['max-height', 'calc(90svh - unset)', null],
+  // No limit: the largest the browsers keep, never "Infinitypx".
+  ['border-radius', 'calc(infinity * 1px)', '33554400px'],
+  ['border-radius', 'calc(1px * infinity) 0 0 calc(infinity * 1px)', '33554400px 0 0 33554400px'],
+  ['margin-left', 'calc(-1 * infinity * 1px)', '-33554400px'],
+  ['z-index', 'calc(infinity)', '2147483647'],
 ];
 for (const [p, v, want] of cases) assert.equal(mathForm(p, v), want, `${p}: ${v}`);
 console.log(`own forms: ${cases.length} formulas ok`);

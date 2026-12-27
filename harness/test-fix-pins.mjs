@@ -139,6 +139,18 @@ const pin = { block_id: 'b1', layout: 'desktop', body: 'The red box is shorter t
   await fixPins([{ ...pin }], { liveUrl, copyDir: copy6b, dir: path.join(tmp, 'w6c'), client: alone, savedPages: [liveUrl] });
   assert.doesNotMatch(alone.first || '', /also saves these pages/, 'one page: nothing said');
 }
+// 6c. Fonts the Preserve shows in a substitute on purpose come with the pin from the first copy's fixer: the model is
+// told so and told not to fix the typeface (a try went on "the saved font file is the wrong one", 2026-12-23).
+{
+  const copy6d = path.join(tmp, 'copy6d'); fs.mkdirSync(copy6d);
+  for (const f of ['desktop.html', 'mobile.html']) fs.writeFileSync(path.join(copy6d, f), page(200));
+  const client = fake([]);
+  await fixPins([{ ...pin, substitutes: [{ family: 'made-up-display', as: 'Archivo Narrow' }] }], { liveUrl, copyDir: copy6d, dir: path.join(tmp, 'w6d'), client });
+  assert.match(client.first || '', /made-up-display shown as Archivo Narrow\. A different typeface.* is not a difference.* Do not try to fix the typeface/, 'substitute fonts named: ' + (client.first || '').slice(-500));
+  const plain = fake([]);
+  await fixPins([{ ...pin }], { liveUrl, copyDir: copy6d, dir: path.join(tmp, 'w6e'), client: plain });
+  assert.doesNotMatch(plain.first || '', /free substitute/, 'no substitute fonts: nothing said');
+}
 // 7. Earlier fixes: with some on hand, the copy can't be changed before the lookup; a match is returned without what it
 // replaced on the other site; the fix adapted from it records which one; a ref that was never shown is dropped.
 {

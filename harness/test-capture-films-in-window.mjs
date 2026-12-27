@@ -28,6 +28,23 @@ try {
   assert.equal(await on(), 'v0,v1,v2', 'the films in the window play');
   await c.evaluate(() => { document.querySelector('.row').scrollLeft = 700; }); await sleep(400);
   assert.equal(await on(), 'v2,v3,v4', 'and the ones the row brings in, while those that left stop');
+  // One that plays goes on while any of it shows, and stops when all of it has left (airconhireaus.com.au, 2026-12-26).
+  await c.evaluate(() => scrollTo(0, 1500 + 300 - 40)); await sleep(400);
+  assert.equal(await on(), 'v2,v3,v4', 'a strip of the playing films still in the window: they go on');
+  await c.evaluate(() => scrollTo(0, 1500 + 300 + 50)); await sleep(400);
+  assert.equal(await on(), '', 'all of them out of the window: they stop');
+  await c.evaluate(() => scrollTo(0, 1500 + 300 - 40)); await sleep(400);
+  assert.equal(await on(), '', 'and a strip coming back in does not start them');
+  await c.evaluate(() => { window.__on = {}; scrollTo(0, 1300); }); await sleep(400);
+  assert.equal(await on(), 'v2,v3,v4', 'a quarter does');
+  {
+    const o = await b.newPage({ viewport: { width: 1000, height: 700 } });
+    await o.setContent((await p.content()).replace('<body>', '<body>' + stub + '<script>window.__pvVioQuarterStop=true</scr' + 'ipt>').replace('</body>', VIO_SCRIPT + '</body>')); await sleep(300);
+    await o.evaluate(() => scrollTo(0, 1300)); await sleep(400);
+    await o.evaluate(() => scrollTo(0, 1500 + 300 - 40)); await sleep(400);
+    assert.equal(await o.evaluate(() => Object.values(window.__on).filter(Boolean).length), 0, 'switched back: they stop under a quarter');
+    await o.close();
+  }
   // A row of silent looping films with their addresses on them, of which the site played some: the rest play in the
   // window too, and their files are asked for. Films with controls, with sound, or fewer than three of a kind are left.
   const mk = async (like) => {

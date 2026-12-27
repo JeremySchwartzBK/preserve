@@ -28,6 +28,7 @@ import { launch, PROFILES, sleep, hideOverlays } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { diffPct } from './check.mjs';
 import { AI_MODEL } from './ai-pins.mjs';
+import { substitutesLine } from './ai-vet.mjs';
 
 import { earlierFixes, knownFrom, loadKnown } from './fix-known.mjs';
 export { earlierFixes, knownFrom, loadKnown };
@@ -275,7 +276,9 @@ async function fixOne(client, browser, pin, { liveUrl, copyDir, work, maxTurns =
     // (a refinement pin on three arrows, 2026-12-23, gap row 274).
     const others = ruleOff('fixSavedPages') ? [] : savedPages.filter((u) => u && u !== liveUrl).slice(0, 8);
     const more = others.length ? `\nThis Preserve also saves these pages of the site: ${others.join(', ')}. A link to one of them shows the "replica" note in the copy you are looking at only because the pages are joined up after this step; in the finished Preserve it opens the saved page, and a link to one category or filter of a saved page opens it showing those items. So when the note is about where such a link leads, don't change the link or call the note intended: finish and say the link is joined to its saved page in the step that follows.` : '';
-    const messages = [{ role: 'user', content: user + more }];
+    // Fonts shown in a substitute on purpose (ai-vet.mjs substituteFonts; the first copy's fixer hands them over on the pin).
+    const fonts = pin.substitutes?.length ? '\n' + substitutesLine(pin.substitutes) + ' Do not try to fix the typeface or call the saved font file wrong.' : '';
+    const messages = [{ role: 'user', content: user + more + fonts }];
     let tokens = { in: 0, out: 0 }, turns = 0, done = null, outOfTime = false;
     // maxUsd: what this try may still spend. Checked before each turn, so a try goes over by one turn at most; the
     // first copy's limit was only looked at between tries, and one try took a copy to $2.11 against $1.50 (2026-12-18).

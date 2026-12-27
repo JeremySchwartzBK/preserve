@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import sharp from 'sharp';
 import { chromium } from 'playwright';
-import { stitchedShot } from './resize.mjs';
+import { stitchedShot, zoomBack } from './resize.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-sf-'));
 const b = await chromium.launch({ executablePath: process.env.PRESERVE_CHROMIUM || undefined });
@@ -20,5 +20,12 @@ for (let y = 0; y < info.height; y++) { const i = (y * info.width + 200) * info.
 assert.ok(redRows.length > 0 && redRows[0] === 0, 'the header is drawn at the top');
 assert.ok(redRows.every((y) => y < 60), `and nowhere else (red at rows ${redRows.filter((y) => y >= 60).slice(0, 3)})`);
 assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('header')).visibility), 'visible', 'and is shown again after');
+// A phone page wider than its window (SoccerMaxx's slideshow dots, 2026-12-27) is not left zoomed out by the resize.
+const phone = await (await b.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true })).newPage();
+await phone.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;height:2000px}i{display:block;width:380px;height:20px;background:#00f}</style><i></i>');
+await phone.setViewportSize({ width: 360, height: 700 }); await new Promise((r) => setTimeout(r, 500));
+const zoom = () => phone.evaluate(() => +visualViewport.scale.toFixed(3));
+process.env.PRESERVE_OFF = 'resizeZoomBack'; await zoomBack(phone); assert.ok(await zoom() < 0.96, 'the rule off: the page stays zoomed out, as before: ' + await zoom());
+delete process.env.PRESERVE_OFF; await zoomBack(phone); assert.equal(await zoom(), 1, 'the page is back at its own size');
 await b.close();
 console.log('resize stitch fixed: ok');

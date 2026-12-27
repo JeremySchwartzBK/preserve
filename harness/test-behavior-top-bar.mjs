@@ -34,6 +34,15 @@ try {
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
   assert.deepEqual(compareBehavior(live, lost, 'desktop')['top-bar-stays'], [], 'nor one only the live page holds');
   process.env.PRESERVE_OFF = 'topBarStays'; assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
+  // A bar the live page shows near the top and takes away further down, kept showing all the way down by the copy
+  // (Tote Label's phone copy, Shopify round 5, 2026-12-25): found two screens down, where only the copy holds one.
+  {
+    const goes = { ...live, top: { ...live.top, held: false, any: true, down: false } }, stays = { ...good, top: { ...good.top, held: true, any: true, down: true } };
+    assert.equal(compareBehavior(goes, stays, 'mobile')['top-bar-stays'].length, 1, 'a bar the copy keeps showing where the live page took it away is found');
+    assert.deepEqual(compareBehavior(goes, { ...stays, top: { ...stays.top, held: false, down: false } }, 'mobile')['top-bar-stays'], [], 'a copy that takes it away too passes');
+    assert.deepEqual(compareBehavior({ ...goes, top: { ...goes.top, down: true } }, stays, 'mobile')['top-bar-stays'], [], 'a bar the live page still holds further down is not this');
+    process.env.PRESERVE_OFF = 'topBarStaysDown'; assert.deepEqual(compareBehavior(goes, stays, 'mobile')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
+  }
   // A copy whose bar the capture saw turn with the scroll's direction, away at both depths (Altos Labs, 2026-12-24).
   const ld = await probe('lostdir', true);
   assert.equal(ld.top.dir, true, 'the direction bar is seen: ' + JSON.stringify(ld.top));
