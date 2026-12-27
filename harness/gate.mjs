@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -475,6 +475,12 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const lost = menuLostLinks(live?.items, c.menuItems);
         info.phoneMenu = { copy: 'pass', live: live?.state ?? null, items: [live?.items?.length ?? null, c.menuItems.length], lost: lost.slice(0, 6) };
         if (lost.length) fail('phone-menu-broken', L(`the menu opens without its links (${lost.slice(0, 3).join(', ')})`));
+        // …laid out as there. Seen twice before it holds: a menu caught sliding in stands elsewhere. PRESERVE_OFF=menuLaidOut
+        else if (!ruleOff('menuLaidOut') && menuMisplaced(live?.at, c.menuAt).length) {
+          const again = await withBrowser((b) => Promise.all([probePhoneMenu(b, `${base}/${id}/mobile`, { list: true }), probePhoneMenu(b, url, { list: true })])).catch(() => []);
+          const off = menuMisplaced(again[1]?.at, again[0]?.at);
+          if (off.length) { info.phoneMenu.misplaced = off.slice(0, 6); fail('phone-menu-broken', L(`the menu opens with its links out of place (${off.slice(0, 3).join(', ')})`)); }
+        }
       }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));

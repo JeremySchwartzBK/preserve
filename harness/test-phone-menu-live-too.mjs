@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { launch } from './lib.mjs';
-import { probePhoneMenu, menuLostLinks } from './check.mjs';
+import { probePhoneMenu, menuLostLinks, menuMisplaced } from './check.mjs';
 
 const page = (btn, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
 body{margin:0;font:16px sans-serif} .hero{height:1200px;background:#235;color:#fff;padding:20px}
@@ -33,9 +33,15 @@ try {
   assert.equal(await probePhoneMenu(browser, at + '/none'), 'n/a', 'no menu button');
   // The menu opens without its links (Tenn Travel): the live one's words are missing from the copy's.
   const [full, empty] = [await probePhoneMenu(browser, at + '/opens', { list: true }), await probePhoneMenu(browser, at + '/empty', { list: true })];
-  assert.deepEqual(full, { state: 'pass', items: ['one', 'two', 'three'] }); assert.deepEqual(empty, { state: 'pass', items: [] });
+  assert.deepEqual([full.state, full.items], ['pass', ['one', 'two', 'three']]); assert.deepEqual([empty.state, empty.items], ['pass', []]);
   assert.equal(menuLostLinks(full.items, empty.items).length, 3, 'a menu without its links is a loss');
   assert.equal(menuLostLinks(full.items, full.items).length, 0, 'the same menu is not');
   assert.equal(menuLostLinks(['home', 'shop', 'sale', 'about'], ['home', 'shop', 'log in']).length, 0, 'nor one that lacks a few');
+  // A menu with all its links, laid out otherwise (Element Matcha: no panel round them, pushed into the header bar).
+  const good = { shop: [20, 180, 90], wholesale: [20, 180, 140], explore: [20, 180, 195] };
+  assert.equal(menuMisplaced(good, { shop: [45, 70, 90], wholesale: [45, 70, 130], explore: [45, 70, 200] }).length, 3, 'links standing elsewhere across the window');
+  assert.equal(menuMisplaced(good, { shop: [20, 180, 50], wholesale: [20, 180, 100], explore: [20, 180, 155] }).length, 0, 'the whole menu a little higher is the same menu');
+  assert.equal(menuMisplaced(good, { shop: [20, 120, 90], wholesale: [20, 120, 140], explore: [20, 120, 195] }).length, 0, 'nor do shorter boxes of the same words from the same edge count');
+  assert.equal(full.at && Object.keys(full.at).length, full.items.length, 'each link of the menu is placed');
   console.log('ok: the phone-menu test answers for a live page');
 } finally { await browser.close(); server.close(); }

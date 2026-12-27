@@ -1131,9 +1131,9 @@ async function tapPhoneMenu(page, list = false) {
       if (r) { await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2).catch(() => {}); await sleep(1000); if (await page.evaluate(shown, false)) out.mobileMenu = 'pass'; }
     }
   }
-  let items;
-  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); }
-  return { state: out.mobileMenu, items, btn, markMenuButton, tap };
+  let items, at;
+  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); }
+  return { state: out.mobileMenu, items, at, btn, markMenuButton, tap };
 }
 
 export async function probePhoneMenu(browser, url, { list = false, shot = null } = {}) {
@@ -1149,7 +1149,7 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
     else await hideOverlays(page).catch(() => {});
     const r = await tapPhoneMenu(page, list);
     if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
-    return list ? { state: r.state, items: r.items } : r.state;
+    return list ? { state: r.state, items: r.items, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }
@@ -1316,9 +1316,9 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    const { state, items, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
+    const { state, items, at, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
     out.mobileMenu = state;
-    if (items) out.menuItems = items;
+    if (items) { out.menuItems = items; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
     if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
@@ -1418,14 +1418,27 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
 // The words of the links, buttons and fold headings a visitor could press on the screen right now.
 function menuWords() {
-  const out = [];
+  const out = [], at = {};
   for (const e of document.querySelectorAll('a, button, summary, [role="button"], [data-pv-at], [aria-expanded]')) {
     const t = (e.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (t.length < 2 || t.length > 60) continue;
     const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (r.width < 8 || r.height < 8 || x <= 0 || x >= innerWidth || y <= 0 || y >= innerHeight) continue;
-    const h = document.elementFromPoint(x, y); if (h && (h === e || e.contains(h) || h.contains(e))) out.push(t);
+    const h = document.elementFromPoint(x, y); if (h && (h === e || e.contains(h) || h.contains(e))) { out.push(t); at[t] ||= [r.left, x, y].map(Math.round); }
   }
+  window.__pvMenuAt = at;   // where each stands, for menuMisplaced
   return [...new Set(out)];
+}
+
+// A menu that opens with its links in the wrong place: of the words both menus hold (three or more), most stand
+// elsewhere across the window, or are spaced differently down it (the whole menu may sit higher: the copy leaves out
+// announcement bars). Mackage's and Element Matcha's phone menus opened without the panel round them, pushed into the
+// header bar, and the check passed them for having all their links (Shopify, 2026-12-27).
+export function menuMisplaced(live, copy) {
+  if (!live || !copy) return [];
+  const both = Object.keys(live).filter((t) => copy[t]); if (both.length < 3) return [];
+  const mid = (l) => l.sort((a, b) => a - b)[l.length >> 1], up = mid(both.map((t) => copy[t][2] - live[t][2]));
+  const off = both.filter((t) => (Math.abs(copy[t][0] - live[t][0]) > 16 && Math.abs(copy[t][1] - live[t][1]) > 16) || Math.abs(copy[t][2] - live[t][2] - up) > 40);
+  return off.length >= 3 && off.length > both.length / 2 ? off : [];
 }
 
 // A menu that opens without its links: the live one shows three or more words to press that the copy's lacks, and
