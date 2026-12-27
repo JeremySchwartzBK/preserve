@@ -400,7 +400,9 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
 // film window was not among them, so it did nothing in the copy while the recorder alone on the live page keeps it
 // (four copies running, Shopify round 5, 2026-12-26). Other platforms: the phone layout gets the desktop's time.
 // PRESERVE_OFF=phoneActsTime
-export const actsTime = (prof) => (prof === 'desktop' || (otherPlatform() && !ruleOff('phoneActsTime')) ? 120000 : 60000);
+// And four minutes in all: on a busy machine a press takes over ten seconds, and nine of SoccerMaxx's 36 controls were
+// tried in two, its "Check availability at other stores" window not among them (2026-12-27). PRESERVE_OFF=actsLonger
+export const actsTime = (prof) => (otherPlatform() && !ruleOff('actsLonger') ? 2 : 1) * (prof === 'desktop' || (otherPlatform() && !ruleOff('phoneActsTime')) ? 120000 : 60000);
 async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 36, overMs = null, skipSigs = null } = {}) {
   // A page with dozens of controls can be given more time by hand (ramp.com: 31 controls at about ten seconds each,
   // and its "Play video" buttons come last; 2026-12-14). The time allowed is unchanged where this is not set.
@@ -968,14 +970,37 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (ownWin) await page.evaluate(pinnedOver, [null, true]).catch(() => {});
   const ownWindow = async (i) => {
     if (!ownWin || ownTries >= 8) return false;
-    let w = await page.evaluate(pinnedOver, [i, false]).catch(() => false); if (!w) return false; ownTries++;
+    let w = await page.evaluate(pinnedOver, [i, false]).catch(() => false);
+    if (!w && process.env.PV_DEBUG_IA) console.log('own window', i, 'none:', await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return 'gone'; const r = e.getBoundingClientRect(), o = []; for (let a = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); a && a !== document.body; a = a.parentElement) { const c = getComputedStyle(a); if (c.position === 'fixed' || !o.length) o.push(`${a.tagName}.${String(a.className).slice(0, 40)} ${c.position} ${a.contains(e)} before:${window.__pvPinned0?.has(a)} ${a.clientWidth}x${a.clientHeight}`); } return JSON.stringify([Math.round(r.left), Math.round(r.top), o]); }, i).catch((x) => String(x.message).slice(0, 80)));
+    if (!w) return false; ownTries++;
     await page.keyboard.press('Escape').catch(() => {}); await sleep(700); await settle();
     w = await page.evaluate(pinnedOver, [i, false]).catch(() => false);
     if (w && w.x) { if (prof === 'mobile') await page.touchscreen.tap(w.x, w.y).catch(() => {}); else await page.mouse.click(w.x, w.y).catch(() => {}); await sleep(700); await settle(); w = await page.evaluate(pinnedOver, [i, false]).catch(() => false); }
     if (process.env.PV_DEBUG_IA) console.log('own window', i, w ? 'still over ' + JSON.stringify(w) : 'closed');
     if (w) return false; out.ownWindows = (out.ownWindows || 0) + 1; return true;
   };
-  const where = async (i, own = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
+  // Or on a slide that stands beside its slideshow's opening at that moment: Judge.me's review row plays by itself, three
+  // of its six film buttons were on slides off to the left when their turn came, and those films opened nothing in the
+  // copy once the row brought them round (Little Big Bikes, 2026-12-27). The row is shifted by a style rule of ours, with
+  // nothing written on the site's own parts, until the next control's turn. PRESERVE_OFF=pressSlideAside
+  const slideIn = async (i) => {
+    if (!SHOP || ruleOff('pressSlideAside')) return false;
+    const dx = await page.evaluate((i) => {
+      const e = i == null ? null : document.querySelector(`[data-preserve-ic~="${i}"]`);
+      document.getElementById('pv-slide-in')?.remove(); document.querySelector('[data-preserve-slide-in]')?.removeAttribute('data-preserve-slide-in');
+      const g = e && e.closest('[data-pv-gal]'); if (!g) return 0;
+      let strip = e, view = e.parentElement; while (view && !/hidden|clip/.test(getComputedStyle(view).overflowX)) { if (view === g) return 0; strip = view; view = view.parentElement; }
+      // (Past boxes that only crop a picture inside the slide: the strip is the one whose content runs on beside its opening.)
+      while (view && view !== g && view.scrollWidth <= view.clientWidth + 20 && Math.abs(strip.getBoundingClientRect().left - view.getBoundingClientRect().left) < 20) { strip = view; view = view.parentElement; while (view && view !== g && !/hidden|clip/.test(getComputedStyle(view).overflowX)) { strip = view; view = view.parentElement; } }
+      if (!view || strip === e) return 0;
+      const v = view.getBoundingClientRect(), r = e.getBoundingClientRect(), x = r.left + r.width / 2; if (v.width < 100 || (x > Math.max(0, v.left) && x < Math.min(innerWidth, v.right))) return 0;
+      const d = Math.round(v.left + v.width / 2 - x); strip.setAttribute('data-preserve-slide-in', '');
+      const st = document.createElement('style'); st.id = 'pv-slide-in'; st.textContent = `[data-preserve-slide-in]{translate:${d}px 0!important}`; document.head.appendChild(st); return d;
+    }, i).catch(() => 0);
+    if (process.env.PV_DEBUG_IA) console.log('slide in', i, dx);
+    if (dx) { out.slidIn = (out.slidIn || 0) + 1; await sleep(300); } return !!dx;
+  };
+  const where = async (i, own = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await slideIn(i)) ? await whereNow(i) : null) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
   // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
   // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
   // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,
@@ -1073,6 +1098,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // PRESERVE_OFF=keptKindMore
   const keptKinds = new Set(), kindTries = new Map(), more = (c) => SHOP && !ruleOff('keptKindMore') && keptKinds.has(kindOf(c)) && (kindTries.get(kindOf(c)) || 0) < 6;
   for (const c of order) {
+    if (out.slidIn) await slideIn(null);
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
     if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate(() => { if (window.__pvTimerClicksOff) window.__pvTimerClicksUntil = performance.now() + 30000; }).catch(() => {});
@@ -1096,7 +1122,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // 2026-12-23). PRESERVE_OFF=filmControlsNear
     if (c.k === 'c' && otherPlatform() && !ruleOff('filmControls') && await page.evaluate(([i, near]) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e || !document.querySelector('video')) return false; const say = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.innerText || '')).trim(); if (!(say.length < 40 && /\b(play|pause|mute|unmute|sound)\b/i.test(say))) return false;
       if (!near) return true;
-      for (let n = e.parentElement, k = 0; n && n !== document.body && k < 5; n = n.parentElement, k++) { if (n.hasAttribute('data-pv-gal')) break; if (n.querySelector('video')) return true; }   // (a film on another slide of a recorded slideshow is not this button's)
+      for (let n = e.parentElement, k = 0; n && n !== document.body && k < 5; n = n.parentElement, k++) { if (n.hasAttribute('data-pv-gal') || n.querySelectorAll('[data-pv-gi]').length > 1) break; if (n.querySelector('video')) return true; }   // (a film on another slide of a recorded slideshow is not this button's)
       const r = e.getBoundingClientRect(); for (const v of document.querySelectorAll('video')) { const b = v.getBoundingClientRect(); if (b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) return true; }
       return false; }, [c.i, !ruleOff('filmControlsNear')]).catch(() => false)) { skip('starts or stops a film'); continue; }
     if (!(await alive())) { out.error = 'the page started over while we clicked'; break; }
@@ -1660,6 +1686,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // An empty part our undo put back that the page has made anew by now (see __pvUntwin) goes again.
   await page.evaluate(() => { for (const n of window.__pvPutBack || []) { const p = n.parentElement; if (n.isConnected && p && [...p.children].some((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim())) n.remove(); } }).catch(() => {});
   // What lay over the last few we couldn't press, for the record.
+  if (out.slidIn) await slideIn(null);
   if (out.skipped['covered or off screen']) out.coveredBy = await page.evaluate(() => window.__pvCoveredBy || null).catch(() => null);
   if (out.error) { await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => {}); return out; }
   // Into the page: the states as data for our stand-in (one change list per state, same triggers merged), elements a

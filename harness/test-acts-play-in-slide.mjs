@@ -22,14 +22,16 @@ document.querySelector('.other').addEventListener('click',function(){this.classL
 
 const browser = await launch();
 try {
-  const run = async (off) => {
+  const run = async (off, body = SITE, noAside = false) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
-    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body }));
     await ctx.addInitScript(LISTEN_INIT);
     const page = await ctx.newPage();
     await page.goto('https://site.test/'); await sleep(500);
     if (off) await page.evaluate(() => { window.__pvNoPlayInSlide = 1; });
-    const rec = await recordInteractions(page, 'desktop');
+    if (noAside) process.env.PRESERVE_OFF = 'pressSlideAside';
+    const rec = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#pv-slide-in,[data-preserve-slide-in]').length), 0, 'nothing of ours is left on the row');
     const what = (rec.states || []).map((s) => s.what); await ctx.close(); return what;
   };
   const on = await run(false);
@@ -37,5 +39,10 @@ try {
   assert.ok(!on.some((w) => /own|other/.test(w)), 'the slide\'s other controls are left alone: ' + JSON.stringify(on));
   const off = await run(true);
   assert.ok(!off.some((w) => /opens/.test(w)), 'switched off, it is not tried: ' + JSON.stringify(off));
+  // The slide with the button stands off to the left of the row's opening when its turn comes (Little Big Bikes, 2026-12-27).
+  const aside = SITE.replace(`<div class="row" data-pv-gal='{"auto":3000}'>`, `<div data-pv-gal='{"auto":3000}'><div style="overflow:hidden;width:900px"><div class="row" style="width:930px;transform:translateX(-620px)">`).replace('<div class="win">', '</div></div><div class="win">');
+  const brought = await run(false, aside), left = await run(false, aside, true);
+  assert.ok(brought.some((w) => /opens/.test(w)), 'brought into view and kept: ' + JSON.stringify(brought));
+  assert.ok(!left.some((w) => /opens/.test(w)), 'without the rule it is passed over: ' + JSON.stringify(left));
   console.log('acts play in slide: ok');
 } finally { await browser.close(); }

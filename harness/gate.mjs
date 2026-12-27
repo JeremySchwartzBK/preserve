@@ -9,7 +9,7 @@ import http from 'node:http';
 import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
@@ -54,6 +54,8 @@ export const heldStill = (liveM, copyM) => {
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
+// The cells that do not move by themselves on both pages.
+export const notSelfOnBoth = (keys, at, live, copy) => keys.filter((k) => !(live.has(at(k)) && copy.has(at(k))));
 // Lost entrances that sit in a cell next to one found moving by itself on the live page (keys in:<row>:<col>), taken
 // to be the same moving thing (see the call). -> the lost ones left.
 export const besideSelf = (lost, self) => {
@@ -541,6 +543,14 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           if (empty.length) {
             const { live: live2, copy: copy3 } = await secondLook();
             empty = empty.filter((k) => live2.__shown?.[k] && blank(copy3.__shown, k));
+            // A strip that runs across by itself on both (SoccerMaxx's brand logos, with wide gaps between them) shows a
+            // logo or a gap in a cell by turns: which of the two each side had at that moment says nothing (Shopify
+            // working set, 2026-12-27). Other platforms. PRESERVE_OFF=blankSelfRun
+            if (empty.length && otherPlatform() && !ruleOff('blankSelfRun')) {
+              const at = (k) => 'in:' + (liveM.__shownAt?.[k]?.cell || String(k).replace(/^in:/, '')), keys = empty.slice(0, 4).map(at);
+              const [l, c] = [await withBrowser((b) => movesByItself(b, url, prof, keys)), await withBrowser((b) => movesByItself(b, `${base}/${id}/${prof}`, prof, keys))];
+              empty = notSelfOnBoth(empty, at, l, c);
+            }
           }
           info.motion[prof].blankOnScroll = empty.length;
           if (empty.length) { layoutSpots['missing-on-scroll'] = empty.slice(0, 3).map((k) => liveM.__shownAt?.[k] || { blockId: k }); fail('missing-on-scroll', L(`${empty.length} part(s) of the page show up as you scroll on the live page but stay empty in the copy`), 5); }
