@@ -45,6 +45,13 @@ try {
   assert.ok(on.ghost >= 1 && on.most === 1, 'the round trip glides the short way behind a stand-in: ' + JSON.stringify(on));
   const noWrap = await mids('__pvNoWrapGlide');
   assert.equal(noWrap.ghost, 0, 'switched off, no stand-in: ' + JSON.stringify(noWrap));
+  // The same where the theme leaves the row in the page's flow, only its slides placed by hand (Primitive Skate's second
+  // hero): the stand-in lies exactly over the row, so the window stays full.
+  const flow = saved0.replace('.row{position:absolute;inset:0}', '.row{height:300px}');
+  assert.notEqual(flow, saved0, 'the row was put in the flow for this part');
+  const [fl, flOff] = await Promise.all([mids(false, flow), mids('__pvNoFlowWrap', flow)]);
+  assert.ok(fl.ghost >= 1 && fl.most === 1 && fl.least >= 560, 'a row in the flow goes the short way too: ' + JSON.stringify(fl));
+  assert.equal(flOff.ghost, 0, 'switched off, no stand-in: ' + JSON.stringify(flOff));
   // Without recorded stages for a direction the player glides by where each part stood before and stands after. The
   // row and its slides are both parts: the slides carry the move and the row that holds them is left alone, so the
   // window onto the slideshow is never empty (Primitive Skate's hero going back from its first slide).

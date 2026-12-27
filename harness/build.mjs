@@ -842,6 +842,9 @@ var J=cfg.join||0;var pk=function(){};function go(i,dir){var was=cur;if(J){if(di
 // last: 0% to -600%), a glide the long way crossed every slide, and Primitive Skate's hero stood blank for most of a
 // second. The live row goes the short way, so the copy does too: a stand-in of the row as it was glides out by one
 // slide while the row glides in by one from the other side. window.__pvNoWrapGlide switches it off.
+// (Some themes leave the row itself in the page's flow, only its slides placed by hand: Primitive Skate's second hero
+// ran back through all seven slides where the live one goes straight on to the first; 2026-12-27. The stand-in is laid
+// exactly over such a row. window.__pvNoFlowWrap switches it off.)
 function wear(e,p){p.c.forEach(function(x){e.classList.add(ren(x))});p.x.forEach(function(x){e.classList.remove(ren(x))});for(var k in p.a){if(p.a[k]==null)e.removeAttribute(k);else e.setAttribute(k,p.a[k])}}
 function play(a,b,dir){var tab=T[dir<0?'b':'f'];if(!tab||!tab.length||a===b)return false;var ev=[],skip={},end=0;
 steps[b].forEach(function(s,j){if(!els[j])return;var en=null,k;for(k=0;k<tab.length&&!en;k++)if(fits(tab[k].f,steps[a][j])&&fits(tab[k].t,s))en=tab[k];
@@ -849,8 +852,9 @@ if(!en)return;skip[j]=1;en.s.forEach(function(x){ev.push([x[0],j,x[1]]);if(x[0]>
 if(!ev.length)return false;ends.forEach(clearTimeout);ends=[];els.forEach(function(e){if(e){e.style.transition='';e.style.translate=''}});
 [].forEach.call(g.querySelectorAll('[data-pv-ghost]'),function(c){c.remove()});
 var gh=null;if(cfg.sf&&!window.__pvNoGlide&&!window.__pvNoWrapGlide)els.forEach(function(e,j){if(!e||gh)return;var R=/(?:^|;)\\s*transform\\s*:\\s*translateX\\((-?[\\d.]+)(%|px)\\)/,m0=R.exec(steps[a][j][1]||''),m1=R.exec(steps[b][j][1]||'');
-if(!m0||!m1||m0[2]!==m1[2]||getComputedStyle(e).position!=='absolute')return;var u=m0[2]==='%'?100:g.offsetWidth;if(Math.abs(m1[1]-m0[1])<1.5*u)return;
-var c=e.cloneNode(true);c.setAttribute('data-pv-ghost','');c.setAttribute('aria-hidden','true');c.removeAttribute('data-pv-gi');c.style.pointerEvents='none';e.parentNode.insertBefore(c,e.nextSibling);
+if(!m0||!m1||m0[2]!==m1[2])return;var ab=getComputedStyle(e).position==='absolute';
+if(!ab&&(window.__pvNoFlowWrap||e.children.length<2||[].some.call(e.children,function(k){return getComputedStyle(k).position!=='absolute'})))return;var u=m0[2]==='%'?100:g.offsetWidth;if(Math.abs(m1[1]-m0[1])<1.5*u)return;
+var c=e.cloneNode(true);c.setAttribute('data-pv-ghost','');c.setAttribute('aria-hidden','true');c.removeAttribute('data-pv-gi');c.style.pointerEvents='none';if(!ab)c.style.cssText+=';position:absolute;margin:0;left:'+e.offsetLeft+'px;top:'+e.offsetTop+'px;width:'+e.offsetWidth+'px;height:'+e.offsetHeight+'px';e.parentNode.insertBefore(c,e.nextSibling);
 gh={e:e,c:c,un:m0[2],from:+m1[1]-(dir<0?1:-1)*u,to:+m0[1]+(dir<0?1:-1)*u}});
 put(b,skip);
 if(cfg.sf){var D=Math.min(Math.max(end,200),1500),op=function(t){var m=/(?:^|;)\\s*opacity\\s*:\\s*([\\d.]+)/.exec(t||'');return m?+m[1]:null};
