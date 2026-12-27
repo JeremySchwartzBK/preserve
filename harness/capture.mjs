@@ -7831,6 +7831,12 @@ export async function capture(url, outDir) {
     // film lost what plays it, 2026-12-22). Marks are put back the same way as after the presses.
     if (!ruleOff('keepMarks')) await page.evaluate(noteMarks).catch(() => {});
     const galNoted = !ruleOff('keepMarks') && !ruleOff('galleryRebuilt') && await page.evaluate(noteGalleries).catch(() => 0);
+    // Rows our recorders have moved go back to their first slide before the tour too, not only before the page is
+    // saved: where a row stands at each width is part of what the tour writes down, and Murs du Temps' collection row,
+    // left at its far end by a press on its arrow, was saved at its start with "-638px at 1024, -242px at 1488" beside
+    // it, so the copy opened two items along at every width and a drag had nowhere to go (Shopify held-back set,
+    // 2026-12-27). Other platforms. PRESERVE_OFF=swiperFirstBeforeWidths
+    if (otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperFirstBeforeWidths')) await page.evaluate(swipersToFirst).catch(() => 0);
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
