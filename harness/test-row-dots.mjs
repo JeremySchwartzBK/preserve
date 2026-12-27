@@ -14,13 +14,13 @@ assert.equal(lost({ 'g|s|play|0': ctl(0, { away: true }), 'g|s|play|1': ctl(1) }
 assert.equal(lost({ 'g|s|play|0': ctl(0), 'g|s|play|1': ctl(1) }), 1, 'one in sight that does nothing still counts');
 assert.equal(lost({ 'g|s|play|0': ctl(0, { away: true }), 'g|s|play|1': ctl(0, { away: true }) }), 2, 'and so do they all when none answers');
 
-const css = '<style>body{margin:0;height:3200px}section{margin-top:900px}.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:260px}.row a{flex:0 0 80%;scroll-snap-align:start;background:#cde;height:240px;margin-right:10px}.dots{display:flex;justify-content:center;transform:translateY(-90px);transition:transform .6s}.dots.in{transform:none}.dot{width:24px;height:24px;display:flex;align-items:center;justify-content:center}.dot i{width:6px;height:6px;border-radius:50%;background:rgb(200,200,200)}.dot.on i{width:10px;background:rgb(10,10,10)}.icons{display:flex}.icons a{width:24px;height:24px}</style>';
+const css = '<style>body{margin:0;height:3200px}section{margin-top:900px}.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:260px}.row a{flex:0 0 80%;scroll-snap-align:start;background:#cde;height:240px;margin-right:10px}.dots{display:flex;justify-content:center;transform:translateY(-90px);transition:transform .6s}.dots.in{transform:none}.dot{width:24px;height:24px;display:flex;align-items:center;justify-content:center}.dot i{width:6px;height:6px;border-radius:50%;background:rgb(200,200,200)}.dot.on i{width:10px;background:rgb(10,10,10)}.icons{display:flex}.icons a,.dot2{width:24px;height:24px;display:block}</style>';
 const dots = [0, 1, 2, 3].map((k) => `<div class="dot${k ? '' : ' on'}"><i></i></div>`).join('');
 const js = `<script>(function(){var r=document.querySelector('.row'),d=[].slice.call(document.querySelectorAll('.dot')),b=document.querySelector('.dots');
 function lit(){var k=Math.round(r.scrollLeft/(r.scrollWidth-r.clientWidth)*3);d.forEach(function(e,i){e.className='dot'+(i===k?' on':'')})}
 r.addEventListener('scroll',lit);d.forEach(function(e,i){e.addEventListener('click',function(){r.scrollTo({left:i/3*(r.scrollWidth-r.clientWidth),behavior:'smooth'})})});
 new IntersectionObserver(function(l){if(l[0].isIntersecting)setTimeout(function(){b.classList.add('in')},200)}).observe(b)})()</script>`;
-const html = (tail) => `<!doctype html><html><head><meta name="viewport" content="width=device-width">${css}</head><body><section><div class="icons"><a href="/a"></a><a href="/b"></a><a href="/c"></a></div><div class="row">${'<a href="/post"></a>'.repeat(5)}</div><div class="dots">${dots}</div></section>${tail}</body></html>`;
+const html = (tail) => `<!doctype html><html><head><meta name="viewport" content="width=device-width">${css}</head><body><section><div class="icons"><a href="/a"></a><a href="/b"></a><a href="/c"></a></div><button type="button" class="add"><span class="icons"><b class="dot2"></b><b class="dot2"></b><b class="dot2"></b></span></button><div class="row">${'<a href="/post"></a>'.repeat(5)}</div><div class="dots">${dots}</div></section>${tail}</body></html>`;
 const phone = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true };
 const state = (p) => p.evaluate(() => { const r = document.querySelector('.row'); return [+(r.scrollLeft / (r.scrollWidth - r.clientWidth)).toFixed(2), [...document.querySelectorAll('.dot i')].map((e) => (e.getBoundingClientRect().width > 8 ? 1 : 0)).join('')]; });
 const b = await launch();
@@ -38,6 +38,9 @@ try {
     const c2 = await b.newContext(touch ? { ...phone, viewport: { width: 430, height: 800 } } : { viewport: { width: 1000, height: 900 } }), c = await c2.newPage();
     await c.setContent(copy); await sleep(200);
     assert.deepEqual(await state(c), [0, '1000'], 'the copy opens on the first');
+    // Saved with another dot lit (Tenn Travel's opened on its second): the copy lights the one the row stands at.
+    const c3 = await c2.newPage(); await c3.setContent(copy.replace('class="dot on"', 'class="dot"').replace(/class="dot"(?=[^>]*data-pv-rdk="0:1")/, 'class="dot on"')); await sleep(200);
+    assert.deepEqual(await state(c3), [0, '1000'], 'lit by where the row stands'); await c3.close();
     const press = async (k) => { const l = c.locator('.dot').nth(k); if (touch) await l.tap(); else await l.click(); await sleep(1100); return state(c); };
     const two = await press(2); assert.ok(Math.abs(two[0] - rec.x[2]) < 0.12 && two[1] === '0010', 'a press on the third dot: ' + two);
     assert.equal((await press(0)).join(), '0,1000', 'and back to the first');

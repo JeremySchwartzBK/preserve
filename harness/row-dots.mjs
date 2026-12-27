@@ -25,6 +25,8 @@ export async function recordRowDots(page, { touch = false, maxRows = 6, budgetMs
         const k = [...p.children]; if (k.length < 2 || k.length > 20 || used.has(p) || row.contains(p) || p.contains(row)) return false;
         const r = k.map((e) => e.getBoundingClientRect());
         if (!r.every((q, i) => q.width >= 3 && q.width <= 48 && q.height >= 3 && q.height <= 48 && Math.abs(q.top + q.height / 2 - r[0].top - r[0].height / 2) < 4 && (!i || q.left > r[i - 1].left))) return false;
+        // Nor the parts of one button or drawing: the three dots a "Quick add" button shows while it works, a row of stars.
+        if (p.closest('svg,button,a,label,[role="button"]')) return false;
         // Not a line of icons, stars, links to other pages or words.
         return k.every((e) => (e.textContent || '').trim().replace(/\D/g, '') === (e.textContent || '').trim().replace(/\s/g, '') || (e.matches('button,[role]') && e.querySelectorAll('.visually-hidden,.sr-only').length > 0)) && !p.querySelector('img,svg,video,input,select') && ![...p.querySelectorAll('a[href]'), ...(p.matches('a[href]') ? [p] : [])].some((a) => !/^#/.test(a.getAttribute('href')));
       };
@@ -94,7 +96,7 @@ var X=c.x,on=-1,E=c.e.map(function(r){return [document.querySelector('[data-pv-r
 function max(){return Math.max(1,s.scrollWidth-s.clientWidth)}
 function light(){var f=s.scrollLeft/max(),b=0;X.forEach(function(x,i){if(Math.abs(x-f)<Math.abs(X[b]-f)-.001)b=i});
 if(on>=0&&Math.abs(X[on]-f)<=Math.abs(X[b]-f)+.001)b=on;if(b===on)return;on=b;E.forEach(function(e){e[0].style.setProperty(e[1],e[2][b],'important')})}
-var q=0;s.addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(function(){q=0;light()})},{passive:true});
+light();var q=0;s.addEventListener('scroll',function(){if(!q)q=requestAnimationFrame(function(){q=0;light()})},{passive:true});
 if(c.p)[].forEach.call(document.querySelectorAll('[data-pv-rdk^="'+c.id+':"]'),function(d){var k=+d.getAttribute('data-pv-rdk').split(':')[1];d.style.cursor='pointer';
 d.addEventListener('click',function(e){e.preventDefault();s.scrollTo({left:X[k]*max(),behavior:'smooth'})})});
 })})();</script>`;
