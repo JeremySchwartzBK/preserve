@@ -4528,11 +4528,19 @@ export async function scrollSpy(page) {
     window.__pvSPo.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
   });
   for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); }
-  const n = await page.evaluate(() => {
+  const n = await page.evaluate((slides) => {
     window.__pvSPo.disconnect();
     let k = 0;
+    // Which slide of a carousel is the current one is the carousel's own doing, not the scroll's. A review app's
+    // carousel on Girlfriend's phone page set its marks as the page first moved, they were taken for a scroll effect,
+    // and the copy's page then never stood in the state its pinned top bar's rule was saved under: the bar left with
+    // the page (Shopify, 2026-12-27). One of several parts named a slide that stand side by side. Other platforms.
+    // PRESERVE_OFF=spyNotSlides
+    const isSlide = (e) => e.getAttribute('aria-roledescription') === 'slide' || /(^|[\s_-])slide($|\s)/i.test(e.getAttribute('class') || '');
+    const inRow = (e) => { if (!isSlide(e) || !e.parentElement) return false; const t = e.getBoundingClientRect(); return [...e.parentElement.children].some((x) => { if (x === e || !isSlide(x)) return false; const q = x.getBoundingClientRect(); return q.width > 0 && Math.abs(q.top - t.top) < 4 && Math.abs(q.left - t.left) > 20; }); };
     for (const e of window.__pvSP) {
       if (!e.isConnected || k >= 60) continue;
+      if (slides && inRow(e)) continue;
       // Not the page itself, as in scrollLinked: a theme can name the whole page for its scrolling (Squarespace 7.0's
       // Marquee puts "parallax-scrolling" on <body>), which read as every part sitting inside a scrolling band, and
       // Modern Human HR's section dots at the side were never recorded and stayed blank in the copy (2026-12-14).
@@ -4541,7 +4549,7 @@ export async function scrollSpy(page) {
       e.setAttribute('data-preserve-spy', String(k++));
     }
     return k;
-  });
+  }, otherPlatform() && !ruleOff('spyNotSlides'));
   // Along with its class names a part can switch a word-valued attribute its styles hang on: Alias Mae's header
   // wrapper goes from data-header-transparent="true" to "false" as it sticks, and the copy, which only switched the
   // classes, kept the header's words white over its now white bar (Shopify working set, 2026-12-22). Such
