@@ -3760,10 +3760,11 @@ export async function scrollLinked(page) {
       // Nor the row or a slide of a Swiper slideshow that plays by itself: its turns fall in with the walk down the page
       // and read as a look that comes and goes with the scroll. Bumbede's last slide was kept shown that way, lying over
       // the others, so its opening slideshow turned underneath and stood still to see (Shopify held-back run 2,
-      // 2026-12-27). Parts inside a slide are still looked at. Other platforms only. PRESERVE_OFF=scrollNotSwiperTurns
+      // 2026-12-27). Parts inside a slide are still looked at. (By Swiper's
+      // own timer, by the theme's, el.__pvSwSelf, or fading, when only the slideshow writes which slide shows.) Other platforms only. PRESERVE_OFF=scrollNotSwiperTurns
       if (ownTurns) {
         const box = e.closest('.swiper-initialized, .swiper-container-initialized'), row = box && box.querySelector('.swiper-wrapper'), ap = box && box.swiper && box.swiper.params && box.swiper.params.autoplay;
-        if (row && (e === row || e.parentElement === row) && (box.swiper?.autoplay?.running || (ap && ap.enabled !== false))) continue;
+        if (row && (e === row || e.parentElement === row) && (box.swiper?.autoplay?.running || (ap && ap.enabled !== false) || box.__pvSwSelf > 0 || box.swiper?.params?.effect === 'fade')) continue;
       }
       // (A piece whose written width has closed to nothing by the foot of the page, where this looks, still counts.)
       const r0 = e.getBoundingClientRect(), r = sizeSeen && e.__pvSz ? { width: Math.max(r0.width, e.__pvSz[0]), height: Math.max(r0.height, e.__pvSz[1]) } : r0; if ((r.width < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.width) && !(alikeAll && alikeMore && r.width >= 1 && (wide.get(kind) || 0) >= 2 && !e.childElementCount && (e.textContent || '').trim())) || (r.height < 8 && !/^-?[\d.]+(%|px)$/.test(e.style.height))) continue;
@@ -6247,7 +6248,7 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns]) => {
     const box = e.closest('.swiper-initialized, .swiper-container-initialized'), row = box && box.querySelector('.swiper-wrapper');
     if (!row || (e !== row && e.parentElement !== row)) return null;
     const sw = box.swiper, ap = sw && sw.params && sw.params.autoplay;
-    if (!(sw && ((sw.autoplay && sw.autoplay.running) || (ap && ap.enabled !== false)))) return null;
+    if (!(box.__pvSwSelf > 0 || (sw && ((sw.autoplay && sw.autoplay.running) || (ap && ap.enabled !== false) || (sw.params && sw.params.effect === 'fade'))))) return null;
     return e === row ? /^(transform|translate|transition.*)$/ : /^(opacity|visibility|transition.*)$/;
   };
   // A part the site draws afresh whenever the window changes size (an Instagram grid whose app replaces its whole
