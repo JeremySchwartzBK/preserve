@@ -1308,6 +1308,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // it go. Other platforms only. PRESERVE_OFF=pressDismiss
     else if (!s.n && !s.added && c.k === 'c' && seen >= 0.0015 && otherPlatform() && !ruleOff('pressDismiss')
       && await page.evaluate(() => { window.__pvDis = (window.__pvLast?.removed || []).map(([n]) => n); return window.__pvDis.length; }).catch(() => 0)) { dismiss = c.i; }
+    // (The window can also come back between the look at the control and the press, which then lands on the window: the
+    // control is tried once more at the end.)
+    else if (!s.n && !s.added && ownWin && c.k === 'c' && !c.over && await page.evaluate(pinnedOver, [c.i, false]).catch(() => false)) { c.over = 1; order.push(c); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
