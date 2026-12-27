@@ -1574,7 +1574,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(slottedHelper).then(() => page.evaluate(() => {
       for (const e of document.querySelectorAll('*')) {
         const sr = e.shadowRoot; if (!sr || !sr.querySelector('slot') || getComputedStyle(e).display === 'none') continue;
-        if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) { e.__pvShOpen = sr.innerHTML; if (!e.hasAttribute('open')) e.__pvSlotOpen = window.__pvSlotted(e); }
+        if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) { e.__pvShOpen = sr.innerHTML; e.__pvShByOpen = e.hasAttribute('open'); if (!e.hasAttribute('open')) e.__pvSlotOpen = window.__pvSlotted(e); }
       }
     })).catch(() => {});
     const findClose = () => page.evaluate(([i, shop, sticky]) => {

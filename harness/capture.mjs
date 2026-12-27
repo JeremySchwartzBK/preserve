@@ -6234,6 +6234,15 @@ export async function shadowStills(page, outDir, prof, info) {
         if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag + ' (shut)'); }
         continue;
       }
+      // One whose element has no box of its own, shut or open (display: contents), and is shut by what is inside the
+      // sealed part: nothing of it was saved, so what it holds stood in the page. Mackage's sign-up window, 635 px at
+      // the top of the desktop copy (2026-12-27). It is switched off until the press gives it "open" again.
+      if (keep && !pinned && el.__pvShOpen && el.__pvShByOpen && !el.hasAttribute('open') && r.width < 8 && getComputedStyle(el).display === 'contents') {
+        const html = await tree(el, el.__pvShOpen);
+        if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html + '<style>:host(:not([open])){display:none!important}</style>')))); kept.push(tag + ' (shut)'); }
+        else el.style.setProperty('display', 'none');
+        continue;
+      }
       // Or one that stood in such a window, not drawn now that it is shut: Shopify's account button in The Landmark
       // Project's phone menu lost the padding its shadow tree gives it, and "Log in" stood 40 px to the left.
       if (keep && !pinned && el.__pvSlotOpen && (r.width < 8 || !el.checkVisibility({ visibilityProperty: true }))) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(el.__pvSlotOpen)))); kept.push(tag + ' (shut)'); continue; }

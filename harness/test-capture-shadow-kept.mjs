@@ -55,10 +55,15 @@ open(){this.setAttribute('open','');this.style.display='contents';this.shadowRoo
 document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')?d.shut():d.open());addEventListener('keydown',e=>{if(e.key==='Escape')d.shut()});
 //# sourceURL=https://theme.example/x.js
 </script></body>`;
-  const drawer = async (off) => {
+  // The same drawer whose element never has a box of its own and is shut inside the sealed part (Mackage's sign-up
+  // window stood at the top of the desktop copy, 2026-12-27).
+  const BOXLESS = DRAWER.replace('side-drawer:not([open]){display:none}', 'side-drawer{display:contents}').replace('<div part="base">', '<div part="base" style="display:none!important">')
+    .replace("this.style.display='contents'", "this.shadowRoot.querySelector('[part=base]').style.display=''").replace("this.style.display='none'", "this.shadowRoot.querySelector('[part=base]').style.setProperty('display','none','important')");
+  assert.equal(BOXLESS.split("querySelector('[part=base]')").length, 3);
+  const drawer = async (off, page = DRAWER) => {
     if (off) process.env.PRESERVE_OFF = off;
     const ctx = await b.newContext({ viewport: { width: 800, height: 600 } }); await ctx.addInitScript(LISTEN_INIT);
-    await ctx.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: DRAWER }));
+    await ctx.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: page }));
     const p = await ctx.newPage(); await p.goto('http://shop.test/'); await p.waitForTimeout(300);
     const rec = await recordInteractions(p, 'desktop'); await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF;
     const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
@@ -72,6 +77,7 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
     return got;
   };
   assert.deepEqual(await drawer(), ['shut', 'in its box', 'shut', 'shut'], 'the drawer opens in its box, and its own close button and its dimmer shut it');
+  assert.deepEqual(await drawer(null, BOXLESS), ['shut', 'in its box', 'shut', 'shut'], 'and so does one whose element has no box of its own');
   assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }
