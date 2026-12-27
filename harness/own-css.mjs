@@ -816,7 +816,16 @@ async function layoutCss(base, stage, layout, report) {
           // rules hold the looks that read them as plain values, so without a rule of its own the part keeps its look
           // at rest (route.com's menu panel, added by the hover and sized by two such properties, opened 0 by 0).
           return Object.keys(d.ch).filter((id) => d.ch[id].s && Object.keys(d.ch[id].s).some((n) => n.indexOf('--') !== 0)).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
-        const dd = diffAll(rest, await capture()); for (const k of inl) if (!ch[k]) delete dd[k];
+        const dd = diffAll(rest, await capture());
+        // Only what the script writes is left out, not everything else that the state does to the part: Bezier Games'
+        // menu gives the page's box a min-height inline while the class on <html> slides the box aside, the slide was
+        // dropped with it, and the menu opened behind the page (Shopify, 2026-12-27). Other platforms.
+        // PRESERVE_OFF=inlineOnlyItsOwn
+        const wrote = otherPlatform() && !ruleOff('inlineOnlyItsOwn') ? await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} };
+          return Object.fromEntries(Object.keys(d.ch).filter((id) => d.ch[id].s).map((id) => [document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'), Object.keys(d.ch[id].s)])); }, i) : null;
+        for (const k of inl) if (!ch[k] && dd[k]) { if (!wrote?.[k]) { delete dd[k]; continue; }
+          for (const ps in dd[k]) { dd[k][ps] = dd[k][ps].filter(([pk]) => !wrote[k].some((n) => pk === n || pk.startsWith(n + '-') || n.startsWith(pk + '-'))); if (!dd[k][ps].length) delete dd[k][ps]; }
+          if (!Object.keys(dd[k]).length) delete dd[k]; }
         // A value the plugin hands the part through a custom property it writes on it (a menu panel as tall as the
         // menu showing: "--radix-navigation-menu-viewport-height: 530px") is written as that property, not as the
         // number: three menus sharing one panel each left a rule under the same state with their own height, the

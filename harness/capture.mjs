@@ -3396,7 +3396,7 @@ export function putRest() {
   for (const e of window.__pvRestShown || []) if (e.isConnected && e.hasAttribute('data-pv-scrollshow')) { e.removeAttribute('data-pv-scrollshow'); n++; }
   // The header's scroll classes (headerScroll), if the site's code left any on although the page is at the top. The site
   // header by its id first: Takamo's phone page has a list block's <header> ahead of it (Dec 8).
-  const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
+  const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null));
   if (h && window.__pvHdrScrollTok) { const all = [h, ...h.querySelectorAll('*'), ...(window.__pvHdrOuts || [])]; for (const [i, c, t] of window.__pvHdrScrollTok) { const e = all[i]; if (!e) continue;
     if (c[0] === '@') { const k = c.indexOf('='), a = c.slice(1, k); if (e.getAttribute(a) === c.slice(k + 1)) { if (t === null || t === undefined) e.removeAttribute(a); else e.setAttribute(a, t); n++; } }
     else if (e.classList.contains(c)) { e.classList.remove(c); n++; } } }
@@ -4348,11 +4348,11 @@ export async function headerScroll(page) {
   // working set, 2026-12-25). Noted "~height=value", and "~height=" where the part carries none.
   // PRESERVE_OFF=headerScrollHeight)
   const hgt = sty && !ruleOff('headerScrollHeight');
-  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const outs = window.__pvHdrOuts || [], all = [h, ...h.querySelectorAll('*'), ...outs];
+  const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const outs = window.__pvHdrOuts || [], all = [h, ...h.querySelectorAll('*'), ...outs];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
     const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = outs.includes(e) ? look(e).filter((c) => c[0] === '@' || c.startsWith('~height=')) : look(e); } return out; }, [attrs, same, sty, hgt]);
-  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; delete window.__pvHdrOuts; }).catch(() => {});
+  await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; delete window.__pvHdrDrawn; delete window.__pvHdrOuts; }).catch(() => {});
   // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
   // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
   // held at the top of the window; nothing of it was watched (Shopify working set, 2026-12-25). Other platforms.
@@ -4371,13 +4371,24 @@ export async function headerScroll(page) {
     }
     if (best) window.__pvHdrRoot = best;
   }).catch(() => {});
+  // The part with the header's name may be the other layout's, not drawn at this width: Bezier Games' theme keeps its
+  // phone bar in #header and draws a plain box of class "header" on desktop, so an empty box was watched and the copy's
+  // top bar went away with the page (Shopify, 2026-12-27). Then the drawn box at the top of the page that is named a
+  // header and holds the site's ways about is the header. Other platforms. PRESERVE_OFF=headerDrawnOne
+  if (attrs && !ruleOff('headerDrawnOne')) await page.evaluate(() => {
+    scrollTo(0, 0); const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const named = [document.getElementById('header'), ...document.querySelectorAll('header')].filter(Boolean); if (!named.length || named.some(drawn)) return;
+    const l = [...document.querySelectorAll('[class~="header"],[class*="-header"],[class*="header-"],[class*="_header"],[role="banner"]')].filter((e) => { const r = e.getBoundingClientRect();
+      return r.top > -5 && r.top < 120 && r.height >= 30 && r.height < innerHeight * 0.4 && r.width >= innerWidth * 0.9 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[data-preserve-promo]') && e.querySelectorAll('a[href]').length > 2; });
+    const e = l.find((x) => !l.some((y) => y !== x && y.contains(x))); if (e) window.__pvHdrDrawn = e;
+  }).catch(() => {});
   // A box around the header that holds nothing else can carry the state: B2B Lifelikes' theme writes
   // data-revealed="true" and the bar's height on its <sticky-block>, whose rule then fixes the header inside it to the
   // window; only the header and its own parts were watched, and the copy's bar scrolled away on both layouts (Shopify
   // held-back set, 2026-12-27). Up to four such boxes are watched too, for their settings and their height only
   // (their class names are the scroll spy's). Other platforms. PRESERVE_OFF=headerOuterBoxes
   if (hgt && !ruleOff('headerOuterBoxes')) await page.evaluate(() => {
-    scrollTo(0, 0); const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return;
+    scrollTo(0, 0); const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return;
     const r = h.getBoundingClientRect(), outs = []; if (r.height < 20) return;
     for (let p = h.parentElement; p && p !== document.body && outs.length < 4; p = p.parentElement) { const q = p.getBoundingClientRect(); if (Math.abs(q.height - r.height) > 2 || Math.abs(q.width - r.width) > 2) break; outs.push(p); }
     window.__pvHdrOuts = outs;
@@ -4396,7 +4407,10 @@ export async function headerScroll(page) {
   const back = await at(0);
   const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
   const found = [];
-  const cls = (l) => l.filter((c) => c[0] !== '@' && c[0] !== '~').join(' ');
+  // (The same names in another order are the same look: Bezier Games' bar takes "is-absolute" off and puts it back last.
+  // Other platforms. PRESERVE_OFF=headerAnyOrder)
+  const anyOrder = attrs && !ruleOff('headerAnyOrder');
+  const cls = (l) => { const n = l.filter((c) => c[0] !== '@' && c[0] !== '~'); return (anyOrder ? n.sort() : n).join(' '); };
   // An attribute counts when its value at the top is back once the page is back at the top (one that says which way the
   // page last moved is not a depth).
   const topVal = (l, c) => { const n = c.slice(0, c.indexOf('=') + 1), t = l.find((x) => x.startsWith(n)); return t === undefined ? null : t.slice(n.length); };
@@ -4444,14 +4458,14 @@ export async function headerScroll(page) {
   }
   await at(0);
   await page.evaluate((marks) => {
-    const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*'), ...(window.__pvHdrOuts || [])], by = new Map();
+    const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)), all = [h, ...h.querySelectorAll('*'), ...(window.__pvHdrOuts || [])], by = new Map();
     const ids = window.__pvHsId; if (ids) { const m = []; for (const e of all) { const k = ids.get(e); if (k !== undefined) m[k] = e; } all.length = 0; all.push(...m); }
     for (const [i, c, y] of marks) { const e = all[i]; if (!e) continue; (by.get(e) || by.set(e, []).get(e)).push([c, y]); }
     for (const [e, l] of by) e.setAttribute('data-pv-hscroll', JSON.stringify(l));
   }, marks);
   // When nothing is kept, what was looked at is noted with the result, so a top bar lost in a copy can be traced from
   // the capture's record alone (Kidznbaby's phone bar, twice running, kept by this recorder when run by itself).
-  let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
+  let why; if (!marks.length) why = await page.evaluate(([nb, ng, nf, nt]) => { const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); const r = h.getBoundingClientRect();
     return { root: (h.tagName + '#' + h.id + '.' + String(h.className)).slice(0, 90), box: [Math.round(r.top), Math.round(r.width), Math.round(r.height)], parts: h.querySelectorAll('*').length, backDiffers: nb, gone: ng, found: nf, seen: nt, y: Math.round(scrollY), lock: getComputedStyle(document.documentElement).overflowY + '/' + getComputedStyle(document.body).overflowY }; },
     [top.filter((c0, i) => c0 && back[i] && cls(back[i]) !== cls(c0)).length, top.filter((c0, i) => c0 && steps.some(([, st]) => !st[i])).length, found.length, tok.length]).catch(() => undefined);
   if (why) why.trail = trail;

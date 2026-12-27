@@ -40,7 +40,22 @@ for (let i = 0; i < 3; i++) {
 tall.push(await p.evaluate(() => Math.round(document.querySelector('[data-pv-at="vp"]').getBoundingClientRect().height)));
 await p.evaluate(() => window.__pvAct(3, 1));
 const added = await p.evaluate(() => Math.round(document.querySelector('[data-pv-at="ap"]').getBoundingClientRect().height));
+// A box the script gives one inline style while a class on <html> moves it aside: only the script's own style is left out
+// of our rules, not the move (Bezier Games' phone menu opened behind the page, 2026-12-27).
+process.env.PRESERVE_PLATFORM = 'shopify';
+const aside = [];
+for (const off of ['', 'inlineOnlyItsOwn']) {
+  process.env.PRESERVE_OFF = off;
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoai-')); fs.mkdirSync(path.join(st, 'a'));
+  const act = [{ k: 'c', t: ['b'], ch: { html: { c: [['open'], []] }, box: { s: { 'min-height': [null, '500px'] } } }, add: [], u: { out: true } }];
+  const pg = `<!doctype html><html data-pv-at="html"><head><style>body{margin:0}.box{height:300px;background:#cde}html.open .box{transform:translate(200px,0)}</style></head><body><button data-pv-at="b">Menu</button><div class="box" data-pv-at="box">page</div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(act)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
+  await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); await p.evaluate(() => window.__pvAct(0, 1));
+  aside.push(await p.evaluate(() => { const r = document.querySelector('[data-pv-at="box"]').getBoundingClientRect(); return [r.left, r.height]; }));
+}
 await b.close();
+assert.deepEqual(aside, [[200, 500], [0, 500]], 'the box moves aside and takes its height; without the rule it stays: ' + JSON.stringify(aside));
 assert.equal(added, 260, 'a panel the hover adds opens to the height it was handed: ' + added);
 assert.deepEqual(tall, [300, 500, 200, 0], 'each menu opens the panel to its own height, and it closes: ' + JSON.stringify(tall));
 console.log('own-css act var: ok');
