@@ -2872,6 +2872,14 @@ export const INTRO_INIT = (o) => {
       if (seenA.has(a)) continue; seenA.add(a);
       const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
       const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
+      // An animation written with its end only starts from the part as it stands (a motion library sets the start look
+      // apart, in no time at all, and then names just the end): it was passed over as half an animation, and the
+      // words of SoccerMaxx's phone hero, which rise one by one, were simply there in the copy (Shopify working set,
+      // 2026-12-27). Its start is read from the part, if it has only just begun. PRESERVE_OFF=introEndOnly
+      if (o.endOnly && k.length === 1 && k[0].offset === 1 && tm.duration >= 50 && a.playState === 'running' && !a.effect.pseudoElement && (a.currentTime || 0) - (tm.delay || 0) < 100) {
+        const c = getComputedStyle(e), from = { offset: 0, easing: 'linear' }; for (const p of P) if (k[0][p] != null) from[p] = c[p];
+        if (P.some((p) => k[0][p] != null && from[p] !== k[0][p])) k.unshift(from);
+      }
       if (k.length < 2) continue;
       const rec = { k, d: Math.round(+tm.duration || 0), dl: Math.round(tm.delay || 0), e: tm.easing || 'linear', n: tm.iterations, dir: tm.direction, ...(a.effect.pseudoElement ? { pe: a.effect.pseudoElement } : {}) };
       // Started while the page was being scrolled, or just after: the part answering the scroll, not opening. Noted,
@@ -3006,7 +3014,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept, wordsToo]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -3024,7 +3032,14 @@ export async function markIntros(page) {
       // fading in once as the page opens (a carousel shown when its script is ready: Canberra Children's Physio, gap
       // row 222; the copy had it simply there and the entrance check held it). A plain fade on a part that holds the
       // slides and is not one of them.
-      if (e.closest('[data-pv-gal]') && !(!e.closest('[data-pv-gi]') && e.querySelectorAll('[data-pv-gi]').length >= 2 && l.a.every((x) => !x.pe && x.k.every((f) => Object.keys(f).every((p) => /^(offset|easing|composite|opacity)$/.test(p)))))) continue;
+      // The other: words on the slide the page opens with (SoccerMaxx's phone hero, whose first heading rises word by
+      // word; the copy had it simply there, Shopify working set, 2026-12-27). A small part with words and no picture,
+      // inside a slide and not one itself, ending in view within three seconds: the opening is over before the
+      // slideshow's next step writes on it. PRESERVE_OFF=introSlideWords
+      const slideWords = () => { const g = e.closest('[data-pv-gal]'), up = e.parentElement && e.parentElement.closest('[data-pv-gi]'); if (!up || !g.contains(up) || e.querySelector('[data-pv-gi],img,video,picture,iframe') || !e.textContent.trim()) return false;
+        if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || +getComputedStyle(e).opacity < 0.9) return false;
+        return l.a.every((x) => !x.pe && l.st + (x.dl || 0) + x.d * (x.n || 1) <= 3000); };
+      if (e.closest('[data-pv-gal]') && !(wordsToo && slideWords()) && !(!e.closest('[data-pv-gi]') && e.querySelectorAll('[data-pv-gi]').length >= 2 && l.a.every((x) => !x.pe && x.k.every((f) => Object.keys(f).every((p) => /^(offset|easing|composite|opacity)$/.test(p)))))) continue;
       // The strip a slideshow library slides its pictures along is moved by the slideshow, never by an opening: a row
       // that plays by itself took its first step while the page opened, the step read as the strip's opening, and the
       // copy, which runs such slideshows with a script of ours (marked later, when the page is saved), was given a
@@ -3092,7 +3107,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept'), otherPlatform() && !ruleOff('introSlideWords')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -7427,7 +7442,7 @@ export async function capture(url, outDir) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly') });
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();
