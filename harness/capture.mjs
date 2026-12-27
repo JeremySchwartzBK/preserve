@@ -4795,15 +4795,21 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
 // items so the strip has no end); for a turn, a full circle. Then hover each one to see whether it stops. Each is
 // marked for our stand-in (build.mjs TICKER_SCRIPT): which way, how fast, how far before it repeats, and whether
 // hovering stops it. One that moves some other way stays frozen, as before.
+// A script may slide its strip by where it is placed (left, or a margin) and never touch its transform: read by its
+// transform alone, B2B Lifelikes' two strips of running words stood still and were saved frozen (Shopify, 2026-12-27).
+// Such a place counts as the shift it is, and the mark says which one it was (pr), for the player to run from nought.
+// Only where the strip is long enough to cover its holder all the way round. Other platforms. PRESERVE_OFF=tickByPlace
 export async function timedMotion(page, { hover = true } = {}) {
-  await page.evaluate(() => {
+  const byPlace = otherPlatform() && !ruleOff('tickByPlace');
+  await page.evaluate((byPlace) => {
+    window.__pvPlace = (e) => { if (!byPlace || getComputedStyle(e).transform !== 'none') return null; for (const k of ['left', 'marginLeft']) if (/^-?[\d.]+px$/.test(e.style[k])) return [k, parseFloat(e.style[k])]; return null; };
     window.__pvTM = new Set();
     // How often each one's style was rewritten and how many different transforms it showed: a strip that slides on is
     // rewritten every frame with a new transform, so it is looked at before parts that only fade or step once.
     window.__pvTMn = new Map();
-    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) { const e = m.target; window.__pvTM.add(e); const c = window.__pvTMn.get(e) || { n: 0, t: new Set() }; c.n++; if (c.t.size < 8) c.t.add(e.style.transform || e.style.translate || ''); window.__pvTMn.set(e, c); } });
+    window.__pvTMo = new MutationObserver((ms) => { if (!window.__pvTMon) return; for (const m of ms) if (m.target.nodeType === 1) { const e = m.target; window.__pvTM.add(e); const c = window.__pvTMn.get(e) || { n: 0, t: new Set() }; c.n++; if (c.t.size < 8) c.t.add(e.style.transform || e.style.translate || (byPlace && (e.style.left || e.style.marginLeft)) || ''); window.__pvTMn.set(e, c); } });
     window.__pvTMo.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
-  });
+  }, byPlace);
   const { H, vh } = await page.evaluate(() => ({ H: document.documentElement.scrollHeight - innerHeight, vh: innerHeight }));
   for (let y = 0; ; y += vh) {
     await page.evaluate((y) => scrollTo(0, y), Math.min(y, H)); await sleep(400);
@@ -4839,7 +4845,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     const sel = `[data-preserve-tm="${i}"]`;
     await page.evaluate((s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); scrollTo(0, Math.max(0, r.top + scrollY - innerHeight / 3)); }, sel);
     await sleep(500);
-    const read = () => page.evaluate((s) => { const e = document.querySelector(s); const m = (getComputedStyle(e).transform.match(/-?[\d.e-]+/g) || []).map(Number); return { t: performance.now(), m }; }, sel);
+    const read = () => page.evaluate((s) => { const e = document.querySelector(s); const m = (getComputedStyle(e).transform.match(/-?[\d.e-]+/g) || []).map(Number), q = window.__pvPlace(e); return { t: performance.now(), m: q ? [1, 0, 0, 1, q[1], 0] : m }; }, sel);
     const pts = []; for (let j = 0; j < 12; j++) { pts.push(await read()); await sleep(150); }
     const kind = motionKind(pts);
     if (process.env.PV_DEBUG_TM) console.log("timedMotion sample", i, kind, pts.map((p) => p.m.join(",")).slice(0, 4));
@@ -4861,6 +4867,8 @@ export async function timedMotion(page, { hover = true } = {}) {
       return 0;
     }, [sel, kind.k]);
     let p2 = p, wrap = 0;
+    const place = kind.k === 'x' && byPlace ? await page.evaluate(([s, p]) => { const e = document.querySelector(s), q = window.__pvPlace(e); return q && [q[0], p > 0 && Math.max(e.offsetWidth, e.scrollWidth) - p >= e.parentElement.clientWidth - 1]; }, [sel, p]).catch(() => null) : null;
+    if (place && !place[1]) continue;
     // No repeated items: some strips simply run their length and jump back to the start (Zalcore: 22 different logos,
     // a Webflow interaction sliding them 1,664 px in 20 s and starting over). Watch for the jump; the distance it
     // covers is the repeat. Only when the run ends or starts at the strip's resting place, which is what our ticker plays.
@@ -4968,7 +4976,7 @@ export async function timedMotion(page, { hover = true } = {}) {
     }
     // (With the strip's own length along its way, l: the copy's player scales the round where the strip's length follows
     // the window's width. build.mjs TICKER_SCRIPT. PRESERVE_OFF=tickLength)
-    await page.evaluate(([s, c, len]) => { const e = document.querySelector(s), l = len && c.k !== 'r' ? Math.round(c.k === 'x' ? e.offsetWidth : e.offsetHeight) : 0; e.setAttribute('data-pv-tick', JSON.stringify(l > 0 ? { ...c, l } : c)); }, [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}) }, !ruleOff('tickLength')]);
+    await page.evaluate(([s, c, len]) => { const e = document.querySelector(s), l = len && c.k !== 'r' ? Math.round(c.k === 'x' ? e.offsetWidth : e.offsetHeight) : 0; e.setAttribute('data-pv-tick', JSON.stringify(l > 0 ? { ...c, l } : c)); }, [sel, { k: kind.k, v: Math.round(kind.v * 100) / 100, p: p2, hp, ...(wrap ? { w: 1 } : {}), ...(place ? { pr: place[0] } : {}) }, !ruleOff('tickLength')]);
     await page.evaluate((s) => { const v = document.querySelector(s).getAttribute('data-pv-tick'); for (const t of document.querySelectorAll('[data-preserve-tm-tw]')) { t.removeAttribute('data-preserve-tm-tw'); if (!t.hasAttribute('data-pv-tick')) t.setAttribute('data-pv-tick', v); } }, sel).catch(() => {});
     // The row's own travel, seen while the page was scrolled past it, had been kept as an entrance (scrollReveals runs
     // first): replayed as the visitor reached the row, it held the row's place for its few seconds while our ticker
