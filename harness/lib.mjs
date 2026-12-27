@@ -278,7 +278,7 @@ export const OVERLAY_SELECTORS = [
     // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
     // Its window-sized pop-up is named above for every platform, and a form pinned over the page is marked by
     // markPromos; a form in the page's flow stays. PRESERVE_OFF=klaviyoInlineStays)
-    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
+    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="alia-root"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
     '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
@@ -714,6 +714,15 @@ export function markPromos() {
     let top = null; for (let a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') top = a; }
     if (top && !holdsSiteWays(top)) { top.setAttribute('data-preserve-promo', ''); n++; }
   }
+  // A box once marked stays one when it shrinks: Alia's "Mystery Discount" pop-up on Guests on Earth folds into a small
+  // tab in the corner once it is shut, the same box ("alia-root-460795") written anew without our mark, and the tab
+  // stood in the copy (Shopify held-back set, 2026-12-27). The names (ids) of marked boxes are remembered; a box of
+  // that name still pinned to the window is marked again. Not on Squarespace until a site check. window.__pvNoPromoIds
+  if (!(window.Static && window.Static.SQUARESPACE_CONTEXT) && !window.__pvNoPromoIds) {
+    const ids = (window.__pvPromoIds ||= new Set());
+    for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) ids.add(e.id);
+    for (const id of ids) { const e = document.getElementById(id); if (e && !e.hasAttribute('data-preserve-promo') && /fixed|sticky/.test(getComputedStyle(e).position) && !holdsSiteWays(e)) { e.setAttribute('data-preserve-promo', ''); n++; } }
+  }
   // A layer that opened by itself and takes every tap: whatever is under it can't be reached until it is dismissed (a
   // signup or prize pop-up an app adds, a consent wall). The dimmed-layer test below misses the ones whose outer box
   // is see-through with the backdrop inside it: Alia's "Try your luck" scratch card covered Besame Cosmetics' phone
@@ -1042,6 +1051,7 @@ export function markPromos() {
     const st = e.style; if (!st) continue;
     if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
   }
+  if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
   return n;
 }
 

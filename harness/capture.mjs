@@ -6546,7 +6546,14 @@ export async function widthSizes(page, prof) {
   // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
   // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
   const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars')]);
-  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); return snap(); };
+  // A layout script can glide its parts to their new places (Masonry waits a tenth of a second after the window
+  // changes, then moves each photo over 0.4 s): read at 450 ms they were still on the way, twice looked at was twice
+  // different, and no place was kept, so Outpace's collage stood at the 1440 places in every window and ran off a
+  // narrower one (Shopify held-back set, 2026-12-27). While a part with a written place is gliding, the look waits, a
+  // second and a half at most. Not Squarespace until a site check there. PRESERVE_OFF=widthsWaitGlide
+  const glide = otherPlatform() && !ruleOff('widthsWaitGlide');
+  const gliding = () => page.evaluate(() => document.getAnimations().some((a) => { const t = a.effect && a.effect.target; return a.transitionProperty && a.playState === 'running' && /^(transform|translate|left|top|right|bottom|width|height)$/.test(a.transitionProperty) && t && t.style && (t.style.left || t.style.top || t.style.transform); })).catch(() => false);
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
   const S = {}, again = {}; let s1, C0 = {};
