@@ -46,11 +46,15 @@ try {
   const on = await record(false);
   assert.ok(on.kept.some((w) => /burger/.test(w)), 'the menu button is kept: ' + JSON.stringify(on.kept) + ' ' + JSON.stringify(on.rec.skipped));
   assert.ok(on.rec.states.find((s) => /burger/.test(s.what)).u.again, 'and closes on a second press');
+  assert.ok(on.rec.states.find((s) => /burger/.test(s.what)).seen > 0.3, 'with the menu itself seen open');
   assert.ok(on.kept.some((w) => /proxy/.test(w)), 'a button that clicks a hidden one by script still works: ' + JSON.stringify(on.kept));
   assert.ok(on.rec.timerClicks > 0, 'timer presses were stopped meanwhile');
   assert.ok(on.after >= 1, 'and land again afterwards: ' + on.after);
   const off = await record(true);
-  assert.ok(!off.kept.some((w) => /burger/.test(w)) && !off.rec.timerClicks, 'switched off: the menu, shut by the timer before it can be looked at, is left out: ' + JSON.stringify(off.kept) + ' ' + JSON.stringify(off.rec.skipped));
+// The site's timer goes on turning the tabs, and by luck of timing such a turn (one tab, a hundredth of the
+  // window) is put down to the button: what counts is that the menu itself, over a third of the window, is not seen.
+  const b = off.rec.states.find((x) => /burger/.test(x.what));
+  assert.ok((!b || b.seen < 0.1) && !off.rec.timerClicks, 'switched off: the menu, shut by the timer before it can be looked at, is not seen: ' + JSON.stringify(b) + ' ' + JSON.stringify(off.rec.skipped));
   console.log('ok: timer presses are kept from landing while controls are tried');
 } finally { await browser.close(); }
 process.exit(0);

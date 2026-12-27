@@ -56,6 +56,27 @@ try {
     assert.ok(c.side != null && Math.abs(c.side - l.side) <= 4, `at ${y} the copy's photo is as far open as live: ${c.side} against ${l.side}`);
     assert.ok(Math.abs(c.pic - l.pic) <= 6, `at ${y} the picture inside is the size it is on live: ${c.pic} against ${l.pic}`);
   }
+  // The same cut with round corners, as Hikeep's film has it (Shopify working set, 2026-12-26): "inset(20% 35% 0% round
+  // 16px)" at first, "inset(0%)" when open. Platforms other than Squarespace.
+  const film = `<!doctype html><html><body style="margin:0"><div style="height:1400px"></div><div id="f" style="width:1000px;height:600px;background:#c63"></div><div style="height:1800px"></div>
+<script>(function(){var f=document.getElementById('f');function tick(){var k=1-Math.max(0,Math.min(1,(800-f.getBoundingClientRect().top)/700));f.style.clipPath=k?'inset('+20*k+'% '+35*k+'% 0% round '+16*k+'px)':'inset(0%)'}
+addEventListener('scroll',tick,{passive:true});tick()})();</script></body></html>`;
+  const cut = async (pg, y) => { await pg.evaluate((y) => scrollTo(0, y), y); await pg.waitForTimeout(250); return pg.evaluate(() => { const c = getComputedStyle(document.getElementById('f')).clipPath, r = / round ([\d.]+)px/.exec(c); return [parseFloat((c.match(/-?[\d.]+(%|px)/g) || [])[1] ?? 0), r ? +r[1] : 0, c]; }); };
+  const rec = async (off) => {
+    process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = 'scrollClipRound';
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }); await page.setContent(film); await page.waitForTimeout(300);
+    const L = []; if (!off) for (const y of [600, 900, 1100, 1700]) L.push(await cut(page, y));
+    await page.evaluate(() => scrollTo(0, 0)); await scrollLinked(page); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF;
+    const mark = await page.evaluate(() => document.getElementById('f').getAttribute('data-pv-scroll-clip'));
+    const saved = await page.evaluate(() => { document.querySelectorAll('script').forEach((s) => s.remove()); return document.documentElement.outerHTML; }); await page.close();
+    return { L, mark, saved };
+  };
+  assert.ok(!(await rec(true)).mark, 'without the rule the round cut is not recorded (the miss)');
+  const R = await rec(false); assert.ok(R.mark, 'the round cut is recorded');
+  const c2 = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await c2.setContent('<!doctype html>' + R.saved.replace('</body>', () => SCROLL_FX_SCRIPT + '</body>')); await c2.waitForTimeout(300);
+  for (const [k, y] of [600, 900, 1100, 1700].entries()) { const c = await cut(c2, y), l = R.L[k];
+    assert.ok(Math.abs(c[0] - l[0]) <= 2 && Math.abs(c[1] - l[1]) <= 1.5, `at ${y} the copy's round cut is as live's: ${c} against ${l}`); }
   console.log('scroll-linked clip share: ok');
 } finally { await browser.close(); }
 process.exit(0);
