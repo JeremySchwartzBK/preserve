@@ -217,15 +217,27 @@ const noteRest = (page) => page.evaluate(async () => {
   const at = () => new Map([...document.querySelectorAll('[data-preserve-ic]')].slice(0, 80).map((c) => [c, { s: state(c), in: inside(c).map((e) => [e, e.getAttribute('style')]) }]));
   const one = at(); await new Promise((r) => setTimeout(r, 300));
   for (const o of one.values()) o.in = o.in.filter(([e, v]) => e.getAttribute('style') === v);
-  window.__pvAtRest = { at: one, state };
+  // (And which of several parts side by side is the open one: "currentAtRest".)
+  const row = (p) => [...p.children].map((e) => [e, e.getAttribute('aria-current'), e.getAttribute('class')]), rows = [];
+  for (const e of document.querySelectorAll('[aria-current="true"]')) { const p = e.parentElement; if (rows.length < 40 && p && p.children.length > 1 && p.children.length <= 12 && !rows.some((r) => r[0][0].parentElement === p) && !e.closest('[data-pv-gal],[data-pv-swiper],[data-pv-gi],[data-pv-gal-pick],[data-pv-rdi],.swiper,.slick-slider,.flickity-enabled,.splide,.glide,.keen-slider,a')) rows.push(row(p)); }
+  await new Promise((r) => setTimeout(r, 300));
+  window.__pvAtRest = { at: one, state, rows: rows.filter((r) => r.every(([e, v, c]) => e.getAttribute('aria-current') === v && e.getAttribute('class') === c)) };
 }).catch(() => {});
-const backToRest = (page) => page.evaluate(async () => {
-  const R = window.__pvAtRest; if (!R) return 0; window.__pvAtRest = null; const left = [];
+// Of parts side by side of which one is open (aria-current="true"), the one open at rest is open again at the end.
+// Sharge's four panels open the one under the pointer; the pointer's last pass left none open, and the copy showed four
+// shut panels where the site opens with the first (Shopify held-back run 2, 2026-12-27). Only where that attribute is
+// all that differs. PRESERVE_OFF=currentAtRest
+const backToRest = (page) => page.evaluate(async (cur) => {
+  const R = window.__pvAtRest; if (!R) return 0; window.__pvAtRest = null; const left = []; let put = 0;
+  if (cur) for (const r of R.rows || []) {
+    if (!r.every(([e, , c]) => e.isConnected && e.getAttribute('class') === c)) continue;
+    for (const [e, v] of r) if (e.getAttribute('aria-current') !== v) { if (v == null) e.removeAttribute('aria-current'); else e.setAttribute('aria-current', v); put++; }
+  }
   for (const [c, o] of R.at) if (c.isConnected && R.state(c) === o.s) for (const [e, v] of o.in) if (e.isConnected && e.getAttribute('style') !== v) left.push([e, v, e.getAttribute('style')]);
-  if (!left.length) return 0; await new Promise((r) => setTimeout(r, 300));
-  let n = 0; for (const [e, v, now] of left) if (e.getAttribute('style') === now) { if (v == null) e.removeAttribute('style'); else e.setAttribute('style', v); n++; }
+  if (!left.length) return put; await new Promise((r) => setTimeout(r, 300));
+  let n = put; for (const [e, v, now] of left) if (e.getAttribute('style') === now) { if (v == null) e.removeAttribute('style'); else e.setAttribute('style', v); n++; }
   return n;
-}).catch(() => 0);
+}, !ruleOff('currentAtRest')).catch(() => 0);
 
 const restRule = () => otherPlatform() && !ruleOff('controlsAtRest');
 
@@ -455,7 +467,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks, menusAll]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
     // button is two lines, 16 x 5 px, was never tried and did nothing in the copy; Shopify, 2026-12-27. Other platforms.
@@ -713,6 +725,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // nothing in the copy (Shopify working set, 2026-12-25). PRESERVE_OFF=pressOpenersFirst
         const said = new Set();
         if (openers) { const c2 = new Map(); for (const x of keep) { if (said.size >= 12) break; if (x.k !== 'c' || !x.e.matches('[aria-controls],[aria-expanded]')) continue; const n = c2.get(kind(x)) || 0; c2.set(kind(x), n + 1); if (n < 2) { said.add(x); pick.add(x); x.op = true; } } }
+        // And every menu of the page's header that opens under the pointer, up to twelve: a header's menus are all of one
+        // kind, and with more kinds of part than places only the first three were tried, so four of Sharge's seven never
+        // opened in the copy (Shopify held-back run 2, 2026-12-27). PRESERVE_OFF=headerMenusAll
+        if (menusAll) { let m = 0; for (const x of keep) { if (m >= 12) break; if (x.k !== 'h' || !atTop(x.e) || !x.e.closest('header, nav, [role="banner"]') || !(x.e.matches('details,[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]') || x.e.querySelector('details,[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]') || x.e.querySelectorAll('a[href]').length >= 3)) continue; pick.add(x); m++; } }
         for (const x of keep) { const n = cnt.get(kind(x)) || 0; cnt.set(kind(x), n + 1); if (n < 3 && pick.size < maxCand) pick.add(x); }
         for (const x of keep) { if (pick.size >= maxCand) break; pick.add(x); }
         // ...and of those kept the first of each kind is tried before any second (members of a set stay together):
@@ -726,7 +742,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hov: hovs.has(x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings'), SHOP && !ruleOff('addresslessLinks'), SHOP && !ruleOff('thinButtons'), SHOP && !ruleOff('headerMenuLinks')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings'), SHOP && !ruleOff('addresslessLinks'), SHOP && !ruleOff('thinButtons'), SHOP && !ruleOff('headerMenuLinks'), SHOP && !ruleOff('headerMenusAll')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);

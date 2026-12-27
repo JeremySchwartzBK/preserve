@@ -45,5 +45,21 @@ var shut=function(){w.hidden=true;q.setAttribute('aria-expanded','false')};x.add
   const held = await shop(), loose = await shop('lateStylesHeld');
   assert.deepEqual(held, { late: 1, page: 'rgb(255, 219, 0) 0px', inside: 'rgb(255, 42, 0) 3px' }, 'the window keeps its look, the page keeps its own: ' + JSON.stringify(held));
   assert.equal(loose.page, 'rgb(255, 42, 0) 3px', 'the rule off: the page is recoloured, as before: ' + JSON.stringify(loose));
+  // Of several panels the one open at rest is open when the page is saved (Sharge's, 2026-12-27): here the pointer's
+  // leaving shuts them all, late.
+  const PANELS = `<!doctype html><style>body{margin:0;height:900px}#r div{height:60px;margin:10px 100px;background:#eee}#r div[aria-current=true]{height:140px;background:#9cf}</style><div id="r"><div aria-current="true">A</div><div>B</div><div>C</div></div>
+<script>var P=[].slice.call(document.querySelectorAll('#r div'));function on(k){P.forEach(function(p,i){if(i===k)p.setAttribute('aria-current','true');else p.removeAttribute('aria-current')})}
+P.forEach(function(p,i){p.addEventListener('mouseenter',function(){on(i)});p.addEventListener('mouseleave',function(){on(-1)})});
+//# sourceURL=https://theme.example/panels.js
+</script>`;
+  const panels = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(PANELS); await sleep(300);
+    await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const open = await page.evaluate(() => [...document.querySelectorAll('#r div')].map((e) => e.getAttribute('aria-current'))); await ctx.close(); return open;
+  };
+  assert.deepEqual(await panels(), ['true', null, null], 'the first panel is open again');
+  assert.deepEqual(await panels('currentAtRest'), [null, null, null], 'the rule off: none is, as before');
   console.log('acts at rest: ok');
 } finally { await b.close(); }

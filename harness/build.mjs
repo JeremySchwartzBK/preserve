@@ -4,6 +4,7 @@
 import { HOVER_SCRUB_SCRIPT } from './hover-scrub.mjs';
 import { COMPARE_DRAG_SCRIPT } from './compare-drag.mjs';
 import { ROW_DOTS_SCRIPT } from './row-dots.mjs';
+import { ROW_PLACES_SCRIPT } from './row-places.mjs';
 import { POINTER_FIELD_SCRIPT } from './pointer-fields.mjs';
 import { SCROLLER_SCRIPT } from './scrollers.mjs';
 import fs from 'node:fs';
@@ -1349,6 +1350,8 @@ export function embedCovers($) {
 // (interact.mjs filmControls), so in the copy it did nothing and the film could not be stopped. A button or
 // role=button, not a link, saying play or pause in under 40 letters, with a film within five parts of it (not across a
 // recorded slideshow), is tied to that film (data-pv-ftog / data-pv-fkey); a press in the copy starts or stops it.
+// Its two pictures keep step with the film: a button that holds a "play" and a "pause" picture and shows one of them
+// was saved before the film had started, and the copy said "play" over a running film (Sharge, 2026-12-27).
 // Other platforms only. PRESERVE_OFF=filmToggles
 export function filmToggles($) {
   if (!otherPlatform() || ruleOff('filmToggles') || !$('video').length) return 0;
@@ -1376,6 +1379,11 @@ e.preventDefault();e.stopImmediatePropagation();
 if(v.paused){v.__pvHeld=0;var p=v.play();if(p&&p.catch)p.catch(function(){})}else{v.__pvHeld=1;v.pause()}
 t.setAttribute('aria-pressed',v.paused?'true':'false')}
 document.addEventListener('click',hit,true);
+[].forEach.call(document.querySelectorAll('[data-pv-ftog]'),function(b){var v=document.querySelector('video[data-pv-fkey="'+b.getAttribute('data-pv-ftog')+'"]');if(!v)return;
+var K=[].slice.call(b.querySelectorAll('svg,i,img,span')).filter(function(e){return !e.querySelector('svg,i,img,span')}),n=function(e){return e.getAttribute('class')||''},f=function(re,no){return K.filter(function(e){return re.test(n(e))&&!no.test(n(e))})},P=f(/play/i,/pause/i),Q=f(/pause/i,/play/i);if(P.length!==1||Q.length!==1)return;
+P=P[0];Q=Q[0];var dp=getComputedStyle(P).display,dq=getComputedStyle(Q).display;if((dp==='none')===(dq==='none'))return;var d=dp==='none'?dq:dp;
+function sync(){var go=!v.paused;Q.style.setProperty('display',go?d:'none','important');P.style.setProperty('display',go?'none':d,'important')}
+sync();['play','playing','pause'].forEach(function(t){v.addEventListener(t,sync)})});
 })();</script>`;
 
 // A part that plays a timed entrance where the page reaches it, and plays it back when the page goes up again, has
@@ -1959,9 +1967,13 @@ export function dropOverlays($, selectors, more = []) {
   const waits = [...more];
   $('style').each((_, st) => { waits.push(...waitedFor($(st).text())); });
   const names = new Set(waits.join(' ').match(/[.#][\w-]+/g) || []);
-  let shells = 0;
+  let shells = 0; const styles = otherPlatform() && !ruleOff('droppedStylesKept');
   $(selectors).each((_, el) => {
     const e = $(el); if (!e.parent().length) return;
+    // The styles that travel inside a dropped part are the whole page's: Rawls' theme links announcement-bar.css from
+    // inside its announcement bar, and that file also sets the phone header's side margins (20 px became 40 in the
+    // copy; Shopify held-back run 2, 2026-12-27). They stay, where the part stood.
+    if (styles) e.find('link[rel~="stylesheet"],style').each((_, st) => { if (!$(st).closest('noscript,template,svg').length) $(st).insertBefore(e); });
     const own = [...String(e.attr('class') || '').split(/\s+/).filter(Boolean).map((c) => '.' + c), ...(e.attr('id') ? ['#' + e.attr('id')] : [])];
     if (own.some((n) => names.has(n)) && !e.parents(selectors).length) { e.empty(); for (const a of Object.keys(el.attribs || {})) if (a !== 'class' && a !== 'id') e.removeAttr(a); e.attr('hidden', ''); e.attr('style', 'display:none!important'); e.attr('data-pv-gone', ''); shells++; } else e.remove();
   });
@@ -3375,6 +3387,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
       if ($('[data-pv-hs]').length) $('body').append(HOVER_SCRUB_SCRIPT);
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
+      if ($('[data-pv-row-at]').length) $('body').append(ROW_PLACES_SCRIPT);
       if ($('[data-pv-rd]').length) $('body').append(ROW_DOTS_SCRIPT);
       if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
