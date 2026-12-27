@@ -689,8 +689,13 @@ async function layoutCss(base, stage, layout, report) {
     // marked class on.
     if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
       await startObs();
-      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1)); else e.classList.add(c); } } catch {} }));
+      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1));
+        // (A style the scroll writes, "~height=101px", is a value, not a class name: taken for one, the scrolled header's
+        // rules asked for a class nothing ever gets, and B2B Lifelikes' top bar went away with the page; Shopify, 2026-12-27.)
+        else if (c[0] === '~') { const k = c.indexOf('='), q = c.slice(1, k); (window.__hsWas ||= []).push([e, q, e.style.getPropertyValue(q)]); e.style.setProperty(q, c.slice(k + 1)); }
+        else e.classList.add(c); } } catch {} }));
       const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
+      await page.evaluate(() => { for (const [e, q, v] of (window.__hsWas || []).reverse()) if (v) e.style.setProperty(q, v); else e.style.removeProperty(q); window.__hsWas = null; });
     }
 
     // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
@@ -1339,7 +1344,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
-    $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' ? c : c[0] === '!' ? '!' + rename(c.slice(1)) : rename(c), y]))); } catch {} });
+    $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' || c[0] === '~' ? c : c[0] === '!' ? '!' + rename(c.slice(1)) : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });

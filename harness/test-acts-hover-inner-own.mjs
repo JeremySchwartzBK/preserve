@@ -55,5 +55,41 @@ try {
   const b = await run('hoverInnerOwn');
   assert.ok(b.onArrow[0].some((x) => x > 4), 'the old record slides a card when the row is pointed at: ' + JSON.stringify(b.onArrow));
   delete process.env.PRESERVE_OFF;
+
+  // Header menus (2026-12-27). A theme that calls its desktop menu "header-menu", writes "on:pointerenter" on the items
+  // and hears it on the document (Cranks and Coffee), and a header box that listens itself around its one menu item
+  // (Girlfriend): each menu opens in the copy. The names in PRESERVE_OFF bring the old passing over back.
+  const MENU = (inner) => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif} nav{display:flex;gap:40px;height:60px;padding:0 40px;align-items:center}
+nav a{display:block;padding:20px 10px;color:#111} .sub{display:none;position:absolute;left:0;top:60px;width:900px;height:260px;background:#c9d} [data-open="1"]>.sub{display:block}</style></head><body><header>${inner}</header>
+${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"></script></body></html>`;
+  const item = (id, at) => `<div class="it" id="${id}" ${at}><a href="/shop/${id}" ${at ? '' : 'aria-haspopup="true"'}>Menu ${id}</a><div class="sub">Things in ${id}</div></div>`;
+  const PAGES = {
+    named: [MENU(`<nav class="header-menu">${item('m1', '')}${item('m2', '')}</nav>`), `var set = function (e, v) { var t = e.target && e.target.closest ? e.target.closest('.it') : null; if (t && e.target === t) t.setAttribute('data-open', v); };
+      document.addEventListener('pointerenter', function (e) { set(e, '1'); }, true); document.addEventListener('pointerleave', function (e) { set(e, '0'); }, true);`, 'headerMenuName,headerMenuLinks'],
+    boxed: [MENU(`<nav id="box">${item('m1', 'aria-haspopup="true" aria-expanded="false"')}<a href="/about">About</a></nav>`), `var b = document.getElementById('box'), m = document.getElementById('m1');
+      b.addEventListener('mouseenter', function () { b.setAttribute('data-near', '1'); }); b.addEventListener('mouseleave', function () { b.setAttribute('data-near', '0'); });
+      m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); });`, 'headerMenuLinks'] };
+  const menus = async ([html, js, off], old) => {
+    if (old) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+    await ctx.route('https://theme.test/menu.js', (r) => r.fulfill({ contentType: 'text/javascript', body: js }));
+    await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(300);
+    await recordInteractions(page, 'desktop');
+    const out = (await page.content()).replace(/<script src="https:\/\/theme.test[^>]*><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
+    const copy = await ctx.newPage(); await ctx.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: out }));
+    await copy.goto('https://copy.test/'); await sleep(300);
+    const open = () => copy.evaluate(() => [...document.querySelectorAll('.sub')].map((e) => +(getComputedStyle(e).display !== 'none')).join(''));
+    const got = [];
+    for (const id of ['m1', 'm2']) { const q = await copy.evaluate((id) => { const r = document.querySelector('#' + id + '>a')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + 20] : null; }, id); if (!q) continue; await copy.mouse.move(...q, { steps: 3 }); await sleep(500); got.push(await open()); await copy.mouse.move(600, 700); await sleep(500); got.push(await open()); }
+    await ctx.close(); return got.join(' ');
+  };
+  const [n1, n0, x1, x0] = [await menus(PAGES.named), await menus(PAGES.named, true), await menus(PAGES.boxed), await menus(PAGES.boxed, true)];
+  delete process.env.PRESERVE_OFF;
+  assert.equal(n1, '10 00 01 00', 'both menus of a header the page listens for open and shut');
+  assert.equal(n0, '00 00 00 00', 'switched off, neither opens');
+  assert.equal(x1, '1 0', 'the one menu inside a header box that listens too opens and shuts');
+  assert.notEqual(x0, '1 0', 'switched off, it does not');
   console.log('acts hover inner own: ok');
 } finally { await browser.close(); }

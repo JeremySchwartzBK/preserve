@@ -444,11 +444,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // Candidates: elements plugin code listens on, then (when a plugin listens on the whole page) buttons and other
   // things that look clickable. Visible, a sensible size, and not inside something we already handle.
   // Marketing popups and bars are dropped from the copy (their close buttons have nothing to close there).
-  const SKIP = SKIP_IN + ',' + OVERLAY_SELECTORS.join(',');
+  // "header-menu" and "header-burger" are Squarespace's names for the phone menu our own script opens. Other platforms use
+  // the same words for something else: Shopify's newest themes call the whole desktop menu <header-menu class="header-menu">,
+  // so not one of its items was ever tried (Cranks and Coffee, 2026-12-27). PRESERVE_OFF=headerMenuName
+  const SKIP = (SHOP && !ruleOff('headerMenuName') ? SKIP_IN.replace(',.header-burger,.header-menu', '') : SKIP_IN) + ',' + OVERLAY_SELECTORS.join(',');
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
     // button is two lines, 16 x 5 px, was never tried and did nothing in the copy; Shopify, 2026-12-27. Other platforms.
@@ -492,7 +495,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // them; not a cart's or an account's, whose link is a page of the shop. Other platforms. PRESERVE_OFF=namedPanelLinks)
       const ctls = named && k === 'c' && e.matches('a[href][aria-controls]') && !/cart|checkout|account|login|customer/i.test((e.getAttribute('href') || '') + ' ' + e.getAttribute('aria-controls'));
       const panel = ctls && nNamed < 6 && document.getElementById(e.getAttribute('aria-controls')), opener = !!panel && !panel.contains(e) && !/^https?:/i.test(e.getAttribute('href').replace(location.origin, ''));
-      if (!opener && (k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
+      // (And a header link that says it has a menu, on a page that listens for the pointer as a whole: Shopify's own
+      // newest themes write "on:pointerenter" on the item and hear it on the document, so no listener is found on it.
+      // Cranks and Coffee's five header menus were passed over as plain links; 2026-12-27. PRESERVE_OFF=headerMenuLinks)
+      const menuLink = menuLinks && k === 'h' && why === 'page-listener' && e.matches('a[aria-haspopup]') && !!e.closest('header, nav, [role="banner"], [role="navigation"]') && e.getBoundingClientRect().top + scrollY < innerHeight * 0.5;
+      if (!opener && !menuLink && (k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
       if (opener) nNamed++;
       seen[k].add(e); list.push({ e, k, why });
     };
@@ -663,7 +670,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // recorded that card sliding as the row's doing (Cranks and Coffee, Shopify working set, 2026-12-23; see "hover
     // belongs to a part inside" below). Not on Squarespace until a site check. PRESERVE_OFF=hoverInnerOwn
     const kindH = (x) => x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), manyOf = new Map(), hin = new Set();
-    const many = (x, y) => { if (!inner || x.k !== 'h') return false; const key = kindH(x); let m = manyOf.get(y); if (!m) manyOf.set(y, m = new Map()); if (!m.has(key)) m.set(key, list.filter((z) => z.k === 'h' && z.e !== y.e && y.e.contains(z.e) && kindH(z) === key).length); if (m.get(key) < 2) return false; hin.add(x.e); return true; };
+    // (A single one counts too where it says it has a menu: Girlfriend's one header menu sits in a header box that
+    // listens as well, only the box was hovered, at its middle, and the menu never opened in the copy; 2026-12-27.
+    // PRESERVE_OFF=headerMenuLinks)
+    const many = (x, y) => { if (!inner || x.k !== 'h') return false; if (menuLinks && x.e.matches('[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]')) { hin.add(x.e); return true; } const key = kindH(x); let m = manyOf.get(y); if (!m) manyOf.set(y, m = new Map()); if (!m.has(key)) m.set(key, list.filter((z) => z.k === 'h' && z.e !== y.e && y.e.contains(z.e) && kindH(z) === key).length); if (m.get(key) < 2) return false; hin.add(x.e); return true; };
     const dbgE = dbgSel ? document.querySelector(dbgSel) : null; if (dbgSel) window.__pvDbgWhy = { found: !!dbgE, list: list.length, inList: list.filter((x) => x.e === dbgE).map((x) => x.k + ':' + x.why), boxOnly: [...boxOnly].some((x) => x.e === dbgE), under: list.filter((y) => dbgE && y.e !== dbgE && y.e.contains(dbgE)).map((y) => y.k + ' ' + y.e.tagName + '.' + String(y.e.className).slice(0, 40)).slice(0, 6) };
     const keep = list.filter((x) => !boxOnly.has(x) && (hovs.has(x.e) || !list.some((y) => y !== x && !boxOnly.has(y) && y.k === x.k && y.e !== x.e && y.e.contains(x.e) && !many(x, y))));
     window.__pvHin = new Set(keep.filter((x) => hin.has(x.e)).map((x) => x.e));
@@ -703,7 +713,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hov: hovs.has(x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings'), SHOP && !ruleOff('addresslessLinks'), SHOP && !ruleOff('thinButtons')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings'), SHOP && !ruleOff('addresslessLinks'), SHOP && !ruleOff('thinButtons'), SHOP && !ruleOff('headerMenuLinks')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);
@@ -1027,17 +1037,24 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // tried after it, so half the review films opened nothing in the copy (Little Big Bikes, 2026-12-26). Closed as a
   // visitor would, with Escape, then by its own close button. Only a pinned layer that was not showing when the
   // pass began. PRESERVE_OFF=coveredOwnWindow
+  // (A window can stand inside a component's own tree, whose box on the page is only its icon: Shopify's account window,
+  // opened by a press of ours, lay over 34 of Tote Label's 36 controls and was not seen here, 2026-12-27.
+  // window.__pvNoDeepPin / PRESERVE_OFF=ownWindowInside)
   const pinnedOver = ([i, first]) => {
-    const pin = (t) => { for (let a = t; a && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return a; return null; };
+    const at = (x, y) => { let t = document.elementFromPoint(x, y); while (!window.__pvNoDeepPin && t && t.shadowRoot) { const d = t.shadowRoot.elementFromPoint(x, y); if (!d || d === t) break; t = d; } return t; };
+    const pin = (t) => { for (let a = t; a && a !== document.documentElement; a = a.parentElement || (a.getRootNode() instanceof ShadowRoot ? a.getRootNode().host : null)) if (getComputedStyle(a).position === 'fixed') return a; return null; };
     if (first) { window.__pvPinned0 = new Set([...document.querySelectorAll('body *')].filter((n) => getComputedStyle(n).position === 'fixed' && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }))); return false; }
     const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return false; const r = e.getBoundingClientRect();
-    const a = pin(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))));
+    const a = pin(at(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))));
     if (!a || a.contains(e) || (window.__pvPinned0 && window.__pvPinned0.has(a))) return false;
-    const q = a.getBoundingClientRect(); if (q.width * q.height < innerWidth * innerHeight * 0.3) return false;
+    // (One the browser holds as modal covers the page whatever its size.)
+    let modal = false; try { modal = !window.__pvNoDeepPin && a.matches(':modal'); } catch {}
+    const q = a.getBoundingClientRect(); if (!modal && q.width * q.height < innerWidth * innerHeight * 0.3) return false;
     const c = [...a.querySelectorAll('button,[role="button"],a')].find((b) => /close|dismiss/i.test(`${b.getAttribute('aria-label') || ''} ${b.className} ${b.title || ''}`) && b.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     const k = c && c.getBoundingClientRect(); return k ? { x: k.left + k.width / 2, y: k.top + k.height / 2 } : {};
   };
   const ownWin = SHOP && !ruleOff('coveredOwnWindow'); let ownTries = 0;
+  if (ruleOff('ownWindowInside')) await page.evaluate(() => { window.__pvNoDeepPin = 1; }).catch(() => {});
   if (ownWin) await page.evaluate(pinnedOver, [null, true]).catch(() => {});
   const ownWindow = async (i) => {
     if (!ownWin || ownTries >= 8) return false;
@@ -1439,7 +1456,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       const L = window.__pvLast; if (!L || !L.fresh.length) return false;
       return L.fresh.every((n) => !n.isConnected || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     }).catch(() => false);
-    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && c.k === 'c' && await undone()) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
+    // (For a hover too: Tote Label's three header menus open over a slideshow that plays by itself, the picture never
+    // matched again once the pointer had left, and the copy's header opened nothing; Shopify, 2026-12-27.
+    // PRESERVE_OFF=hoverUndoneByPoints)
+    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && (c.k === 'c' || !ruleOff('hoverUndoneByPoints')) && await undone()) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
     const findClose = () => page.evaluate(([i, shop, sticky]) => {
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
