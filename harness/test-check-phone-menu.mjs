@@ -47,6 +47,10 @@ fs.writeFileSync(path.join(dir, 'wf-broken.html'), wf("document.querySelector('.
 // A bare link home that only says which part it opens (Studio Swaai, 2026-12-27; other platforms).
 const tied = (works) => `${head}<header><a href="/" aria-controls="nav" class="open"${works ? ` onclick="event.preventDefault();document.body.classList.add('on')"` : ' onclick="event.preventDefault()"'}></a><div class="panel" id="nav"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`;
 fs.writeFileSync(path.join(dir, 'tied.html'), tied(true)); fs.writeFileSync(path.join(dir, 'tied-broken.html'), tied(false));
+// The heading of a fold with only a label (Contourkin), and a header button that says it opens a drawer (Dorina).
+fs.writeFileSync(path.join(dir, 'fold.html'), stock(true).replace(' role="button"', '').replace(' aria-controls="drawer"', ''));
+fs.writeFileSync(path.join(dir, 'fold-broken.html'), stock(false).replace(' role="button"', '').replace(' aria-controls="drawer"', ''));
+fs.writeFileSync(path.join(dir, 'drawer-broken.html'), `${head}<header><button class="open header--drawer-toggle" aria-label="Toggle drawer" aria-haspopup="menu"></button><button class="cart-drawer" aria-label="Cart" style="float:right" onclick="document.body.classList.add('on')">Cart</button><div class="panel"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`);
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
@@ -55,7 +59,7 @@ try {
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
   }
   process.env.PRESERVE_PLATFORM = 'shopify';
-  for (const [name, want, off] of [['tied', 'pass'], ['tied-broken', 'fail'], ['tied-broken', 'n/a', 'menuByWhatItOpens']]) {
+  for (const [name, want, off] of [['tied', 'pass'], ['tied-broken', 'fail'], ['fold', 'pass'], ['fold-broken', 'fail'], ['drawer-broken', 'fail'], ['tied-broken', 'n/a', 'menuByWhatItOpens']]) {
     if (off) process.env.PRESERVE_OFF = off;
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}${off ? ' switched off' : ''}: the phone menu test says ${want}`);

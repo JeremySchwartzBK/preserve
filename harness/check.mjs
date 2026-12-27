@@ -1030,6 +1030,9 @@ async function tapPhoneMenu(page) {
     // Where no button is named for a menu, one that says which part it opens, when that part is ("nav", "menu-drawer"):
     // Studio Swaai's is a bare link home with aria-controls="nav", dead in the copy while the check found no menu
     // button to try (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=menuByWhatItOpens
+    // First, the heading of a fold named for a menu (Shopify's own themes: <summary aria-label="Menu">), and a header
+    // button that opens a drawer and shows a hamburger or says it has a menu (Dorina's "Toggle drawer").
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('summary,button[aria-haspopup="menu"],button[class*="drawer" i],[class*="hamburger" i]')].map((e) => e.closest('summary,button') || e).filter((e, i, l) => l.indexOf(e) === i && e.getBoundingClientRect().top < innerHeight * 0.25 && !/cart|bag|search|account|filter|sort|close/i.test([e.getAttribute('aria-label'), typeof e.className === 'string' ? e.className : ''].join(' ')) && (named(e) || (/drawer|hamburger/i.test(e.outerHTML.slice(0, 400)) && !!e.closest('header,[class*="header" i]')))));
     if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('[aria-controls]')].filter((e) => /(^|[-_ ])(nav|navigation|menu|drawer-?menu|burger)([-_ ]|$)/i.test(e.getAttribute('aria-controls')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
     // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
