@@ -1,0 +1,49 @@
+// The fill a theme slides in under the pointer is not saved with the page when our presses leave it behind
+// (SoccerMaxx's black tabs, 2026-12-26). Made-up page: one tab's fill comes
+// back in four seconds after the pointer has gone, as on a busy machine, when the recorder has moved on.
+// Usage: node test-acts-at-rest.mjs
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'shopify';
+const { launch, sleep, PROFILES } = await import('./lib.mjs');
+const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
+const PAGE = `<!doctype html><style>body{margin:0;height:900px}[role=tab]{position:relative;overflow:hidden;width:140px;height:44px;border:0;background:#eee}
+[role=tab] i{position:absolute;inset:0;background:#111;transform:translateY(-110%)}[role=tab] b{position:relative}section{height:300px}</style>
+<div role="tablist" style="margin:200px 100px 20px"><button role="tab" disabled><i></i><b>One</b></button><button role="tab"><i></i><b>Two</b></button><button role="tab"><i></i><b>Three</b></button></div>
+<section style="background:#cde">One</section><section style="background:#edc" hidden>Two</section><section style="background:#dec" hidden>Three</section>
+<script>var T=[].slice.call(document.querySelectorAll('[role=tab]')),S=[].slice.call(document.querySelectorAll('section'));
+T.forEach(function(t,i){var f=t.querySelector('i');t.addEventListener('mouseenter',function(){f.style.transform='translateY(0%)'});t.addEventListener('mouseleave',function(){f.style.transform='translateY(-110%)';if(i===1){clearTimeout(t.w);t.w=setTimeout(function(){f.style.transform='translateY(0%)'},4000)}});
+t.addEventListener('click',function(){T.forEach(function(x,k){x.disabled=k===i;S[k].hidden=k!==i})})});</script>`;
+const b = await launch();
+try {
+  const run = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(PAGE); await sleep(300);
+    const r = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const fills = await page.evaluate(() => [...document.querySelectorAll('[role=tab]')].filter((t) => !t.disabled).map((t) => t.querySelector('i').style.transform)); await ctx.close();
+    return { kept: r.states.length, atRest: r.atRest, skipped: r.skipped, fills };
+  };
+  const on = await run(), off = await run('controlsAtRest');
+  assert.ok(on.atRest >= 1, 'leftovers are found: ' + JSON.stringify(on));
+  assert.ok(on.fills.every((t) => !/\(0%\)/.test(t)), 'no tab is left with its fill in: ' + JSON.stringify(on));
+  assert.ok(off.fills.some((t) => /\(0%\)/.test(t)), 'the rule off: one is, as before: ' + JSON.stringify(off));
+  // Hikeep's red sale labels: a quick view brings its product page's own <style> along and leaves it when it shuts.
+  const SHOP = `<!doctype html><style>body{margin:0;height:900px}.badge{background:rgb(255,219,0)}#w{position:fixed;inset:80px 200px;background:#fff;border:1px solid}</style>
+<p><span class="badge" id="b">Sale</span></p><button id="q" style="margin:40px;width:140px;height:44px" aria-expanded="false" aria-controls="w">Quick view</button><div id="w" role="dialog" hidden><button id="x" aria-label="Close">x</button><div id="in"></div></div>
+<script>var q=document.getElementById('q'),w=document.getElementById('w'),x=document.getElementById('x');q.addEventListener('click',function(){document.getElementById('in').innerHTML='<style>.badge, .none::after{background:rgb(255,42,0)}@media(min-width:1px){.badge{padding:3px}}</style><h2>Bike</h2><span class="badge" id="c">New</span>';w.hidden=false;q.setAttribute('aria-expanded','true')});
+var shut=function(){w.hidden=true;q.setAttribute('aria-expanded','false')};x.addEventListener('click',shut);document.addEventListener('keydown',function(e){if(e.key==='Escape')shut()});
+//# sourceURL=https://theme.example/quick.js
+</script>`;
+  const shop = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(SHOP); await sleep(300);
+    const r = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const seen = await page.evaluate(() => { const g = (i) => { const e = document.getElementById(i), s = e && getComputedStyle(e); return s && s.backgroundColor + ' ' + s.paddingLeft; }; return { page: g('b'), inside: g('c') }; }); await ctx.close();
+    return { late: r.lateStyles, ...seen };
+  };
+  const held = await shop(), loose = await shop('lateStylesHeld');
+  assert.deepEqual(held, { late: 1, page: 'rgb(255, 219, 0) 0px', inside: 'rgb(255, 42, 0) 3px' }, 'the window keeps its look, the page keeps its own: ' + JSON.stringify(held));
+  assert.equal(loose.page, 'rgb(255, 42, 0) 3px', 'the rule off: the page is recoloured, as before: ' + JSON.stringify(loose));
+  console.log('acts at rest: ok');
+} finally { await b.close(); }

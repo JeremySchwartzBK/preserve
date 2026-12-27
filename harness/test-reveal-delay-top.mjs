@@ -4,6 +4,8 @@
 // gone on up to half a window, so the copy kept the text unseen until its top reached the top of the screen
 // (missing-on-scroll on the phone; Shopify working set, 2026-12-26).
 // Made-up page: a tall block set off when a fifth of it is in the window, with a 900 ms wait.
+// And tiles set off just before they reach the window's edge are recorded at the edge, never below it, where the player
+// would take them for an opening of the page (Mini Mad Things, 2026-12-26).
 // Usage: node test-reveal-delay-top.mjs
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -16,7 +18,13 @@ const live = `<!doctype html><style>body{margin:0}.gap{height:1800px}
 <div class="gap"></div><div id="text">A long text</div><div class="gap"></div>
 <script>var c=document.getElementById('text');
 new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting&&!window.__at){window.__at=(innerHeight-(c.offsetTop-scrollY))/innerHeight;c.classList.add('in')}})},{threshold:0.2}).observe(c);</script>`;
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
+const tiles = `<!doctype html><style>body{margin:0;height:4000px;position:relative}
+.t{position:absolute;width:20px;height:300px;background:#36c;opacity:.001}.t.in{animation:up 1s both}
+@keyframes up{0%{opacity:.001;transform:translateY(15px)}100%{opacity:1;transform:none}}</style>
+${Array.from({ length: 16 }, (_, i) => `<div class="t" style="left:${i * 24}px;top:${1700 + i * 37}px"></div>`).join('')}
+<script>var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting)x.target.classList.add('in')})},{rootMargin:'0px 0px 16px 0px'});
+document.querySelectorAll('.t').forEach(function(e){io.observe(e)});</script>`;
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/tiles' ? tiles : live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
@@ -36,5 +44,16 @@ try {
   assert.ok(wait >= 400 && wait <= 1500, `and keeps its wait: ${wait} ms`);
   const off = await run('revealDelayTop');
   assert.ok(off.rec && off.rec.f - off.at > on.rec.f - on.at + 0.05, `the rule off: recorded further up the window, as before: f ${off.rec && off.rec.f} against ${off.at.toFixed(3)}`);
+  const edge = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off;
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await page.goto(base + '/tiles', { waitUntil: 'load' }); await sleep(300);
+    await scrollReveals(page);
+    const f = await page.evaluate(() => [...document.querySelectorAll('.t[data-pv-reveal]')].map((e) => JSON.parse(e.getAttribute('data-pv-reveal')).f));
+    await page.close(); delete process.env.PRESERVE_OFF; return f;
+  };
+  const at = await edge(), was = await edge('revealFootZero');
+  assert.ok(at.length >= 14 && at.every((f) => f === 0), 'tiles set off just below the edge start at the edge: ' + at.join());
+  assert.ok(was.length >= 14 && was.some((f) => f < 0 && f > -0.05), 'the rule off: below it, as before: ' + was.join());
   console.log('reveal delay top: ok');
 } finally { await browser.close(); srv.close(); }

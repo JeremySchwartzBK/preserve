@@ -51,6 +51,26 @@ try {
   assert.deepEqual(await look(), { icons: ['x'], menu: true }, 'open: the cross only, menu showing');
   await copy.tap('#tog'); await copy.waitForTimeout(300);
   assert.deepEqual(await look(), { icons: ['bars'], menu: false }, 'closed again: three lines, menu shut');
+  // A film's play / pause button drawn by the framework. The menu pauses the film while open (the play icon) and
+  // sets it going again once shut (a pause icon again, its classes not quite the first one's). Our undo of the menu
+  // press must not put the first pause icon back beside the framework's new one (Altos Labs' phone
+  // hero showed both, round 12, 2026-12-27; PRESERVE_OFF=redrawnSameSlot).
+  const FILM = PAGE.replace('<main', '<section id="hero" style="position:relative;height:300px"><video muted loop playsinline style="width:100%;height:300px;background:#333"></video><button id="fb" aria-label="Play / Pause video" style="position:absolute;right:8px;bottom:8px"></button></section><main');
+  const FAPP = APP + `;var fb = document.getElementById('fb'), playing = true, n = 0; fb.__reactFiber$t = {}; document.getElementById('hero').__reactFiber$t = {};
+function ficon(){ [].forEach.call(fb.children, function(c){ delete c.__reactFiber$t; }); var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', playing ? (n++ ? 'pause focus:outline' : 'pause active:outline') : 'play'); s.innerHTML = '<rect width="10" height="10" fill="#fff"/>'; s.__reactFiber$t = {}; fb.replaceChildren(s); }
+ficon(); tog.addEventListener('click', function(){ playing = shut; ficon(); });`;
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+  await ctx2.addInitScript(LISTEN_INIT);
+  await ctx2.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FILM }));
+  await ctx2.route('https://app.test/app.js', (r) => r.fulfill({ contentType: 'text/javascript', body: FAPP }));
+  const fp = await ctx2.newPage();
+  await fp.goto('https://site.test/'); await fp.waitForTimeout(500);
+  const env0 = process.env.PRESERVE_PLATFORM; process.env.PRESERVE_PLATFORM = 'any';
+  const frec = await recordInteractions(fp, 'mobile');
+  if (env0 == null) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = env0;
+  await fp.evaluate(PUT_BACK_TAPS);
+  const icons = await fp.evaluate(() => [...document.querySelectorAll('#fb svg')].filter((s) => s.getBoundingClientRect().width > 0).map((s) => s.getAttribute('class')));
+  assert.equal(icons.length, 1, 'the film button shows one icon after our undo: ' + JSON.stringify({ icons, kept: frec.kept, skipped: frec.skipped }));
   console.log('acts icon swap: ok');
 } finally { await browser.close(); }
 process.exit(0);

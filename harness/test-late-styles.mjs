@@ -5,7 +5,7 @@
 // (custom-built sites, 2026-12-25). Usage: node test-late-styles.mjs
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { lateStyles } from './lib.mjs';
+import { lateStyles, withoutAddresses } from './lib.mjs';
 const page = `<html><head>
 <link rel="preload" as="style" href="a/site.css" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="a/site.css"></noscript>
 <link rel="preload" as="style" crossorigin="anonymous" href="a/addon.css">
@@ -19,4 +19,11 @@ assert.equal(on('link[href="a/addon.css"]').length, 0, 'the fetch-ahead hint the
 assert.equal(on('link[as=font]').length, 1, 'other hints are left alone');
 const was = cheerio.load(page); lateStyles(was, false);
 assert.deepEqual(hrefs(was, 'head > link[rel=stylesheet]'), ['a/site.css', 'a/addon.css', 'a/kept.css'], 'switched off: every one is applied, as before');
+// A data- attribute that holds an address of a captured file: only addresses come back empty; settings stay.
+{ const M = '/v1/x/';
+  assert.equal(withoutAddresses('http://127.0.0.1:1/v1/x/abc.jpg', M), '', 'an address alone: emptied, as before');
+  assert.equal(withoutAddresses('http://h/v1/x/a.jpg 100w, http://h/v1/x/b.jpg 500w', M), '', 'a list of picture sizes: emptied, as before');
+  const st = withoutAddresses('{ "backgroundImage": "http://h/v1/x/a.jpg", "customContentWidth": 49, "x": 1 }', M);
+  assert.ok(st.includes('"customContentWidth": 49') && !st.includes('/v1/x/'), 'settings beside an address stay, the address goes: ' + st);
+  assert.equal(withoutAddresses('{ "a": "http://h/v1/x/a.jpg", "customContentWidth": 49 }', M, false), '', 'switched off: emptied'); }
 console.log('late styles: ok');

@@ -108,6 +108,8 @@ await setCopy(store, { id: id2, version: 2, status: 'review', studio: 'acme', na
 r = await get(`/c/${id2}/work/kosa/desktop?review=1`); let rv = await r.text(); ok('review frame: pin bridge, no visitor Tour', rv.includes('preserve-review') && !rv.includes('preserve-tour-data'));
 r = await get(`/c/${id2}/work/kosa/desktop?review=1&visitor`); rv = await r.text();
 ok('review full size: visitor Tour, no pin bridge, not cached', r.status === 200 && rv.includes('preserve-tour-data') && rv.includes('Kosa stop') && !rv.includes('id="preserve-review"') && r.headers.get('cache-control') === 'no-store');
+ok('review full size: takes brand picks to try from the review panel', rv.includes('id="preserve-brand-preview"'));
+r = await get(`/c/${id2}/work/kosa/desktop?review=1`); ok('review frame: no brand preview script', !(await r.text()).includes('preserve-brand-preview'));
 r = await get(`/c/${id2}/work/kosa/desktop?visitor`); ok('review full size needs the review link', (await r.text()).includes('paused'));
 await setCopy(store, { id: id2, version: 2, studio: 'acme', name: 'paged', fmt: 2, pages: { '': 'home', 'work/kosa': 'ab12' } });
 await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', import.meta.url)), 'text/javascript');

@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -622,7 +622,8 @@ for (const layout of ['desktop', 'mobile']) {
       else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
-      else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');
+      // (An attribute that holds settings beside an address keeps the settings. PRESERVE_OFF=dataAttrKeepRest)
+      else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, withoutAddresses(v, `/${VARIANT}/x/`, !ruleOff('dataAttrKeepRest')));
     }
   }
   for (const el of $('style').toArray()) $(el).text(await localizeCss($(el).text(), pageUrl));

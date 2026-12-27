@@ -3,6 +3,7 @@
 // reported. Girlfriend's "Loved by over 860,000 customers" strip (first Shopify round, 2026-12-09).
 // Usage: node test-layout-moving-strip.mjs
 import http from 'node:http';
+process.env.PRESERVE_PLATFORM = 'shopify';
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
 import { probeLayout, compareLayout } from './layout.mjs';
@@ -22,5 +23,11 @@ assert.ok(!live.blocks.card?.moves);
 assert.deepEqual(compareLayout(live, copy)['part-moved'], [], 'a travelling strip has no place to compare');
 const m = compareLayout(live, moved)['part-moved'];
 assert.equal(m.length, 1, 'a still part that moved is still reported: ' + JSON.stringify(m));
+// A row that starts at another product is reported, a row that starts at the same one is not (The Essential, 2026-12-27).
+// Without a browser: the rows as the probe reads them.
+const names = ['tee', 'cap', 'mug', 'sock', 'coat'], row = (first, list = names) => ({ blocks: {}, overlaps: {}, rows: [{ key: 'new', names: list, first, label: first, y: 0 }] });
+const starts = (l, c) => compareLayout(l, c)['row-starts-elsewhere'].length;
+assert.equal(starts(row('tee'), row('sock')), 1, 'a row three along'); assert.equal(starts(row('tee'), row('tee')), 0);
+assert.equal(starts(row('tee'), row('sock', ['sock', 'mug', 'tee', 'cap', 'coat'])), 0, 'a shuffled list has no first item to compare');
 console.log('layout-moving-strip: ok');
 process.exit(0);
