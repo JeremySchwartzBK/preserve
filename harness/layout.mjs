@@ -121,6 +121,11 @@ const measure = () => {
         // video in a wide box measured 828 px wide on the live page against the copy's 262 px still (audit 2026-12-07,
         // a false hold). Its size is unknown, so the block's pictures aren't compared.
         if (p.tagName.toLowerCase() === 'video' && !p.videoWidth) { b.picUnknown = true; continue; }
+        // Nor is a picture's that has not arrived yet: without it the box has whatever height its description or its
+        // holder gives, 350x80 for a blog post's 350x245 photo on Little Big Bikes' live phone page, and the copy was
+        // held three times running (Shopify working set, 2026-12-27). (One that failed is told elsewhere.)
+        // PRESERVE_OFF=picNotArrived
+        if (p.tagName === 'IMG' && !p.complete && (p.currentSrc || p.getAttribute('src') || p.getAttribute('srcset'))) b.picWaits = true;
         // A picture fitted inside its box (object-fit: contain) only paints part of it: Squarespace's own script and
         // the Preserve's stylesheet size that box differently while the picture shows the same (Sam Fresquez, 1024 px).
         const nw = p.naturalWidth || p.videoWidth, nh = p.naturalHeight || p.videoHeight, fit = getComputedStyle(p).objectFit;
@@ -439,7 +444,7 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     // PRESERVE_OFF=picEdgeWhole
     const fewer = lp && cp && ((lp[4] && !cp[4] && lb.picsN < cb.picsN) || (cp[4] && !lp[4] && cb.picsN < lb.picsN));
     const edge = !ruleOff('picEdgeWhole') && !gi && !gl && fewer && lp[2] && cp[2] && same([lp[2], lp[3]], [cp[2], cp[3]]);
-    if (lp && cp && !among && !oneSide && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
+    if (lp && cp && !among && !oneSide && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && !((lb.picWaits || cb.picWaits) && !ruleOff('picNotArrived')) && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
       out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });
