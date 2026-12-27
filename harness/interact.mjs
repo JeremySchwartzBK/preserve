@@ -2082,3 +2082,29 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   return out;
   }
 }
+
+// The marks a hover state sets that were absent before the pointer came: [part, attribute, the values it takes open].
+// The page can be saved with such a mark still on, left by one of our own passes with the pointer. Nothing shows by
+// it on the page itself, where opening takes more than the mark, but our own stylesheet keys the open look on that
+// mark, and Cranks and Coffee's "Workshop" menu then stood open for good (Shopify working set, 2026-12-27). Only what
+// every state touching the part agrees was absent at rest, and never a class or a style, which have rest values of
+// their own. PRESERVE_OFF=hoverMarksOff
+export function hoverRestMarks(acts) {
+  const seen = new Map();
+  for (const a of acts || []) for (const [t, c] of Object.entries(a.ch || {})) for (const [n, v] of Object.entries(c.a || {})) {
+    const k = `${t} ${n}`; if (!seen.has(k)) seen.set(k, { t, n, ok: true, open: new Set() });
+    const s = seen.get(k);
+    if (a.k !== 'h' || v[0] !== null || v[1] == null || n === 'class' || n === 'style') s.ok = false; else s.open.add(v[1]);
+  }
+  return [...seen.values()].filter((s) => s.ok).map((s) => [s.t, s.n, [...s.open]]);
+}
+// Takes them off the page as it is saved; the number taken off.
+export async function hoverMarksOff(page) {
+  const acts = await page.evaluate(() => { try { return JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return []; } });
+  const list = hoverRestMarks(acts); if (!list.length) return 0;
+  return page.evaluate((list) => {
+    let n = 0;
+    for (const [t, a, open] of list) for (const e of document.querySelectorAll(`[data-pv-at="${t}"]`)) if (e.hasAttribute(a) && open.includes(e.getAttribute(a))) { e.removeAttribute(a); n++; }
+    return n;
+  }, list);
+}
