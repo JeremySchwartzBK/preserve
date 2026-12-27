@@ -22,6 +22,11 @@ document.querySelectorAll('img.lazy,img.inframe,#card').forEach(function(e){io.o
 fs.writeFileSync(path.join(root, 'p', 'desktop.html'), page(true));
 fs.mkdirSync(path.join(root, 'q'));
 fs.writeFileSync(path.join(root, 'q', 'desktop.html'), page(false));
+// A photo shown as a background, with a see-through picture laid over it that loads a while after the page (Occam's
+// grid, Shopify, 2026-12-27): the picture is never seen, so nothing comes in.
+fs.mkdirSync(path.join(root, 'r'));
+fs.writeFileSync(path.join(root, 'r', 'desktop.html'), `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px;padding:40px;box-sizing:border-box}img{opacity:0;width:400px;height:300px}</style>
+<section>Top<div style="background:#36c;width:400px;height:300px"><a><img alt=""></a></div></section><section>More</section><section>End</section><script>document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){document.querySelector('img').src='data:image/png;base64,${PNG.toString('base64')}'},150)})</script>`);
 const srv = await serve(root), real = await launch();
 // The picture takes a moment to come, as over a network.
 const slow = { newContext: async (o) => { const ctx = await real.newContext(o); await ctx.route('**/slow.png', async (r) => { await sleep(400); await r.fulfill({ contentType: 'image/png', body: PNG }); }); return ctx; } };
@@ -32,5 +37,9 @@ try {
   assert.equal(eq.length, 0, 'a page whose only fade is a picture arriving has no entrances: ' + JSON.stringify(q.__entrances));
   assert.equal(ep.length, 1, 'the card the design fades in still counts, the picture does not: ' + JSON.stringify(p.__entrances));
   assert.ok(ep[0].px > 700, 'and it is the card');
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  assert.deepEqual((await probeMotion(real, `${base}/r/desktop`, 'desktop')).__entrances || {}, {}, 'a picture that ends up unseen has not come in');
+  process.env.PRESERVE_OFF = 'endsUnseen';
+  assert.equal(Object.keys((await probeMotion(real, `${base}/r/desktop`, 'desktop')).__entrances || {}).length, 1, 'rule off: it read as a fade');
   console.log('motion picture load: ok');
 } finally { await real.close(); srv.close(); }

@@ -831,6 +831,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
+        // A part that ends up unseen has not come in: Occam's grid holds each photo as a background with a see-through
+        // picture laid over it, and that picture, counted as shown while it loads, read as fading in once it had
+        // loaded and was see-through again (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=endsUnseen
+        if (how === 'fades' && b[2] <= 0.02 && otherPlatform() && !ruleOff('endsUnseen')) continue;
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
         // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the

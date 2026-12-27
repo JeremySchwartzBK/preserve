@@ -108,7 +108,7 @@ const measure = () => {
         }
       }
       b.lines = tops.size;
-      const pics = [], full = [], glide = [], glides = new Map();
+      const pics = [], full = [], glide = [], every = [], turn = [], glides = new Map();
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
         // A text highlight (Squarespace's marker or underline drawn behind words) belongs to the words, not a picture:
@@ -153,6 +153,9 @@ const measure = () => {
           let mv = false;
           for (let x = p.parentElement; x && x !== el && !mv; x = x.parentElement) { if (!glides.has(x)) glides.set(x, x.hasAttribute('data-pv-tick') || /"drift":[1-9]/.test(x.getAttribute('data-pv-gal') || '') || x.getAnimations().some((a) => { const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming(); return a.playState === 'running' && t && t.iterations === Infinity && (a.effect.getKeyframes?.() || []).some((f) => 'transform' in f || 'translate' in f || 'left' in f || 'marginLeft' in f); })); mv = glides.get(x); }
           if (mv) glide.push([Math.round(q0.width), Math.round(q0.height)]);
+          // Every picture's whole size, and those in a row the copy steps along on a timer: see compareLayout, picRowTurn.
+          every.push([Math.round(q0.width), Math.round(q0.height)]);
+          const row = p.closest('[data-pv-gal],[data-pv-swiper]'); if (row && el.contains(row) && /"auto(play)?":[1-9]/.test((row.getAttribute('data-pv-gal') || '') + (row.getAttribute('data-pv-swiper') || ''))) turn.push([Math.round(q0.width), Math.round(q0.height)]);
         }
         const q = cut(q0, p); if (!q || q.width < 24 || q.height < 24) continue;
         // The still the Preserve keeps for an embedded widget is compared as a frame, below. Where the live widget
@@ -171,6 +174,8 @@ const measure = () => {
         paint.push(box(q));
       }
       b.picsN = pics.length;
+      const uniq = (l) => { const seen = new Set(); return l.filter((x) => !seen.has(x.join('x')) && seen.add(x.join('x'))).slice(0, 24); };
+      if (every.length) b.picsEvery = uniq(every); if (turn.length) b.picsTurn = uniq(turn);
       b.pics = pics.sort((a, c) => c[0] * c[1] - a[0] * a[1]).slice(0, 4);
       // Each picture's whole size too, before the window's or a holder's edge cuts it: a strip that glides shows a
       // different slice of its pictures at every moment (see compareLayout).
@@ -442,9 +447,15 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     // cuts the picture compared on the side that shows fewer pictures, the two are compared whole. (A row with the
     // same pictures showing that stands at another place is still compared as it shows.)
     // PRESERVE_OFF=picEdgeWhole
+    // A row that steps along on a timer shows other pictures at each moment: the largest logo in Guests on Earth's row
+    // was 100x76 in the copy and 130x36 on the live page, both of them in the row at those sizes on both sides
+    // (Shopify, 2026-12-27). In a row the copy plays by itself it is enough that each side's largest is among the
+    // other's. Other platforms. PRESERVE_OFF=picRowTurn
+    const has = (l, x) => (l || []).some((y) => same(whole(x), y));
+    const turns = otherPlatform() && !ruleOff('picRowTurn') && lp && cp && has(cb.picsTurn, cp) && has(cb.picsTurn, lp) && has(lb.picsEvery, cp);
     const fewer = lp && cp && ((lp[4] && !cp[4] && lb.picsN < cb.picsN) || (cp[4] && !lp[4] && cb.picsN < lb.picsN));
     const edge = !ruleOff('picEdgeWhole') && !gi && !gl && fewer && lp[2] && cp[2] && same([lp[2], lp[3]], [cp[2], cp[3]]);
-    if (lp && cp && !among && !oneSide && !edge && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && !((lb.picWaits || cb.picWaits) && !ruleOff('picNotArrived')) && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
+    if (lp && cp && !among && !oneSide && !edge && !turns && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && !((lb.picWaits || cb.picWaits) && !ruleOff('picNotArrived')) && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
     if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
       out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });
