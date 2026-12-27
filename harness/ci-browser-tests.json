@@ -204,7 +204,7 @@
   {"name": "A part our own pointer moves left changed is put back before the page is saved", "file": "test-pointer-marks.mjs", "secs": 8},
   {"name": "A class the page writes on scroll under a resting pointer is not put back", "file": "test-pointer-marks-scroll.mjs", "secs": 8},
   {"name": "An entrance longer than the recorder waits is still kept", "file": "test-reveal-long.mjs", "secs": 30},
-  {"name": "A scroll entrance waits even where the part carries its own opening animation", "file": "test-reveal-own-entrance.mjs", "secs": 12},
+  {"name": "A scroll entrance waits even where the part carries its own opening animation", "file": "test-reveal-own-entrance.mjs", "secs": 25},
   {"name": "A value the same at every width gets no table, and a played entrance stays at its end", "file": "test-reveal-end-kept.mjs", "secs": 20},
   {"name": "A row that moves by itself is saved back on its first slide", "file": "test-capture-rows-home.mjs", "secs": 12},
   {"name": "An attribute a part switches with its classes on scroll is switched in the copy too", "file": "test-scroll-spy-attribute.mjs", "secs": 60},

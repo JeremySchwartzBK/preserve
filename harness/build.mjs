@@ -97,7 +97,13 @@ function revealScript() {
     + "function upd(){var vh=innerHeight;L.forEach(function(o){if(o.done)return;var t=top(o.el);if(!o.ld&&t<vh+1500)ld(o);if(t<vh*(1-o.f))go(o)})}");
   if (!otherPlatform() || ruleOff('revealOwnEntrance')) return s;
   const a = 'if(c.f<0&&unseen(el))return;';
-  return s.replace(a, "if(c.f<0){if(c.f>-3)try{el.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})}catch(e){}if(unseen(el))return}");
+  const fin = "e.getAnimations().forEach(function(a){var t=a.effect&&a.effect.getComputedTiming();if(t&&isFinite(t.endTime))a.finish()})";
+  // The same for a section round the part that has a scroll entrance of its own: Mini Mad Things' sections carry their
+  // theme's fade as well, at 0 as the page opens, so the cards inside (set off 0.149 of a window before they come in)
+  // read as held unseen, lost their records and were simply there (2026-12-27). One whose record is an opening of the
+  // page keeps its own animation. PRESERVE_OFF=revealParentOwn
+  const up = ruleOff('revealParentOwn') ? '' : "for(var e=el.parentElement,i=0;e&&i<8;e=e.parentElement,i++)if(e.hasAttribute('data-pv-reveal')){var pc=JSON.parse(e.getAttribute('data-pv-reveal'));if(pc&&pc.a&&pc.f>-3)" + fin + "}";
+  return s.replace(a, "if(c.f<0){if(c.f>-3)try{" + fin.replace('e.', 'el.') + ";" + up + "}catch(e){}if(unseen(el))return}");
 }
 const CARD_REVEAL_SCRIPT = `<script id="preserve-card-reveal">(function(){
 var figs=[].slice.call(document.querySelectorAll('figure.individual-text-animation-slide-up'));if(!figs.length)return;
