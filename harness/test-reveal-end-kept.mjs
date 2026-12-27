@@ -45,5 +45,11 @@ try {
   process.env.PRESERVE_OFF = 'revealEndKept';
   assert.equal(await watch(revealScript()), '0', 'switch off: it falls back to its saved hidden look, as before');
   delete process.env.PRESERVE_OFF;
+  // On Squarespace too (no platform named), with its own switch.
+  delete process.env.PRESERVE_PLATFORM;
+  assert.equal(await watch(revealScript()), '1', 'with no platform named the card stays shown too');
+  process.env.PRESERVE_OFF = 'revealEndKeptAll';
+  assert.equal(await watch(revealScript()), '0', 'its switch off: back to the saved hidden look');
+  delete process.env.PRESERVE_OFF; process.env.PRESERVE_PLATFORM = 'any';
   console.log('reveal end kept: ok');
 } finally { await browser.close(); }

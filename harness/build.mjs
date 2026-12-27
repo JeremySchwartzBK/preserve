@@ -84,10 +84,14 @@ document.addEventListener('submit',function(e){e.preventDefault();e.stopImmediat
 // into view as you scrolled and vanished again the moment their entrance ended, and most of the desktop copy stood
 // empty (custom-built sites, every round, 2026-12-24). The end look is written on the part where the saved look
 // differs; a move a scroll effect of ours drives is left to it. PRESERVE_OFF=revealEndKept
+// On Squarespace too since 2026-12-27: a portrait block saved at its entrance's start faded in and snapped back to
+// unseen (first copies of the 60-site test). Where the saved look is the entrance's end, as it nearly always is,
+// nothing is written. An entrance that plays backwards ends at its first keyframe and is left as before.
+// PRESERVE_OFF=revealEndKeptAll
 function revealScript() {
   let s = REVEAL_SCRIPT;
-  if (otherPlatform() && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
-    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
+  if ((otherPlatform() || !ruleOff('revealEndKeptAll')) && !ruleOff('revealEndKept')) s = s.replace("H.forEach(function(p){if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();", "H.forEach(function(p){var v=cp[p];if(v!=null&&v!=='')el.style.setProperty(kb(p),v,'important');else if(was[p][0])el.style.setProperty(kb(p),was[p][0],was[p][1]);else el.style.removeProperty(kb(p))});pr.remove();").replace('a.onfinish=function(){if(--n<=0)o.as.forEach(function(b){b.cancel()})};',
+    "a.onfinish=function(){if(--n>0)return;var el=o.el,E={},sc=el.hasAttribute('data-pv-scroll');o.as.forEach(function(b){try{if(/reverse/.test(b.effect.getTiming().direction))return;var k=b.effect.getKeyframes(),f=k[k.length-1];for(var p in f)if(!/^(offset|easing|composite|computedOffset)$/.test(p)&&!(sc&&/^(transform|translate|scale|rotate)$/.test(p))&&!b.effect.pseudoElement)E[p]=f[p]}catch(x){}});o.as.forEach(function(b){b.cancel()});var cs=getComputedStyle(el);for(var p in E)if(String(cs[p])!==String(E[p]))el.style.setProperty(kb(p),E[p])};");
   // A lazy picture that is, or is inside, a part held at its entrance's start waits wherever that start pose puts it,
   // and one held off to the side, outside the window, is never loaded by the browser: Branchspace's three pictures
   // slide in from the sides at the foot of its phone page, two popped in late and the third, held left of the window,
@@ -1000,12 +1004,16 @@ addEventListener('resize',function(){if(on)paint()})});
 // Dec 7: refinement's own fix, folded into the first copy).
 // A picture in an image block (b: 1 in its settings) is measured from its entry at the window's bottom wherever it
 // sits: live does so, and with the section's start a block near the top of the page opened shifted (2026-12-22).
+// A picture whose parent box has no height (the picture is placed from another box) is measured from its own size
+// with our move taken off: from the empty box its progress, zoom and drift were all wrong (first copies of the
+// 60-site test, 2026-12-26). PRESERVE_OFF=parallaxOwnBox (the build then sets window.__pvPxBox0).
 const PARALLAX_SCRIPT = `<script id="preserve-parallax">(function(){
 var L=[].slice.call(document.querySelectorAll('img[data-pv-parallax]')).map(function(im){var c={};try{c=JSON.parse(im.getAttribute('data-pv-parallax'))}catch(e){}
 var fx=c.fx==null?0.5:c.fx,fy=c.fy==null?0.5:c.fy;im.style.transformOrigin=(fx*100)+'% '+(fy*100)+'%';im.style.willChange='transform';
 var box=im.parentElement;if(box)box.style.overflow='hidden';return{im:im,c:c,fx:fx,fy:fy,box:box||im}});
 if(!L.length)return;
 function upd(){var vh=innerHeight;L.forEach(function(o){var r=o.box.getBoundingClientRect();
+if(r.height<1&&o.box!==o.im&&!window.__pvPxBox0){var t=o.im.style.transform;o.im.style.transform='none';r=o.im.getBoundingClientRect();o.im.style.transform=t}
 var sy=scrollY||pageYOffset||0,s0=o.c.b?r.top+sy-vh:Math.max(0,r.top+sy-vh),s1=r.top+sy+r.height;
 var p=Math.min(1,Math.max(0,s1>s0?(sy-s0)/(s1-s0):0)),c=o.c,a=(c.a||0)*0.005,z0=(c.z0||0)*0.01,z1=(c.z1||0)*0.01;
 var k=Math.max(0.05,1-a-(z0+(z1-z0)*p)),t=(c.r||0)*Math.PI/180,ox=o.fx,oy=1-o.fy;
@@ -3369,7 +3377,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // photo and not the other (Air Skydiving Club, 2026-12-03).
       if ($('[data-pv-hover], [data-pv-rest]').length) $('body').append(HOVER_FX_CSS);
       if ($('[data-pv-trail]').length) $('body').append(TRAIL_SCRIPT);
-      if ($('img[data-pv-parallax]').length) $('body').append(PARALLAX_SCRIPT);
+      if ($('img[data-pv-parallax]').length) $('body').append((ruleOff('parallaxOwnBox') ? '<script>window.__pvPxBox0=1</script>' : '') + PARALLAX_SCRIPT);
       // Image blocks set to open in a lightbox: marked with our own name (the site's own names don't survive the clean-up).
       const lbs = $('[data-sqsp-image-block-lightbox-button]');
       if (lbs.length) { lbs.each((_, el) => $(el).attr('data-pv-lightbox-btn', $(el).attr('data-lightbox-theme') === 'light' ? 'light' : 'dark')); $('body').append(LIGHTBOX_SCRIPT); }
