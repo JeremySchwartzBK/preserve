@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 process.env.PRESERVE_PLATFORM = 'any';
 const { launch } = await import('./lib.mjs');
-const { movesByItself } = await import('./check.mjs');
+const { movesByItself, opensInView } = await import('./check.mjs');
 const { serve } = await import('./gate.mjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-self-carried-'));
@@ -24,6 +24,14 @@ try {
   process.env.PRESERVE_OFF = 'selfCarried';
   const off = await movesByItself(browser, at, 'desktop', ['in:0:1'], { ms: 4000, settle: 500 });
   assert.ok(!off.has('in:0:1'), 'with the switch off it is not found');
+  // The opening of a copy seen from inside the page (check.mjs opensInView; Kidznbaby's opening words, 2026-12-27): a part
+  // that fades in counts, one that is there in one instant and one that never changes do not.
+  process.env.PRESERVE_OFF = '';
+  const box = (id, x, y) => `<div id="${id}" style="position:absolute;left:${x}px;top:${y}px;width:200px;height:60px;background:#c33">Words</div>`;
+  fs.writeFileSync(path.join(root, 'mobile.html'), `<!doctype html><style>body{margin:0;height:3000px}#a{opacity:0;transition:opacity .5s}#b{opacity:0}.go #a,.go #b{opacity:1}</style>${box('a', 20, 20)}${box('b', 1200, 20)}${box('c', 20, 760)}
+<script>setTimeout(function(){document.body.className='go'},150)</script>`);
+  const seen = await opensInView(browser, `http://127.0.0.1:${srv.address().port}/mobile`, 'desktop', ['in:0:0', 'in:0:3', 'in:2:0', 'in:5:0'], { ms: 1500 });
+  assert.deepEqual([...seen], ['in:0:0'], 'only the part that fades in');
   console.log('motion self carried: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

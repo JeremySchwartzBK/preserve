@@ -398,6 +398,41 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
+// Which of these cells of the first screen hold a part that comes in as the page opens, seen from inside the page frame
+// by frame. The looks above are taken from outside, and a copy that opens within a second of being asked for can be done
+// before the first one: Kidznbaby's opening words fade in over half a second exactly as on the live page, all four looks
+// at the copy on a busy machine came after that, and they were held as an entrance lost (Shopify, 2026-12-27). A part
+// counts that was seen part way as well as at both ends: one that appears in one instant has not come in.
+export async function opensInView(browser, url, profileName, keys, { ms = 7000 } = {}) {
+  const top = keys.filter((k) => +(/^in:(\d+):/.exec(k) || [0, MOTION_ROWS])[1] < MOTION_ROWS), out = new Set(); if (!top.length) return out;
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
+  try {
+    await ctx.addInitScript(() => {
+      const M = window.__pvOpens = new Map();
+      const frame = () => {
+        if (document.body) { let n = 0; for (const e of document.body.getElementsByTagName('*')) {
+          if (++n > 6000) break; const s = getComputedStyle(e), o = +s.opacity, t = s.transform, m = M.get(e);
+          if (!m) { if (o < 0.95 || t !== 'none') M.set(e, { o0: o, t0: t, part: false, ts: new Set([t]) }); continue; }
+          if (o > m.o0 + 0.05 && o < 0.95) m.part = true; if (m.ts.size < 12) m.ts.add(t); } }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    const page = await ctx.newPage();
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(ms);
+    const cells = await page.evaluate(([rows, cols]) => {
+      const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, out = [];
+      for (const [e, m] of window.__pvOpens || []) {
+        if (!e.isConnected) continue; const b = e.getBoundingClientRect(), s = getComputedStyle(e); if (b.width * b.height < 150 || s.visibility === 'hidden' || +s.opacity < 0.95) continue;
+        if (!((m.o0 < 0.6 && m.part) || (m.ts.size >= 4 && s.transform !== m.t0))) continue;
+        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw)))]);
+      }
+      return out;
+    }, [MOTION_ROWS, MOTION_COLS]).catch(() => []);
+    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1)) out.add(k); }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 // Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by

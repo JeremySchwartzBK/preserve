@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, menuLostLinks, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -552,6 +552,9 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
             const more = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true })).catch(() => null);
             if (more?.__entrances) lost = lost.filter((k) => !entranceNear(more.__entrances, k));
           }
+          // And what is left on the first screen is watched from inside the copy (check.mjs opensInView).
+          // Other platforms. PRESERVE_OFF=entranceWatched
+          if (lost.length && otherPlatform() && !ruleOff('entranceWatched')) { const seen = await withBrowser((b) => opensInView(b, `${base}/${id}/${prof}`, prof, lost)).catch(() => new Set()); lost = lost.filter((k) => !seen.has(k)); }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
           const blank = (S, k) => S && S[k] === false;
