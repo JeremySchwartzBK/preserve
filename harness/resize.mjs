@@ -63,6 +63,18 @@ export function widthNoise(r, self) {
   };
 }
 
+// A phone page a little wider than its window opens at its natural size, but a browser zooms it out when the window is
+// then resized, so the whole picture shrinks though nothing on the page moved: SoccerMaxx's row of fourteen slideshow
+// dots makes its page 376 wide at 360, on the live store as in the copy, and the copy was held for breaking on
+// resize (2026-12-27). The zoom is put back before the picture is taken. PRESERVE_OFF=resizeZoomBack
+export async function zoomBack(page) {
+  if (ruleOff('resizeZoomBack')) return;
+  if (!(await page.evaluate(() => visualViewport.scale < 0.999).catch(() => false))) return;
+  const cdp = await page.context().newCDPSession(page).catch(() => null); if (!cdp) return;
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 }).catch(() => {}); await sleep(200);
+  await page.evaluate(() => scrollTo(0, 0)).catch(() => {}); await cdp.detach().catch(() => {});
+}
+
 // (See open() below: parts the site eases back after the scroll, given up to three seconds to come to rest.)
 export const SETTLE_BACK = async () => {
   const look = () => [...document.body.querySelectorAll('[style*="transform"],[style*="translate"],[style*="opacity"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).slice(0, 400).map((e) => e.style.transform + e.style.translate + e.style.opacity).join('|').replace(/-?\d*\.\d+/g, (n) => (+n).toFixed(2));
@@ -158,7 +170,7 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     await gotoSteady(page, target, { waitUntil: 'load', timeout: 90000 });
     if (!copy) await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     await sleep(2000);
-    if (startW) { await page.setViewportSize({ width: w, height: c.viewport.height }); await sleep(1500); }
+    if (startW) { await page.setViewportSize({ width: w, height: c.viewport.height }); await sleep(1500); if (c.isMobile) await zoomBack(page); }
     await scrollThrough(page);
     // Back at the top, parts the site eases back to where the scroll puts them are given time to get there, up to three
     // seconds: apear.nl's hero wall, tilted at the top and flattened as the page scrolls, is eased back by the site's own

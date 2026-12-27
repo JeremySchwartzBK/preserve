@@ -972,9 +972,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     await page.keyboard.press('Escape').catch(() => {}); await sleep(700); await settle();
     w = await page.evaluate(pinnedOver, [i, false]).catch(() => false);
     if (w && w.x) { if (prof === 'mobile') await page.touchscreen.tap(w.x, w.y).catch(() => {}); else await page.mouse.click(w.x, w.y).catch(() => {}); await sleep(700); await settle(); w = await page.evaluate(pinnedOver, [i, false]).catch(() => false); }
+    if (process.env.PV_DEBUG_IA) console.log('own window', i, w ? 'still over ' + JSON.stringify(w) : 'closed');
     if (w) return false; out.ownWindows = (out.ownWindows || 0) + 1; return true;
   };
-  const where = async (i) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || ((await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
+  const where = async (i, own = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
   // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
   // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
   // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,
@@ -1109,7 +1110,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // 2026-12-23). Other platforms, desktop. PRESERVE_OFF=awayClear
     const clear = otherPlatform() && prof !== 'mobile' && !ruleOff('awayClear');
     if (clear) { await parkPointer(page); await sleep(120); }
-    const p = (await where(c.i)) || (c.why === 'script-link' ? { x: Math.round(vw / 2), y: Math.round(vh / 2), direct: c.i } : null); if (!p) { skip('covered or off screen'); continue; }
+    const p = (await where(c.i, true)) || (c.why === 'script-link' ? { x: Math.round(vw / 2), y: Math.round(vh / 2), direct: c.i } : null); if (!p) { skip('covered or off screen'); continue; }
     // Somewhere far from it (not the top corner: that is often the header, with menus of its own).
     let away = { x: Math.round(vw / 2), y: p.y < vh / 2 ? vh - 3 : Math.max(3, Math.round(p.y - vh * 0.45)) };
     if (clear) away = await page.evaluate(([p, a0, i]) => {
