@@ -448,7 +448,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (prof === 'desktop' && !ruleOff('hoverSweep')) out.swept = await hoverSweep(page, SKIP).catch(() => 0);
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
-  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds]) => {
+  const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr]) => {
     const L = window.__pvL; if (!L) return [];
     const vis = (e, clear) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none' && (clear || +s.opacity > 0.05); };
     const SKIP_LINK = '.gm-style,.sqs-block-map,form,iframe,.header-menu,[data-preserve-promo]';
@@ -551,6 +551,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // aria-controls> with a button per collection was pressed once in its middle, "nothing changed", and neither tab
     // did anything in the copy, 2026-12-21.)
     const holder = (e) => !e.matches('button,[role=button],summary,a') && (!e.matches('[aria-expanded],[aria-controls]') || e.querySelectorAll('button,[role=button],[role=tab]').length >= 2);
+    // So is a link with no address at all, where the page itself listens and gives it a hand cursor: Buzzclear's phone
+    // menu button is <a data-action="toggle-browse">, was never tried and did nothing in the copy, though the copy had
+    // passed the check (Shopify, 2026-12-27). Eight at most, one of each kind. Other platforms. PRESERVE_OFF=addresslessLinks
+    if (L.deleg.c && noAddr) { const got = new Set(); for (const e of document.querySelectorAll('a:not([href])')) { if (got.size >= 8) break; const r = e.getBoundingClientRect(), c = getComputedStyle(e); if (r.width < 8 || r.height < 8 || r.right <= 0 || r.left >= innerWidth || c.visibility === 'hidden' || c.cursor !== 'pointer') continue; const k = (e.textContent || '').trim().slice(0, 40) + '|' + e.className + '|' + Object.values(e.dataset).join(); if (got.has(k)) continue; const was = list.length; add(e, 'c', 'page-listener'); if (list.length > was) got.add(k); } }
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && holder(e)) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
     // And headings with a closed part right under them, where the box around them or the page listens for presses: a
     // footer's columns folded shut on a phone, each heading holding a link for a browser without script. The footer was
@@ -696,7 +700,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (dbgSel && window.__pvDbgWhy) window.__pvDbgWhy.kept = keep.map((x, i) => (x.e === dbgE ? i + ':' + x.k : null)).filter(Boolean);
     // One element can be both a hover and a click candidate: it carries both numbers.
     return keep.map((x, i) => { x.e.setAttribute('data-preserve-ic', ((x.e.getAttribute('data-preserve-ic') || '') + ' ' + i).trim()); return { i, k: x.k, why: x.why, op: !!x.op, top: atTop(x.e), pair: keep.findIndex((y) => y !== x && y.e === x.e), hov: hovs.has(x.e), hover: !!(L.reg.get(x.e)?.h || deleg.h), tag: x.e.tagName.toLowerCase(), cls: (x.e.className && x.e.className.toString() || '').slice(0, 60), lab: (x.e.getAttribute('aria-label') || x.e.textContent || '').trim().slice(0, 40) }; });
-  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings')]).catch(() => []);
+  }, [prof, SKIP, maxCand, SHOP, !ruleOff('pressScroll'), !ruleOff('scriptLinks'), !ruleOff('pressSets'), !ruleOff('pressInScrollTied'), !ruleOff('pressBareLinks'), !ruleOff('pressKindsFirst'), SHOP && !ruleOff('hoverInnerOwn'), !ruleOff('pressOwnOpens'), !ruleOff('setSwapMember'), !ruleOff('tabListSets'), !ruleOff('ix2Triggers'), !ruleOff('pressOpenersFirst'), process.env.PV_DEBUG_IA_SEL || '', !ruleOff('ix2Sets'), !ruleOff('pressHeadTop'), SHOP && !ruleOff('pressHoverShown'), SHOP && !ruleOff('namedPanelLinks'), SHOP && !ruleOff('foldedHeadings'), SHOP && !ruleOff('addresslessLinks')]).catch(() => []);
   if (process.env.PV_DEBUG_IA_SEL) console.log('interact why', JSON.stringify(await page.evaluate(() => window.__pvDbgWhy || null).catch(() => null)));
   if (process.env.PV_DEBUG_IA) console.log('interact candidates', JSON.stringify(cands.map((c) => [c.i, c.k, c.why, c.lab])));
   if (restRule()) await noteRest(page);
@@ -1629,6 +1633,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const tr = t.getBoundingClientRect(), own = !added.length && window.__pvLast.ch.every(([e]) => e === t || t.contains(e)) ? (tr.width * tr.height) / (innerWidth * innerHeight) : -1;
         // (A box the pointer left scrolled along, and only one inside what is pointed at: a hover's own doing.)
         const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b]) : [];
+        // (And where each stood, for the end of the pass: see movedBackHome.)
+        if (moves) for (const [n] of window.__pvLast.moved || []) { const was = window.__pvLast.removed.find((x) => x[0] === n); if (was) (S.home ||= []).push([n, was[1], was[2]]); }
         const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && p !== document.body).map(([n, p, x]) => [id(n), id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
         // The parts just numbered join the marks the capture keeps (capture.mjs noteMarks), so that a part the site draws
         // again later gets its number back: Pluto's phone menu button and the eight parts its press changes were drawn
@@ -1795,8 +1801,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
-  const kept = await page.evaluate(([data, permanent]) => {
+  const kept = await page.evaluate(([data, permanent, home]) => {
     const S = window.__pvActs; if (!S) return [];
+    // A part a kept press moves that the site has since thrown away goes back where it stood. Tenn Travel's drawer is
+    // shared: its menu button moves the menu in, its cart button the cart, and closing the cart after our presses wrote
+    // the cart over the place the menu had come from, so the copy's menu opened as a blank sheet (Shopify, 2026-12-27).
+    // Other platforms. PRESERVE_OFF=movedBackHome
+    if (home) for (const [n, p, next] of S.home || []) if (!n.isConnected && p && p.isConnected) p.insertBefore(n, next && next.parentNode === p ? next : null);
     for (const id in permanent) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (e) for (const a in permanent[id]) { const v = permanent[id][a]; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); } }
     const res = [];
     for (const d of data) {
@@ -1857,7 +1868,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
     return res.map((r) => ({ k: r.k, triggers: r.t.length, changes: Object.keys(r.ch).length, added: r.add.length, u: r.u }));
-  }, [data, permanent]);
+  }, [data, permanent, SHOP && !ruleOff('movedBackHome')]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
   { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }
