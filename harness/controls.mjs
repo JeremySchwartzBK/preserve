@@ -77,7 +77,8 @@ const FIND = (start) => {
     if (e.dataset.pvCtl != null) continue;
     const r = e.getBoundingClientRect(), buy = BUYX.test((e.textContent || '').trim().slice(0, 40));
     if (r.width < 6 || r.height < 6 || r.width > (buy ? 700 : 200) || r.height > (buy ? 120 : 200)) continue;
-    const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
+    const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none') continue;
+    const rest = +s.opacity < 0.05; if (rest && !window.__pvRestToo) continue;
     if (e.closest(`header, #header, .header, nav, footer, ${buy ? '' : 'form, '}[class*="cookie" i], [class*="announcement" i], .sqs-announcement-bar, [data-pv-promo]`)) continue;
     if (e.parentElement?.closest('[data-pv-ctl]')) continue;   // the button, not the arrow drawn inside it
     // A map's own buttons (zoom, full screen, the map's kind) are part of the map, which a copy shows as it stood: the
@@ -124,6 +125,8 @@ const FIND = (start) => {
     }
     const kind = BUYX.test(text) ? 'buy' : named || /^[‹›<>←→]$/.test(text) ? (back ? 'prev' : 'next') : DOT.test(w) || says ? 'dot' : PLAY.test(w) ? 'play' : null;
     if (!kind) continue;
+    // An arrow the page fades away while there is nowhere to go on its side: noted, not judged (see "resting" below).
+    if (rest) { if (kind === 'prev' || kind === 'next') { const q = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' }; (window.__pvResting = window.__pvResting || []).push([e.closest('section[data-section-id]')?.getAttribute('data-section-id') || q.blockId, kind]); } continue; }
     // A dot drawn alone is an ornament, not a slide's dot: nothing a visitor would press (no button, link, role,
     // label or pointer cursor) and no other dot beside it. Ravetree's labels are underlined with a line that ends in a
     // 6 px dot (class "divider-element dot") which glides along as the label scrolls in; pressing it "moved 5% of
@@ -251,7 +254,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       if (ruleOff('a11yToolControls')) await f.evaluate(() => { window.__pvA11yCtl = 1; }).catch(() => {});   // PRESERVE_OFF=a11yToolControls
       if (otherPlatform() && !ruleOff('foldedCheck')) await f.evaluate(() => { window.__pvFold = 1; }).catch(() => {});   // PRESERVE_OFF=foldedCheck
+      if (otherPlatform() && !ruleOff('arrowResting')) await f.evaluate(() => { window.__pvRestToo = 1; window.__pvResting = []; }).catch(() => {});
       const list = await f.evaluate(FIND, found.length).catch(() => []);
+      for (const [g, k] of await f.evaluate(() => window.__pvResting || []).catch(() => [])) (out.resting = out.resting || {})[`${fkey}|${g || 'page'}|${k}`] = 1;
       for (const c of list) found.push({ ...c, frame: f, fkey });
     }
     // Keys: frame, block, kind and the control's place among that block's controls of the kind, top to bottom.
@@ -486,6 +491,12 @@ export function compareControls(live, copy, prof) {
   for (const [k, n] of Object.entries(live.counts || {})) {
     if (k.endsWith('|buy') || k.endsWith('|play') || k.endsWith('|press')) continue;
     const m = copy.counts?.[k] || 0;
+    // A row that goes to and fro by itself shows one arrow at a time, the one for the side it can go to, and each page
+    // is read at whichever end it has got to: Little Big Bikes' press quotes showed "previous" on the live page and
+    // "next" in the copy, which has both (Shopify, 2026-12-27). Not missing while the copy's own rests, faded away,
+    // beside its other one. Other platforms. PRESERVE_OFF=arrowResting
+    const twin = k.endsWith('|prev') ? k.replace(/prev$/, 'next') : k.endsWith('|next') ? k.replace(/next$/, 'prev') : null;
+    if (m === 0 && twin && copy.resting?.[k] && copy.counts?.[twin]) continue;
     if (m === 0 && n >= (k.endsWith('|dot') ? 2 : 1)) lost['control-missing'].push({ at: { blockId: k.split('|')[1] }, detail: `${prof}: ${where(k)} has ${n} ${k.split('|')[2]} control(s) on the live page, none in the copy` });
   }
   for (const b of copy.buy || []) if (!b.note) lost['buy-button-no-note'].push({ at: b.at, detail: `${prof}: "${b.label}" does nothing in the copy instead of showing the preview note` });
