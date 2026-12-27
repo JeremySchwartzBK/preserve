@@ -944,11 +944,31 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // Pop-ups are looked for again (three times a pass at most), and one found goes out of the way like those found at
   // the start. Not on Squarespace until a site check. PRESERVE_OFF=coveredLatePopup
   let lateLooks = 0;
-  const latePopup = async () => {
+  // Nor the window the press being tried has just opened (`mine`), before it is numbered: looked for again as its button
+  // was to be pressed a second time, Judge.me's film window was marked and hidden, so the site thought it still open and
+  // the presses on the other five films opened nothing (Little Big Bikes, 2026-12-27). A known pop-up maker's layer that
+  // came meanwhile is still marked, and so is a window that is only another site's frame. PRESERVE_OFF=ownLayerJustOpened
+  const justOpened = () => {
+    const L = window.__pvLast; if (!L) return 0; let n = 0; const mine = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e && e !== document.body && e !== document.documentElement);
+    const film = (f) => { try { return !!(window.__pvFilm && window.__pvFilm(f)); } catch { return false; } };
+    for (const e of document.querySelectorAll('[data-preserve-promo]')) {
+      if (e.__pvPromoWas || !mine.some((m) => m === e || m.contains(e) || e.contains(m))) continue;
+      // (The list of makers names our own mark too, so the mark is off while it is read.)
+      let maker = false; e.removeAttribute('data-preserve-promo'); try { const o = window.__pvOvSel; maker = !!o && !!(e.closest(o) || e.querySelector(o)); } catch {} e.setAttribute('data-preserve-promo', ''); if (maker) continue;
+      const fs = e.tagName === 'IFRAME' ? [e] : [...e.querySelectorAll('iframe')];
+      if (fs.length && !fs.some(film) && (e.tagName === 'IFRAME' || (e.innerText || '').trim().length < 40)) continue;
+      e.removeAttribute('data-preserve-promo'); if (/display:\s*none\s*!important/.test(e.getAttribute('style') || '')) e.style.removeProperty('display'); n++;
+    }
+    return n;
+  };
+  const latePopup = async (mine = false) => {
     if (!SHOP || ruleOff('coveredLatePopup') || lateLooks >= 3) return false; lateLooks++;
     // (Not a window of the site's own that one of our presses left open: see keepOwnLayers.)
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-promo]')) e.__pvPromoWas = 1; }).catch(() => {});
-    const n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress'), true, !ruleOff('frameWindowsOut')]).catch(() => 0)); if (n <= 0) return false;
+    let n = (await page.evaluate(markPromos).catch(() => 0)) - (await page.evaluate(keepOwnLayers, [false, true, !ruleOff('ownLayerByPress'), true, !ruleOff('frameWindowsOut')]).catch(() => 0));
+    // (A look that found only that window is not one of the three.)
+    if (mine && n > 0 && !ruleOff('ownLayerJustOpened')) { const own = await page.evaluate(justOpened).catch(() => 0); n -= own; if (own && n <= 0) lateLooks--; }
+    if (n <= 0) return false;
     out.latePopups = (out.latePopups || 0) + n; await sleep(200); return true;
   };
   // Or under a window one of our own presses opened and that is up again, or never quite went, though it was seen to
@@ -1000,7 +1020,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (process.env.PV_DEBUG_IA) console.log('slide in', i, dx);
     if (dx) { out.slidIn = (out.slidIn || 0) + 1; await sleep(300); } return !!dx;
   };
-  const where = async (i, own = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await slideIn(i)) ? await whereNow(i) : null) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup()) ? whereNow(i) : null);
+  const where = async (i, own = false, mine = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await slideIn(i)) ? await whereNow(i) : null) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup(mine)) ? whereNow(i) : null);
   // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
   // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
   // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,
@@ -1498,7 +1518,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (undo.sib === undefined) {
         // (Not a second press for a script-only link's window: what is under that spot now is the window itself, and
         // a press there can follow a link in it or open the next one.)
-        const q = c.why === 'script-link' ? null : await where(c.i);
+        const q = c.why === 'script-link' ? null : await where(c.i, false, true);
         if (q) { await press(q); undo.again = await closed(); }
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.

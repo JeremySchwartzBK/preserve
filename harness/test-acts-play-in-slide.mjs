@@ -22,14 +22,15 @@ document.querySelector('.other').addEventListener('click',function(){this.classL
 
 const browser = await launch();
 try {
-  const run = async (off, body = SITE, noAside = false) => {
+  const run = async (off, body = SITE, noAside = false, without = '') => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
     await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+    await ctx.route('https://iframe.mediadelivery.net/**', (r) => r.fulfill({ contentType: 'text/html', body: 'film' }));
     await ctx.addInitScript(LISTEN_INIT);
     const page = await ctx.newPage();
     await page.goto('https://site.test/'); await sleep(500);
     if (off) await page.evaluate(() => { window.__pvNoPlayInSlide = 1; });
-    if (noAside) process.env.PRESERVE_OFF = 'pressSlideAside';
+    if (noAside || without) process.env.PRESERVE_OFF = without || 'pressSlideAside';
     const rec = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
     assert.equal(await page.evaluate(() => document.querySelectorAll('#pv-slide-in,[data-preserve-slide-in]').length), 0, 'nothing of ours is left on the row');
     const what = (rec.states || []).map((s) => s.what); await ctx.close(); return what;
@@ -44,5 +45,17 @@ try {
   const brought = await run(false, aside), left = await run(false, aside, true);
   assert.ok(brought.some((w) => /opens/.test(w)), 'brought into view and kept: ' + JSON.stringify(brought));
   assert.ok(!left.some((w) => /opens/.test(w)), 'without the rule it is passed over: ' + JSON.stringify(left));
+  // The film window covers its button and is a dialog over a dimmed page with the film's frame in it: it is the press's
+  // own, not a late pop-up. Hidden as one, the site took it for still open and the other films opened nothing (Little
+  // Big Bikes, 2026-12-27).
+  const films = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.row{display:flex;gap:10px;height:220px}.card{width:300px;height:200px;background:#ddd}button{margin:10px;padding:10px}
+.modal{position:fixed;inset:0;z-index:99999}.dim{position:absolute;inset:0;background:rgba(0,0,0,.7)}.in{position:absolute;left:30%;top:20%;width:40%;height:60%;background:#234}</style></head><body><div style="height:200px"></div>
+<div class="row" data-pv-gal='{"auto":3000}'>${[0, 1, 2].map((i) => `<div class="card" data-pv-gi="${i}"><button class="film${i}" aria-label="Play">&#9654;</button></div>`).join('')}</div><div style="height:900px"></div>
+<script>var m=null;function shut(){if(m){m.remove();m=null}}addEventListener('keydown',function(e){if(e.key==='Escape')shut()});
+[0,1,2].forEach(function(i){document.querySelector('.film'+i).addEventListener('click',function(){if(m)return;m=document.createElement('div');m.className='modal';
+m.innerHTML='<div class="dim"></div><div class="in" role="dialog" aria-modal="true"><iframe src="https://iframe.mediadelivery.net/embed/1/a'+i+'"></iframe><button aria-label="Close">x</button></div>';m.querySelector('.dim').onclick=shut;document.body.appendChild(m)})});</script></body></html>`;
+  const all = await run(false, films), first = await run(false, films, false, 'ownLayerJustOpened');
+  assert.equal(all.filter((w) => /film\d/.test(w)).length, 3, 'every film window is kept: ' + JSON.stringify(all));
+  assert.equal(first.filter((w) => /film\d/.test(w)).length, 1, 'without the rule only the first is: ' + JSON.stringify(first));
   console.log('acts play in slide: ok');
 } finally { await browser.close(); }
