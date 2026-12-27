@@ -9,6 +9,7 @@
 //            that isn't pressed, back = it goes back when let go, e = what changes: [part, property, text pieces,
 //            numbers]. The parts carry data-pv-cmpi.
 //   copy     COMPARE_DRAG_SCRIPT sets the same looks as the line is dragged, with a mouse, a finger or the arrow keys.
+//            Where the cut has an opening of its own (data-pv-reveal: the upper picture slides in), the line goes with it.
 import { sleep, otherPlatform, OVERLAY_SELECTORS } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -150,6 +151,16 @@ function rest(){now=c.f;E.forEach(function(e,i){if(keep[i][0])e[0].style.setProp
 function at(e){var r=b.getBoundingClientRect();return X?(e.clientX-r.left)/r.width:(e.clientY-r.top)/r.height}
 function near(e){var r=b.getBoundingClientRect();return Math.abs(at(e)-now)*(X?r.width:r.height)<40}
 b.style.touchAction=X?'pan-y':'pan-x';
+var lead=E.filter(function(e){return e[0].hasAttribute('data-pv-reveal')&&/clip|mask|width|height/.test(e[1])})[0];
+if(lead&&E.length>1&&window.IntersectionObserver){var li=-1;lead[3].forEach(function(n,i){if(li<0&&typeof n!=='number')li=i});
+var others=E.filter(function(e){return e[0]!==lead[0]}),N=/-?\\d+(?:\\.\\d+)?(?:e-?\\d+)?/g,moved=false,t0=0;
+var lay=function(f){var S=X?b.getBoundingClientRect().width:b.getBoundingClientRect().height;others.forEach(function(e){var s=e[2][0];e[3].forEach(function(n,i){var T=n.t||n.s,v=typeof n==='number'?n:T[0]+(T[T.length-1]-T[0])*(f-P[0])/(P[P.length-1]-P[0]);s+=(typeof n==='number'||n.t?+v.toFixed(3):+(v*S+n.c).toFixed(2))+e[2][i+1]});e[0].style.setProperty('transition','none','important');e[0].style.setProperty(e[1],s,'important')})};
+var step=function(){if(own)return;var m=getComputedStyle(lead[0]).getPropertyValue(lead[1]).match(N),n=lead[3][li];
+if(!m||m.length!==lead[3].length||Date.now()-t0>8000)return end();
+var S=X?b.getBoundingClientRect().width:b.getBoundingClientRect().height,T=n.t||n.s.map(function(v){return v*S+n.c}),l=T.length-1,f=P[0]+(m[li]-T[0])*(P[l]-P[0])/(T[l]-T[0]);
+f=Math.max(0,Math.min(1,f));if(Math.abs(f-c.f)<.004){if(moved)return end()}else moved=true;if(moved)lay(f);requestAnimationFrame(step)};
+var end=function(){if(!own)others.forEach(function(e){var i=E.indexOf(e);e[0].style.removeProperty('transition');if(keep[i][0])e[0].style.setProperty(e[1],keep[i][0],keep[i][1]);else e[0].style.removeProperty(e[1])})};
+var io=new IntersectionObserver(function(r){if(r.some(function(x){return x.isIntersecting})){io.disconnect();t0=Date.now();step()}});io.observe(b)}
 if(c.hov){b.addEventListener('pointermove',function(e){go(at(e))});if(c.back)b.addEventListener('pointerleave',rest);return}
 b.addEventListener('pointerdown',function(e){if(e.button||!(c.any||near(e)))return;on=true;try{b.setPointerCapture(e.pointerId)}catch(x){}if(c.any&&!near(e))go(at(e))});
 b.addEventListener('pointermove',function(e){if(on)go(at(e))});

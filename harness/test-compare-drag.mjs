@@ -63,6 +63,16 @@ try {
     assert.deepEqual((await recordCompareDrag(c, { touch })).units, { cut: 0, held: 0 }, 'and dead without the player');
     await c2.close();
   }
+  // A picture that slides in as the page is reached (the capture's entrance record): the line goes with the cut.
+  {
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } }); await p.setContent(html(js)); await recordCompareDrag(p);
+    const opening = `<script>(function(){var u=document.querySelector('#cut .upper');u.setAttribute('data-pv-reveal','{}');u.animate([{clipPath:'inset(0px 0% 0px 0px)'},{clipPath:'inset(0px 50% 0px 0px)'}],{duration:1500,delay:400,fill:'backwards'})})()</script>`;
+    const c = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await c.setContent((await p.content()).replace(js, '').replace('</body>', opening + COMPARE_DRAG_SCRIPT + '</body>'));
+    const seen = await c.evaluate(async () => { document.getElementById('cut').scrollIntoView({ block: 'center' }); const l = [], b = document.getElementById('cut'), r = b.getBoundingClientRect(); for (let i = 0; i < 24; i++) { await new Promise((o) => requestAnimationFrame(() => requestAnimationFrame(o))); l.push([(b.querySelector('.line').getBoundingClientRect().left + 2 - r.left) / r.width * 100, 100 - parseFloat(getComputedStyle(b.querySelector('.upper')).clipPath.split(' ')[1])]); await new Promise((o) => setTimeout(o, 80)); } return l; });
+    assert.ok(seen.some((v) => v[1] > 60) && seen.every((v) => Math.abs(v[0] - v[1]) < 6), 'the line stands at the cut all the way: ' + JSON.stringify(seen.map((v) => v.map(Math.round))));
+    await sleep(600); assert.deepEqual((await looks(c))[0], [50, 50]); assert.equal(await c.evaluate(() => document.querySelector('#cut .line').style.left), '', 'and is let go of once it has opened');
+  }
   process.env.PRESERVE_OFF = 'compareDrag';
   const p = await b.newPage(); await p.setContent(html(js)); assert.equal((await recordCompareDrag(p)).boxes, 0, 'switched off, nothing is looked for');
   console.log('compare drag ok');
