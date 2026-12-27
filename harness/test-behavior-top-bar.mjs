@@ -16,8 +16,8 @@ const html = (held, short) => `<!doctype html><html><head><meta name="viewport" 
 section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
 <div id="hd"><a href="/">Store</a></div>
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
-<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
-for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -29,6 +29,10 @@ try {
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-not-held'], [], 'a copy that holds it passes');
   assert.equal(compareBehavior(live, lost, 'desktop')['top-bar-not-held'].length, 1, 'a copy that lets it go is found: ' + JSON.stringify(lost.top));
   assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-not-held'], [], 'a bar only the copy holds is not this finding');
+  // One that takes hold only further down than the first look (Bezier Games, 810 px, 2026-12-27).
+  const late = await probe('livelate', false);
+  assert.equal(late.top.held, true, 'a bar that takes hold further down is held: ' + JSON.stringify(late.top));
+  assert.equal(compareBehavior(late, lost, 'desktop')['top-bar-not-held'].length, 1, 'and a copy without it is found');
   // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
   assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');

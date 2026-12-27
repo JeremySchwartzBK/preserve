@@ -484,9 +484,13 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // working set, seen by eye 2026-12-22). Every platform but Squarespace until a site check there.
     // PRESERVE_OFF=topBarHeld
     if (otherPlatform() && !ruleOff('topBarHeld')) {
-      const bar = () => page.evaluate(() => {
+      // (Further down every part is looked at, not only those held at the first depth, and once more a screen on: Bezier
+      // Games' bar takes hold 810 px down and the first look is at 720, so the live page read as having none and the
+      // copy, whose bar left with the page, passed, 2026-12-27. PRESERVE_OFF=topBarLate)
+      const late = !ruleOff('topBarLate');
+      const bar = (all = false) => page.evaluate((all) => {
         let best = null;
-        for (const e of document.querySelectorAll('[data-pv-pinned]')) {
+        for (const e of document.querySelectorAll(all ? 'body *' : '[data-pv-pinned]')) {
           const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
           const r = e.getBoundingClientRect(), s = getComputedStyle(e);
           if (r.top > 4 || r.bottom < 20 || r.width < innerWidth * 0.6 || r.height < 20 || r.height > innerHeight * 0.4) continue;
@@ -494,16 +498,17 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           if (!best || r.height > best[1]) best = [e, r.height];
         }
         return best ? { h: Math.round(best[1]), at: window.__preserveAnchor ? window.__preserveAnchor(best[0]) : null } : null;
-      }).catch(() => null);
+      }, all).catch(() => null);
       const b1 = await bar();
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
-      const b2 = await bar();
+      const b2 = await bar(late); let b3 = null;
+      if (late && b2 && !b1) { await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 2.2), behavior: 'instant' })); await sleep(400); b3 = await bar(true); }
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
       // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
       const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
       // (And whether it holds any part recorded as turning with the scroll's direction, wherever it sits.)
       const dirAny = await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false);
-      out.top = { held: !!(b1 && b2), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir, dirAny };
+      out.top = { held: !!(b2 && (b1 || b3)), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir, dirAny };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
