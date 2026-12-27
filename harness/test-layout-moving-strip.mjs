@@ -13,11 +13,18 @@ const page = (delay, pad) => `<!doctype html><title>Home</title><style>body{marg
 .still{width:300px;height:200px;margin-left:${pad}px;background:#ccd}</style>
 <section data-section-id="s1" style="overflow:hidden;width:1200px"><div class="strip">${Array.from({ length: 20 }, () => '<div data-block-id="word">Loved by over 860,000 customers</div>').join('')}</div></section>
 <section data-section-id="s2" style="width:1200px;height:240px"><div data-block-id="card" class="still">A card that stands still in its section</div></section>`;
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url.includes('copy-moved') ? page(-9, 500) : q.url.includes('copy') ? page(-9, 0) : page(0, 0)); }).listen(0);
+// A page that grows as it is scrolled, with a part near its end that takes its size once seen (SoccerMaxx's phone page).
+const grows = `<!doctype html><title>Home</title><style>body{margin:0}</style><section data-section-id="g1"><div data-block-id="top" style="height:1500px">Top</div></section>
+<section data-section-id="g2"><div data-block-id="late" style="height:500px">Icons that become a small slideshow</div></section><section data-section-id="g3"><div data-block-id="foot" style="height:200px">Footer</div></section>
+<script>addEventListener('scroll',function(){if(scrollY>500)document.querySelector('[data-block-id=top]').style.height='4000px'});new IntersectionObserver(function(l){if(l[0].isIntersecting&&scrollY>2500)l[0].target.style.height='250px'},{threshold:[0,.01,.5,1]}).observe(document.querySelector('[data-block-id=late]'))</script>`;
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url.includes('grows') ? grows : q.url.includes('copy-moved') ? page(-9, 500) : q.url.includes('copy') ? page(-9, 0) : page(0, 0)); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const b = await launch(), u = `http://127.0.0.1:${srv.address().port}`;
 const live = await probeLayout(b, `${u}/live`), copy = await probeLayout(b, `${u}/copy`, { isCopy: true }), moved = await probeLayout(b, `${u}/copy-moved`, { isCopy: true });
+const lateH = async (off) => { if (off) process.env.PRESERVE_OFF = off; const m = await probeLayout(b, `${u}/grows`); delete process.env.PRESERVE_OFF; return m.blocks.late?.box; };
+const reached = await lateH(''), stopped = await lateH('layoutWalkGrows');
 await b.close(); srv.close();
+assert.notDeepEqual(reached, stopped, 'the part near the end is measured once it has come in: ' + JSON.stringify([reached, stopped]));
 assert.equal(live.blocks.word?.moves, true, 'the strip is seen to travel: ' + JSON.stringify(live.blocks.word) + (live.error || ''));
 assert.ok(!live.blocks.card?.moves);
 assert.deepEqual(compareLayout(live, copy)['part-moved'], [], 'a travelling strip has no place to compare');

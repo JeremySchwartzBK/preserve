@@ -17,10 +17,12 @@ const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   await p.setContent(page(js)); await sleep(200);
+  await p.evaluate(() => document.querySelectorAll('.strip').forEach((s, i) => s.setAttribute('data-pv-pf', i)));
   const out = await recordHoverScrub(p);
   assert.equal(out.kept, 2, 'both following cards are kept: ' + JSON.stringify(out));
   const marks = await p.evaluate(() => [...document.querySelectorAll('.strip')].map((s) => s.getAttribute('data-pv-hs')));
   assert.ok(marks[0] && marks[0] === marks[1] && marks[2] === null, 'the still card is left alone: ' + marks.join(' / '));
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.strip')].map((s) => s.hasAttribute('data-pv-pf'))), [false, false, true], 'a strip it keeps is not also a gliding part');
   const rec = JSON.parse(marks[0]); assert.equal(rec.b.length, 20);
   assert.deepEqual([rec.b[1], rec.b[7], rec.b[12], rec.b[18], rec.d], [0, -1, -2, -3, -3], marks[0]);
   assert.ok(await p.evaluate(() => [...document.querySelectorAll('.strip')].every((s) => s.style.transform === 'translateX(0%)') && !document.querySelector('[data-preserve-hs],#pv-hs-pass')), 'the page is left as it was');

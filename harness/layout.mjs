@@ -329,8 +329,12 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     // Through the page once so lazy pictures load and entrance animations finish, then back to the top (sticky headers
     // and scroll-shrunk headers measured as a visitor first sees them).
     const vh = await page.evaluate(() => innerHeight);
-    const H = await page.evaluate(() => document.documentElement.scrollHeight);
-    for (let y = 0; y < H; y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await sleep(250); }
+    // (To the page's end as it is by then: SoccerMaxx's live phone page grows from 5,770 to 7,160 pixels as its parts come
+    // in, the walk ended where the page had first ended, and the row above the footer was measured before its slideshow
+    // had started, twice as tall: "the footer sits 250 px off", three copies running, 2026-12-27. A page that goes on
+    // growing is left at three times its first length. PRESERVE_OFF=layoutWalkGrows)
+    const tall = () => page.evaluate(() => document.documentElement.scrollHeight), H0 = await tall(), grows = !ruleOff('layoutWalkGrows');
+    for (let y = 0, H = H0; y < H; y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await sleep(250); if (grows) H = Math.max(H, Math.min(await tall(), H0 * 3)); }
     await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);

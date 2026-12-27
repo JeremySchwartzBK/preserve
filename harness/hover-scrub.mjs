@@ -46,7 +46,9 @@ export async function recordHoverScrub(page, { maxCards = 60, budgetMs = 90000 }
       if (known) { if (known.b) { await mark(i, known); out.kept++; } else if (known.no < 2) known.no = await cross(i) || known.no + 1; continue; }
       const got = await cross(i); if (typeof got !== 'object' || !got) kinds.set(list[i], { no: 1 });
     }
-    async function mark(i, rec) { await page.evaluate(([i, t]) => document.querySelector(`[data-preserve-hs="${i}"]`)?.setAttribute('data-pv-hs', t), [i, JSON.stringify({ b: rec.b, ...(rec.d != null ? { d: rec.d } : {}) })]); }
+    // (The strip is this player's alone. pointer-fields.mjs, for parts that glide with the pointer, had noted the same strip,
+    // and in the copy its glide wrote over ours: the card fell back to its first picture after a drag, 2026-12-27.)
+    async function mark(i, rec) { await page.evaluate(([i, t]) => { const s = document.querySelector(`[data-preserve-hs="${i}"]`); if (s) { s.setAttribute('data-pv-hs', t); s.removeAttribute('data-pv-pf'); } }, [i, JSON.stringify({ b: rec.b, ...(rec.d != null ? { d: rec.d } : {}) })]); }
     async function cross(i) {
       out.tried++;
       const box = await page.evaluate((i) => { const s = document.querySelector(`[data-preserve-hs="${i}"]`); if (!s) return null; s.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = s.parentElement.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, i);
