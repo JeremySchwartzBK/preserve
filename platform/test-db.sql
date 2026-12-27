@@ -578,5 +578,20 @@ select approve_copy('pay00006', 1);
 reset role;
 select t.is((select status || ' ' || paid_with || ' ' || (select gift_preserves_left || '/' || preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00006'), 'ready gift 1/2', 'pay: accepted with a free Preserve, pack balance kept');
 select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'nothing-to-pay');
+-- 14 days to accept, from the ready email; a refinement's email starts them again.
+select t.is(accept_by('pay00007'), null, 'deadline: off until switched on');
+update payment_settings set deadlines_from = now() - interval '30 days';
+update copy set ready_emailed_at = now() - interval '15 days' where id = 'pay00007';
+select t.is((select accept_by::date from copy where id = 'pay00007'), (now() - interval '1 day')::date, 'deadline: 14 days from the ready email');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.fails($$select approve_copy('pay00007', 1)$$, 'offer-ended');
+reset role;
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'offer-ended');
+insert into copy_job (copy_id, attempt, state, url) values ('pay00007', 2, 'ready', 'https://pay-site-7.com/');
+update copy_job set emailed_at = now() where copy_id = 'pay00007' and attempt = 2;
+select t.is((select accept_by::date from copy where id = 'pay00007'), (now() + interval '14 days')::date, 'deadline: a refinement starts it again');
+select t.is((select accept_by(id, now() + interval '1 day')::date from copy where id = 'pay00007'), (now() + interval '15 days')::date, 'deadline: the date for an email about to go out');
+update payment_settings set deadlines_from = null; select refresh_accept_by();
+select t.is((select accept_by from copy where id = 'pay00007'), null, 'deadline: switched off again');
 update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
 \echo database rules: all checks pass
