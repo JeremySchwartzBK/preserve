@@ -6179,12 +6179,12 @@ export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   const [n, kept] = await page.evaluate(async ([keep, marker, slots]) => {
     let i = 0; const kept = [];
-    const tree = async (el) => {
+    const tree = async (el, open) => {
       const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
       for (const e of sr.querySelectorAll('*')) if (e.shadowRoot || /^(IMG|PICTURE|VIDEO|AUDIO|IFRAME|SCRIPT|OBJECT|EMBED|CANVAS)$/.test(e.tagName)) return null;
       let css = ''; try { for (const sh of sr.adoptedStyleSheets || []) for (const r of sh.cssRules) css += r.cssText; } catch { return null; }
       // A style sheet the tree links to (a theme's overflow-list.css) is written into it.
-      const box = document.createElement('div'); box.innerHTML = sr.innerHTML;
+      const box = document.createElement('div'); box.innerHTML = open || sr.innerHTML;
       const from = [...sr.querySelectorAll('link')], to = [...box.querySelectorAll('link')];
       for (let k = 0; k < from.length; k++) {
         if (!/stylesheet/i.test(from[k].rel)) { to[k].remove(); continue; }
@@ -6231,6 +6231,12 @@ export async function shadowStills(page, outDir, prof, info) {
       const pinned = el.hasAttribute('data-preserve-pin-still');
       if (!pinned && (!tag.includes('-') || /^(sqs-|preserve-)/.test(tag) || !(el.shadowRoot || (customElements.get(tag) && !el.textContent.trim() && !el.children.length)))) continue;
       const r = el.getBoundingClientRect();
+      // A window that a recorded press opened and that is shut now (interact.mjs __pvShOpen): its box as it stood open.
+      if (keep && !pinned && el.__pvShOpen && getComputedStyle(el).display === 'none') {
+        const html = await tree(el, el.__pvShOpen);
+        if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag + ' (shut)'); }
+        continue;
+      }
       if (r.width < 8 || r.height < 8 || getComputedStyle(el).visibility === 'hidden') continue;
       // One pinned to the window floats over the page (a chat bubble, an app's floating button): its box is see-through,
       // so its photo is a photo of the page behind it, and the picture, which takes the element's place in the page's

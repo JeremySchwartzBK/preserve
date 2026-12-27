@@ -45,5 +45,33 @@ try {
   process.env.PRESERVE_OFF = 'shadowKept';
   const [, , off] = await run(); delete process.env.PRESERVE_OFF;
   assert.deepEqual(off[0], [false, true], 'with the rule off the menu is photographed as before');
+  // A theme's drawer: box, dimmer and close button in the shadow tree, faded in by its script, shut and not drawn when
+  // the page is saved (Mackage's phone menu, 2026-12-27). It is kept as it stood open, and its own button and dimmer close it.
+  const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs'); const { ACT_SCRIPT } = await import('./build.mjs');
+  const DRAWER = `<!doctype html><head><style>side-drawer:not([open]){display:none}side-drawer::part(base){position:fixed;inset:0;display:grid;z-index:9}side-drawer::part(dim){position:fixed;inset:0;background:rgba(0,0,0,.4)}side-drawer::part(box){position:relative;width:300px;height:100%;background:#fff}</style></head><body style="margin:0;height:1500px;background:#cde"><header><button id="b" aria-controls="d" style="width:60px;height:40px">Menu</button></header><main style="height:900px">Page</main>
+<side-drawer id="d" class="drawer"><nav><a href="/a" style="display:block;height:40px">Shop</a><a href="/c" style="display:block;height:40px">About</a></nav></side-drawer><script>
+class D extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<div part="base"><div part="dim"></div><div part="box"><button part="close-button" style="position:absolute;right:4px;top:4px;width:30px;height:30px"><span>Close</span></button><slot></slot></div></div>';s.querySelector('button').onclick=()=>this.shut();s.querySelector('[part=dim]').onclick=()=>this.shut()}
+open(){this.setAttribute('open','');this.style.display='contents';this.shadowRoot.querySelector('[part=box]').style.opacity='1';document.documentElement.classList.add('lock')}shut(){this.removeAttribute('open');this.style.display='none';this.shadowRoot.querySelector('[part=box]').style.opacity='0';document.documentElement.classList.remove('lock')}}customElements.define('side-drawer',D);
+document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')?d.shut():d.open());addEventListener('keydown',e=>{if(e.key==='Escape')d.shut()});
+//# sourceURL=https://theme.example/x.js
+</script></body>`;
+  const drawer = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off;
+    const ctx = await b.newContext({ viewport: { width: 800, height: 600 } }); await ctx.addInitScript(LISTEN_INIT);
+    await ctx.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: DRAWER }));
+    const p = await ctx.newPage(); await p.goto('http://shop.test/'); await p.waitForTimeout(300);
+    const rec = await recordInteractions(p, 'desktop'); await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF;
+    const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+    assert.ok(saved.includes('preserve-acts-data'), 'the press is recorded ' + JSON.stringify(rec).slice(0, 300));
+    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(saved.replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(200);
+    const seen = () => c.evaluate(() => { const e = document.getElementById('d'), x = e.shadowRoot?.querySelector('[part=box]'); return getComputedStyle(e).display === 'none' ? 'shut' : x && x.getBoundingClientRect().height === innerHeight && getComputedStyle(x).opacity === '1' ? 'in its box' : 'no box'; });
+    const got = [await seen()];
+    await c.mouse.click(30, 20); await c.waitForTimeout(200); got.push(await seen()); if (off) return got;
+    await c.mouse.click(280, 20); await c.waitForTimeout(200); got.push(await seen());
+    await c.mouse.click(30, 20); await c.waitForTimeout(200); await c.mouse.click(700, 300); await c.waitForTimeout(200); got.push(await seen());
+    return got;
+  };
+  assert.deepEqual(await drawer(), ['shut', 'in its box', 'shut', 'shut'], 'the drawer opens in its box, and its own close button and its dimmer shut it');
+  assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }

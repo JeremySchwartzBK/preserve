@@ -1136,7 +1136,7 @@ async function tapPhoneMenu(page, list = false) {
   return { state: out.mobileMenu, items, btn, markMenuButton, tap };
 }
 
-export async function probePhoneMenu(browser, url, { list = false } = {}) {
+export async function probePhoneMenu(browser, url, { list = false, shot = null } = {}) {
   const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true });
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
@@ -1148,6 +1148,7 @@ export async function probePhoneMenu(browser, url, { list = false } = {}) {
     if (list) { await sleep(3000); await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {}); }
     else await hideOverlays(page).catch(() => {});
     const r = await tapPhoneMenu(page, list);
+    if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
     return list ? { state: r.state, items: r.items } : r.state;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }

@@ -2211,6 +2211,11 @@ if(byName)return !d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(
 if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
 var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
+// The same in a sealed part (capture.mjs data-pv-shadow): the close button and the dimmer of a theme's drawer live in
+// its shadow tree, where a press is reported as one on the drawer itself.
+document.addEventListener('click',function(e){var h=e.target;if(!h||!h.shadowRoot||!h.hasAttribute('data-pv-shadow'))return;var n=e.composedPath()[0];if(!n||n===h||n.nodeType!==1)return;
+var b=n.closest('button,[role=button],a'),x=b&&/(^|[\\s_-])close|dismiss/i.test([b.getAttribute('part'),b.getAttribute('aria-label'),b.className&&b.className.baseVal==null?b.className:'',b.textContent].join(' '));
+if(!x&&!(cover(n)&&!n.querySelector('slot')))return;D.forEach(function(d,i){if(on[i]&&d.k==='c'&&parts(d).indexOf(h)>=0){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
 // Controls whose press takes the visitor to another place on the page (interact.mjs pressScroll, data-pv-goto): the

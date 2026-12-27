@@ -1566,6 +1566,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // matched again once the pointer had left, and the copy's header opened nothing; Shopify, 2026-12-27.
     // PRESERVE_OFF=hoverUndoneByPoints)
     const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && (c.k === 'c' || !ruleOff('hoverUndoneByPoints')) && (await undone() || (c.k === 'h' && await marksBack()))) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
+    // A window drawn round the page's content in a sealed part (Shopify themes' <quick-buy-modal>, <cart-drawer>,
+    // <header-menu-drawer>: a white box, a dimmer and a close button in the shadow tree, the content in its slot) is
+    // noted as it stands open; shut, it is not drawn, and was left out of the saved page: Mackage's phone menu and
+    // "Choose options" panel opened with no box, on top of the page (2026-12-27). capture.mjs shadowStills keeps it.
+    // PRESERVE_OFF=shadowOpened
+    if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(() => {
+      for (const e of document.querySelectorAll('*')) {
+        const sr = e.shadowRoot; if (!sr || !sr.querySelector('slot') || getComputedStyle(e).display === 'none') continue;
+        if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) e.__pvShOpen = sr.innerHTML;
+      }
+    }).catch(() => {});
     const findClose = () => page.evaluate(([i, shop, sticky]) => {
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
