@@ -949,7 +949,13 @@ export function markPromos() {
     let e = null; for (let a = f.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
     if (!e && getComputedStyle(f).position === 'fixed') e = f;
     if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || inMenu(e)) continue;
-    const s = getComputedStyle(e), r = e.getBoundingClientRect(), area = r.width * r.height;
+    const s = getComputedStyle(e); let r = e.getBoundingClientRect(), area = r.width * r.height;
+    // Pinned at a point with no size of its own, its frames hanging off it (Bambuser's chat on Mackage: a round button
+    // and an "Ask our in-store team" box; the phone copy kept their empty outline): as big as the frames that show.
+    if (area < 4 && !window.__pvNoChatPoint) {
+      const q = (e === f ? [f] : [...e.querySelectorAll('iframe')]).filter((x) => getComputedStyle(x).visibility !== 'hidden').map((x) => x.getBoundingClientRect()).filter((x) => x.width > 4 && x.height > 4);
+      if (q.length) { const l = Math.min(...q.map((x) => x.left)), t = Math.min(...q.map((x) => x.top)); r = new DOMRect(l, t, Math.max(...q.map((x) => x.right)) - l, Math.max(...q.map((x) => x.bottom)) - t); area = q.reduce((n2, x) => n2 + x.width * x.height, 0); }
+    }
     if (s.display === 'none' || s.visibility === 'hidden' || area < 900 || area > innerWidth * innerHeight * 0.2 || !(+s.zIndex >= 10000)) continue;
     // In a lower corner: its middle in the lower part of the window, one side near a side of the window and the
     // other not (a strip across the whole bottom is something else).
