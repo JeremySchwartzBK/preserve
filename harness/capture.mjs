@@ -13,6 +13,7 @@ import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } f
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
+import { recordCompareDrag } from './compare-drag.mjs';
 import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
@@ -7686,6 +7687,8 @@ export async function capture(url, outDir) {
     await latePromos();
     // Cards whose photo follows the pointer (hover-scrub.mjs): crossed once each, before the presses.
     if (prof === 'desktop' && otherPlatform() && !ruleOff('hoverScrub')) (info.hoverScrub ||= {})[prof] = await recordHoverScrub(page);
+    // Before-and-after pictures (compare-drag.mjs): the line dragged across once.
+    if (otherPlatform() && !ruleOff('compareDrag')) (info.compareDrag ||= {})[prof] = await recordCompareDrag(page, { touch: prof === 'mobile' });
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof, skipPress[prof] ? { skipSigs: skipPress[prof] } : {}).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
