@@ -1077,8 +1077,11 @@ async function tapPhoneMenu(page, list = false) {
     // First, the heading of a fold named for a menu (Shopify's own themes: <summary aria-label="Menu">), and a header
     // button that opens a drawer and shows a hamburger or says it has a menu (Dorina's "Toggle drawer").
     if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('summary,a[href^="#"],button[aria-haspopup="menu"],button[class*="drawer" i],[class*="hamburger" i]')].map((e) => e.closest('summary,button,a') || e).filter((e, i, l) => l.indexOf(e) === i && e.getBoundingClientRect().top < innerHeight * 0.25 && !/cart|bag|search|account|filter|sort|close|skip/i.test([e.getAttribute('aria-label'), typeof e.className === 'string' ? e.className : ''].join(' ')) && (named(e) || (/drawer|hamburger/i.test(e.outerHTML.slice(0, 400)) && !!e.closest('header,[class*="header" i]')))));
-    // Then whatever holds a menu icon in the top bar (Tenn Travel's is a <modal-trigger> around an icon called "svg-icon-menu").
-    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('svg use, svg')].filter((e) => /(^|[-_# ])(menu|burger|hamburger)([-_ ]|$)/i.test(e.localName === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') || '' : e.getAttribute('class') || '')).map((e) => e.closest('svg').parentElement).filter((e) => e && (getComputedStyle(e).cursor === 'pointer' || e.localName.includes('-')) && e.getBoundingClientRect().top < innerHeight * 0.25));
+    // Then whatever holds a menu icon in the top bar (Tenn Travel's is a <modal-trigger> around an icon called "svg-icon-menu",
+    // Buzzclear's a bare link around a letter of an icon font, <i class="fc-hamburguer">, whose dead menu went unseen).
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('svg use, svg, i[class]')].filter((e) => /(^|[-_# ])(menu|burger|hamburgu?er)([-_ ]|$)/i.test(e.localName === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') || '' : e.getAttribute('class') || '')).map((e) => (e.closest('svg') || e).parentElement).filter((e) => e && (getComputedStyle(e).cursor === 'pointer' || e.localName.includes('-')) && e.getBoundingClientRect().top < innerHeight * 0.25));
+    // Or the plain word (Little Cup Coffee's "Menu", with no label or name of any kind).
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('button,a,[role="button"],summary,div,span')].filter((e) => /^\s*menu\s*$/i.test(e.textContent) && e.getBoundingClientRect().top < innerHeight * 0.25 && (/^(button|a|summary)$/.test(e.localName) || getComputedStyle(e).cursor === 'pointer')));
     if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('[aria-controls]')].filter((e) => /(^|[-_ ])(nav|navigation|menu|drawer-?menu|burger)([-_ ]|$)/i.test(e.getAttribute('aria-controls')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
     // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
@@ -1121,6 +1124,12 @@ async function tapPhoneMenu(page, list = false) {
     // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
     // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
     if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
+    // Or a menu that answers a finger and not a mouse: Buzzclear's live menu read as one that opens nothing, which
+    // would have excused the copy's dead one (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=menuFingerTap
+    else if (otherPlatform() && !ruleOff('menuFingerTap')) {
+      const r = await btn.boundingBox().catch(() => null);
+      if (r) { await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2).catch(() => {}); await sleep(1000); if (await page.evaluate(shown, false)) out.mobileMenu = 'pass'; }
+    }
   }
   let items;
   if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); }
