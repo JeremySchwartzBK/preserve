@@ -89,7 +89,22 @@ const IGNORE_ATTR = new Set(['style', 'startoffset', 'stroke-dashoffset', 'data-
 // formulas and @keyframes are carried over as written (renamed), as before 2026-10-20.
 const OWN_FORMS = process.env.PRESERVE_OWN_FORMS !== '0';
 const MATH = {};
-const val = (k, v) => (OWN_FORMS ? mathForm(k, v, MATH) : v);
+const PAIRS = new Map();   // every formula we rewrote: "property:ours" -> [property, ours, the site's]
+const val = (k, v) => { if (!OWN_FORMS) return v; const w = mathForm(k, v, MATH); if (w !== null && w !== v) PAIRS.set(`${k}:${w}`, [k, w, v]); return w; };
+// A formula in our form that the browser refuses, where it takes the site's own, goes back to the site's. A value the
+// browser refuses is dropped without a word: "Infinitypx" left every fully round corner of three stores square, and
+// the check, which looks for differences bigger than a dot or a pill, called two of them ready (Shopify working set,
+// 2026-12-26). PRESERVE_OFF=ownCssRefused
+export async function keepAccepted(page, css, pairs = PAIRS, report = {}) {
+  if (!pairs.size || ruleOff('ownCssRefused')) return css;
+  const bad = await page.evaluate((L) => L.filter(([k, w, v]) => !CSS.supports(k, w) && CSS.supports(k, v)), [...pairs.values()]).catch(() => []);
+  for (const [k, w, v] of bad) {
+    const parts = css.split(`${k}:${w}`);
+    css = parts.reduce((t, x, i) => t + (/^\s*([;}!]|$)/.test(x) && /(^|[;{\s])$/.test(parts[i - 1] || '') ? `${k}:${v}` : `${k}:${w}`) + x);
+  }
+  if (bad.length) report.refused = bad.slice(0, 20).map(([k, w, v]) => `${k}: ${w} (kept ${v})`);
+  return css;
+}
 const ser = (d) => d.map(([k, v, im]) => { const w = val(k, v); return w === null ? null : `${k}:${w}${im ? '!important' : ''}`; }).filter(Boolean).join(';');
 // A style attribute with its formulas in our own form.
 const serStyle = (t) => t.split(';').map((x) => { const i = x.indexOf(':'); if (i < 0) return x; const w = val(x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim()); return w === null ? null : `${x.slice(0, i).trim()}:${w}`; }).filter((x) => x !== null && x.trim()).join(';');
@@ -378,6 +393,7 @@ export async function relineVerify(url, file, layout) {
 const CSS_ESC = (c) => c.replace(/[^\w-]/g, (x) => '\\' + x);
 async function layoutCss(base, stage, layout, report) {
   for (const k in MATH) delete MATH[k];
+  PAIRS.clear();
   const file = path.join(stage, `${layout}.html`);
   await splitBack(file, layout, report);
   if (relineFile(file, layout, report)) { const un = await relineVerify(`${base}/${layout}.html`, file, layout); if (un) { report.relined -= un; report.relineLeft = un; } }
@@ -479,10 +495,11 @@ async function layoutCss(base, stage, layout, report) {
     // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
     // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
     // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
-    const [rest, liveCls] = await page.evaluate((ids) => {
-      const r = window.__oc.capture(), c = {};
+    const [rest, liveCls, restVars] = await page.evaluate((ids) => {
+      const r = window.__oc.capture(), c = {}, v = {};
+      try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) v[b.n] = (b.o === 'b' ? document.body : document.documentElement).style.getPropertyValue(b.n); } catch { /* none measured */ }
       for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
-      return [r, c];
+      return [r, c, v];
     }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
     for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
@@ -689,6 +706,28 @@ async function layoutCss(base, stage, layout, report) {
       s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
       return list.slice(0, 40);
     }));
+    // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
+    // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
+    // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
+    // Aruwant's page starts under its header, margin -104px, and one step of its slideshow said -83.7px, the step its
+    // phone page opens on, so everything sat 20 px too low (Shopify working set, 2026-12-26). While steps are read the
+    // variables keep the values the page at rest was read with; not where the measured part holds the slideshow or
+    // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
+    // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
+    // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
+    const holdVars = async (gi) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
+      // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
+      // would stand in the reading.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+      if (ruleOff('stepVarsHeld')) return;
+      const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
+        const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
+        for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
+          if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
+          const t = b.o === 'b' ? document.body : document.documentElement;
+          if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
+        return n; }, [gi, restVars]);
+      if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
     // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ
@@ -702,7 +741,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const i of gals[gi]) {
         await startObs(); await show(gi, i);
         const ch = await endObs();
-        if (Object.keys(ch).length) runs.push({ i, ch, d: diffAll(rest, await capture()) });
+        if (Object.keys(ch).length) runs.push({ i, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
         await putBack(gi, ch);
       }
       // And each look a part passes through between two steps (capture.mjs cfg.tr; the player's __pvShowT): the slide
@@ -711,7 +750,7 @@ async function layoutCss(base, stage, layout, report) {
         for (let k = 0; k < Math.min(tn, 12); k++) {
           await startObs(); await page.evaluate(([gi, k]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShowT(k), [gi, k]);
           const ch = await endObs();
-          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: diffAll(rest, await capture()) });
+          if (Object.keys(ch).length) runs.push({ i: 't' + k, ch, d: (await holdVars(gi), diffAll(rest, await capture())) });
           await putBack(gi, ch);
         } }
       if (!runs.length) continue;
@@ -913,6 +952,7 @@ async function layoutCss(base, stage, layout, report) {
         await sleep(60);
         const ch = await endObs();
         if (Object.keys(ch).length) {
+          await holdVars(null);
           const d = diffAll(rest, await capture());
           const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
           for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
@@ -1181,6 +1221,7 @@ async function layoutCss(base, stage, layout, report) {
     const loadable = (f) => [...f.matchAll(/url\(\s*["']?([^"')]+)/g)].some((m) => m[1].startsWith('data:') || (m[1].startsWith(base + '/') && fs.existsSync(path.join(stage, decodeURIComponent(m[1].slice(base.length + 1).split(/[?#]/)[0])))));
     report.fontFacesDropped = fontFaces.filter((f) => !loadable(f)).length;
     css = fontFaces.filter(loadable).join('\n') + '\n' + kfCss + css;
+    { const blank = await browser.newPage(); css = await keepAccepted(blank, css, PAIRS, report); await blank.close().catch(() => {}); }
     // Addresses: everything the stylesheet points at sits beside the page.
     css = css.split(base + '/').join('');
     css = iconFont(css, stage, report);
@@ -1416,7 +1457,21 @@ export function pctDiff(a, b, masks = []) {
     const k = m.vw ? A.width / m.vw : 1, x0 = Math.max(0, Math.floor(m.x * k)), x1 = Math.min(w, Math.ceil((m.x + m.w) * k)), y0 = Math.max(0, Math.floor(m.y * k)), y1 = Math.min(h, Math.ceil((m.y + m.h) * k));
     for (let y = y0; y < y1; y++) { ca.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); cb.data.fill(0, (y * w + x0) * 4, (y * w + x1) * 4); }
   }
-  return +(100 * pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 }) / (w * h)).toFixed(2);
+  const whole = pixelmatch(ca.data, cb.data, null, w, h, { threshold: 0.1 });
+  if (!whole || !otherPlatform() || ruleOff('onePixelShift')) return +(100 * whole / (w * h)).toFixed(2);
+  // A strip of the page that stands one line of pixels higher or lower is the same strip: heights that end in part
+  // of a pixel add up a hair differently and the browser rounds the other way. Little Big Bikes' four blog photos,
+  // one pixel up, read as 1.28% of the page different and held the copy (Shopify working set, 2026-12-26). Each strip
+  // of 40 lines is therefore also compared one line up and one down, and the closest counts. A part that moved by
+  // more, or changed, still differs.
+  const S = 40; let n = 0;
+  const at = (I, y, k) => I.data.subarray(y * w * 4, (y + k) * w * 4);
+  for (let y = 0; y < h; y += S) {
+    const k = Math.min(S, h - y); let best = pixelmatch(at(ca, y, k), at(cb, y, k), null, w, k, { threshold: 0.1 });
+    for (const d of [-1, 1]) if (best && y + d >= 0 && y + d + k <= h) best = Math.min(best, pixelmatch(at(ca, y, k), at(cb, y + d, k), null, w, k, { threshold: 0.1 }));
+    n += best;
+  }
+  return +(100 * Math.min(n, whole) / (w * h)).toFixed(2);
 }
 
 export async function ownCss(stage) {

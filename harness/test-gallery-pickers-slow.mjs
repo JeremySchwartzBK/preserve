@@ -20,10 +20,10 @@ setInterval(function () { dots.forEach(function (d, k) { d.classList.toggle('act
 </script>`;
 const html = `<!doctype html><body style="margin:0"><div id="block-hero" class="sqs-block" style="position:relative;width:900px">
 <div class="sqs-gallery-container" style="position:relative;width:900px;height:400px">
-${Array.from({ length: N }, (_, j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="position:absolute;inset:0;opacity:${j ? 0 : 1};background:hsl(${j * 90},50%,60%)"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">Slide ${j + 1}</div>`).join('')}
+${Array.from({ length: N }, (_, j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="position:absolute;inset:0;opacity:${j ? 0 : 1};background:hsl(${j * 90},50%,60%)"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10"><b data-pv-reveal="{}">Slide ${j + 1}</b></div>`).join('')}
 <button data-previous style="position:absolute;left:0;bottom:0">Prev</button><button data-next style="position:absolute;right:0;bottom:0">Next</button>
 </div>
-<div class="customSlideButtons">${Array.from({ length: N }, (_, j) => `<button class="slideDot${j ? '' : ' active-slide'}" data-slideindex="${j}" aria-label="Slide ${j + 1}" style="width:20px;height:20px">·</button>`).join('')}</div>
+<div class="customSlideButtons">${Array.from({ length: N }, (_, j) => `<button class="slideDot${j ? '' : ' active-slide'}" data-slideindex="${j}" aria-label="Slide ${j + 1}" style="width:20px;height:20px"><i data-pv-reveal="{}">·</i></button>`).join('')}</div>
 </div><style>.slideDot.active-slide{background:gold}</style>${SITE}</body>`;
 
 const b = await launch();
@@ -34,6 +34,8 @@ const g = out.find((r) => r.kind !== undefined && r.steps);
 assert.ok(g && g.join === N, 'the round joins after the last slide: ' + JSON.stringify(out));
 assert.deepEqual(g.pick, [5, 6, 7, 8, 9], 'each picker has its slide of the round, the unread one by its place: ' + JSON.stringify(g));
 assert.deepEqual([g.pickSlow, g.pickFilled], [1, 1], 'read on the slower pass, one filled in');
+const held = (p) => p.evaluate(() => [document.querySelectorAll('.slideDot [data-pv-reveal]').length, document.querySelectorAll('.slide b[data-pv-reveal]').length > 0]);
+assert.deepEqual(await held(page), [0, true], 'what is drawn inside a dot is not held for an entrance (Yellowbox); the words on a slide still are');
 const copy = (await page.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', GALLERY_SCRIPT + '</body>');
 const c = await b.newPage({ viewport: { width: 1100, height: 700 } });
 await c.setContent(copy); await c.waitForTimeout(300);
@@ -45,10 +47,11 @@ await c.click('.slideDot >> nth=1'); await c.waitForTimeout(400);
 assert.equal(await on(), 1, 'and the second to the second');
 await c.click('[data-next]'); await c.waitForTimeout(400);
 assert.equal(await on(), 2, 'the arrow goes on from there');
-process.env.PRESERVE_OFF = 'pickerOrder';
+process.env.PRESERVE_OFF = 'pickerOrder,stagedFade';
 const p2 = await b.newPage({ viewport: { width: 1100, height: 700 } });
 await p2.setContent(html); await p2.waitForTimeout(300);
 const out2 = await recordGalleries(p2, { watchMs: 1500, maxSteps: 14, maxMs: 40000 });
 assert.equal(out2.find((r) => r.steps)?.pick, undefined, 'with the rule off no picker is kept, as before');
+assert.equal((await held(p2))[0], N, 'with the rule off the dots keep theirs');
 await b.close();
 console.log('gallery pickers slow: ok');

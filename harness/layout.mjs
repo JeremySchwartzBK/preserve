@@ -19,7 +19,7 @@
 // compareLayout(live, copy) lists what differs, by code (see CODES). Every finding is relative: a carousel whose slides
 // sit off-screen on the live page too, or blocks that overlap on purpose, don't count.
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, addStyle, gotoSteady } from './lib.mjs';
+import { PROFILES, sleep, otherPlatform, OVERLAY_SELECTORS, markPromos, BOT_CHECK_RE, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, addStyle, gotoSteady } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -288,6 +288,31 @@ export function settleScaledText() {
   return n;
 }
 
+// Rows whose items run past their holder's edge (products side by side, moved by arrows or a swipe): the items in order
+// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out. The Essential's
+// Bestsellers and then its New Arrivals opened two and three products along in the Preserve and nothing said so
+// (Shopify working set, 2026-12-27).
+export const rowStarts = () => {
+  const out = [], count = new Map();
+  for (const strip of document.querySelectorAll('body *')) {
+    const kids = [...strip.children]; if (kids.length < 4 || kids.length > 80) continue;
+    const rs = kids.map((k) => k.getBoundingClientRect()), on = kids.map((k, i) => i).filter((i) => rs[i].width >= 80 && rs[i].height >= 80);
+    if (on.length < 4) continue;
+    const a = rs[on[0]]; if (!on.every((i) => Math.abs(rs[i].top - a.top) < 6 && Math.abs(rs[i].width - a.width) < 6)) continue;
+    let l = 0, r = innerWidth;
+    for (let e = strip; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden') { r = l; break; } if (c.overflowX !== 'visible') { const q = e.getBoundingClientRect(); l = Math.max(l, q.left); r = Math.min(r, q.right); } }
+    if (r - l < a.width * 0.6) continue;
+    on.sort((i, j) => rs[i].left - rs[j].left);
+    if (rs[on[on.length - 1]].right <= r + 20 && rs[on[0]].left >= l - 20) continue; // all of it shows
+    const names = on.map((i) => (kids[i].textContent || '').toLowerCase().replace(/[^\p{L}]+/gu, '').slice(0, 80));
+    if (new Set(names.filter(Boolean)).size < 4) continue;
+    const first = on.findIndex((i) => rs[i].left >= l - a.width * 0.25 && rs[i].left < r); if (first < 0) continue;
+    const at = window.__preserveAnchor(strip).blockId, n = count.get(at) || 0; count.set(at, n + 1);
+    out.push({ key: n ? `${at}#${n}` : at, names, first: names[first], y: Math.round(a.top + scrollY), label: (kids[on[first]].innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40) });
+  }
+  return out;
+};
+
 export async function probeLayout(browser, url, { prof = 'desktop', width, isCopy = false, fontSwaps = {} } = {}) {
   const base = PROFILES[prof].context;
   const ctx = await browser.newContext({ ...base, viewport: { width: width || base.viewport.width, height: base.viewport.height }, ignoreHTTPSErrors: true });
@@ -315,6 +340,11 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     }
     if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);
+    if (otherPlatform() && !ruleOff('rowStarts')) {
+      const one = await page.evaluate(rowStarts).catch(() => []); await sleep(2500);
+      const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
+      m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);
+    }
     if (!isCopy) {
       const drawn = await framesDrawn(page); let i = 0;
       for (const b of Object.values(m.blocks)) for (const f of b.frames || []) f.drawn = drawn[i++] ?? null;
@@ -336,7 +366,7 @@ export const LIMITS = {
   minBlock: 40,                  // blocks smaller than this (either side) are not size-checked
 };
 
-export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs'];
+export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs', 'row-starts-elsewhere'];
 
 
 export function compareLayout(live, copy, { label = '', codes = null } = {}) {
@@ -347,6 +377,15 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
   const at = (k, b) => ({ blockId: k.replace(/#\d+$/, ''), label: b?.label || '', pageY: b?.box?.y });
   const where = label ? `${label}: ` : '';
   const secs = (m, k) => m.blocks[k];
+  // Only where the same items stand in both rows and each row holds the other's first one once: a list the store
+  // shuffles or has changed since has no first item to compare.
+  const once = (r, n) => r.names.filter((x) => x === n).length === 1;
+  for (const l of live.rows || []) {
+    const c = (copy.rows || []).find((x) => x.key === l.key); if (!c || c.first === l.first || !once(c, l.first) || !once(l, c.first)) continue;
+    const li = l.names.filter((x) => c.names.includes(x)), ci = c.names.filter((x) => l.names.includes(x));
+    if (li.length < l.names.length * 0.8 || li.join('|') !== ci.join('|')) continue;
+    out['row-starts-elsewhere'].push({ at: { blockId: l.key.replace(/#\d+$/, ''), label: l.label, pageY: l.y }, detail: `${where}a row starts at “${c.label}” in the Preserve and at “${l.label}” on the live page` });
+  }
   // Sections where some words differ (contact details we replace, live edits): rows there size around other words.
   const reworded = new Set();
   for (const [k, lb] of Object.entries(live.blocks)) { const cb = copy.blocks[k]; if (cb && lb.leaf && lb.th !== cb.th) { reworded.add(lb.sec); } }
