@@ -3697,7 +3697,7 @@ export async function scrollLinked(page) {
   // and never looked at, stayed so: a whole screen of the copy stood blank where live brings its text in (Jeremy's
   // review of spot check 4, 2026-12-24, gap row 286). The first sixty are chosen as before. PRESERVE_OFF=scrollMoversPast
   const moversPast = !ruleOff('scrollMoversPast');
-  const noteLook = () => page.evaluate(() => { let k = 0; for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
+  const noteLook = () => page.evaluate(() => { let k = 0; { const h = document.documentElement; (h.__pvNv || (h.__pvNv = new Set())).add([...h.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + h.style.getPropertyValue(p)).join(';')); } for (const e of window.__pvSL) { if (++k > 1500) break; if (!e.isConnected) continue; const c = getComputedStyle(e); (e.__pvLs || (e.__pvLs = new Set())).add(c.transform + '|' + c.opacity + '|' + c.translate + '|' + c.scale + '|' + c.rotate); (e.__pvNv || (e.__pvNv = new Set())).add([...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';')); } }).catch(() => {});
   // A script may also move a part by holding an animation still and setting its place in time from the scroll
   // position (the Web Animations way, as Motion's scroll() does): no style is rewritten, so the watch above never
   // sees the part. Hikeep's copyright line slides up 40 px into place over the last stretch of the page, and the
@@ -3705,6 +3705,9 @@ export async function scrollLinked(page) {
   // another time than it did at the place before is watched too. Other platforms. PRESERVE_OFF=scrollHeldAnims
   const heldAnims = otherPlatform() && !ruleOff('scrollHeldAnims');
   const noteHeld = () => page.evaluate(() => { for (const a of document.getAnimations()) { const e = a.effect && a.effect.target; if (!e || e.nodeType !== 1 || a.playState !== 'paused' || (a.effect.pseudoElement)) continue; const t = +a.currentTime || 0; if (a.__pvT != null && Math.abs(a.__pvT - t) > 0.5 && document.body.contains(e)) window.__pvSL.add(e); a.__pvT = t; } }).catch(() => {});
+  // (What each part's named values read before the walk: one that has run its course by the second look, a name that
+  // fades out over the first 170 px, changed before its part was ever noted.)
+  await page.evaluate(() => { for (const e of [document.documentElement, document.body, ...document.querySelectorAll('[style*="--"]')]) e.__pvNv0 = [...e.style].filter((p) => p.startsWith('--')).map((p) => p + ':' + e.style.getPropertyValue(p)).join(';'); }).catch(() => {});
   for (const y of ys) { await page.evaluate((y) => scrollTo(0, y), y); await sleep(120); if (heldAnims) await noteHeld(); if (sizeSeen) await noteSize(); if (lookFirst || moversPast) await noteLook(); }
   // (Named values that never changed on the walk down, though, are the site's settings and not a scroll effect: a Framer
   // page writes its font and text colours as named values on every line of text, and redraws them as it scrolls.
@@ -3713,7 +3716,7 @@ export async function scrollLinked(page) {
   // the rest; a part first seen too late to have been watched still goes first. Other platforms only.
   // PRESERVE_OFF=scrollNamedChanged)
   const namedMoved = lookFirst && !ruleOff('scrollNamedChanged');
-  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll, ownTurns]) => {
+  const n = await page.evaluate(([sizeSeen, inSlides, lookFirst, namedMoved, moversPast, alikeMore, alikeAll, ownTurns, varUsers]) => {
     const hasNamed = (e) => [...e.style].some((p) => p.startsWith('--')) && (!namedMoved || !e.__pvNv || e.__pvNv.size > 1);
     window.__pvSLo.disconnect();
     // A piece the site's code hands named values as the page scrolls ("--clip-top: 120px" written on it, its own
@@ -3732,6 +3735,33 @@ export async function scrollLinked(page) {
       turns.push(mine);
     }
     for (let j = 0; j < 8 && inner.size < 16; j++) for (const mine of turns) { if (inner.size >= 16) break; if (mine[j] && !inner.has(mine[j])) inner.add(mine[j]); }
+    // And wherever it sits, the part whose own rule reads such a value: a theme writes "--scroll-away-opacity" on <body>
+    // and only the store's name in its header takes its opacity from it, many levels down and inside the header, which
+    // is otherwise left to its own recorder. Hazlewood's phone page kept half the name showing above the pinned bar
+    // (Shopify held-back run 2, 2026-12-27). The names that changed on the way down are looked up in the page's rules,
+    // and up to sixteen parts those rules dress are looked at. Other platforms only. PRESERVE_OFF=scrollVarUsers
+    const ruled = new Set();
+    if (varUsers) {
+      const LOOK = /^(opacity|transform|translate|scale|rotate|clip-path|filter)$/, carriers = [];
+      for (const e of [document.documentElement, ...window.__pvSL]) {
+        if (!e.isConnected || !e.__pvNv) continue;
+        const vals = new Set([e.__pvNv0 || '', ...e.__pvNv]); if (vals.size < 2) continue;
+        const by = new Map(); for (const v of vals) for (const one of v.split(';')) { const c = one.indexOf(':'); if (c > 0) (by.get(one.slice(0, c)) || by.set(one.slice(0, c), new Set()).get(one.slice(0, c))).add(one.slice(c + 1)); }
+        const names = [...by].filter(([n, vs]) => vs.size > 1 || ![...vals].every((v) => (';' + v).includes(';' + n + ':'))).map(([n]) => n); if (names.length) carriers.push([e, names]);
+      }
+      const walk = (rules) => { for (const r of rules) {
+        if (r.media && !matchMedia(r.media.mediaText).matches) continue;
+        if (r.selectorText && r.style && !/::|:(hover|focus|active)/.test(r.selectorText) && r.cssText.includes('var(--')) for (const [e, names] of carriers) {
+          if (ruled.size >= 16) return;
+          if (![...r.style].some((p) => LOOK.test(p) && names.some((n) => new RegExp('var\\(\\s*' + n + '\\s*[,)]').test(r.style.getPropertyValue(p))))) continue;
+          let l = []; try { l = document.querySelectorAll(r.selectorText); } catch {}
+          for (const d of l) { if (ruled.size >= 16) break; if (d === document.body || d === document.documentElement || d === e || !e.contains(d) || window.__pvSL.has(d)) continue; const q = d.getBoundingClientRect(); if (q.width >= 8 && q.height >= 8) ruled.add(d); }
+        }
+        if (r.cssRules && r.cssRules.length && ruled.size < 16) walk(r.cssRules);
+      } };
+      if (carriers.length) for (const sh of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) { let rs = null; try { rs = sh.cssRules; } catch {} if (rs) walk(rs); }
+      for (const d of ruled) inner.add(d);
+    }
     let k = 0, kin = 0, alike = 0; const kinds = new Map();
     const kindOf = (e) => e.tagName + '.' + (typeof e.className === 'string' ? (alikeAll ? e.className.replace(/\d+(?=\s|$)/g, '#') : e.className) : '');
     // (How many pieces of each kind are wide enough to count by themselves: a thin letter is taken where two such are.)
@@ -3756,7 +3786,7 @@ export async function scrollLinked(page) {
       // the rest stay dim (Webflow held-back set, 2026-12-25). The number is left out of the kind, a piece of a kind
       // already taken twice may be as thin as a letter, and up to 440 are taken. PRESERVE_OFF=scrollAlikeAll)
       const kind = kindOf(e);
-      if (inner.has(e)) { if (kin >= 16) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < (alikeAll ? 440 : 240))) continue;
+      if (inner.has(e)) { if (kin >= 16 && !ruled.has(e)) continue; } else if (k - kin >= 60 && !(moversPast && k - kin < 200 && e.__pvLs && e.__pvLs.size > 1) && !(alikeMore && (kinds.get(kind) || 0) >= 2 && alike < (alikeAll ? 440 : 240))) continue;
       if (e.hasAttribute('data-pv-view')) continue;
       // Not the page itself: a smooth-scrolling library names it while it scrolls (Lenis puts "lenis-scrolling" on <html>),
       // which read as every piece sitting inside a scrolling band, and no scroll effect on such a page was recorded
@@ -3769,7 +3799,7 @@ export async function scrollLinked(page) {
         // the phone only, a Webflow working-set site, 2026-12-23). The gallery's own rows and slides stay its own.
         // Other platforms only. PRESERVE_OFF=scrollInSlides)
         const inSlide = inSlides && own && own.hasAttribute('data-pv-gal') && !e.hasAttribute('data-pv-gi') && !e.hasAttribute('data-pv-gal') && (() => { const gi = e.parentElement && e.parentElement.closest('[data-pv-gi]'); return !!gi && own.contains(gi) && !gi.contains(e.querySelector('[data-pv-gi]')) && !e.querySelector('[data-pv-gi]') && !e.closest('[data-pv-dir], header, [data-pv-pointer], [data-pv-scrollshow], [class*="marquee"], [class*="scrolling"]'); })();
-        if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide) continue; }
+        if (own && own !== document.documentElement && own !== document.body && !hero && !inSlide && !(ruled.has(e) && own.tagName === 'HEADER')) continue; }
       // Nor the row or a slide of a Swiper slideshow that plays by itself: its turns fall in with the walk down the page
       // and read as a look that comes and goes with the scroll. Bumbede's last slide was kept shown that way, lying over
       // the others, so its opening slideshow turned underneath and stood still to see (Shopify held-back run 2,
@@ -3787,7 +3817,7 @@ export async function scrollLinked(page) {
       e.setAttribute('data-preserve-sl', String(k++));
     }
     return k;
-  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll'), otherPlatform() && !ruleOff('scrollNotSwiperTurns')]);
+  }, [sizeSeen, otherPlatform() && !ruleOff('scrollInSlides'), lookFirst, namedMoved, moversPast, otherPlatform() && !ruleOff('scrollAlikeMore'), otherPlatform() && !ruleOff('scrollAlikeAll'), otherPlatform() && !ruleOff('scrollNotSwiperTurns'), otherPlatform() && !ruleOff('scrollVarUsers')]);
   if (!n) return 0;
   // A section GSAP pins (Strong Sites' picture sequence, gap row 122) is held in place by "position: fixed" while the page
   // scrolls past it, not by a transform, so its transform alone reads as still. Inside the box GSAP keeps its place with
