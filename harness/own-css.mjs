@@ -456,6 +456,7 @@ async function layoutCss(base, stage, layout, report) {
     if (otherPlatform() && !ruleOff('deviceWidthSwitch')) await page.evaluate(() => { window.__ocDeviceWidth = true; });
     // PRESERVE_OFF=sidesOverLogical (see cascade in the engine)
     if (otherPlatform() && !ruleOff('sidesOverLogical')) await page.evaluate(() => { window.__ocSidesOver = true; });
+    if (otherPlatform() && !ruleOff('hoverChangedOnly')) await page.evaluate(() => { window.__ocHoverChanged = true; });
     // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
     if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });
@@ -895,6 +896,44 @@ async function layoutCss(base, stage, layout, report) {
         }
       }
       report.states.ownerClasses = { classes: ownerCls, tried, rules };
+    }
+
+    // A row our own slider plays (build.mjs SLIDER_SCRIPT): it moves Swiper's marks along and swaps the look of the
+    // slide and the dot themselves, but a theme also styles what is inside them by those marks. LeTAO's hero shows its
+    // words only on the marked slide and fills a bar inside the marked dot, so in the copy the words of the slide that
+    // was up when the page was saved were the only ones ever seen, and the other bars stayed empty (2026-12-27).
+    // Every slide and dot whose inside answers to such a rule is shown once with the mark and once without, and the
+    // difference inside it written as rules keyed on the mark. Other platforms only. PRESERVE_OFF=slideInsides
+    if (otherPlatform() && !ruleOff('slideInsides')) {
+      const marks = await page.evaluate(() => {
+        const M = ['swiper-slide-active', 'swiper-pagination-bullet-active'], sels = [[], []], out = [];
+        const walk = (rules) => { for (const r of rules) {
+          if (r.selectorText) M.forEach((m, i) => { if (r.selectorText.includes(m)) for (const x of r.selectorText.split(/,(?![^(]*\))/)) if (x.includes(m)) sels[i].push(x.trim().replace(/::?(before|after|marker|placeholder)\b/g, '') || '*'); });
+          if (r.cssRules && r.cssRules.length) walk(r.cssRules);
+        } };
+        for (const st of document.styleSheets) { try { walk(st.cssRules); } catch {} }
+        const rows = [...document.querySelectorAll('[data-pv-swiper]')].filter((e) => !e.swiper);
+        const parts = [rows.flatMap((w) => { const r = w.querySelector('.swiper-wrapper,[data-pv-sw-w]'); return r ? [...r.children] : []; }), rows.flatMap((w) => [...w.querySelectorAll('.swiper-pagination-bullet')]).concat([...document.querySelectorAll('[data-pv-swiper-dot]')])];
+        M.forEach((m, i) => { if (!sels[i].length) return; const seen = new Set();
+          for (const e of parts[i]) { if (seen.has(e) || !e.hasAttribute('data-pz')) continue; seen.add(e);
+            const inside = [...e.querySelectorAll('*')], hit = () => inside.map((x) => sels[i].map((q) => { try { return x.matches(q) ? 1 : 0; } catch { return 0; } }).join('')).join();
+            const was = e.classList.contains(m), h0 = hit(); e.classList.toggle(m); const h1 = hit(); e.classList.toggle(m, was);
+            if (h0 !== h1) out.push([+e.getAttribute('data-pz'), m, inside.map((x) => +x.getAttribute('data-pz')).filter(Boolean)]);
+          } });
+        return out;
+      });
+      let rules = 0;
+      for (const [E, m, inside] of marks.slice(0, 60)) {
+        await startObs(); await page.evaluate(([E, m]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(m), [E, m]); await sleep(30);
+        const ch = await endObs();
+        if (ch[E]) {
+          const all = diffAll(rest, await capture()), d = {};
+          for (const i of inside) if (all[i]) d[i] = all[i];
+          if (Object.keys(d).length) { const name = `slide-inside-${E}`; addState(name, d, { [E]: ch[E] }); rules += report.states[name].rules; delete report.states[name]; }
+        }
+        await revert(ch);
+      }
+      if (marks.length) report.states.slideInsides = { parts: marks.length, rules };
     }
 
     // Video blocks a visitor clicks to watch (export-static marks them data-pv-player; player.mjs switches the
